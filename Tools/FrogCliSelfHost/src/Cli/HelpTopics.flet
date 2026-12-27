@@ -160,6 +160,7 @@ fun referenceHelp(name: String): List<String>? {
     if (name == "examples") {
         return [
             "frog examples check [path…] [--tiers vm,il,native] [--json] [--output report.json]",
+            "frog examples check [path…] --pages [--json] [--output report.json]",
             "",
             "  Runs every runnable example under the paths (the current folder by default) as a",
             "  page runs it: the same runner, its instruction budget, a virtual clock, no network,",
@@ -169,10 +170,14 @@ fun referenceHelp(name: String): List<String>? {
             "",
             "  Each example must print its expected output and exit as it says (expectExit,",
             "  expectCodes). One that declares a capability (net, fs, process, env, ffi, ui) is",
-            "  compiled with frog's own host and not run. Packages come from the frog.lock of the",
-            "  project around the path, and frog's cache. --tiers checks only those tiers (the IL",
-            "  tier refuses some dynamic code, which is reported as skipped; the native tier is",
-            "  not checked here yet). --json prints a coderun-check/1 report, --output writes it.",
+            "  compiled with frog's own host and not run. --tiers filters the execution tiers.",
+            "  --pages checks disk examples with a companion main.fletx. It compiles main.flet",
+            "  first and checks the page on a separate Web host. No examples or commands run.",
+            "  --transcripts cli|site chooses the expected compiler reports (default: cli).",
+            "  site checks companion pages with the Web build's module availability.",
+            "  --target web selects Web modules and platform branches for VM examples.",
+            "  It skips commands and cannot be combined with --pages.",
+            "  --json prints a coderun-check/1 report, --output writes it.",
             "  Exits with 1 when an example fails.",
             "",
             "  A command example runs a frog command on its files instead: \"command\": \"check",
@@ -795,6 +800,7 @@ fun helpBesides(name: String): List<String> {
     if (name == "bench") {
         return ["bench <file> [--vs file]... [--exe path]... [--entry fn] [--runs N] [--warmup N] [--memory] [--json] [-- args...]",
             "Build once, warm up, then time fresh processes in rotating order. All stdout must agree.",
+            "--gc reference|auto|static   repeat to compare native graph policies on each .flet source.",
             "Use trusted programs only. Sources: .flet, .c, .cpp, .rs and .go. --exe runs a local executable.",
             "--entry selects the entry function for all Froglet sources. On Windows use --exe only.",
             "Default: 7 samples after 1 warm-up. The first file is the reference. Build times are separate.",
@@ -820,10 +826,18 @@ fun helpBesides(name: String): List<String> {
     if (name == "run") {
         return ["This frog runs programs natively, compiled by its own emitter: there is no virtual machine and no IL tier.",
             "--release   optimize as frog build does; --clang: have clang make the program",
+            "--gc reference|auto|static  debug native graph elimination; static checks the ordinary path.",
+            "--gc-warning on|off          show or hide only the possible cycle collection warning (default on).",
+            "--gc-preallocate auto|on     defer buffers when proven safe, or always reserve them at startup.",
             "--compare   run the program with two engines and compare what they print (DESIGN-CONTRACTS.md)"];
     }
     if (name == "build") {
         return ["--native [file]       a standalone executable (--dev: built faster; --chunks <n>; --keep-ir; --clang)",
+            "--gc reference|auto|static  debug native graph elimination; static requires proof on the ordinary path.",
+            "                      A quota or injected failure can still require the original code and collector.",
+            "--lib --gc auto|reference  optimize proven private graphs (default) or keep the original functions.",
+            "--gc-warning on|off          show or hide only the possible cycle collection warning (default on).",
+            "--gc-preallocate auto|on     defer buffers when proven safe, or always reserve them at startup.",
             "--bytecode [file]     a .fletbc file; --target web --keep-all: a page with nothing cut",
             "--target web <folder> a site, its files made lighter where the result is surely the same, and a report of what was done and",
             "                      kept: --report <file> writes it whole, --no-optimize leaves the files as they are, --budget 900KB",

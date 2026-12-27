@@ -135,11 +135,14 @@ if [ "$verify" = 1 ]; then
     for suite in CountedCalls ListTransfers ListZeroFill PairedProducts RecordTransfers RecordLifetimes \
                  CheckedVectorAdds IntegerLoops DivisionGuards PowerRemainders ByteStreams ByteFiles ReverseBytes \
                  ScalarFieldBorrows IntegerScans RangeLists ListAppendRows SlicePeriods BoundedIndices CarryRanges \
-                 ListExtrema NativeModule BodyChecks UnitCache BuildCache; do
+                 ListExtrema SlotLookups CaughtPeriods StructCalls EnumReturns ScalarCallStatus BoundedRemainders \
+                 Utf8Bytes ByteLookup LocalGraphs GraphRegions GraphCoverage RetainedTrees FieldStores MemoryHost NativeModule BodyChecks UnitCache BuildCache; do
         echo "release check: $suite"
         mkdir "$work/$suite"
+        script="$here/tests/$suite.sh"
+        case "$suite" in FieldStores|MemoryHost) script="$here/../FletVm/tests/$suite.sh";; esac
         HOME="$work/$suite" USERPROFILE="$work/$suite" TMPDIR="$work/$suite" \
-            bash "$here/tests/$suite.sh" "$candidate" "$work/$suite"
+            bash "$script" "$candidate" "$work/$suite"
     done
     echo "release checks passed"
 fi

@@ -9,6 +9,7 @@ import Host.Files.{environmentVariable, writeErrorLine, exitProcess};
 import Driver.{runFileOutcome, runFileTimedWithSetup, FletVmSetup, FletVmOutcome};
 import Host.NativeTier.{prepareNativeTier};
 import Host.JitTier.{prepareJitTier};
+import Host.StandaloneMemory.{StandaloneMemory};
 import Host.HybridExport.{exportJitProgram};
 import Runtime.FletVirtualMachine.{FletVirtualMachine};
 
@@ -33,12 +34,12 @@ fun start(): Int {
     }
     String? repeat = environmentVariable("FLETVM_REPEAT");
     if (repeat != null && repeat.length > 0) {
-        return runFileTimedWithSetup(path, digitsValue(repeat), NativeTierSetup());
+        return runFileTimedWithSetup(path, digitsValue(repeat), NativeTierSetup(), StandaloneMemory());
     }
     // As `frog run --vm`: what the program printed on the standard output, a failure on the error output as
     // "error CODE: message", and status 2 when the program failed (1 when FletVm refused the module, 2 when the file
     // could not be read).
-    FletVmOutcome outcome = runFileOutcome(path, -1, NativeTierSetup());
+    FletVmOutcome outcome = runFileOutcome(path, -1, NativeTierSetup(), StandaloneMemory());
     if (outcome.status == 2) {
         writeErrorLine("error: cannot read ${path}.");
         exitProcess(2);

@@ -1,0 +1,11 @@
+// Only the standalone process owns its entire runtime world. This adapter
+// is never assembled into the compiler, the debugger or a package VM.
+import StandardLibrary.StandardFletModule.{FletMemoryHost};
+import std.memory as memory;
+
+export class StandaloneMemory : FletMemoryHost {
+    fun collect(): Int { return memory.collect(); }
+    fun collectFor(microseconds: Int): Int { return memory.collectFor(microseconds); }
+    fun bytes(): Int { return memory.bytes(); }
+    fun underPressure(): Bool { return memory.underPressure(); }
+}

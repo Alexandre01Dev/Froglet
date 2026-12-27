@@ -224,6 +224,7 @@ export class ClassDef {
     var isAbstract: Bool;
     var isInterface: Bool;
     var isStruct: Bool;
+    var isExported: Bool;
     var isError: Bool;
     var baseClassId: Int;
     var interfaces: List<String>;
@@ -240,13 +241,16 @@ export class ClassDef {
     /// Whether an instance is never part of a cycle (Kinds.markPlain).
     var plain: Bool = false;
 
-    init(id: Int, name: String, isAbstract: Bool, isInterface: Bool, isStruct: Bool, isError: Bool, baseClassId: Int, interfaces: List<String>, compatibleClassIds: List<Int>, assignableNames: List<String>, fields: List<ClassField>, staticFields: List<ClassStaticField>, constructors: List<ClassConstructor>, unnamedConstructor: ClassConstructor?, methods: List<ClassMethod>, staticMethods: List<ClassMethod>) {
+    init(id: Int, name: String, isAbstract: Bool, isInterface: Bool, isStruct: Bool, isExported: Bool, baseClassId: Int, interfaces: List<String>, compatibleClassIds: List<Int>, assignableNames: List<String>, fields: List<ClassField>, staticFields: List<ClassStaticField>, constructors: List<ClassConstructor>, unnamedConstructor: ClassConstructor?, methods: List<ClassMethod>, staticMethods: List<ClassMethod>) {
         this.id = id;
         this.name = name;
         this.isAbstract = isAbstract;
         this.isInterface = isInterface;
         this.isStruct = isStruct;
-        this.isError = isError;
+        // Class flag 8 describes visibility. Both the in-memory and file
+        // readers carry Error ancestry in the list of assignable names.
+        this.isExported = isExported;
+        this.isError = assignableNames.contains("Error") || assignableNames.contains("std.Error");
         this.baseClassId = baseClassId;
         this.interfaces = interfaces;
         this.compatibleClassIds = compatibleClassIds;
@@ -436,13 +440,32 @@ export class Module {
     var resultsNamed: Bool = false;
     /// The standalone driver links the non-thread-local allocation controls.
     var directMemoryState: Bool = false;
+    /// The driver has the matching private adapter for limited allocations.
+    var graphWorldAdapter: Bool = false;
+    var needsGraphWorld: Bool = false;
+    /// Function IDs exposed by the generated C wrappers. Never serialized.
+    var libraryEntries: Set<Int>;
+    /// Native build policy only. The bytecode never grants a lifetime proof.
+    var graphMode: String = "auto";
+    var graphProblem: String = "";
+    // Index in the original code, for a strict build diagnostic only.
+    var graphProblemIp: Int;
+    // Set only by checking the whole program after emitting all its bodies.
+    var graphProven: Bool = false;
+    // Optional native build diagnostic. Never part of the serialized program.
+    var inspectCycles: Bool = false;
+    var cycleNote: String = "";
     /// Only enabled for a whole module on a verified target with 128-bit SIMD.
     var checkedVectorAdds: Bool = false;
     /// The standalone target passes and returns FrogletValue as two 64-bit words.
     var directByteReads: Bool = false;
+    /// Short text with inline Latin-1 or UTF-16 units and byte-sized list slots.
+    var directUtf8: Bool = false;
     /// By instruction, what the compiler says of a value it could not type (Bytecode.Instruction.given); empty for a module
     /// read from a file.
     var given: Map<Int, Int> = {};
+    // Missing dynamic checks and a known empty set have different meanings.
+    var givenKnown: Bool = false;
     var globalNames: List<String> = [];
     var exportedGlobals: List<ExportedGlobal> = [];
     var functions: List<Function> = [];
@@ -463,6 +486,11 @@ export class Module {
     var places: ModulePlaces? = null;
     /// Whether a handler's error is thrown again from the runtime's stack of them (Ir/Handlers.flet).
     var rethrows: Bool = false;
+
+    init() {
+        this.graphProblemIp = -1;
+        this.libraryEntries = Set<Int>();
+    }
 }
 
 export class ModulePlaces {

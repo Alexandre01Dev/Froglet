@@ -199,13 +199,13 @@ void fletllvm_slice_view(void *place, uint64_t cell, int64_t size, uint64_t star
         from += count;
     if (to < 0)
         to += count;
-    from = from < 0 ? 0 : from;
-    to = to > count ? count : to;
+    from = from < 0 ? 0 : from > count ? count : from;
+    to = to < 0 ? 0 : to > count ? count : to;
     view->references = FROGLET_FRAME_COUNT;
     view->version = 0;
     view->count = to > from ? to - from : 0;
     view->capacity = view->count;
-    view->items = (char *)list->items + (size_t)from * (size_t)size;
+    view->items = view->count ? (char *)list->items + (size_t)from * (size_t)size : list->items;
     view->definition = list->definition;
     view->inline_capacity = 0;
     view->collector = 0;

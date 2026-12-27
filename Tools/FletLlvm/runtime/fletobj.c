@@ -79,6 +79,8 @@ static void *mem(void *p, size_t n) {
 }
 
 #define MAX_ARGS 1024 /* of a call */
+/* A signed displacement must also reach the caller's last argument, past the saved registers and padding. */
+#define MAX_FRAME (INT32_MAX - 8 * MAX_ARGS - 4096)
 #define LEN(a) ((u32)(sizeof(a) / sizeof *(a)))
 #ifdef DUMP
 /* POISON=<byte>: what the arrays held before a function is overwritten, to find what depends on it. */
@@ -574,25 +576,55 @@ static bool eat(const char **p, const char *w) {
 static void need(const char **p, const char *w) {
     if (!eat(p, w)) die(w, *p);
 }
+/* Sizes must fit before conversion; an i64 operand can spell all 64 bits as an unsigned decimal. */
+static u64 digits(const char **p, u64 limit) {
+    const char *s = *p;
+    if (*s < '0' || *s > '9') die("a number expected", s);
+    u64 v = 0;
+    do {
+        u64 d = (u64)(*(*p)++ - '0');
+        if (v > limit / 10 || (v == limit / 10 && d > limit % 10)) die("number out of range", s);
+        v = v * 10 + d;
+    } while (**p >= '0' && **p <= '9');
+    return v;
+}
+static i64 number(const char **p) {
+    bool neg = eat(p, "-");
+    u64 v = digits(p, neg ? (u64)INT64_MAX + 1 : UINT64_MAX);
+    return neg ? (i64)(0 - v) : (i64)v;
+}
 /* What may follow an instruction on its line, nothing it does not know being passed over in silence: the likely way of a
  * branch (!prof), the kind of memory of a load or a store, and of a `ret`, whether the status then says that something
  * failed (!fails; !either: it may; without, it does not), which it returns. */
 enum { AFTER_LIKELY = 100, AFTER_UNLIKELY, AFTER_FAILS, AFTER_EITHER };
 static int tail(const char *p) {
     int said = 0;
+    bool aligned = false;
     for (;;) {
         if (*p == '\n') return said;
-        if (eat(&p, ", !prof !")) said = *p == '0' ? AFTER_UNLIKELY : *p == '1' ? AFTER_LIKELY : 0;
-        else if (eat(&p, ", !invariant.load !")) said = M_FIXED;
-        else if (eat(&p, ", !invariant.group !")) said = said;
+        if (said == AFTER_FAILS || said == AFTER_EITHER) die("the end of a return", p);
+        if (eat(&p, ", !prof !")) {
+            u64 id = digits(&p, INT32_MAX);
+            said = id == 0 ? AFTER_UNLIKELY : id == 1 ? AFTER_LIKELY : 0;
+            continue;
+        }
+        if (eat(&p, ", !invariant.load !")) said = M_FIXED;
         else if (eat(&p, ", !fails !")) said = AFTER_FAILS;
         else if (eat(&p, ", !either !")) said = AFTER_EITHER;
         else if (eat(&p, ", !tbaa !")) {
-            said = atoi(p) - 10;
+            const char *id = p;
+            said = (int)digits(&p, INT32_MAX) - 10;
             if (said == M_FREED) said = M_ELEMENT; /* an entry of a table, here one of the elements */
-            if (said < M_FIRST || said >= NM) die("a kind of memory", p);
-        } else if (!eat(&p, ", align ")) die("the end of a line", p);
-        while (*p >= '0' && *p <= '9') p++;
+            if (said < M_FIRST || said >= NM) die("a kind of memory", id);
+            continue;
+        } else if (eat(&p, ", align ")) {
+            const char *where = p;
+            u64 a = digits(&p, INT32_MAX);
+            if (aligned || !a || a > 16 || (a & (a - 1))) die("alignment", where);
+            aligned = true;
+            continue;
+        } else if (!eat(&p, ", !invariant.group !")) die("the end of a line", p);
+        digits(&p, INT32_MAX);
     }
 }
 static bool nameCh(char c) {
@@ -603,7 +635,8 @@ static const char *ident(const char **p, int *len) {
     const char *s = *p;
     if (*s == '"') {
         s++;
-        const char *e = strchr(s, '"');
+        const char *e = s + strcspn(s, "\"\n");
+        if (*e != '"') die("a quoted name", s);
         *len = (int)(e - s);
         *p = e + 1;
         return s;
@@ -611,14 +644,6 @@ static const char *ident(const char **p, int *len) {
     while (nameCh(**p)) (*p)++;
     *len = (int)(*p - s);
     return s;
-}
-static i64 number(const char **p) {
-    bool neg = **p == '-';
-    if (neg) (*p)++;
-    if (**p < '0' || **p > '9') die("a number expected", *p);
-    u64 v = 0;
-    while (**p >= '0' && **p <= '9') v = v * 10 + (u64)(*(*p)++ - '0');
-    return neg ? (i64)(0 - v) : (i64)v;
 }
 static i64 doubleBits(const char **p) {
     if ((*p)[0] == '0' && (*p)[1] == 'x') {
@@ -636,6 +661,13 @@ static i64 doubleBits(const char **p) {
     return r;
 }
 TLS i64 arrSize; /* the size in bytes of the last array type read */
+static int sizeOf(int t) { return t == T_I1 || t == T_I8 ? 1 : t == T_I16 ? 2 : t == T_I32 ? 4 : 8; }
+static i64 arrayBytes(int t, i64 count, const char *where) {
+    if (t != T_FV && (t < T_I1 || t > T_DBL)) die("array element", where);
+    int bytes = t == T_FV ? 16 : sizeOf(t);
+    if (count < 0 || count > (INT32_MAX - 15) / bytes) die("array size", where);
+    return count * bytes;
+}
 static int type(const char **p) {
     const char *q = *p;
     switch (*q) {
@@ -665,18 +697,18 @@ static int type(const char **p) {
         break;
     case '[': {
         (*p)++;
-        i64 n = number(p);
+        i64 n = (i64)digits(p, INT32_MAX);
         need(p, " x ");
+        if (**p == '[') die("array element", *p);
         int t = type(p);
         need(p, "]");
-        arrSize = n * (t == T_FV ? 16 : t == T_I64 || t == T_PTR || t == T_DBL ? 8 : t == T_I32 ? 4 : 1);
+        arrSize = arrayBytes(t, n, q);
         return T_ARR;
     }
     }
     die("type", q);
     return 0;
 }
-static int sizeOf(int t) { return t == T_I1 || t == T_I8 ? 1 : t == T_I16 ? 2 : t == T_I32 ? 4 : 8; }
 static Val word(int t, int lo) {
     Val v = {(u8)t, lo, -1};
     return v;
@@ -769,6 +801,7 @@ static int widen(int n, int from) {
 typedef struct {
     const char *body;
     int rets, np;
+    int status; /* the index of the ptr %status parameter, or -1 */
     int fails; /* how many of the rets say so; -1: one may be either */
     struct {
         const char *s;
@@ -854,22 +887,29 @@ TLS struct {
     const char *end;
     int ok;
 } asked;
-static bool tested(const char *p, int scope, int *failed) {
-    int n;
+static bool tested(const char *p, int scope, Val status, int *failed) {
+    if (statusAt < 0 || status.t != T_PTR || status.lo != statusAt) return false;
     if (!eat(&p, "\n  %")) return false;
-    ident(&p, &n);
-    if (!eat(&p, " = load ptr, ptr %status")) return false;
-    p = strchr(p, '\n');
+    int nl, nc, n;
+    const char *loaded = ident(&p, &nl);
+    if (!nl || !eat(&p, " = load ptr, ptr %status")) return false;
+    eat(&p, ", !tbaa !20");
     if (!eat(&p, "\n  %")) return false;
-    ident(&p, &n);
-    if (!eat(&p, " = icmp ne ptr %")) return false;
-    ident(&p, &n);
+    /* A nested call's %status is bound in the surrounding inline scope. */
+    Val here = nameOf("status", 6, scope, false)->val;
+    if (here.t != T_PTR || here.lo != status.lo) return false;
+    const char *compared = ident(&p, &nc);
+    if (!nc || !eat(&p, " = icmp ne ptr %")) return false;
+    const char *value = ident(&p, &n);
+    if (n != nl || memcmp(value, loaded, (size_t)n)) return false;
     if (!eat(&p, ", null\n  br i1 %")) return false;
-    ident(&p, &n);
+    const char *condition = ident(&p, &n);
+    if (n != nc || memcmp(condition, compared, (size_t)n)) return false;
     if (!eat(&p, ", label %")) return false;
     *failed = label(&p, scope);
     need(&p, ", label %");
     asked.ok = label(&p, scope);
+    tail(p);
     asked.end = strchr(p, '\n');
     return true;
 }
@@ -980,7 +1020,7 @@ static Val call(const char **p, int scope) {
     if (sym >= 0 && worth(sym)) {
         Inline f = inl[S[sym].small];
         int failed = -1, mine = nTook;
-        bool goesOn = f.fails >= 0 && tested(*p, scope, &failed);
+        bool goesOn = f.fails >= 0 && f.status >= 0 && f.status < n && tested(*p, scope, args[f.status], &failed);
         const char *end = asked.end;
         int ok = asked.ok;
         asked.end = 0; /* the calls in it are asked for themselves */
@@ -1132,9 +1172,17 @@ static Val value(const char **p, int scope) {
         return word(to, widen(a, t));
     }
     if (IS("sext")) {
-        need(p, "i32 ");
-        int a = operand(T_I32, p, scope).lo;
+        int t = type(p);
+        if (t != T_I32 && t != T_I16 && t != T_I8) die("signed extension", q);
+        need(p, " ");
+        int a = operand(t, p, scope).lo;
         need(p, " to i64");
+        if (t != T_I32) {
+            /* A truncation can leave arbitrary high bits. Keep just the
+             * source width and propagate its sign (including the null link). */
+            int shift = cst(t == T_I8 ? 56 : 48);
+            return word(T_I64, mk(N_SAR, T_I64, mk(N_SHL, T_I64, a, shift), shift));
+        }
         return word(T_I64, isC(a) ? cst((i32)N[a].k) : mk(N_SX, T_I64, a, -1));
     }
     if (IS("trunc") || IS("inttoptr") || IS("ptrtoint") || IS("bitcast")) {
@@ -1221,11 +1269,18 @@ static Val value(const char **p, int scope) {
     }
     if (IS("alloca")) {
         int t = type(p);
-        i64 z = t == T_FV ? 16 : t == T_ARR ? arrSize : sizeOf(t);
+        i64 z = t == T_ARR ? arrSize : arrayBytes(t, 1, q);
+        if (eat(p, ", i64 ")) {
+            i64 count = (i64)digits(p, INT32_MAX);
+            z = arrayBytes(t, count, q);
+            t = T_ARR; /* not a scalar variable, even when the count is one */
+        }
+        i32 size = (i32)((z + 15) & ~15ll);
+        if (!size || size > MAX_FRAME) die("alloca size", q);
         if (nIn && (t == T_FV || t == T_ARR)) {
             GROW(took, nTook, cTook);
             for (int k = nSpare; k-- > 0;)
-                if (F[spare[k]].size == ((z + 15) & ~15ll)) {
+                if (F[spare[k]].size == size) {
                     took[nTook++] = spare[k];
                     spare[k] = spare[--nSpare];
                     return word(T_PTR, same(N_FRAME, took[nTook - 1], 0));
@@ -1234,7 +1289,7 @@ static Val value(const char **p, int scope) {
         }
         GROW(F, nF, cF);
         F[nF].used = false;
-        F[nF].size = (i32)((z + 15) & ~15ll);
+        F[nF].size = size;
         F[nF].t = (u8)(t == T_PTR ? T_I64 : t);
         F[nF].var = -1;
         F[nF].escapes = t == T_FV || t == T_ARR;
@@ -7088,10 +7143,12 @@ static void writeFunction(int symbol) {
         }
     }
     slotsAt = off;
+    if (nSlot > (MAX_FRAME - off) / 8) die("stack frame size", S[symbol].s);
     off += 8 * nSlot;
     for (int k = 0; k < nF; k++)
         if (F[k].used) {
             off = (off + 15) & ~15;
+            if (F[k].size > MAX_FRAME - off) die("stack frame size", S[symbol].s);
             F[k].off = off;
             off += F[k].size;
         }
@@ -7225,6 +7282,7 @@ static void function(const char *p, int symbol, const char *params) {
     nameOf("entry", 5, 0, true)->blk = entry;
     place(entry);
     for (const char *q = params; *q != ')';) {
+        if (args.g + args.x + args.words >= MAX_ARGS) die("too many parameters", q);
         eat(&q, ", ");
         int t = type(&q);
         attributes(&q);
@@ -7240,7 +7298,7 @@ static void function(const char *p, int symbol, const char *params) {
         }
         Val x = {(u8)t, v, -1};
         nameOf(s, n, 0, false)->val = x;
-        if (n == 6 && !memcmp(s, "status", 6)) statusAt = v;
+        if (t == T_PTR && n == 6 && !memcmp(s, "status", 6)) statusAt = v;
     }
     asked.end = 0;
     nIn = nTook = nSpare = 0;
@@ -7350,29 +7408,50 @@ static int inlineOf(const char *q, const char *b, const char *close) {
     Inline *g = &inl[nInl];
     memset(g, 0, sizeof *g);
     g->body = b;
+    g->status = -1;
     while (*q != ')') {
         eat(&q, ", ");
-        type(&q);
+        int t = type(&q);
         attributes(&q);
         need(&q, " %");
+        if (g->np == 16) die("inline parameters", q);
         g->param[g->np].s = ident(&q, &g->param[g->np].n);
+        if (t == T_PTR && g->param[g->np].n == 6 && !memcmp(g->param[g->np].s, "status", 6)) g->status = g->np;
         g->np++;
     }
-    for (const char *r = b - 1; (r = strstr(r, "\n  ret ")) && r < close; r++) {
-        const char *e = strchr(r + 1, '\n');
+    const char *prev = b, *end;
+    for (const char *r = b; r < close; prev = r, r = end + 1) {
+        end = strchr(r, '\n');
+        if (strncmp(r, "  ret ", 6)) continue;
         g->rets++;
-        while (e[-1] != '!') e--;
-        if (e - 10 > r && !memcmp(e - 10, ", !fails !", 10)) g->fails += g->fails >= 0;
-        else if (e - 11 > r && !memcmp(e - 11, ", !either !", 11)) g->fails = -1;
+        const char *e = end;
+        while (e > r && e[-1] >= '0' && e[-1] <= '9') e--;
+        if (e < end && e - r >= 10 && !memcmp(e - 10, ", !fails !", 10)) g->fails += g->fails >= 0;
+        else if (e < end && e - r >= 11 && !memcmp(e - 11, ", !either !", 11)) g->fails = -1;
+        else {
+            /* Older emitters returned a delegated call directly, without
+             * !either. Its status is the callee's, including on failure.
+             * Keep the caller's check even when the wrapper is inlined. */
+            for (const char *p = prev; r - p > 11; p++)
+                if (!memcmp(p, "ptr %status", 11) && !nameCh(p[11])) { g->fails = -1; break; }
+        }
     }
     return nInl++;
+}
+static bool onLine(const char *p, const char *end, const char *word) {
+    int n = (int)strlen(word);
+    for (; end - p >= n; p++)
+        if (!memcmp(p, word, (size_t)n)) return true;
+    return false;
 }
 /* Whether calls of the function of this text had better be replaced by what it does: its first lines are what it mostly
  * does, up to the blocks the emitter puts at the end. */
 static bool small(const char *q, const char *b, const char *close) {
     int cost = 0, np = 0;
     if (close - b > 9000) return false;
-    for (; *q != ')'; q++) np += *q == '%';
+    if (onLine(q, b - 1, " noinline ")) return false;
+    for (; q < b && *q != ')'; q++) np += *q == '%';
+    if (q == b) die("a parameter list", q);
     if (np > 16) return false;
     for (const char *p = b; p < close; p = strchr(p, '\n') + 1) {
         if (*p != ' ') {
@@ -7388,9 +7467,7 @@ static bool small(const char *q, const char *b, const char *close) {
         if (!strncmp(op, "getelementptr", 13) || !strncmp(op, "br label", 8) || !strncmp(op, "ret", 3) || !strncmp(op, "extractvalue", 12) ||
             !strncmp(op, "insertvalue", 11) || !strncmp(op, "inttoptr", 8) || !strncmp(op, "bitcast", 7) || !strncmp(op, "zext", 4))
             continue;
-        if (strstr(p, "ptr %l") && strstr(p, "ptr %l") < e) continue;
-        if (strstr(p, "ptr %m") && strstr(p, "ptr %m") < e) continue;
-        if (strstr(p, "ptr %z") && strstr(p, "ptr %z") < e) continue;
+        if (onLine(p, e, "ptr %l") || onLine(p, e, "ptr %m") || onLine(p, e, "ptr %z")) continue;
         cost += !strncmp(op, "call", 4) ? 5 : 1;
         if (cost > SMALL) return false;
     }
@@ -7694,7 +7771,7 @@ static bool translate(char *text) {
             const char *b = end + 1;
             const char *close = strstr(b, "\n}");
             if (!close) die("a function without an end", p);
-            if (in_ && strstr(q, "alwaysinline") && strstr(q, "alwaysinline") < end) {
+            if (in_ && onLine(q, end, " alwaysinline ")) {
                 int k = inlineOf(q, b, close);
                 S[y].inl = k;
             } else {

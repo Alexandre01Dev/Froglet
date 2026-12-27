@@ -255,9 +255,14 @@ FROGLET_SMALL void fletllvm_mod_set_enum_arity(FletLlvmModule *mod, int32_t enum
     if (mod->shared || enum_id < 0 || enum_id >= mod->enum_count)
         return;
     FletLlvmEnumDesc *e = &mod->enums[enum_id];
+    if (variant < 0 || variant >= e->variant_count)
+        return;
+    /* Initialize the shared descriptor before publishing it to workers.
+     * Libraries can have no placement table to supply this count later. */
+    e->variant_defs[variant].field_count = arity;
     if (e->arities == NULL)
         e->arities = (int32_t *)calloc((size_t)e->variant_count + 1, sizeof *e->arities);
-    if (e->arities != NULL && variant >= 0 && variant < e->variant_count)
+    if (e->arities != NULL)
         e->arities[variant] = arity;
 }
 

@@ -219,6 +219,7 @@ class CPlanner {
     /// What the calls of that function need before them, and what they put back after: its callbacks.
     var beside: List<String> = [];
     var putBack: List<String> = [];
+    var cancelled: List<String> = [];
     /// The functions that free a text of C.
     var freers: List<CFunction> = [];
 
@@ -694,8 +695,10 @@ class CPlanner {
         }
         List<String> none = [];
         List<String> nothing = [];
+        List<String> cancelled = [];
         this.beside = none;
         this.putBack = nothing;
+        this.cancelled = cancelled;
         this.counts = this.findCounts(function, contexts);
         String keeps = this.troubleOfKept(parameters);
         if (this.counts.trouble != "" || keeps != "") {
@@ -800,6 +803,14 @@ class CPlanner {
         }
         for (line in gives) {
             out.add(line);
+        }
+        if (this.cancelled.length > 0) {
+            out.add("    } else {");
+            var next = this.cancelled.length;
+            while (next > 0) {
+                next -= 1;
+                out.add(this.cancelled[next]);
+            }
         }
         out.add("    }");
         for (line in this.putBack) {
@@ -1413,6 +1424,13 @@ class CPlanner {
             out.add("    FletCallback *fletKept = (FletCallback *)p${context};");
         }
         out.add("    FletCall fletState, *fletCall = flet_enter(fletKept, &fletState, \"${function.name}\");");
+        // A retained pointer may still be called after its private runtime ended.
+        // Never inspect foreign arguments on that path, even for a record by value.
+        out.add("    if (flet_has_ended(fletCall)) {");
+        out.add("        FletValue empty = {0};");
+        out.add("        flet_leave(fletCall, &empty);");
+        out.add(if (result.kind == CKind.Void) "        return;" else "        return (${returned})0;");
+        out.add("    }");
         out.add("    FletValue fletGiven[${max(passed, 1)}], fletBack;");
         for (line in body) {
             out.add(line);
@@ -1427,16 +1445,22 @@ class CPlanner {
         }
         out.add("}");
         made.parameters.add(ForeignParameter(name, if (pointer.isNullable) foreignOption(shown) else shown));
-        before.add("    FletCallback *k${at} = flet_keep_callback(fletCall, &fletArgs[${place}], ${if (stays) "true" else "false"});");
+        if (stays) {
+            String slots = if (context < 0) "${helper}_kept" else "NULL";
+            before.add("    FletRegistration reg${at};");
+            before.add("    FletCallback *k${at} = flet_register_callback(fletCall, &fletArgs[${place}], ${slots}, &reg${at});");
+            this.cancelled.add("        flet_cancel_registration(&reg${at});");
+        } else {
+            before.add("    FletCallback *k${at} = flet_keep_callback(fletCall, &fletArgs[${place}], false);");
+        }
         given[at] = "k${at} == NULL ? NULL : ${helper}";
         if (context < 0 && stays) {
             out.add("static FletCallback *${helper}_kept[FLET_SLOTS];");
-            out.add("#define ${helper}_AT(N) static ${returned} ${helper}_at##N(${all}) { ${gives}${helper}_call(${helper}_kept[N]${passes.join("")}); }");
+            out.add("#define ${helper}_AT(N) static ${returned} ${helper}_at##N(${all}) { ${gives}${helper}_call(__atomic_load_n(&${helper}_kept[N], __ATOMIC_ACQUIRE)${passes.join("")}); }");
             out.add("FLET_EACH_SLOT(${helper}_AT)");
             out.add("#define ${helper}_NAME(N) ${helper}_at##N,");
             out.add("static ${returned} (*const ${helper}_all[])(${all}) = { FLET_EACH_SLOT(${helper}_NAME) };");
-            before.add("    int s${at} = flet_take_slot(fletCall, ${helper}_kept, k${at});");
-            given[at] = "k${at} == NULL ? NULL : ${helper}_all[s${at}]";
+            given[at] = "k${at} == NULL ? NULL : ${helper}_all[reg${at}.index]";
         } else if (context < 0) {
             out.add("static _Thread_local FletCallback *${helper}_now = NULL;");
             out.add("static ${returned} ${helper}(${all}) { ${gives}${helper}_call(${helper}_now${passes.join("")}); }");

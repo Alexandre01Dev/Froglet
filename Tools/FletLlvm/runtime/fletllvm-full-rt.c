@@ -27,6 +27,12 @@
 #include "fletllvm-process.h"
 #include "fletllvm-case-tables.h"
 
+#ifdef FLETLLVM_CAPTURES
+/* A request from std.memory or the C host must reach the original collector.
+ * The library's worker threads have independent worlds and request scopes. */
+static FROGLET_RT_TLS bool fletllvm_collection_requested;
+#endif
+
 /* ── Runtime type descriptors ────────────────────────────────────────────────────────────────────────────── */
 
 typedef struct FletLlvmParamDesc {
@@ -341,6 +347,15 @@ FROGLET_SMALL static void fletllvm_fail_saying(FrogletStatus *status, const char
     fletllvm_say_list(&message, format, values);
     va_end(values);
     fletllvm_fail_with(status, code, message.text);
+}
+
+static const char *fletllvm_runtime_type_name(FletLlvmModule *mod, const FrogletValue *value);
+
+/* FLET2005, an argument of another kind than the parameter's, as the virtual machine words it. */
+FROGLET_SMALL static void fletllvm_fail_parameter(FletLlvmModule *mod, const FrogletValue *given, const char *parameter,
+    const char *type, FrogletStatus *status) {
+    fletllvm_fail_saying(status, "FLET2005", "Parameter '%s' expects '%s', but received '%s'.", parameter, type,
+        fletllvm_runtime_type_name(mod, given));
 }
 
 /* The first and the second unit of a surrogate pair. */
@@ -3661,9 +3676,11 @@ int64_t fletllvm_new_record(FletLlvmModule *mod, int32_t record_id, FrogletStatu
 }
 
 int64_t fletllvm_new_variant(FletLlvmModule *mod, int32_t enum_id, int32_t variant_idx, int32_t payload_count, FrogletStatus *status) {
-    FrogletRecordDef *definition = &mod->enums[enum_id].variant_defs[variant_idx];
-    if (definition->field_count != payload_count)
-        definition->field_count = payload_count;
+    const FrogletRecordDef *definition = &mod->enums[enum_id].variant_defs[variant_idx];
+    if (FROGLET_UNLIKELY(definition->field_count != payload_count)) {
+        froglet_fail(status, "FLET2005", "An enum variant was given a wrong number of parts.");
+        return 0;
+    }
     return fletllvm_new_cell(froglet_cell_size(definition), definition, status);
 }
 
@@ -3981,8 +3998,10 @@ void fletllvm_make_enum(FletLlvmModule *mod, int32_t enum_id, int32_t variant_id
         froglet_fail(status, "FLET2005", "Unknown enum variant.");
         return;
     }
-    if (e->variant_defs[variant_idx].field_count != payload_count)
-        e->variant_defs[variant_idx].field_count = payload_count;
+    if (e->variant_defs[variant_idx].field_count != payload_count) {
+        froglet_fail(status, "FLET2005", "An enum variant was given a wrong number of parts.");
+        return;
+    }
     FrogletValue v = fletllvm_make_record_with_fields(&e->variant_defs[variant_idx], payloads, payload_count, status);
     if (!froglet_failed(status)) {
         v.kind = FROGLET_ENUM;
@@ -4124,6 +4143,14 @@ FROGLET_SMALL static void fletllvm_bind_results(FletLlvmModule *mod) {
         }
         if (ok < 0 || err < 0)
             continue;
+#ifdef FROGLET_RT_WORKERS
+        /* The main module publishes these descriptors before spawning.
+         * Each worker needs only its own Future binding. */
+        if (mod->shared) {
+            froglet_futures_bind(e->variant_defs, ok, err);
+            return;
+        }
+#endif
         for (int32_t v = 0; v < e->variant_count; v++) {
             if (v != ok && v != err)
                 continue;
@@ -4250,6 +4277,10 @@ double fletllvm_math_max(double a, double b) { return fletllvm_picked(a, b, true
 /* A slice of null. */
 FROGLET_SMALL void fletllvm_fail_slice(FrogletStatus *status) {
     fletllvm_fail_kind(status, &fletllvm_no_value, "does not support slicing.");
+}
+
+FROGLET_SMALL void fletllvm_fail_slice_bound(FrogletStatus *status) {
+    froglet_fail(status, FROGLET_LIST_INDEX, "List slice bounds must be Int values.");
 }
 
 FROGLET_SMALL void fletllvm_fail_clamp(FrogletStatus *status, int64_t low, int64_t high) {
@@ -4709,35 +4740,28 @@ void fletllvm_slice_list(const FrogletValue *container, const FrogletValue *star
         return;
     }
     FrogletList *src = froglet_as_list(*container);
-    int64_t step = step_val->kind == FROGLET_NULL ? 1 : froglet_as_i64(*step_val);
-    if (step == 0) {
-        froglet_fail(status, "FLET2506", "A List slice step cannot be zero.");
+    bool has_start, has_end, has_step;
+    int64_t from, to, step, s, taken;
+    /* Check every dynamic bound before the step, as in the VM. Round the
+     * distance down before adding one; even INT64_MIN is a legal step. */
+    if (!froglet_slice_part(*start, &has_start, &from, status) ||
+            !froglet_slice_part(*end, &has_end, &to, status) ||
+            !froglet_slice_part(*step_val, &has_step, &step, status) ||
+            !froglet_slice_bounds(src->count, has_start, from, has_end, to, has_step, step, &s, &taken, status))
         return;
-    }
-    int64_t s = start->kind == FROGLET_NULL ? (step > 0 ? 0 : src->count - 1) : froglet_as_i64(*start);
-    int64_t e = end->kind == FROGLET_NULL ? (step > 0 ? src->count : -1) : froglet_as_i64(*end);
-    /* A bound written negative counts from the end: xs[-3:] is the last three. */
-    if (start->kind != FROGLET_NULL && s < 0)
-        s += src->count;
-    if (end->kind != FROGLET_NULL && e < 0)
-        e += src->count;
-    if (step > 0) {
-        if (s < 0) s = 0;
-        if (e > src->count) e = src->count;
-    } else {
-        if (s >= src->count) s = src->count - 1;
-        if (e < -1) e = -1;
-    }
-    /* A new list held as the source is: how many it takes is known. What came as another language's tuple or bytes gives a list,
-     * which that language can add to. */
-    int64_t taken = step > 0 ? (e > s ? (e - s + step - 1) / step : 0) : (s > e ? (s - e - step - 1) / -step : 0);
-    FrogletValue v = froglet_list_new(src->definition->element_size == sizeof(FrogletValue) && src->definition != &fletllvm_plain_list_def
-        ? &fletllvm_any_list_def : src->definition, taken, status);
+    if (!has_step)
+        step = 1;
+    /* A foreign tuple or bytes becomes a list of values. An inline record
+     * can have exactly the size of a value without holding any references. */
+    const FrogletListDef *def = src->definition;
+    if (def->holds_references == 1 && def->element_size == sizeof(FrogletValue) && def != &fletllvm_plain_list_def)
+        def = &fletllvm_any_list_def;
+    FrogletValue v = froglet_list_new(def, taken, status);
     if (froglet_failed(status))
         return;
     FrogletList *dst = froglet_as_list(v);
     size_t size = src->definition->element_size;
-    if (step == 1) {
+    if (step == 1 && taken > 0) {
         memcpy(dst->items, (const char *)src->items + (size_t)s * size, (size_t)taken * size);
     } else {
         for (int64_t i = 0; i < taken; i++)
@@ -5109,7 +5133,11 @@ static inline __attribute__((always_inline)) void fletllvm_native(FletLlvmModule
         froglet_move(out, froglet_from_f64(froglet_clock_now()));
         return;
     }
-    if (id == FLETLLVM_N_std_toUtf8 && argc == 1 && args[0].kind == FROGLET_STRING) {
+    if (id == FLETLLVM_N_std_toUtf8 && argc == 1) {
+        if (args[0].kind != FROGLET_STRING) {
+            fletllvm_fail_saying(status, "FLET2005", "toUtf8 expects a String, found '%s'.", fletllvm_runtime_type_name(mod, &args[0]));
+            return;
+        }
         const FrogletString *text = froglet_as_text(args[0]);
         char *utf8 = froglet_text_to_cstr(text);
         if (utf8 == NULL) {
@@ -5128,18 +5156,34 @@ static inline __attribute__((always_inline)) void fletllvm_native(FletLlvmModule
         froglet_move(out, v);
         return;
     }
-    if (id == FLETLLVM_N_std_fromUtf8 && argc == 1 && args[0].kind == FROGLET_LIST) {
+    if (id == FLETLLVM_N_std_fromUtf8 && argc == 1) {
+        if (args[0].kind != FROGLET_LIST) {
+            fletllvm_fail_saying(status, "FLET2005", "fromUtf8 expects a List<UInt8>, found '%s'.", fletllvm_runtime_type_name(mod, &args[0]));
+            return;
+        }
         FrogletList *l = froglet_as_list(args[0]);
         uint8_t *buf = (uint8_t *)malloc((size_t)(l->count > 0 ? l->count : 1));
-        if (l->definition->element_kind == FROGLET_INTEGER && fletllvm_in_row(l)) {
-            for (int64_t i = 0; i < l->count; i++)
-                buf[i] = (uint8_t)((const int64_t *)l->items)[i];
-        } else {
-            for (int64_t i = 0; i < l->count; i++) {
-                buf[i] = (l->definition->element_kind == FROGLET_SLOT_UINT8 && fletllvm_in_row(l))
-                    ? ((const uint8_t *)l->items)[i]
-                    : (uint8_t)froglet_as_i64(froglet_list_lent(l, i));
+        if (buf == NULL) {
+            froglet_fail(status, FROGLET_OUT_OF_MEMORY, "Out of memory decoding UTF-8.");
+            return;
+        }
+        bool packed = l->definition->element_kind == FROGLET_SLOT_UINT8 && fletllvm_in_row(l);
+        if (packed && l->count > 0)
+            memcpy(buf, l->items, (size_t)l->count);
+        bool numbers = l->definition->element_kind == FROGLET_INTEGER && fletllvm_in_row(l);
+        for (int64_t i = 0; !packed && i < l->count; i++) {
+            /* What is no Int, a text or an object, is no byte either: its address is not read as one. */
+            FrogletValue element = numbers ? froglet_from_i64(((const int64_t *)l->items)[i]) : fletllvm_element(l, i, status);
+            int64_t byte = element.kind == FROGLET_INTEGER ? froglet_as_i64(element) : -1;
+            if (!numbers)
+                froglet_release(&element);
+            if (byte < 0 || byte > 255) {
+                free(buf);
+                if (!froglet_failed(status))
+                    fletllvm_fail_saying(status, "FLET2005", "fromUtf8 expects bytes from 0 to 255; element %lld is not one.", (long long)i);
+                return;
             }
+            buf[i] = (uint8_t)byte;
         }
         FrogletValue s = froglet_text_from_utf8(buf, (size_t)l->count, status);
         free(buf);
@@ -5149,6 +5193,14 @@ static inline __attribute__((always_inline)) void fletllvm_native(FletLlvmModule
     /* std.math's host module (the provider's `include nativemath as host`): C's math.h, as the C backend maps it. */
     if (id == FLETLLVM_N_OTHER && strncmp(name, "nativemath.", 11) == 0) {
         const char *m = name + 11;
+        bool angle = strcmp(m, "atan2") == 0;
+        for (int32_t i = 0; i < argc; i++) {
+            /* A number an Any held: what is none has no bits to read as one. */
+            if (__builtin_expect(args[i].kind != FROGLET_FLOAT && args[i].kind != FROGLET_INTEGER, 0)) {
+                fletllvm_fail_parameter(mod, &args[i], (i == 0) == angle ? "y" : "x", "Float", status);
+                return;
+            }
+        }
         double x = argc >= 1 ? (args[0].kind == FROGLET_INTEGER ? (double)froglet_as_i64(args[0]) : froglet_as_f64(args[0])) : 0.0;
         double y = argc >= 2 ? (args[1].kind == FROGLET_INTEGER ? (double)froglet_as_i64(args[1]) : froglet_as_f64(args[1])) : 0.0;
         if (strcmp(m, "sqrt") == 0) { froglet_move(out, froglet_from_f64(sqrt(x))); return; }
@@ -5169,17 +5221,25 @@ static inline __attribute__((always_inline)) void fletllvm_native(FletLlvmModule
         if (strcmp(m, "isFinite") == 0) { froglet_move(out, froglet_from_bool(isfinite(x))); return; }
     }
     /* std.memory's host module: the runtime's world and collector (froglet-rt-mem.h). */
-#ifdef FROGLET_TRACK_ALLOCATIONS
-    if (id == FLETLLVM_N_nativememory_collect) {
-        int64_t freed = froglet_memory_collect();
-        fletllvm_leak_report_on_collect();
-        froglet_move(out, froglet_from_i64(freed));
-        return;
-    }
+    if (id == FLETLLVM_N_nativememory_collect || (id == FLETLLVM_N_nativememory_collectFor && argc == 1)) {
+        if (id == FLETLLVM_N_nativememory_collectFor && args[0].kind != FROGLET_INTEGER) {
+            fletllvm_fail_parameter(mod, &args[0], "microseconds", "Int", status);
+            return;
+        }
+#ifdef FLETLLVM_CAPTURES
+        bool prior = fletllvm_collection_requested;
+        fletllvm_collection_requested = true;
 #endif
-    if (id == FLETLLVM_N_nativememory_collect) { froglet_move(out, froglet_from_i64(froglet_memory_collect())); return; }
-    if (id == FLETLLVM_N_nativememory_collectFor && argc == 1) {
-        froglet_move(out, froglet_from_i64(froglet_memory_collect_for(froglet_as_i64(args[0]))));
+        int64_t answer = id == FLETLLVM_N_nativememory_collect ? froglet_memory_collect() :
+            froglet_memory_collect_for(froglet_as_i64(args[0]));
+#ifdef FLETLLVM_CAPTURES
+        fletllvm_collection_requested = prior;
+#endif
+#ifdef FROGLET_TRACK_ALLOCATIONS
+        if (id == FLETLLVM_N_nativememory_collect)
+            fletllvm_leak_report_on_collect();
+#endif
+        froglet_move(out, froglet_from_i64(answer));
         return;
     }
     if (id == FLETLLVM_N_nativememory_bytes) { froglet_move(out, froglet_from_i64(froglet_memory_bytes())); return; }
@@ -5445,8 +5505,9 @@ static inline __attribute__((always_inline)) void fletllvm_property_known(const 
         return;
     }
 #if !defined(__wasm__)
-    if (fletllvm_http_used != NULL && fletllvm_http_used->is(receiver)) {
-        fletllvm_http_used->member(*receiver, prop, NULL, -1, out, status);
+    const FletLlvmHttpUse *http = fletllvm_http_use_of(receiver);
+    if (http != NULL) {
+        http->member(*receiver, prop, NULL, -1, out, status);
         return;
     }
 #endif
@@ -5569,6 +5630,28 @@ void fletllvm_get_native_prop(FletLlvmModule *mod, const FrogletValue *receiver,
         fletllvm_property_known(receiver, prop, out, status);
 }
 
+/* False, and the failure the virtual machine gives, when an argument that came as an Any is not of the kind the method reads:
+ * the bits of another kind are no text, no address and no number. `says` follows the method's name in the message. */
+FROGLET_SMALL static bool fletllvm_takes(const FrogletValue *argument, uint8_t kind, const char *m, const char *says, FrogletStatus *status) {
+    if (argument->kind == kind)
+        return true;
+    fletllvm_fail_saying(status, FROGLET_NATIVE_ARGUMENT, "%s %s", m, says);
+    return false;
+}
+#define FLETLLVM_TAKES_TEXT(INDEX) fletllvm_takes(&args[INDEX], FROGLET_STRING, m, "expects a String argument.", status)
+#define FLETLLVM_TAKES_INT(INDEX, SAYS) fletllvm_takes(&args[INDEX], FROGLET_INTEGER, m, SAYS, status)
+
+/* A length for truncate and resize: an Int from 0 to the longest List of the virtual machine. */
+FROGLET_SMALL static bool fletllvm_takes_length(const FrogletValue *argument, const char *m, FrogletStatus *status) {
+    if (argument->kind == FROGLET_INTEGER && froglet_as_i64(*argument) < 0)
+        fletllvm_fail_saying(status, FROGLET_NATIVE_ARGUMENT, "%s length cannot be negative.", m);
+    else if (argument->kind != FROGLET_INTEGER || froglet_as_i64(*argument) > 2147483591)
+        fletllvm_fail_saying(status, FROGLET_NATIVE_ARGUMENT, "%s expects a length from 0 to 2147483591.", m);
+    else
+        return true;
+    return false;
+}
+
 /* A call of the method `m`, whose number is `id`: it is written in each method's own function too (FLETLLVM_METHOD), where both
  * are known. */
 static inline __attribute__((always_inline)) void fletllvm_method_known(FletLlvmModule *mod, const FrogletValue *receiver, const char *m,
@@ -5588,8 +5671,9 @@ static inline __attribute__((always_inline)) void fletllvm_method_known(FletLlvm
         return;
     }
 #if !defined(__wasm__)
-    if (fletllvm_http_used != NULL && fletllvm_http_used->is(receiver)) {
-        fletllvm_http_used->member(*receiver, m, args, argc, out, status);
+    const FletLlvmHttpUse *http = fletllvm_http_use_of(receiver);
+    if (http != NULL) {
+        http->member(*receiver, m, args, argc, out, status);
         return;
     }
 #endif
@@ -5602,25 +5686,36 @@ static inline __attribute__((always_inline)) void fletllvm_method_known(FletLlvm
     /* String methods */
     if (receiver->kind == FROGLET_STRING) {
         if (id == FLETLLVM_M_substring && (argc == 1 || argc == 2)) {
-            froglet_move(out, fletllvm_text_substring(froglet_as_text(*receiver), froglet_as_i64(args[0]), argc == 2,
-                argc == 2 ? froglet_as_i64(args[1]) : 0, NULL, status));
+            if (FLETLLVM_TAKES_INT(0, "start must be within the String bounds.") &&
+                    (argc == 1 || FLETLLVM_TAKES_INT(1, "length must remain within the String bounds.")))
+                froglet_move(out, fletllvm_text_substring(froglet_as_text(*receiver), froglet_as_i64(args[0]), argc == 2,
+                    argc == 2 ? froglet_as_i64(args[1]) : 0, NULL, status));
         } else if (id == FLETLLVM_M_trim && argc == 0) {
             froglet_move(out, froglet_text_trim(*receiver, NULL, status));
         } else if (id == FLETLLVM_M_replace && argc == 2) {
-            froglet_move(out, froglet_text_replace(*receiver, args[0], args[1], NULL, status));
+            if (fletllvm_takes(&args[0], FROGLET_STRING, m, "expects two Strings and a non-empty search value.", status) &&
+                    fletllvm_takes(&args[1], FROGLET_STRING, m, "expects two Strings and a non-empty search value.", status))
+                froglet_move(out, froglet_text_replace(*receiver, args[0], args[1], NULL, status));
         } else if (id == FLETLLVM_M_contains && argc == 1) {
-            froglet_move(out, froglet_from_bool(froglet_text_contains(*receiver, args[0])));
+            if (FLETLLVM_TAKES_TEXT(0))
+                froglet_move(out, froglet_from_bool(froglet_text_contains(*receiver, args[0])));
         } else if (id == FLETLLVM_M_startsWith && argc == 1) {
-            froglet_move(out, froglet_from_bool(froglet_text_starts_with(*receiver, args[0])));
+            if (FLETLLVM_TAKES_TEXT(0))
+                froglet_move(out, froglet_from_bool(froglet_text_starts_with(*receiver, args[0])));
         } else if (id == FLETLLVM_M_endsWith && argc == 1) {
-            froglet_move(out, froglet_from_bool(froglet_text_ends_with(*receiver, args[0])));
+            if (FLETLLVM_TAKES_TEXT(0))
+                froglet_move(out, froglet_from_bool(froglet_text_ends_with(*receiver, args[0])));
         } else if (id == FLETLLVM_M_indexOf && (argc == 1 || argc == 2)) {
+            if (!FLETLLVM_TAKES_TEXT(0) || (argc == 2 && !FLETLLVM_TAKES_INT(1, "expects an Int start.")))
+                return;
             int64_t from = argc == 2 ? froglet_as_i64(args[1]) : 0;
             const FrogletString *hay = froglet_as_text(*receiver);
             const FrogletString *ndl = froglet_as_text(args[0]);
             int64_t pos = from < 0 || from > hay->length ? -1 : fletllvm_text_search(hay, ndl, from);
             froglet_move(out, froglet_from_i64(pos));
         } else if (id == FLETLLVM_M_lastIndexOf && (argc == 1 || argc == 2)) {
+            if (!FLETLLVM_TAKES_TEXT(0) || (argc == 2 && !FLETLLVM_TAKES_INT(1, "expects an Int start.")))
+                return;
             const FrogletString *hay = froglet_as_text(*receiver);
             const FrogletString *ndl = froglet_as_text(args[0]);
             int64_t max_start = hay->length - ndl->length;
@@ -5649,15 +5744,16 @@ static inline __attribute__((always_inline)) void fletllvm_method_known(FletLlvm
             froglet_move(out, froglet_text_range(s, 0, n, NULL, status));
         } else if (id == FLETLLVM_M_repeat && argc == 1) {
             /* `s.repeat(count)`, and `s * count` that the compiler lowers to it: `count` copies end to end. */
-            froglet_move(out, fletllvm_text_repeat(*receiver, froglet_as_i64(args[0]), status));
+            if (FLETLLVM_TAKES_INT(0, "expects an Int count."))
+                froglet_move(out, fletllvm_text_repeat(*receiver, froglet_as_i64(args[0]), status));
         } else if ((id == FLETLLVM_M_padStart || id == FLETLLVM_M_padEnd) && (argc == 1 || argc == 2)) {
-            if (argc == 2 && args[1].kind != FROGLET_STRING) {
-                froglet_fail(status, FROGLET_NATIVE_ARGUMENT, m[3] == 'S' ? "padStart expects a String fill." : "padEnd expects a String fill.");
-            } else {
+            if (FLETLLVM_TAKES_INT(0, "expects an Int width.") &&
+                    (argc == 1 || fletllvm_takes(&args[1], FROGLET_STRING, m, "expects a String fill.", status)))
                 froglet_move(out, fletllvm_text_pad(*receiver, froglet_as_i64(args[0]), argc == 2 ? froglet_as_text(args[1]) : NULL,
                     m[3] == 'S', status));
-            }
         } else if ((id == FLETLLVM_M_charCodeAt || id == FLETLLVM_M_codeUnitAt) && argc == 1) {
+            if (!FLETLLVM_TAKES_INT(0, "expects an Int index."))
+                return;
             const FrogletString *s = froglet_as_text(*receiver);
             int64_t idx = froglet_as_i64(args[0]);
             if (idx < 0 || idx >= s->length) froglet_fail(status, FROGLET_LIST_INDEX, "String index out of bounds.");
@@ -5718,6 +5814,8 @@ static inline __attribute__((always_inline)) void fletllvm_method_known(FletLlvm
                 fletllvm_list_drop(list, list->count - 1);
             }
         } else if (id == FLETLLVM_M_removeAt && argc == 1) {
+            if (!FLETLLVM_TAKES_INT(0, "index must be within the List bounds."))
+                return;
             int64_t idx = froglet_as_i64(args[0]);
             if (idx < 0)
                 idx += list->count; /* counts from the end, as an index does */
@@ -5732,6 +5830,8 @@ static inline __attribute__((always_inline)) void fletllvm_method_known(FletLlvm
         } else if (id == FLETLLVM_M_indexOf && argc == 1) {
             froglet_move(out, froglet_from_i64(fletllvm_list_find(list, args[0], status)));
         } else if (id == FLETLLVM_M_join && (argc == 0 || argc == 1)) {
+            if (argc == 1 && !fletllvm_takes(&args[0], FROGLET_STRING, m, "expects a String separator.", status))
+                return;
             FrogletValue sep = argc == 1 ? froglet_retain(args[0]) : froglet_text_from_cstr("", status);
             if (fletllvm_in_row(list) && list->count > 0)
                 froglet_fail(status, FROGLET_NATIVE_ARGUMENT, "join expects a List of Strings.");
@@ -5739,6 +5839,8 @@ static inline __attribute__((always_inline)) void fletllvm_method_known(FletLlvm
                 froglet_move(out, froglet_text_join(list, sep, NULL, status));
             froglet_release(&sep);
         } else if (id == FLETLLVM_M_insert && argc == 2) {
+            if (!FLETLLVM_TAKES_INT(0, "expects an Int index."))
+                return;
             int64_t idx = froglet_as_i64(args[0]);
             if (idx < 0 || idx > list->count) froglet_fail(status, FROGLET_LIST_INDEX, "List index out of bounds.");
             else {
@@ -5790,19 +5892,17 @@ static inline __attribute__((always_inline)) void fletllvm_method_known(FletLlvm
             }
             froglet_move(out, froglet_null());
         } else if (id == FLETLLVM_M_truncate && argc == 1) {
-            int64_t new_len = froglet_as_i64(args[0]);
-            if (new_len < 0) {
-                froglet_fail(status, "FLET3002", "truncate length cannot be negative.");
-            } else if (new_len < list->count) {
-                fletllvm_list_cut(list, new_len, status);
-            }
+            if (!fletllvm_takes_length(&args[0], m, status))
+                return;
+            if (froglet_as_i64(args[0]) < list->count)
+                fletllvm_list_cut(list, froglet_as_i64(args[0]), status);
             froglet_move(out, froglet_null());
         } else if (id == FLETLLVM_M_resize && (argc == 1 || argc == 2)) {
+            if (!fletllvm_takes_length(&args[0], m, status))
+                return;
             int64_t new_len = froglet_as_i64(args[0]);
             FrogletValue fill = argc == 2 ? args[1] : froglet_null();
-            if (new_len < 0) {
-                froglet_fail(status, "FLET3002", "resize length cannot be negative.");
-            } else if (new_len < list->count) {
+            if (new_len < list->count) {
                 fletllvm_list_cut(list, new_len, status);
             } else {
                 while (list->count < new_len && !froglet_failed(status))
@@ -5914,7 +6014,8 @@ static inline __attribute__((always_inline)) void fletllvm_method_known(FletLlvm
     }
     /* Numeric toFixed */
     if ((receiver->kind == FROGLET_INTEGER || receiver->kind == FROGLET_FLOAT) && id == FLETLLVM_M_toFixed && argc == 1) {
-        froglet_move(out, froglet_text_to_fixed_value(*receiver, froglet_as_i64(args[0]), status));
+        if (FLETLLVM_TAKES_INT(0, "expects a digit count from 0 to 20."))
+            froglet_move(out, froglet_text_to_fixed_value(*receiver, froglet_as_i64(args[0]), status));
         return;
     }
     fletllvm_fail_member(status, receiver, "method", m);
@@ -7162,11 +7263,21 @@ FROGLET_SMALL void fletllvm_mod_load(FletLlvmModule *mod, const uint8_t *data, c
         const char *name = fletllvm_next_text(tables, &length);
         int32_t variants = fletllvm_next_int(tables);
         fletllvm_mod_set_enum(mod, i, id, name, variants);
+        const FletLlvmEnumDesc *e = &mod->enums[i];
+        if (variants > 0 && (e->variant_names == NULL || e->variant_defs == NULL)) {
+            froglet_fail(status, FROGLET_OUT_OF_MEMORY, "Out of memory initializing module metadata.");
+            return;
+        }
         for (int32_t v = 0; v < variants; v++) {
             fletllvm_mod_set_enum_variant(mod, i, v, fletllvm_next_text(tables, &length));
             int32_t arity = fletllvm_next_int(tables);
-            if (arity > 0)
+            if (arity > 0) {
                 fletllvm_mod_set_enum_arity(mod, i, v, arity);
+                if (e->arities == NULL) {
+                    froglet_fail(status, FROGLET_OUT_OF_MEMORY, "Out of memory initializing module metadata.");
+                    return;
+                }
+            }
         }
     }
     for (int32_t i = 0; i < counts[5]; i++)
@@ -7245,6 +7356,12 @@ static void fletllvm_worker_import(int32_t index, FrogletValue value, FrogletSta
 
 static void fletllvm_worker_release(void) {
     FletLlvmModule *mod = &fletllvm_worker_mod;
+    flet_forget_callbacks();
+    while (fletllvm_caught_count > 0)
+        fletllvm_leave_catch();
+    free(fletllvm_caught);
+    fletllvm_caught = NULL;
+    fletllvm_caught_capacity = 0;
     for (int32_t i = 0; i < mod->global_count; i++)
         froglet_release(&mod->globals[i]);
     for (int32_t i = 0; i < mod->const_count; i++)
@@ -7437,7 +7554,7 @@ FROGLET_SMALL int main(int argc, char **argv) {
         froglet_futures_drain(&status);
         served = status.code == NULL && fletllvm_http_listening != NULL;
         if (served)
-            fletllvm_http_used->serve(&mod, &status);
+            fletllvm_http_in_use()->serve(&mod, &status);
     }
 #endif
     /* As the virtual machine's drain: run what the timers and completed futures still hold. */

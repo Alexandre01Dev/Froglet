@@ -6,7 +6,7 @@ here=$(cd "$(dirname "$0")" && pwd)
 work=$(mktemp -d "$2/verify.XXXXXX")
 work=$(cd "$work" && pwd)
 driver="$work/Tools/FrogCliSelfHost"
-mkdir -p "$driver/tests" "$work/Froglet/Native" "$work/Tools/FletLlvm/runtime"
+mkdir -p "$driver/tests" "$work/Froglet/Native" "$work/Tools/FletLlvm/runtime" "$work/Tools/FletVm/tests"
 cp "$here/../selfcompile.sh" "$driver/"
 touch "$work/Froglet/Native/empty.h" "$work/Tools/FletLlvm/runtime/empty.h"
 cat > "$driver/assemble.sh" <<'SH'
@@ -38,10 +38,13 @@ chmod +x "$FROG" "$driver/assemble.sh"
 suites=(CountedCalls ListTransfers ListZeroFill PairedProducts RecordTransfers RecordLifetimes
         CheckedVectorAdds IntegerLoops DivisionGuards PowerRemainders ByteStreams ByteFiles ReverseBytes
         ScalarFieldBorrows IntegerScans RangeLists ListAppendRows SlicePeriods BoundedIndices CarryRanges
-        ListExtrema NativeModule BodyChecks UnitCache BuildCache)
+        ListExtrema SlotLookups CaughtPeriods StructCalls EnumReturns ScalarCallStatus BoundedRemainders
+        Utf8Bytes ByteLookup LocalGraphs GraphRegions GraphCoverage RetainedTrees FieldStores MemoryHost NativeModule BodyChecks UnitCache BuildCache)
 for suite in "${suites[@]}"; do
-    test -f "$here/$suite.sh"
-    cat > "$driver/tests/$suite.sh" <<'SH'
+    script="tests/$suite.sh"
+    case "$suite" in FieldStores|MemoryHost) script="../FletVm/tests/$suite.sh";; esac
+    test -f "$here/../$script"
+    cat > "$driver/$script" <<'SH'
 set -eu
 case "$1" in "$OUT/frog-next"|"$OUT/frog-next.exe") ;; *) exit 1 ;; esac
 test "$2" = "$HOME"
@@ -77,8 +80,10 @@ run 17 CarryRanges.sh
 test "$(tail -1 "$LOG")" = CarryRanges.sh
 run 17 ListExtrema.sh
 test "$(tail -1 "$LOG")" = ListExtrema.sh
-run 17 BodyChecks.sh
-test "$(tail -1 "$LOG")" = BodyChecks.sh
+for suite in SlotLookups CaughtPeriods StructCalls EnumReturns ScalarCallStatus BoundedRemainders Utf8Bytes ByteLookup LocalGraphs GraphRegions GraphCoverage RetainedTrees FieldStores MemoryHost BodyChecks; do
+    run 17 "$suite.sh"
+    test "$(tail -1 "$LOG")" = "$suite.sh"
+done
 FROGLET_MEMORY_QUOTA=1 FROGLET_FAIL_ALLOC_AT=1 FROGLET_FAIL_ALLOC_ONE_IN=1 run 0 none
 grep -qx 'release checks passed' "$work/log"
 printf '%s.sh\n' "${suites[@]}" > "$work/expected"

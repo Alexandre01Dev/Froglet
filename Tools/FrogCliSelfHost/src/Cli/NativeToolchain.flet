@@ -7,7 +7,8 @@ import Llvm.Bytecode.Module.{Module, Function, ExternDef, ShimDef, isShimHandle,
 import Llvm.Ir.Kinds.{Facts};
 import Cli.NativeSources.{buildCarried};
 import Cli.ExternLibraries.{GivenLibrary, givenLibraries, givenFile, externCheckSource, missingSymbols};
-import Cli.BuildCache.{aloneIn, textTag, cachesDisabled, copyFile, emitterIdentity, slotNumber};
+import Cli.BuildCache.{aloneIn, textTag, cachesDisabled, copyFile, compilerIdentity, emitterIdentity, slotNumber};
+import Cli.MachObject.{macObject};
 import Llvm.Ir.FullEmitter.{emitFullModule, FullUnits};
 import Llvm.Ir.UnitShares.{UnitShare, ShareReader, shareOf};
 import Llvm.Ir.ExternCalls.{externFile};
@@ -30,6 +31,8 @@ export class ToolchainPaths {
     var clangAsked: Bool = false;
     // The folder of mimalloc's sources when the build is to have it (Cli/Allocator.flet), else "".
     var mimalloc: String = "";
+    var gcPreallocate: Bool = false;
+    var knownReserveLayout: Bool = false;
 
     /// What the runtime is compiled with to take its memory from mimalloc, after a space; "" when it does not.
     fun mimallocFlags(): String {
@@ -264,6 +267,15 @@ export fun resolveToolchain(requestedCc: String?, requestedRuntime: String?, cla
         }
     }
 
+    // Both the compiler and installed prebuilt objects require the checked
+    // allocator. Never compile the unwrapped native file on a partial install.
+    for (name in ["fletllvm-allocator.h", "fletllvm-froglet-rt.c", "fletllvm-graph-world.c"]) {
+        if (!fileExists(combine(tc.llvmRtDir, name))) {
+            tc.error = "Incomplete native runtime: ${name} is missing from ${tc.llvmRtDir}.\n  Fix: reinstall Froglet or select the matching runtime with --runtime.";
+            return tc;
+        }
+    }
+
     String? cc = findClang(requestedCc);
     if (cc != null && compilerFound(cc as String)) {
         tc.clang = cc as String;
@@ -427,12 +439,12 @@ export fun nativeCacheKey(tc: ToolchainPaths, devMode: Bool): String {
     }
     String? gcThreshold = runtimeGcThreshold();
     String gcLine = if (gcThreshold == null) "" else "runtime gc threshold ${gcThreshold}\n";
-    String? writer = unitWriterSource(tc);
+    String? writer = unitWriterSource(tc, devMode);
     String devLine = if (writer != null) "fletobj " + textTag(writer as String) else if (devMode) "dev " + devOptLevel() else "dev false";
     String linkLine = if (lldBesideClang(tc)) "link lld" else "link default";
     // Added and not interpolated: where frog runs on the C# frog, a text that long is cut by an interpolation.
     String sources = runtimeSources(tc) ?? "";
-    return "${devLine}\n${linkLine}\ncheck kinds ${factsChecked()}\nclang ${tc.clang}\nclang version ${version}\n${gcLine}mimalloc ${tc.mimalloc}\nruntime\n" + sources;
+    return "${devLine}\n${linkLine}\ncheck kinds ${factsChecked()}\nclang ${tc.clang}\nclang version ${version}\n${gcLine}gc preallocate ${tc.gcPreallocate}\nmimalloc ${tc.mimalloc}\nruntime\n" + sources;
 }
 
 /// The batch lines that set the environment vcvars64.bat makes, from its saved copy (2.5 s less a build), else by
@@ -525,6 +537,32 @@ fun longestFirstOrder(sizes: List<Int>): List<Int> {
     return order;
 }
 
+// Input: indices in the existing stable longest-first order. The runtime
+// commands were registered first, with size zero, so sort to the end.
+fun spaced(order: List<Int>, sizes: List<Int>, runtimeCount: Int): List<Int> {
+    Int n = order.length - runtimeCount;
+    if (n < 32) { return order; }
+    // A very large table unit compiles quickly. Keep it first (memory cap)
+    // and spread the next few large units among small ones.
+    Int start = if (sizes[order[0]] / 2 >= sizes[order[1]]) 1 else 0;
+    Int light = n / 2;
+    Int gap = n / 8;
+    List<Int> result = [];
+    for (k in 0..n) {
+        if (k >= light && k < light + 3 * gap) { continue; }
+        result.add(order[k]);
+        if (k >= start && k < start + 3) {
+            Int at = light + (k - start) * gap;
+            for (p in at..(at + gap)) { result.add(order[p]); }
+        }
+        if (k == n / 8 && runtimeCount > 0) { result.add(order[n]); }
+        if (k == n / 4 && runtimeCount > 1) {
+            for (p in (n + 1)..order.length) { result.add(order[p]); }
+        }
+    }
+    return result;
+}
+
 /// The memory, in MB, one compile may take, from the length of its IR (0: a runtime object). Measured with clang 23
 /// on the frog's own units: 46 MB at most for one of 0.1 MB of IR, 156 for 1.1 MB, 336 for 1.8 MB, 369 for the
 /// 6.6 MB init unit (its tables are cheap), at -O1 and -O2 alike; -O0 takes about half.
@@ -568,10 +606,10 @@ fun parallelJobs(): Int {
 }
 
 /// Runs `compiles`, which do not depend on one another, then `finals` (none: an empty list) in order. The compiles run at once, the largest
-/// first, as many as the machine has processors and free memory for (FROG_JOBS overrides both): through xargs
+/// first (with lighter work alongside them on large POSIX builds), as many as the machine has processors and free memory for (FROG_JOBS overrides both): through xargs
 /// outside Windows, through a PowerShell script on Windows (runWindowsCompiles), which leaves in
 /// <workDir>/compiles.report how many ran at once and the memory free at the start.
-export fun runParallelBuild(tc: ToolchainPaths, compiles: List<String>, sizes: List<Int>, finals: List<String>, workDir: String): Int {
+export fun runParallelBuild(tc: ToolchainPaths, compiles: List<String>, sizes: List<Int>, finals: List<String>, workDir: String, runtimeCount: Int = -1): Int {
     List<Int> order = longestFirstOrder(sizes);
     List<String> lines = [];
     List<Int> needs = [];
@@ -664,7 +702,19 @@ export fun runParallelBuild(tc: ToolchainPaths, compiles: List<String>, sizes: L
     sh.add("    if [ \"\$fit\" -lt \"\$max\" ]; then max=\$fit; fi");
     sh.add("fi");
     if (compiles.length > 0) {
-        sh.add("xargs -0 -n 1 -P \"\$max\" sh -c < ${shellWord(listPath)}");
+        sh.add("commands=${shellWord(listPath)}");
+        // The script knows the actual concurrency after the memory limit. With few workers
+        // a runtime compile can raise the peak, and short queues leave too little room to space them.
+        if (runtimeCount >= 0 && sizes.length - runtimeCount >= 512) {
+            List<String> alternate = [];
+            for (i in spaced(order, sizes, runtimeCount)) { alternate.add(compiles[i]); }
+            String alternatePath = combine(workDir, "compiles_spaced.txt");
+            Int minimum = if (runtimeCount == 0) 2 else 4;
+            if (writeCommandList(alternatePath, alternate)) {
+                sh.add("if [ \"\$max\" -ge ${minimum} ]; then commands=${shellWord(alternatePath)}; fi");
+            }
+        }
+        sh.add("xargs -0 -n 1 -P \"\$max\" sh -c < \"\$commands\"");
     }
     for (cmd in finals) {
         sh.add(cmd);
@@ -993,7 +1043,7 @@ fun shareUnits(units: FullUnits, which: List<Int>): List<List<Int>> {
     List<Int> loads = [];
     var total = 0;
     for (i in which) {
-        if (units.holdsFunctions(i)) {
+        if (units.holdsFunctions(i) && !units.needsGraphModule(i)) {
             total += units.size(i);
         }
     }
@@ -1013,7 +1063,7 @@ fun shareUnits(units: FullUnits, which: List<Int>): List<List<Int>> {
         loads.add(0);
     }
     for (i in which) {
-        if (!units.holdsFunctions(i)) {
+        if (!units.holdsFunctions(i) || units.needsGraphModule(i)) {
             continue;
         }
         var lightest = 0;
@@ -1041,6 +1091,7 @@ export class IrObjectCache {
     // The code writer (fletobj): its program, and the tag of its source; "" when clang compiles the units.
     var writer: String = "";
     var writerTag: String = "";
+    var mac: Bool = false;
     // The link it does once the units are written (writeLinkList): the file that names the program and its objects, ""
     // for none. Then whether the program was made, and why not.
     var linkList: String = "";
@@ -1204,7 +1255,8 @@ export class IrObjectCache {
     /// frog's identity is unknown: such a unit's IR is always written and compared with the last one (schedule).
     fun unitKey(units: FullUnits, i: Int): String? {
         String? identity = emitterIdentity(this.dev);
-        if (identity == null || !units.holdsFunctions(i) || this.compiler == "" || cachesDisabled()) {
+        if (identity == null || !units.holdsFunctions(i) || units.needsGraphModule(i) ||
+                this.compiler == "" || cachesDisabled()) {
             return null;
         }
         return "frog ${identity}\n" + units.key(i);
@@ -1337,21 +1389,23 @@ export class IrObjectCache {
         List<Int> order = longestFirstOrder(this.writerSizes);
         List<String> jobs = [];
         for (i in order) {
-            jobs.add("${this.writerUnits[i]}\t${this.writerObjects[i]}");
+            jobs.add("${this.writerUnits[i]}\t${this.writerObjects[i]}" + (if (this.mac) ".elf" else ""));
         }
         String listPath = combine(workDir, "fletobj.txt");
         String reportPath = combine(workDir, "fletobj.report");
         List<String> report = [];
         if (writeAllText(listPath, jobs.join("\n") + "\n") && writeAllText(reportPath, "")) {
             try {
-                List<String> words = ["-j", "${parallelJobs()}", "-list", listPath, "-report", reportPath];
+                List<String> words = if (this.mac)
+                    ["-target", "linux-arm64", "-j", "${parallelJobs()}", "-list", listPath, "-report", reportPath]
+                    else ["-j", "${parallelJobs()}", "-list", listPath, "-report", reportPath];
                 if (this.linkList != "" && cmds.length == 0) {
                     words.add("-link");
                     words.add(this.linkList);
                 }
                 if (runTool(this.writer, words) == 0) {
                     report = splitOn(fs.readText(reportPath), "\n");
-                    if (words.length > 6 && report.length == order.length + 2) {
+                    if (!this.mac && words.length > 6 && report.length == order.length + 2) {
                         this.linkReported(report[order.length]);
                         report.removeAt(order.length);
                     }
@@ -1369,11 +1423,16 @@ export class IrObjectCache {
         for (k in 0..order.length) {
             Int i = order[k];
             String line = if (said) report[k] else "";
-            if (line.startsWith("ok ") && line.length == 67) {
+            if (this.mac && line.startsWith("ok ") && line.length == 67) {
+                // The digest in this report is the ELF's. Let publish hash the final Mach-O.
+                String obj = this.writerObjects[i];
+                line = macObject(this.writerUnits[i], obj + ".elf", obj);
+                if (line == "") { continue; }
+            } else if (line.startsWith("ok ") && line.length == 67) {
                 this.writtenDigests[this.writerObjects[i]] = line.substring(3);
                 continue;
             }
-            if (line.startsWith("failed ")) {
+            if (!this.mac && line.startsWith("failed ")) {
                 cli.eprint("error: fletobj ${line}");
                 return false;
             }
@@ -1447,12 +1506,28 @@ export fun factsChecked(): Bool {
 /// The source of fletobj (Tools/FletLlvm/runtime/fletobj.c), which writes the objects of a program's units, and links
 /// them on Windows, in place of clang and lld; null when clang does: --clang, FROG_DEV_OPT set, a machine fletobj does
 /// not write for, or a runtime folder without it. On Linux it is asked for (FROG_FLETOBJ=1): what it writes for
-/// Linux has been tested on Windows only (HANDOVER-fast-native.md).
-fun unitWriterSource(tc: ToolchainPaths): String? {
+/// Linux has been tested on Windows only (HANDOVER-fast-native.md). On Apple ARM64
+/// the opt-in development path converts only the audited writer's ARM64 output.
+fun unitWriterSource(tc: ToolchainPaths, dev: Bool): String? {
     if (tc.clangAsked || askedDevOpt() != "") {
         return null;
     }
     try {
+        if (hostPlatform.name() == "macos") {
+            if (!dev || textVariable("FROG_FLETOBJ_MAC") != "1" || tc.clang != "/usr/bin/clang" ||
+                textVariable("MACOSX_DEPLOYMENT_TARGET") != "" || textVariable("ARCHFLAGS") != "" ||
+                !clangVersion(tc).contains("\nTarget: arm64-apple-darwin")) {
+                return null;
+            }
+            // The converter lives in Cli, outside the Llvm tree used for the IR identity.
+            String? identity = compilerIdentity(true);
+            if (identity == null) { return null; }
+            String source = fs.readText(combine(tc.llvmRtDir, "fletobj.c"));
+            // Version guard for the register map, stack layout and ELF conventions;
+            // the runtime tree itself must be trusted, as for the runtime objects.
+            if (textTag(source) != "48bca8d27d0095c8") { return null; }
+            return "macos-arm64-macho-1 ${identity}\n" + source;
+        }
         Bool here = if (isWindowsHost()) hostIsWindowsX64() && (tc.clang == "" || forWindowsX64(tc))
             else textVariable("FROG_FLETOBJ") == "1" && forLinux(tc);
         return if (here) fs.readText(combine(tc.llvmRtDir, "fletobj.c")) else null;
@@ -1707,29 +1782,67 @@ fun quotedWords(line: String): List<String> {
     return words;
 }
 
+/// The private graph and library adapters use fields and release rules from these exact sources.
+export fun auditedMemorySource(name: String, text: String): Bool {
+    if (name == "froglet-rt.c") { return text.utf8Length == 375078 && textTag(text) == "12df35337c6200a0"; }
+    if (name == "froglet-rt.h") { return text.utf8Length == 276761 && textTag(text) == "372df84c3cee4255"; }
+    if (name == "froglet-rt-mem.h") { return text.utf8Length == 16657 && textTag(text) == "6309122b6c3605b4"; }
+    return false;
+}
+
 /// What the runtime objects are built from: the runtime's .c files and every header of the two runtime folders,
 /// each as its name and its text, sorted by name. Null when a folder or a file cannot be read.
 fun runtimeSources(tc: ToolchainPaths): String? {
     List<String> parts = [];
+    tc.knownReserveLayout = false;
+    var audited = 0;
     try {
         for (dir in [tc.nativeRtDir, tc.llvmRtDir]) {
             List<String> names = [];
             for (entry in fs.list(dir)) {
                 String name = getFileName(entry);
-                if (name.endsWith(".h") || name == "froglet-rt.c" || name == "fletllvm-full-rt.c" || name == "fletllvm-inline.c") {
+                if (name.endsWith(".h") || name == "froglet-rt.c" || name == "fletllvm-full-rt.c" ||
+                        name == "fletllvm-graph-world.c" || name == "fletllvm-froglet-rt.c" || name == "fletllvm-inline.c") {
                     names.add(name);
                 }
             }
             names.sort();
             for (name in names) {
                 parts.add(name);
-                parts.add(fs.readText(combine(dir, name)));
+                String text = fs.readText(combine(dir, name));
+                if (dir == tc.nativeRtDir && auditedMemorySource(name, text)) { audited += 1; }
+                parts.add(text);
             }
         }
     } catch (e: Error) {
         return null;
     }
+    tc.knownReserveLayout = audited == 3;
     return parts.join("\n");
+}
+
+/// sha256sum normally returns one line for each object in argument order.
+/// Check the complete name and delimiter at their known offsets, without
+/// repeatedly copying the unparsed suffix of a large report. A missing file
+/// leaves no line; match the remaining lines by name in that case.
+fun readObjectDigests(out: String, paths: List<String>, digests: List<String?>) {
+    var start = 0;
+    for (i in 0..paths.length) {
+        Int end = start + 66 + paths[i].length;
+        if (end >= out.length || out.substring(end, 1) != "\n" ||
+            out.substring(start + 64, 2) != "  " || out.substring(start + 66, paths[i].length) != paths[i]) {
+            Map<String, String> byPath = {};
+            for (line in splitOn(out.substring(start), "\n")) {
+                if (line.length > 66 && line.substring(64, 2) == "  ") {
+                    byPath[line.substring(66)] = line.substring(0, 64);
+                }
+            }
+            for (j in i..paths.length) { digests[j] = byPath.get(paths[j]); }
+            return;
+        }
+        digests[i] = out.substring(start, 64);
+        start = end + 1;
+    }
 }
 
 /// The SHA-256 of each file, in order (null: unreadable), from the code writer when there is one (`writer`), else from
@@ -1754,20 +1867,7 @@ fun objectDigests(paths: List<String>, writer: String): List<String?> {
         for (path in paths) {
             command.add(path);
         }
-        String out = toolOutput("sh", command);
-        Map<String, String> byPath = {};
-        var rest = out;
-        while (rest.length > 0) {
-            Int end = rest.indexOf("\n");
-            String line = if (end < 0) rest else rest.substring(0, end);
-            rest = if (end < 0) "" else rest.substring(end + 1, rest.length - end - 1);
-            if (line.length > 66 && line.substring(64, 2) == "  ") {
-                byPath[line.substring(66, line.length - 66)] = line.substring(0, 64);
-            }
-        }
-        for (i in 0..paths.length) {
-            digests[i] = byPath.get(paths[i]);
-        }
+        readObjectDigests(toolOutput("sh", command), paths, digests);
     } catch (e: Error) {
         return digests;
     }
@@ -1919,6 +2019,7 @@ export fun buildNativeFromBytecode(tc: ToolchainPaths, bytecodeBytes: List<UInt8
 /// module.fletbc. The LLVM units are kept in `workDir` for the next build; two builds of the same program at once do
 /// not share it: the second one works in a folder of its own, removed after, and reuses nothing.
 export fun buildNativeFromModule(tc: ToolchainPaths, mod: Module, bytecode: List<UInt8>?, outputExePath: String, entryFuncName: String?, devMode: Bool, chunksPerUnit: Int, workDir: String, verbose: Bool): Bool {
+    mod.graphProblemIp = -1;
     String pid = ownProcessId();
     if (lockWorkDir(workDir, pid)) {
         Bool built = false;
@@ -2016,15 +2117,30 @@ fun inlineUnit(tc: ToolchainPaths, cache: IrObjectCache, flags: String, sources:
     return if (works) path else "";
 }
 
+/// In the audited runtime, world_apply resolves profiles, quotas and fault injection before
+/// opening the five buffers. Keep their usual capacity on all limited paths, and during
+/// trimming after a collection. A zero initial capacity still allows growth on first use.
+/// Other runtimes and prebuilt objects keep their own defaults.
+fun reserveFlags(tc: ToolchainPaths, mod: Module): String {
+    if (tc.gcPreallocate || !mod.graphProven || !mod.directMemoryState || mod.graphMode == "reference" ||
+            !tc.knownReserveLayout || tc.clang == "" || isWindowsHost()) {
+        return "";
+    }
+    return " " + shellWord("-DFROGLET_GC_RESERVE_ENTRIES=((world->quota||world->fail_at||world->fail_one_in||world->collecting)?1024u:0u)");
+}
+
 /// The two runtime objects of these flags, fletllvm-full-rt then froglet-rt, then mimalloc's when the build has it: the install's (runtimeGiven), else the
 /// cache's, named after a hash of their sources and flags, so that a frog of another version with the same runtime, a
 /// --dev build and a release build all link the same ones, and a changed runtime is compiled again by itself (`cmds`;
 /// scheduleRuntime checks the whole key, not the hash). Null when one cannot be prepared.
-fun runtimeObjects(tc: ToolchainPaths, cache: IrObjectCache, common: String, sources: String?, tag: String?, cmds: List<String>): List<String>? {
+fun runtimeObjects(tc: ToolchainPaths, cache: IrObjectCache, common: String, reserve: String, sources: String?, tag: String?, cmds: List<String>, graphWorld: Bool = false): List<String>? {
     List<String> objects = [];
     for (name in ["fletllvm-full-rt", "froglet-rt"]) {
         // On a Mac the jump tables of a file are one block, which a program that reaches one of them holds whole: 27 KB.
         String flags = if (name == "fletllvm-full-rt" && hostPlatform.name() == "macos") common + " -fno-jump-tables" else common;
+        if (name == "froglet-rt") { flags = flags + reserve; }
+        Bool adapter = name == "froglet-rt" && graphWorld;
+        if (adapter) { flags += " -DFLETLLVM_GRAPH_WORLD=1"; }
         String? given = runtimeGiven(tc, name, tag, flags);
         if (given != null) {
             cache.runtimeReused += 1;
@@ -2032,7 +2148,8 @@ fun runtimeObjects(tc: ToolchainPaths, cache: IrObjectCache, common: String, sou
             continue;
         }
         String object = runtimeInCache(tc, name, tag, flags);
-        String source = combine(if (name == "froglet-rt") tc.nativeRtDir else tc.llvmRtDir, "${name}.c");
+        String file = if (adapter) "fletllvm-graph-world.c" else if (name == "froglet-rt") "fletllvm-froglet-rt.c" else "fletllvm-full-rt.c";
+        String source = combine(tc.llvmRtDir, file);
         if (!cache.scheduleRuntime(object, "${shellWord(tc.clang)} ${flags} -I${shellWord(tc.nativeRtDir)} -c ${shellWord(source)}", sources, cmds)) {
             return null;
         }
@@ -2244,22 +2361,27 @@ fun buildNativeIn(tc: ToolchainPaths, mod: Module, bytecode: List<UInt8>?, outpu
     IrObjectCache cache = IrObjectCache(tc);
     cache.dev = devMode;
     // The program's own units are written by fletobj, and linked by it, where it can (unitWriterSource); else compiled by
-    // clang: -O2, or the dev level (devOptLevel) with --dev. A unit fletobj refuses is compiled -O2 whatever the build:
-    // --dev or not, the program is the same.
-    String? writerSource = unitWriterSource(tc);
+    // clang: -O2, or the dev level (devOptLevel) with --dev. Refusals use -O2 except on the Mac development path.
+    String? writerSource = if (hostPlatform.name() == "macos" &&
+        (mod.functions.length <= chunksPerUnit || mod.shims.length != 0 || mod.externs.length != 0 ||
+        workDir.contains("\t") || workDir.contains("\n") || workDir.contains("\r"))) null else unitWriterSource(tc, devMode);
     if (writerSource != null) {
         String writerTag = textTag(writerSource as String);
-        String? program = unitWriterProgram(tc, writerTag, workDir);
+        // The converter's identity belongs in the object stamp. The generator
+        // executable depends on its C source and target alone.
+        String programTag = if (hostPlatform.name() == "macos") "mac-arm64-48bca8d27d0095c8" else writerTag;
+        String? program = unitWriterProgram(tc, programTag, workDir);
         if (program != null) {
             cache.writer = program as String;
             cache.writerTag = writerTag;
+            cache.mac = hostPlatform.name() == "macos";
         }
     }
     if (cache.writer == "" && tc.clang == "") {
         cli.eprint("error: the runtime folder ships no fletobj for its sources, and ${clangMissing()}.");
         return false;
     }
-    String optFlag = if (devMode && cache.writer == "") devOptLevel() else "-O2";
+    String optFlag = if (devMode && (cache.writer == "" || cache.mac)) devOptLevel() else "-O2";
     String? rtSources = runtimeSources(tc);
     String? rtTag = null;
     if (rtSources != null) {
@@ -2268,8 +2390,17 @@ fun buildNativeIn(tc: ToolchainPaths, mod: Module, bytecode: List<UInt8>?, outpu
     Bool linksItself = cache.writer != "" && isWindowsHost();
     Bool workers = usesWorkers(mod);
     mod.directMemoryState = !workers && cache.writer == "" && !factsChecked();
+    mod.needsGraphWorld = false;
+    mod.graphWorldAdapter = mod.directMemoryState && tc.knownReserveLayout && !isWindowsHost() &&
+        rtSources != null && (rtSources as String).contains("int32_t fletllvm_graph_immediate(int32_t closed)") &&
+        fileExists(combine(tc.llvmRtDir, "fletllvm-graph-world.c"));
+    if (mod.graphMode == "static" && !mod.directMemoryState) {
+        cli.eprint("error: --gc static requires an unchecked native clang build without workers.");
+        return false;
+    }
     mod.checkedVectorAdds = false;
     mod.directByteReads = false;
+    mod.directUtf8 = false;
     if (mod.directMemoryState && optFlag == "-O2" && mod.functions.length <= chunksPerUnit &&
         mod.externs.length == 0 && mod.shims.length == 0) {
         try {
@@ -2277,16 +2408,13 @@ fun buildNativeIn(tc: ToolchainPaths, mod: Module, bytecode: List<UInt8>?, outpu
             mod.checkedVectorAdds = appleArm;
             // Restricted programs need the runtime adapter's full FLET3006 diagnostics.
             mod.directByteReads = appleArm && mod.grants == null && mod.nativeNames.contains("std.fs.readBytes");
+            mod.directUtf8 = appleArm && mod.nativeNames.contains("std.toUtf8");
         } catch (error: Error) {
             // A compiler wrapper need not support target queries.
         }
     }
     String rtFlags = runtimeFlags(linksItself, workers, tc.mimallocFlags());
-    List<String>? runtime = runtimeObjects(tc, cache, rtFlags, rtSources, rtTag, cmds);
-    if (runtime == null) {
-        return false;
-    }
-    List<String> rtObjs = runtime as List<String>;
+    mod.graphProven = false;
     if (optFlag == "-O2") {
         cache.inlined = inlineUnit(tc, cache, rtFlags, rtSources, workDir);
     }
@@ -2303,6 +2431,10 @@ fun buildNativeIn(tc: ToolchainPaths, mod: Module, bytecode: List<UInt8>?, outpu
         String llPath = combine(workDir, "module.ll");
         String objPath = combine(workDir, "module.o");
         String ir = emitFullModule(mod, entryFuncName, false, factsChecked(), collector, isWindowsHost());
+        if (mod.graphMode == "static" && mod.graphProblem != "") {
+            cli.eprint("error: --gc static cannot prove this program: ${mod.graphProblem}. Use --gc auto.");
+            return false;
+        }
         if (mod.shims.length > 0) {
             calledShims = shimsOfText(ir);
         }
@@ -2377,8 +2509,29 @@ fun buildNativeIn(tc: ToolchainPaths, mod: Module, bytecode: List<UInt8>?, outpu
         if (!cache.writeIr(tc, optFlag, units, left, llPaths, objFiles, keys, trusted, verbose, cmds)) {
             return false;
         }
+        if (mod.graphMode == "static" || mod.inspectCycles) {
+            mod.graphProblem = units.graphFailure();
+            mod.graphProven = mod.graphProblem == "";
+            if (mod.graphMode == "static" && !mod.graphProven) {
+                cli.eprint("error: --gc static cannot prove this program: ${mod.graphProblem}. Use --gc auto.");
+                return false;
+            }
+        }
+        if (mod.inspectCycles) {
+            mod.cycleNote = units.cycleNotice();
+        }
     }
 
+    // Decide only after checking the final set of graph reads across all units.
+    String reserve = if (rtSources == null) "" else reserveFlags(tc, mod);
+    Int beforeRuntime = cmds.length;
+    List<String>? runtime = runtimeObjects(tc, cache, rtFlags, reserve, rtSources, rtTag, cmds, mod.needsGraphWorld);
+    if (runtime == null) { return false; }
+    Int runtimeCount = cmds.length - beforeRuntime;
+    List<String> rtObjs = runtime as List<String>;
+    if (verbose) {
+        print(if (reserve == "") "  GC buffers: preallocated" else "  GC buffers: on demand unless limited");
+    }
     if (!scheduleShims(tc, cache, mod.shims, calledShims, workDir, rtTag, externObjects, cmds)) {
         return false;
     }
@@ -2455,7 +2608,9 @@ fun buildNativeIn(tc: ToolchainPaths, mod: Module, bytecode: List<UInt8>?, outpu
     }
     if (cmds.length > 0) {
         clangUsed(tc);
-        Int rc = runParallelBuild(tc, cmds, cache.sizes, [], workDir);
+        // A pure clang build has only nonempty LLVM units and zero-size runtime jobs.
+        Bool plain = optFlag == "-O1" && cache.writer == "" && mod.shims.length == 0 && !callsLibraries;
+        Int rc = runParallelBuild(tc, cmds, cache.sizes, [], workDir, if (plain) runtimeCount else -1);
         if (rc != 0) {
             // javac, rustc and the others run among the compiles.
             cli.eprint(if (mod.shims.length > 0) "error: a compiler of this program failed with exit code ${rc}: what it says is above." else "error: clang failed with exit code ${rc}");
@@ -2479,7 +2634,7 @@ fun buildNativeIn(tc: ToolchainPaths, mod: Module, bytecode: List<UInt8>?, outpu
         }
         // lld takes the C library from its files: it links the runtime objects made for that.
         List<String> more = [];
-        List<String>? other = runtimeObjects(tc, cache, runtimeFlags(false, true, ""), rtSources, rtTag, more);
+        List<String>? other = runtimeObjects(tc, cache, runtimeFlags(false, true, ""), "", rtSources, rtTag, more);
         if (other == null) {
             return false;
         }
@@ -2553,7 +2708,7 @@ fun buildNativeIn(tc: ToolchainPaths, mod: Module, bytecode: List<UInt8>?, outpu
     Map<String, String> compiled = {};
     if (rtTag != null && cache.linked) {
         compiled[runtimePrebuiltName("fletllvm-full-rt", rtTag as String, rtFlags)] = rtObjs[0];
-        compiled[runtimePrebuiltName("froglet-rt", rtTag as String, rtFlags)] = rtObjs[1];
+        compiled[runtimePrebuiltName("froglet-rt", rtTag as String, rtFlags + reserve)] = rtObjs[1];
     }
     if (cache.writer != "") {
         compiled[getFileName(cache.writer)] = cache.writer;

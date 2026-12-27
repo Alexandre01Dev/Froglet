@@ -1712,6 +1712,15 @@ static void *flet_java_called(FletJavaEnv env, void *host, int64_t kept, int64_t
     (void)host;
     const FletJavaType *type = (const FletJavaType *)(intptr_t)shape;
     FletCall state, *call = flet_enter((FletCallback *)(intptr_t)kept, &state, type->name);
+    if (flet_has_ended(call)) {
+        /* There is no world in which to park or release a Froglet error. */
+        FletValue empty = {0};
+        flet_leave(call, &empty);
+        void *exception = JNI(FindClass, "java/lang/IllegalStateException");
+        if (exception != NULL)
+            JNI(ThrowNew, exception, "FLET3108: the Froglet callback has been released");
+        return NULL;
+    }
     int32_t count = type->count - 1;
     FletValue few[8], *values = count <= 8 ? few : (FletValue *)flet_room(call, (size_t)count * sizeof *values), back;
     if (values == NULL)

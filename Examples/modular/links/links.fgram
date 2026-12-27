@@ -1,0 +1,24 @@
+/// Build a graph, follow its links and return an integer.
+language links { start = File }
+include "pieces/node.fgram"
+include "pieces/link.fgram"
+include "pieces/read.fgram"
+
+tokens {
+    skip SPACE = /[ \t\r\n]+/
+    keywords "graph" "input" "node" "link" "to" "read" "show" "with"
+    token NAME = /[a-zA-Z_][a-zA-Z_0-9]*/ as variable
+    token NUMBER = /[0-9]+/ as number
+}
+rules {
+    File = graphs:Graph+ examples:Show+ EOF
+    Graph = "graph" name:NAME "input" arg:NAME nodes:Node+ changes:Link+ result:Read
+    Show = "show" name:NAME "with" value:NUMBER
+}
+lower {
+    File = core.module(core.class("Vertex", members: core.statements(
+        core.property("weight", core.Int, 0),
+        core.property("next", core.nullable(core.typeNamed("Vertex")), core.null))), graphs, examples)
+    Graph = core.function(name, core.parameter(arg, core.Int), core.Int, nodes, changes, result)
+    Show = core.print(core.call(name, value))
+}

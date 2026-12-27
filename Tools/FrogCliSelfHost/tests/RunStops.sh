@@ -39,6 +39,7 @@ failed = 0
 for how, told in (("SIGTERM", signal.SIGTERM), ("SIGINT", signal.SIGINT), ("Ctrl+C", signal.SIGINT)):
     pid, screen = pty.fork()
     if pid == 0:
+        signal.signal(signal.SIGINT, signal.SIG_DFL)  # a shell starts what it puts in the background with it ignored
         os.execv(frog, [frog, "run", program])
     said, ended, limit = b"", 0, time.time() + 900
 

@@ -53,6 +53,9 @@ fun isValueOption(name: String): Bool {
 }
 
 fun takesValue(command: String, name: String): Bool {
+    if (name == "gc" && (command == "build" || command == "run" || command == "bench")) { return true; }
+    if ((name == "gc-warning" || name == "gc-preallocate") && (command == "build" || command == "run")) { return true; }
+    if (command == "examples" && name == "transcripts") { return true; }
     if (command == "doc" && name == "language-bundle") { return true; }
     if (command == "bench" && (name == "vs" || name == "warmup" || name == "exe")) { return true; }
     return (command == "translate" && name == "from") || isValueOption(name) || referenceValueOption(command, name);
@@ -171,6 +174,7 @@ export fun parseCliArgs(raw: List<String>): CliArguments {
                 continue;
             }
             if (isKnownFlag(rest) || referenceFlagOption(rest) || (parsed.command == "doc" && (rest == "examples" || rest == "run-outputs")) ||
+                (parsed.command == "examples" && rest == "pages") ||
                 (parsed.command == "bench" && rest == "memory")) {
                 parsed.flags[rest] = true;
                 i += 1;

@@ -15,6 +15,28 @@ import Workbench.WorkbenchLexer.{WorkbenchDiagnostic, WorkbenchToken};
 import Workbench.WorkbenchParser.{CstNode, CstElement};
 import Workbench.LoweredDocument.{LoweredDocument};
 
+// Inspect only the parsed declaration. Both the kernel reader and the
+// example runner must reject file dependencies before assembling a grammar.
+export fun standaloneProblem(file: FgramFile, own: Bool): String {
+    FgramLanguage? language = file.language;
+    if (file.problems.length > 0) { return file.problems[0].message; }
+    if (language == null || file.base != null || language.runtime != null) {
+        return "expected a standalone grammar without extends or runtime";
+    }
+    if (!own && language.kernel != null) { return "a kernel grammar cannot request a kernel"; }
+    for (block in file.blocks) {
+        if (block is FgramInclude) { return "a kernel grammar cannot include files"; }
+        if (block is FgramOperations library) {
+            for (operation in library.operations) {
+                for (part in operation.body.parts) {
+                    if (part is ModulePart) { return "a kernel grammar cannot use from"; }
+                }
+            }
+        }
+    }
+    return "";
+}
+
 export class KernelLanguage {
     var code: String = "";
     var grammarPath: String = "";
@@ -37,22 +59,8 @@ export class KernelLanguage {
         if (text == null) { return "missing kernel grammar: " + route; }
         if (text.length > 65536) { return "FLET5002: kernel grammar exceeds 65536 characters"; }
         FgramFile file = readFgramFile(text, grammar);
-        FgramLanguage? language = file.language;
-        if (file.problems.length > 0) { return route + ": " + file.problems[0].message; }
-        if (language == null || file.base != null || language.runtime != null) {
-            return route + ": expected a standalone grammar without extends or runtime";
-        }
-        if (!own && language.kernel != null) { return route + ": a kernel grammar cannot request a kernel"; }
-        for (block in file.blocks) {
-            if (block is FgramInclude) { return route + ": a kernel grammar cannot include files"; }
-            if (block is FgramOperations library) {
-                for (operation in library.operations) {
-                    for (part in operation.body.parts) {
-                        if (part is ModulePart) { return route + ": a kernel grammar cannot use from"; }
-                    }
-                }
-            }
-        }
+        String problem = standaloneProblem(file, own);
+        if (problem != "") { return route + ": " + problem; }
         Set<String> deferred = Set<String>();
         String folder = getDirectoryName(grammar) ?? root;
         FgramReading reading = if (own) kernelSyntax(file, grammar, folder, [getExtension(path)], root, deferred)

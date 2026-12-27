@@ -1,0 +1,97 @@
+// The runtime has already counted the bytes. Encode the same UTF-16 scalar
+// sequence, replacing an unpaired surrogate with U+FFFD. Short strings hold
+// their Latin-1 or UTF-16 units immediately after their 16-byte header.
+export fun emitUtf8Bytes(out: List<String>) {
+    String declaration = "declare void @llvm.memcpy.p0.p0.i64(ptr, ptr, i64, i1 immarg)";
+    if (!out.contains(declaration)) { out.add(declaration); }
+    out.add("define internal void @fl.encode.utf8(ptr noalias %dst, ptr readonly %text, i64 %bytes) nounwind {");
+    out.add("entry:");
+    out.add("  %lp = getelementptr inbounds i8, ptr %text, i64 8");
+    out.add("  %n = load i32, ptr %lp");
+    out.add("  %length = zext i32 %n to i64");
+    out.add("  %wp = getelementptr inbounds i8, ptr %text, i64 12");
+    out.add("  %header = load i8, ptr %wp");
+    out.add("  %wide = trunc i8 %header to i1");
+    out.add("  %src = getelementptr inbounds i8, ptr %text, i64 16");
+    out.add("  %empty = icmp eq i32 %n, 0");
+    out.add("  br i1 %empty, label %done, label %choose");
+    out.add("choose:");
+    out.add("  %narrow = xor i1 %wide, true");
+    out.add("  %same = icmp eq i64 %length, %bytes");
+    out.add("  %ascii = and i1 %narrow, %same");
+    out.add("  br i1 %ascii, label %copy, label %read");
+    out.add("copy:");
+    out.add("  call void @llvm.memcpy.p0.p0.i64(ptr %dst, ptr %src, i64 %length, i1 false)");
+    out.add("  br label %done");
+    out.add("read:");
+    out.add("  %i = phi i64 [ 0, %choose ], [ %next, %advance ]");
+    out.add("  %at = phi i64 [ 0, %choose ], [ %after, %advance ]");
+    out.add("  %one = add nuw i64 %i, 1");
+    out.add("  br i1 %wide, label %utf16, label %latin");
+    out.add("latin:");
+    out.add("  %lp8 = getelementptr inbounds i8, ptr %src, i64 %i");
+    out.add("  %letter = load i8, ptr %lp8");
+    out.add("  %latin1 = zext i8 %letter to i32");
+    out.add("  br label %write");
+    out.add("utf16:");
+    out.add("  %p = getelementptr inbounds i16, ptr %src, i64 %i");
+    out.add("  %unit = load i16, ptr %p");
+    out.add("  %u = zext i16 %unit to i32");
+    out.add("  %offset = sub i32 %u, 55296");
+    out.add("  %surrogate = icmp ult i32 %offset, 2048");
+    out.add("  br i1 %surrogate, label %lead, label %write");
+    out.add("lead:");
+    out.add("  %high = icmp ult i32 %offset, 1024");
+    out.add("  %more = icmp ult i64 %one, %length");
+    out.add("  %possible = and i1 %high, %more");
+    out.add("  br i1 %possible, label %trail, label %alone");
+    out.add("trail:");
+    out.add("  %q = getelementptr inbounds i16, ptr %src, i64 %one");
+    out.add("  %second = load i16, ptr %q");
+    out.add("  %v = zext i16 %second to i32");
+    out.add("  %lo = sub i32 %v, 56320");
+    out.add("  %low = icmp ult i32 %lo, 1024");
+    out.add("  br i1 %low, label %pair, label %alone");
+    out.add("pair:");
+    out.add("  %hi = shl i32 %offset, 10");
+    out.add("  %both = or i32 %hi, %lo");
+    out.add("  %scalar = add i32 %both, 65536");
+    out.add("  %two = add nuw i64 %one, 1");
+    out.add("  br label %write");
+    out.add("alone:");
+    out.add("  br label %write");
+    out.add("write:");
+    out.add("  %next = phi i64 [ %one, %latin ], [ %one, %utf16 ], [ %one, %alone ], [ %two, %pair ]");
+    out.add("  %code = phi i32 [ %latin1, %latin ], [ %u, %utf16 ], [ 65533, %alone ], [ %scalar, %pair ]");
+    out.add("  %dest = getelementptr inbounds i8, ptr %dst, i64 %at");
+    List<Int> limits = [128, 2048, 65536];
+    List<Int> prefixes = [0, 192, 224, 240];
+    for (width in 1..5) {
+        if (width > 1) { out.add("test${width}:"); }
+        if (width < 4) {
+            out.add("  %fits${width} = icmp ult i32 %code, ${limits[width - 1]}");
+            out.add("  br i1 %fits${width}, label %emit${width}, label %test${width + 1}");
+        } else { out.add("  br label %emit4"); }
+        out.add("emit${width}:");
+        for (index in 0..width) {
+            String id = "${width}_${index}";
+            Int shift = 6 * (width - index - 1);
+            Int prefix = if (index == 0) prefixes[width - 1] else 128;
+            out.add("  %shift${id} = lshr i32 %code, ${shift}");
+            out.add("  %bits${id} = and i32 %shift${id}, ${if (index == 0) 127 else 63}");
+            out.add("  %value${id} = or i32 %bits${id}, ${prefix}");
+            out.add("  %byte${id} = trunc i32 %value${id} to i8");
+            out.add("  %out${id} = getelementptr inbounds i8, ptr %dest, i64 ${index}");
+            out.add("  store i8 %byte${id}, ptr %out${id}");
+        }
+        out.add("  br label %advance");
+    }
+    out.add("advance:");
+    out.add("  %used = phi i64 [ 1, %emit1 ], [ 2, %emit2 ], [ 3, %emit3 ], [ 4, %emit4 ]");
+    out.add("  %after = add nuw i64 %at, %used");
+    out.add("  %finished = icmp eq i64 %next, %length");
+    out.add("  br i1 %finished, label %done, label %read");
+    out.add("done:");
+    out.add("  ret void");
+    out.add("}");
+}

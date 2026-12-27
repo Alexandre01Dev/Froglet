@@ -1,0 +1,18 @@
+graph cycle input x
+    node left x
+    node right 7
+    link left to right
+    link right to left
+    read right
+
+graph changed input x
+    node start x
+    node middle 19
+    node last 31
+    link start to middle
+    link middle to start
+    link middle to last
+    read middle
+
+show cycle with 42
+show changed with 80

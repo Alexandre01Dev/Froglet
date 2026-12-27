@@ -1,0 +1,8 @@
+rules {
+    /// Create a vertex and set its weight.
+    Node = "node" name:NAME value:(NAME / NUMBER)
+}
+lower {
+    Node = core.statements(core.variable(name, value: core.new(core.typeNamed("Vertex"))),
+        core.assign(core.member(name, "weight"), value))
+}

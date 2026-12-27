@@ -111,6 +111,9 @@ bool flet_next_entry(FletCall *call, const FletValue *map, int64_t *at, FletValu
  * holds each value it reads (flet_hold_value), and fails with flet_fail_changed when there are no longer as many: that code may have
  * called the program, which may have changed what was given. */
 int64_t flet_size(const FletValue *value);
+/* A callback can also replace items without changing the size. Read both
+ * fields in one call while the shim owns the domain. */
+int64_t flet_collection_state(const FletValue *value, int32_t *version);
 void flet_fail_changed(FletCall *call, const FletValue *value);
 /* What a list or a set was on the other side, which its type in the program does not say: a shim gives it back as that. */
 typedef enum FletOrigin { FLET_FROM_LIST, FLET_FROM_TUPLE, FLET_FROM_BYTES, FLET_FROM_FROZEN } FletOrigin;
@@ -226,16 +229,31 @@ void flet_know_language(const FletOpen *open);
 void *flet_open_address(FletCall *call, const FletValue *value, const FletOpen *open);
 
 /* ── Functions of the program that the other side calls ──
- * One is kept by a number, which the other side is given as its context: a number that is no longer kept, or that another
- * thread uses, stops the program with a message instead of running freed memory. */
+ * The other side receives an opaque number as context. An expired loan or a live callback used on the wrong thread
+ * stops the program with a diagnostic. The owner revokes retained callbacks before tearing down its module. */
 
 typedef struct FletCallback FletCallback;
 /* `stays`: for as long as the program runs; else until the call ends. */
 FletCallback *flet_keep_callback(FletCall *call, const FletValue *function, bool stays);
-/* Kept until flet_forget, by the same thread, for a language that says when it no longer needs one: each call gives a number of
- * its own. */
+/* A shim prepares retained arguments before doing other conversions. If
+ * the call never reaches C, return only what this registration acquired. */
+typedef struct FletRegistration {
+    FletCallback *number;
+    FletCallback **slot;
+    uintptr_t previous_owner;
+    int index;
+    bool fresh;
+} FletRegistration;
+FletCallback *flet_register_callback(FletCall *call, const FletValue *function, FletCallback **slots, FletRegistration *reg);
+/* Rust can copy a 'static closure without ever reporting its last use. */
+FletCallback *flet_copy_callback(FletCall *call, const FletValue *function, FletRegistration *reg);
+void flet_cancel_registration(FletRegistration *reg);
+/* Kept until flet_forget, for a language that says when it no longer needs
+ * one. A foreign finalizer can revoke a number on any thread; only the
+ * owner runs the destructors, on its next entry or at shutdown. */
 FletCallback *flet_hold_callback(FletCall *call, const FletValue *function);
 void flet_forget(FletCallback *kept);
+void flet_release_forgotten(void);
 /* For a C function that keeps a function and has no `void *` to hand back: C is given another function of the shim for each, whose
  * number is its slot. The slot of `kept`, taken once; none left fails (FLET2005). */
 #define FLET_SLOTS 64
@@ -246,6 +264,9 @@ int flet_take_slot(FletCall *call, FletCallback **slots, FletCallback *kept);
     FLET_EIGHT(X, 32, 33, 34, 35, 36, 37, 38, 39) FLET_EIGHT(X, 40, 41, 42, 43, 44, 45, 46, 47) \
     FLET_EIGHT(X, 48, 49, 50, 51, 52, 53, 54, 55) FLET_EIGHT(X, 56, 57, 58, 59, 60, 61, 62, 63)
 FletCall *flet_enter(FletCallback *kept, FletCall *call, const char *name);
+/* Only immediately after flet_enter. There is no module to convert arguments
+ * in after revocation. End the call with a null result and return to the host. */
+static inline bool flet_has_ended(const FletCall *call) { return call->module == NULL; }
 
 /* What frog read of a C file without a compiler, which the compiler is asked about: where they differ, the program is not built. */
 #define FLET_DIFFERS ", and this C compiler does not: the file decides it with an #if or a macro that frog reads otherwise"

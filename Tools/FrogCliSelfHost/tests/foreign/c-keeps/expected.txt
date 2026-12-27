@@ -1,9 +1,10 @@
+warning: cycle collection may be needed (6 creation sites including Item in give).
 [server] of the pond | a very fine teapot | a teapot by value | 6
 one three and more | a window with a long title 40 | a green that frogs like | text 49
 told 3, 3 in all
 told 4, 7 in all
 error FLET1391: `set_buffer` (log.h:35) cannot be used from Froglet: C keeps `samples` after the call, and may write in it later, where Froglet gives a copy: say `const` when C only reads it, or write a C function that keeps a copy of its own.
-  --> <dir>/refused.flet:3:13
+  --> refused.flet:3:13
   |
 3 | import log.{set_buffer}
   |             ^^^^^^^^^^

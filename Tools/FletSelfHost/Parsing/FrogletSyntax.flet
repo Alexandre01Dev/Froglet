@@ -22,8 +22,9 @@ import Syntax.SyntaxNodes.{WhenPlatformArmSyntax, WhenPlatformExpressionSyntax, 
 import Syntax.SyntaxNodes.{ExternBlockSyntax, ExternConstantDeclarationSyntax, ExternHandleDeclarationSyntax};
 import Workbench.CompiledGrammar.{CompiledGrammar, cellPlace, cellRule, markToken, linkRule, skipRule};
 import Workbench.Declaration.{LanguageDeclaration, OperatorDeclaration, OperatorFixity};
-import Workbench.FastLexer.{FastTokens};
-import Workbench.FlatTree.{FlatTree, parseFast};
+import Workbench.FastLexer.{FastTokens, lexInto};
+import Workbench.FastParser.{FastParser};
+import Workbench.FlatTree.{FlatTree};
 import Workbench.FgramAssembler.{shippedGrammar};
 import Workbench.FgramReader.{FgramReading};
 import Workbench.WorkbenchParser.{WorkbenchParser};
@@ -32,6 +33,9 @@ import Workbench.WorkbenchParser.{WorkbenchParser};
 export class FrogletSyntax {
     var vocabulary: FrogletVocabulary;
     var actions: List<String> = [];
+    private var words: FastTokens;
+    private var storage: List<Int> = [];
+    private var frames: List<Int> = [];
 
     static fun shipped(): FrogletSyntax? {
         FgramReading? reading = shippedGrammar("froglet.fgram", [".flet"]);
@@ -44,8 +48,18 @@ export class FrogletSyntax {
 
     fun read(source: SourceText): CompilationUnitSyntax? {
         if (!source.filePath.toLower().endsWith(".flet")) { return null; }
-        FlatTree? tree = parseFast(this.vocabulary.grammar, source);
-        return if (tree == null) null else this.build(tree);
+        // The intermediate tree never escapes this call. Reuse its numeric
+        // buffers across imports, without holding on to exceptionally large ones.
+        CompiledGrammar grammar = this.vocabulary.grammar;
+        FastTokens? tokens = lexInto(grammar, source, this.words);
+        if (this.words.count() > 32768 || this.words.trivia.length > 32768) { this.words = FastTokens(); }
+        if (tokens == null) { return null; }
+        FastParser parser = FastParser(grammar, tokens, this.storage, this.frames);
+        Int result = parser.parse();
+        if (this.storage.length > 65536) { this.storage = List<Int>(); }
+        if (this.frames.length > 8192) { this.frames = List<Int>(); }
+        if (result != 1) { return null; }
+        return this.build(FlatTree(grammar, source, tokens, parser.cells, parser.top));
     }
 
     static fun wrappers(): List<String> {
@@ -64,6 +78,7 @@ export class FrogletSyntax {
     }
 
     init(grammar: CompiledGrammar) {
+        this.words = FastTokens();
         this.vocabulary = FrogletVocabulary(grammar);
         List<String> wrappers = FrogletSyntax.wrappers();
         for (rule in grammar.ruleNames) {

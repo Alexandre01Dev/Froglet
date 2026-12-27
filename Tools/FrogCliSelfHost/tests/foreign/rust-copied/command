@@ -1,0 +1,3 @@
+build --lib --name copies main.flet -o out --quiet
+$ . "$FROG_REPO_ROOT/Tools/FrogCliSelfHost/tests/foreign/tools.sh"; c host.c out/libcopies.a -Iout -lm -lpthread -ldl -o host && FROGLET_LEAK_REPORT=1 ./host
+$ . "$FROG_REPO_ROOT/Tools/FrogCliSelfHost/tests/foreign/tools.sh"; c host.c -Iout -Lout -lcopies -Wl,-rpath,"$dir/out" -lm -lpthread -ldl -o host && FROGLET_LEAK_REPORT=1 ./host

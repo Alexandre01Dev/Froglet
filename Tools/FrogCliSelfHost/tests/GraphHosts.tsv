@@ -1,0 +1,996 @@
+# All 858 operations are opaque. Review changes independently of regenerated host surfaces.
+# Kind, qualified name, result, descriptor flags (- means none), then name:type or name?:type.
+# A set uses the property's type. A flat function takes the receiver first and shares
+# the member's signature; a trailing = selects the setter and adds a value parameter.
+# Flags describe the host interface only. They grant no ownership or lifetime guarantees.
+effects	opaque
+
+surface	Ccmel
+target	Native
+platform	windows
+nativeLibraries	1
+
+function	std.print	Void	realTimeSafe mayAllocate variadic	values?:Any
+function	std.str	String	mayAllocate	value:Any
+function	std.typeOf	String	realTimeSafe builtin=TypeOf	value:Any?
+function	std.len	Int	realTimeSafe builtin=Length	value:Any
+function	std.Int	Int	realTimeSafe builtin=Int	value:Number
+function	std.Float	Float	realTimeSafe builtin=Float	value:Number
+function	std.cpuCount	Int	realTimeSafe
+function	std.String	String	mayAllocate builtin=String	value:Any
+function	std.toUtf8	List<UInt8>	mayAllocate	text:String
+function	std.fromUtf8	String	mayAllocate	bytes:List<UInt8>
+function	std.range	List<Int>	mayAllocate builtin=Range	start:Int	end:Int	step?:Int
+function	std.min	Number	realTimeSafe builtin=Min	a:Any	b?:Number
+function	std.max	Number	realTimeSafe builtin=Max	a:Any	b?:Number
+function	std.clamp	Number	realTimeSafe builtin=Clamp	value:Number	minimum:Number	maximum:Number
+function	std.panic	Never	realTimeSafe mayAllocate builtin=Panic	message:String
+function	std.assert	Void	realTimeSafe mayAllocate builtin=Assert	condition:Bool	message?:String
+function	std.now	Duration	realTimeSafe
+function	std.sleep	Future<Void>	mayAllocate	duration:Duration
+function	std.Worker	Worker	mayAllocate constructor	entry:Any	affinity:Any	moved:Int	trusted:Int	arguments:List
+function	std.WorkerChannel	WorkerChannel	mayAllocate constructor	capacity?:Int	closeWhenIdle?:Bool
+function	std.http.HttpServer	HttpServer	mayAllocate constructor
+function	std.http.escapeHtml	String	mayAllocate	text:String
+function	std.dom.document	Document	mayAllocate global
+function	std.dom.window	Window	mayAllocate global
+function	std.dom.console	Console	mayAllocate global
+function	std.dom.history	History	mayAllocate global
+function	std.dom.location	Location	mayAllocate global
+function	std.dom.setTimeout	Int	mayAllocate	callback:Any	ms:Int
+function	std.dom.setInterval	Int	mayAllocate	callback:Any	ms:Int
+function	std.dom.clearTimeout	Void	mayAllocate	id:Int
+function	std.dom.clearInterval	Void	mayAllocate	id:Int
+function	std.dom.send	Void	mayAllocate	channel:String	payload:String
+function	std.dom.onMessage	Void	mayAllocate	listener:Any
+function	std.dom.bind	Void	mayAllocate	element:Element	value:Any
+function	std.dom.list	Void	mayAllocate	parent:Element	items:Any	key:Any	render:Any
+function	std.dom.__bindJson	Void	mayAllocate	element:Element	json:String
+function	std.dom.__nodeKey	String	mayAllocate	node:Element
+
+flat	std.dom.$Document.getElementById
+flat	std.dom.$Document.querySelector
+flat	std.dom.$Document.querySelectorAll
+flat	std.dom.$Document.createElement
+flat	std.dom.$Document.createTextNode
+flat	std.dom.$Document.createDocumentFragment
+flat	std.dom.$Document.body
+flat	std.dom.$Document.documentElement
+flat	std.dom.$Document.title
+flat	std.dom.$Document.title=
+flat	std.dom.$Document.activeElement
+flat	std.dom.$Document.addEventListener
+flat	std.dom.$Document.removeEventListener
+flat	std.dom.$Element.textContent
+flat	std.dom.$Element.textContent=
+flat	std.dom.$Element.id
+flat	std.dom.$Element.id=
+flat	std.dom.$Element.className
+flat	std.dom.$Element.className=
+flat	std.dom.$Element.tagName
+flat	std.dom.$Element.getAttribute
+flat	std.dom.$Element.setAttribute
+flat	std.dom.$Element.removeAttribute
+flat	std.dom.$Element.hasAttribute
+flat	std.dom.$Element.toggleAttribute
+flat	std.dom.$Element.classList
+flat	std.dom.$Element.style
+flat	std.dom.$Element.append
+flat	std.dom.$Element.appendChild
+flat	std.dom.$Element.prepend
+flat	std.dom.$Element.remove
+flat	std.dom.$Element.replaceChildren
+flat	std.dom.$Element.insertBefore
+flat	std.dom.$Element.replaceWith
+flat	std.dom.$Element.before
+flat	std.dom.$Element.after
+flat	std.dom.$Element.querySelector
+flat	std.dom.$Element.querySelectorAll
+flat	std.dom.$Element.closest
+flat	std.dom.$Element.matches
+flat	std.dom.$Element.parentElement
+flat	std.dom.$Element.children
+flat	std.dom.$Element.firstElementChild
+flat	std.dom.$Element.lastElementChild
+flat	std.dom.$Element.nextElementSibling
+flat	std.dom.$Element.previousElementSibling
+flat	std.dom.$Element.childElementCount
+flat	std.dom.$Element.cloneNode
+flat	std.dom.$Element.content
+flat	std.dom.$Element.dataset
+flat	std.dom.$Element.value
+flat	std.dom.$Element.value=
+flat	std.dom.$Element.checked
+flat	std.dom.$Element.checked=
+flat	std.dom.$Element.disabled
+flat	std.dom.$Element.disabled=
+flat	std.dom.$Element.hidden
+flat	std.dom.$Element.hidden=
+flat	std.dom.$Element.focus
+flat	std.dom.$Element.blur
+flat	std.dom.$Element.scrollIntoView
+flat	std.dom.$Element.scrollTop
+flat	std.dom.$Element.scrollTop=
+flat	std.dom.$Element.scrollLeft
+flat	std.dom.$Element.scrollLeft=
+flat	std.dom.$Element.clientWidth
+flat	std.dom.$Element.clientHeight
+flat	std.dom.$Element.offsetLeft
+flat	std.dom.$Element.offsetTop
+flat	std.dom.$Element.offsetWidth
+flat	std.dom.$Element.offsetHeight
+flat	std.dom.$Element.getBoundingClientRect
+flat	std.dom.$DOMRect.left
+flat	std.dom.$DOMRect.x
+flat	std.dom.$DOMRect.top
+flat	std.dom.$DOMRect.y
+flat	std.dom.$DOMRect.width
+flat	std.dom.$DOMRect.height
+flat	std.dom.$DOMRect.right
+flat	std.dom.$DOMRect.bottom
+flat	std.dom.$Element.addEventListener
+flat	std.dom.$Element.removeEventListener
+flat	std.dom.$DOMTokenList.add
+flat	std.dom.$DOMTokenList.remove
+flat	std.dom.$DOMTokenList.toggle
+flat	std.dom.$DOMTokenList.contains
+flat	std.dom.$DOMTokenList.replace
+flat	std.dom.$DOMStringMap.get
+flat	std.dom.$DOMStringMap.set
+flat	std.dom.$DOMStringMap.delete
+flat	std.dom.$DOMStringMap.has
+flat	std.dom.$Text.data
+flat	std.dom.$Text.data=
+flat	std.dom.$Text.textContent
+flat	std.dom.$Text.textContent=
+flat	std.dom.$Text.remove
+flat	std.dom.$Text.parentElement
+flat	std.dom.$Node.remove
+flat	std.dom.$DocumentFragment.textContent
+flat	std.dom.$DocumentFragment.append
+flat	std.dom.$DocumentFragment.prepend
+flat	std.dom.$DocumentFragment.replaceChildren
+flat	std.dom.$DocumentFragment.querySelector
+flat	std.dom.$DocumentFragment.querySelectorAll
+flat	std.dom.$DocumentFragment.children
+flat	std.dom.$DocumentFragment.firstElementChild
+flat	std.dom.$DocumentFragment.lastElementChild
+flat	std.dom.$DocumentFragment.childElementCount
+flat	std.dom.$DocumentFragment.cloneNode
+flat	std.dom.$CSSStyleDeclaration.setProperty
+flat	std.dom.$CSSStyleDeclaration.removeProperty
+flat	std.dom.$CSSStyleDeclaration.getPropertyValue
+flat	std.dom.$Event.type
+flat	std.dom.$Event.target
+flat	std.dom.$Event.currentTarget
+flat	std.dom.$Event.key
+flat	std.dom.$Event.code
+flat	std.dom.$Event.shiftKey
+flat	std.dom.$Event.ctrlKey
+flat	std.dom.$Event.altKey
+flat	std.dom.$Event.metaKey
+flat	std.dom.$Event.clientX
+flat	std.dom.$Event.clientY
+flat	std.dom.$Event.button
+flat	std.dom.$Event.deltaY
+flat	std.dom.$Event.preventDefault
+flat	std.dom.$Event.stopPropagation
+flat	std.dom.$Event.data
+flat	std.dom.$Event.detail
+flat	std.dom.$Event.repeat
+flat	std.dom.$Event.deltaX
+flat	std.dom.$Window.innerWidth
+flat	std.dom.$Window.innerHeight
+flat	std.dom.$Window.addEventListener
+flat	std.dom.$Window.removeEventListener
+flat	std.dom.$History.pushState
+flat	std.dom.$History.replaceState
+flat	std.dom.$History.back
+flat	std.dom.$History.length
+flat	std.dom.$History.state
+flat	std.dom.$Location.pathname
+flat	std.dom.$Location.search
+flat	std.dom.$Location.hash
+flat	std.dom.$Location.hash=
+flat	std.dom.$Location.href
+flat	std.dom.$Event.state
+flat	std.dom.$Event.oldURL
+flat	std.dom.$Event.newURL
+flat	std.dom.$Console.log
+flat	std.dom.$Console.error
+
+function	std.json.decode	T	mayAllocate generic=T	text:Any
+function	std.json.encode	String	mayAllocate generic=T	value:T
+function	std.json.parse	Json	mayAllocate	text:String
+function	std.json.tryParse	Json?	mayAllocate	text:String
+function	std.json.quote	String	mayAllocate	text:String
+
+flat	std.json.$Json.get
+flat	std.json.$Json.at
+flat	std.json.$Json.has
+flat	std.json.$Json.keys
+flat	std.json.$Json.items
+flat	std.json.$Json.length
+flat	std.json.$Json.text
+flat	std.json.$Json.int
+flat	std.json.$Json.float
+flat	std.json.$Json.bool
+flat	std.json.$Json.isNull
+flat	std.json.$Json.isString
+flat	std.json.$Json.isNumber
+flat	std.json.$Json.isArray
+flat	std.json.$Json.isObject
+
+function	std.trace.mark	Void	-	name:String	detail?:String
+function	std.trace.measure	Void	mayAllocate	name:String	body:Any
+function	std.trace.report	Bool	-	reason:String
+function	std.trace.plot	Void	-	name:String	value:Float
+function	std.trace.frame	Void	-	name?:String
+function	std.trace.__measureBegin	Void	-	name:String
+function	std.trace.__measureEnd	Void	-
+function	std.process.run	Int	mayAllocate	program:String	arguments?:List<String>
+function	std.process.output	String	mayAllocate	program:String	arguments?:List<String>
+function	std.fs.readText	String	mayAllocate	path:String
+function	std.fs.writeText	Void	mayAllocate	path:String	text:String
+function	std.fs.exists	Bool	-	path:String
+function	std.fs.list	List<String>	mayAllocate	folder:String
+function	std.fs.readBytes	List<UInt8>	mayAllocate	path:String
+function	std.fs.writeBytes	Void	-	path:String	bytes:List<UInt8>
+function	std.fs.createFolder	Void	-	folder:String
+function	std.env.get	String?	mayAllocate	name:String
+function	nativeplatform.name	String	realTimeSafe mayAllocate
+function	nativeplatform.form	String	realTimeSafe mayAllocate
+function	nativememory.collect	Int	-
+function	nativememory.collectFor	Int	-	microseconds:Int
+function	nativememory.bytes	Int	realTimeSafe
+function	nativememory.underPressure	Bool	realTimeSafe
+function	nativesystem.ask	String	mayAllocate	verb:String	argument:String
+function	nativesystem.available	Bool	-
+function	nativeproject.ask	String	mayAllocate	verb:String	argument:String
+function	nativeproject.available	Bool	-
+function	nativeunbound.ask	String	mayAllocate	verb:String	argument:String
+function	nativeunbound.available	Bool	-
+function	nativemath.sqrt	Float	realTimeSafe	x:Float
+function	nativemath.sin	Float	realTimeSafe	x:Float
+function	nativemath.cos	Float	realTimeSafe	x:Float
+function	nativemath.tan	Float	realTimeSafe	x:Float
+function	nativemath.atan2	Float	realTimeSafe	y:Float	x:Float
+function	nativemath.exp	Float	realTimeSafe	x:Float
+function	nativemath.log	Float	realTimeSafe	x:Float
+function	nativemath.log10	Float	realTimeSafe	x:Float
+function	nativemath.pow	Float	realTimeSafe	x:Float	y:Float
+function	nativemath.hypot	Float	realTimeSafe	x:Float	y:Float
+function	nativemath.abs	Float	realTimeSafe	x:Float
+function	nativemath.floor	Float	realTimeSafe	x:Float
+function	nativemath.ceil	Float	realTimeSafe	x:Float
+function	nativemath.round	Float	realTimeSafe	x:Float
+function	nativemath.isNaN	Bool	realTimeSafe	x:Float
+function	nativemath.isFinite	Bool	realTimeSafe	x:Float
+
+alias	print	std.print
+alias	str	std.str
+alias	typeOf	std.typeOf
+alias	len	std.len
+alias	Int	std.Int
+alias	Float	std.Float
+alias	cpuCount	std.cpuCount
+alias	String	std.String
+alias	toUtf8	std.toUtf8
+alias	fromUtf8	std.fromUtf8
+alias	range	std.range
+alias	min	std.min
+alias	max	std.max
+alias	clamp	std.clamp
+alias	panic	std.panic
+alias	assert	std.assert
+alias	now	std.now
+alias	sleep	std.sleep
+alias	Worker	std.Worker
+alias	WorkerChannel	std.WorkerChannel
+alias	http.HttpServer	std.http.HttpServer
+alias	http.escapeHtml	std.http.escapeHtml
+get	std.String.length	Int	realTimeSafe
+get	std.String.isEmpty	Bool	realTimeSafe
+method	std.String.contains	Bool	realTimeSafe	search:String
+method	std.String.startsWith	Bool	realTimeSafe	prefix:String
+method	std.String.endsWith	Bool	realTimeSafe	suffix:String
+method	std.String.indexOf	Int	realTimeSafe	search:String
+method	std.String.substring	String	mayAllocate	start:Int	length?:Int
+method	std.String.replace	String	mayAllocate	search:String	replacement:String
+method	std.String.trim	String	mayAllocate
+method	std.String.toUpper	String	mayAllocate
+method	std.String.toLower	String	mayAllocate
+get	std.String.utf8Length	Int	-
+method	std.Float.toFixed	String	mayAllocate	digits:Int
+method	std.Int.toFixed	String	mayAllocate	digits:Int
+get	std.List.length	Int	realTimeSafe
+method	std.List.add	Void	mayAllocate	value:Any
+method	std.List.removeAt	Any	-	index:Int
+method	std.List.contains	Bool	-	value:Any
+method	std.List.indexOf	Int	-	value:Any
+method	std.List.clear	Void	-
+method	std.List.pop	Any	realTimeSafe
+get	std.List.last	Any	realTimeSafe
+method	std.List.sort	Void	mayAllocate	compare?:Any
+method	std.List.resize	Void	mayAllocate	length:Int	fill:Any
+method	std.List.truncate	Void	-	length:Int
+method	std.List.join	String	mayAllocate	separator?:String
+get	std.Map.length	Int	realTimeSafe
+method	std.Map.containsKey	Bool	realTimeSafe	key:Any
+method	std.Map.get	Any	realTimeSafe	key:Any	fallback?:Any
+method	std.Map.set	Any	mayAllocate	key:Any	value:Any
+method	std.Map.remove	Bool	-	key:Any
+method	std.Map.clear	Void	-
+get	std.Set.length	Int	realTimeSafe
+method	std.Set.add	Bool	mayAllocate	value:Any
+method	std.Set.remove	Bool	-	value:Any
+method	std.Set.contains	Bool	realTimeSafe	value:Any
+method	std.Set.clear	Void	-
+get	std.Deque.length	Int	realTimeSafe
+get	std.Deque.front	Any	realTimeSafe
+get	std.Deque.back	Any	realTimeSafe
+method	std.Deque.pushFront	Void	mayAllocate	value:Any
+method	std.Deque.pushBack	Void	mayAllocate	value:Any
+method	std.Deque.popFront	Any	realTimeSafe
+method	std.Deque.popBack	Any	realTimeSafe
+method	std.Deque.clear	Void	-
+get	std.PriorityQueue.length	Int	realTimeSafe
+method	std.PriorityQueue.push	Void	mayAllocate	item:Any	priority:Number
+method	std.PriorityQueue.pop	Any	realTimeSafe
+method	std.PriorityQueue.peek	Any	realTimeSafe
+method	std.PriorityQueue.clear	Void	-
+get	std.PersistentList.length	Int	realTimeSafe
+get	std.PersistentList.last	Any	realTimeSafe
+method	std.PersistentList.add	PersistentList	mayAllocate	value:Any
+method	std.PersistentList.set	PersistentList	mayAllocate	index:Int	value:Any
+method	std.PersistentList.removeLast	PersistentList	mayAllocate
+method	std.PersistentList.contains	Bool	-	value:Any
+get	std.PersistentMap.length	Int	realTimeSafe
+method	std.PersistentMap.containsKey	Bool	realTimeSafe	key:Any
+method	std.PersistentMap.get	Any	realTimeSafe	key:Any	fallback?:Any
+method	std.PersistentMap.set	PersistentMap	mayAllocate	key:Any	value:Any
+method	std.PersistentMap.remove	PersistentMap	mayAllocate	key:Any
+get	std.SortedSet.length	Int	realTimeSafe
+get	std.SortedSet.first	Any	realTimeSafe
+get	std.SortedSet.last	Any	realTimeSafe
+method	std.SortedSet.add	Bool	mayAllocate	value:Any
+method	std.SortedSet.remove	Bool	-	value:Any
+method	std.SortedSet.contains	Bool	realTimeSafe	value:Any
+method	std.SortedSet.floor	Any	realTimeSafe	value:Any
+method	std.SortedSet.ceiling	Any	realTimeSafe	value:Any
+method	std.SortedSet.range	PersistentList	mayAllocate	from:Any	to:Any
+method	std.SortedSet.clear	Void	-
+get	std.SortedMap.length	Int	realTimeSafe
+get	std.SortedMap.first	Any	realTimeSafe
+get	std.SortedMap.last	Any	realTimeSafe
+method	std.SortedMap.containsKey	Bool	realTimeSafe	key:Any
+method	std.SortedMap.get	Any	realTimeSafe	key:Any	fallback?:Any
+method	std.SortedMap.set	Any	mayAllocate	key:Any	value:Any
+method	std.SortedMap.remove	Bool	-	key:Any
+method	std.SortedMap.floor	Any	realTimeSafe	key:Any
+method	std.SortedMap.ceiling	Any	realTimeSafe	key:Any
+method	std.SortedMap.range	PersistentList	mayAllocate	from:Any	to:Any
+method	std.SortedMap.clear	Void	-
+get	std.SlotMap.length	Int	realTimeSafe
+method	std.SlotMap.insert	Int	mayAllocate	value:Any
+method	std.SlotMap.get	Any	realTimeSafe	handle:Int
+method	std.SlotMap.contains	Bool	realTimeSafe	handle:Int
+method	std.SlotMap.set	Bool	realTimeSafe	handle:Int	value:Any
+method	std.SlotMap.remove	Bool	realTimeSafe	handle:Int
+method	std.SlotMap.handleAt	Int	realTimeSafe	index:Int
+method	std.SlotMap.clear	Void	-
+get	std.Error.code	String	realTimeSafe
+get	std.Error.message	String	realTimeSafe
+get	std.Error.filePath	String	realTimeSafe
+method	std.Future.then	Void	mayAllocate	callback:Any
+method	std.Future.detach	Void	realTimeSafe
+method	std.Future.cancel	Bool	realTimeSafe
+method	std.Worker.join	Future	mayAllocate
+method	std.Worker.joinBlocking	Any	mayAllocate
+method	std.Worker.isRunning	Bool	realTimeSafe
+method	std.Worker.placement	String	realTimeSafe mayAllocate
+method	std.Worker.tier	String	realTimeSafe mayAllocate
+method	std.WorkerChannel.send	Future	mayAllocate	value:Any	moved?:Int
+method	std.WorkerChannel.trySend	Bool	mayAllocate	value:Any
+method	std.WorkerChannel.sendBlocking	Void	mayAllocate	value:Any	moved?:Int
+method	std.WorkerChannel.receive	Future	mayAllocate
+method	std.WorkerChannel.receiveBlocking	Any	mayAllocate
+method	std.WorkerChannel.next	Future	mayAllocate
+method	std.WorkerChannel.close	Void	realTimeSafe
+method	std.WorkerChannel.isClosed	Bool	realTimeSafe
+method	std.WorkerChannel.size	Int	realTimeSafe
+method	std.http.HttpServer.get	Void	mayAllocate	path:String	handler:fun(HttpRequest, HttpResponse): Void
+method	std.http.HttpServer.post	Void	mayAllocate	path:String	handler:fun(HttpRequest, HttpResponse): Void
+method	std.http.HttpServer.route	Void	mayAllocate	method:String	path:String	handler:fun(HttpRequest, HttpResponse): Void
+method	std.http.HttpServer.notFound	Void	mayAllocate	handler:fun(HttpRequest, HttpResponse): Void
+method	std.http.HttpServer.listen	Void	mayAllocate	port:Int	address?:String
+method	std.http.HttpServer.stop	Void	mayAllocate
+get	std.http.HttpServer.port	Int	mayAllocate
+get	std.http.HttpServer.url	String	mayAllocate
+get	std.http.HttpServer.listening	Bool	mayAllocate
+get	std.http.HttpRequest.method	String	mayAllocate
+get	std.http.HttpRequest.path	String	mayAllocate
+get	std.http.HttpRequest.query	Map	mayAllocate
+get	std.http.HttpRequest.headers	Map	mayAllocate
+get	std.http.HttpRequest.params	Map	mayAllocate
+get	std.http.HttpRequest.body	String	mayAllocate
+get	std.http.HttpRequest.form	Map	mayAllocate
+method	std.http.HttpRequest.header	String?	mayAllocate	name:String
+method	std.http.HttpResponse.status	HttpResponse	mayAllocate	code:Int
+method	std.http.HttpResponse.header	HttpResponse	mayAllocate	name:String	value:String
+method	std.http.HttpResponse.text	Void	mayAllocate	body:String
+method	std.http.HttpResponse.html	Void	mayAllocate	body:String
+method	std.http.HttpResponse.json	Void	mayAllocate	value:Any
+method	std.dom.Document.getElementById	Element?	mayAllocate	id:String
+method	std.dom.Document.querySelector	Element?	mayAllocate	selectors:String
+method	std.dom.Document.querySelectorAll	List<Element>	mayAllocate	selectors:String
+method	std.dom.Document.createElement	Element	mayAllocate	tagName:String
+method	std.dom.Document.createTextNode	Text	mayAllocate	data:String
+method	std.dom.Document.createDocumentFragment	DocumentFragment	mayAllocate
+get	std.dom.Document.body	Element	mayAllocate
+get	std.dom.Document.documentElement	Element	mayAllocate
+get	std.dom.Document.title	String	mayAllocate
+set	std.dom.Document.title
+get	std.dom.Document.activeElement	Element?	mayAllocate
+method	std.dom.Document.addEventListener	Void	mayAllocate	type:String	listener:Any
+method	std.dom.Document.removeEventListener	Void	mayAllocate	type:String	listener:Any
+get	std.dom.Element.textContent	String	mayAllocate
+set	std.dom.Element.textContent
+get	std.dom.Element.id	String	mayAllocate
+set	std.dom.Element.id
+get	std.dom.Element.className	String	mayAllocate
+set	std.dom.Element.className
+get	std.dom.Element.tagName	String	mayAllocate
+method	std.dom.Element.getAttribute	String?	mayAllocate	name:String
+method	std.dom.Element.setAttribute	Void	mayAllocate	name:String	value:String
+method	std.dom.Element.removeAttribute	Void	mayAllocate	name:String
+method	std.dom.Element.hasAttribute	Bool	mayAllocate	name:String
+method	std.dom.Element.toggleAttribute	Bool	mayAllocate	name:String	force?:Bool
+get	std.dom.Element.classList	DOMTokenList	mayAllocate
+get	std.dom.Element.style	CSSStyleDeclaration	mayAllocate
+method	std.dom.Element.append	Void	mayAllocate	node:Any
+method	std.dom.Element.appendChild	Node	mayAllocate	node:Node
+method	std.dom.Element.prepend	Void	mayAllocate	node:Any
+method	std.dom.Element.remove	Void	mayAllocate
+method	std.dom.Element.replaceChildren	Void	mayAllocate
+method	std.dom.Element.insertBefore	Node	mayAllocate	node:Node	child:Node?
+method	std.dom.Element.replaceWith	Void	mayAllocate	node:Node
+method	std.dom.Element.before	Void	mayAllocate	node:Node
+method	std.dom.Element.after	Void	mayAllocate	node:Node
+method	std.dom.Element.querySelector	Element?	mayAllocate	selectors:String
+method	std.dom.Element.querySelectorAll	List<Element>	mayAllocate	selectors:String
+method	std.dom.Element.closest	Element?	mayAllocate	selectors:String
+method	std.dom.Element.matches	Bool	mayAllocate	selectors:String
+get	std.dom.Element.parentElement	Element?	mayAllocate
+get	std.dom.Element.children	List<Element>	mayAllocate
+get	std.dom.Element.firstElementChild	Element?	mayAllocate
+get	std.dom.Element.lastElementChild	Element?	mayAllocate
+get	std.dom.Element.nextElementSibling	Element?	mayAllocate
+get	std.dom.Element.previousElementSibling	Element?	mayAllocate
+get	std.dom.Element.childElementCount	Int	mayAllocate
+method	std.dom.Element.cloneNode	Element	mayAllocate	deep:Bool
+get	std.dom.Element.content	DocumentFragment	mayAllocate
+get	std.dom.Element.dataset	DOMStringMap	mayAllocate
+get	std.dom.Element.value	String	mayAllocate
+set	std.dom.Element.value
+get	std.dom.Element.checked	Bool	mayAllocate
+set	std.dom.Element.checked
+get	std.dom.Element.disabled	Bool	mayAllocate
+set	std.dom.Element.disabled
+get	std.dom.Element.hidden	Bool	mayAllocate
+set	std.dom.Element.hidden
+method	std.dom.Element.focus	Void	mayAllocate
+method	std.dom.Element.blur	Void	mayAllocate
+method	std.dom.Element.scrollIntoView	Void	mayAllocate
+get	std.dom.Element.scrollTop	Int	mayAllocate
+set	std.dom.Element.scrollTop
+get	std.dom.Element.scrollLeft	Int	mayAllocate
+set	std.dom.Element.scrollLeft
+get	std.dom.Element.clientWidth	Int	mayAllocate
+get	std.dom.Element.clientHeight	Int	mayAllocate
+get	std.dom.Element.offsetLeft	Int	mayAllocate
+get	std.dom.Element.offsetTop	Int	mayAllocate
+get	std.dom.Element.offsetWidth	Int	mayAllocate
+get	std.dom.Element.offsetHeight	Int	mayAllocate
+method	std.dom.Element.getBoundingClientRect	DOMRect	mayAllocate
+get	std.dom.DOMRect.left	Int	mayAllocate
+get	std.dom.DOMRect.x	Int	mayAllocate
+get	std.dom.DOMRect.top	Int	mayAllocate
+get	std.dom.DOMRect.y	Int	mayAllocate
+get	std.dom.DOMRect.width	Int	mayAllocate
+get	std.dom.DOMRect.height	Int	mayAllocate
+get	std.dom.DOMRect.right	Int	mayAllocate
+get	std.dom.DOMRect.bottom	Int	mayAllocate
+method	std.dom.Element.addEventListener	Void	mayAllocate	type:String	listener:Any
+method	std.dom.Element.removeEventListener	Void	mayAllocate	type:String	listener:Any
+method	std.dom.DOMTokenList.add	Void	mayAllocate	token:String
+method	std.dom.DOMTokenList.remove	Void	mayAllocate	token:String
+method	std.dom.DOMTokenList.toggle	Bool	mayAllocate	token:String	force?:Bool
+method	std.dom.DOMTokenList.contains	Bool	mayAllocate	token:String
+method	std.dom.DOMTokenList.replace	Bool	mayAllocate	token:String	newToken:String
+method	std.dom.DOMStringMap.get	String?	mayAllocate	name:String
+method	std.dom.DOMStringMap.set	Void	mayAllocate	name:String	value:String
+method	std.dom.DOMStringMap.delete	Void	mayAllocate	name:String
+method	std.dom.DOMStringMap.has	Bool	mayAllocate	name:String
+get	std.dom.Text.data	String	mayAllocate
+set	std.dom.Text.data
+get	std.dom.Text.textContent	String	mayAllocate
+set	std.dom.Text.textContent
+method	std.dom.Text.remove	Void	mayAllocate
+get	std.dom.Text.parentElement	Element?	mayAllocate
+method	std.dom.Node.remove	Void	mayAllocate
+get	std.dom.DocumentFragment.textContent	String	mayAllocate
+method	std.dom.DocumentFragment.append	Void	mayAllocate	node:Any
+method	std.dom.DocumentFragment.prepend	Void	mayAllocate	node:Any
+method	std.dom.DocumentFragment.replaceChildren	Void	mayAllocate
+method	std.dom.DocumentFragment.querySelector	Element?	mayAllocate	selectors:String
+method	std.dom.DocumentFragment.querySelectorAll	List<Element>	mayAllocate	selectors:String
+get	std.dom.DocumentFragment.children	List<Element>	mayAllocate
+get	std.dom.DocumentFragment.firstElementChild	Element?	mayAllocate
+get	std.dom.DocumentFragment.lastElementChild	Element?	mayAllocate
+get	std.dom.DocumentFragment.childElementCount	Int	mayAllocate
+method	std.dom.DocumentFragment.cloneNode	DocumentFragment	mayAllocate	deep:Bool
+method	std.dom.CSSStyleDeclaration.setProperty	Void	mayAllocate	property:String	value:String
+method	std.dom.CSSStyleDeclaration.removeProperty	String	mayAllocate	property:String
+method	std.dom.CSSStyleDeclaration.getPropertyValue	String	mayAllocate	property:String
+get	std.dom.Event.type	String	mayAllocate
+get	std.dom.Event.target	Element?	mayAllocate
+get	std.dom.Event.currentTarget	Element?	mayAllocate
+get	std.dom.Event.key	String	mayAllocate
+get	std.dom.Event.code	String	mayAllocate
+get	std.dom.Event.shiftKey	Bool	mayAllocate
+get	std.dom.Event.ctrlKey	Bool	mayAllocate
+get	std.dom.Event.altKey	Bool	mayAllocate
+get	std.dom.Event.metaKey	Bool	mayAllocate
+get	std.dom.Event.clientX	Int	mayAllocate
+get	std.dom.Event.clientY	Int	mayAllocate
+get	std.dom.Event.button	Int	mayAllocate
+get	std.dom.Event.deltaY	Int	mayAllocate
+method	std.dom.Event.preventDefault	Void	mayAllocate
+method	std.dom.Event.stopPropagation	Void	mayAllocate
+get	std.dom.Event.data	String?	mayAllocate
+get	std.dom.Event.detail	Int	mayAllocate
+get	std.dom.Event.repeat	Bool	mayAllocate
+get	std.dom.Event.deltaX	Int	mayAllocate
+get	std.dom.Window.innerWidth	Int	mayAllocate
+get	std.dom.Window.innerHeight	Int	mayAllocate
+method	std.dom.Window.addEventListener	Void	mayAllocate	type:String	listener:Any
+method	std.dom.Window.removeEventListener	Void	mayAllocate	type:String	listener:Any
+method	std.dom.History.pushState	Void	mayAllocate	state:String	url:String
+method	std.dom.History.replaceState	Void	mayAllocate	state:String	url:String
+method	std.dom.History.back	Void	mayAllocate
+get	std.dom.History.length	Int	mayAllocate
+get	std.dom.History.state	String?	mayAllocate
+get	std.dom.Location.pathname	String	mayAllocate
+get	std.dom.Location.search	String	mayAllocate
+get	std.dom.Location.hash	String	mayAllocate
+set	std.dom.Location.hash
+get	std.dom.Location.href	String	mayAllocate
+get	std.dom.Event.state	String?	mayAllocate
+get	std.dom.Event.oldURL	String	mayAllocate
+get	std.dom.Event.newURL	String	mayAllocate
+method	std.dom.Console.log	Void	mayAllocate	value:Any
+method	std.dom.Console.error	Void	mayAllocate	value:Any
+method	std.json.Json.get	Json?	mayAllocate	key:String
+method	std.json.Json.at	Json?	mayAllocate	index:Int
+method	std.json.Json.has	Bool	mayAllocate	key:String
+method	std.json.Json.keys	List<String>	mayAllocate
+method	std.json.Json.items	List<Json>	mayAllocate
+get	std.json.Json.length	Int	mayAllocate
+get	std.json.Json.text	String	mayAllocate
+get	std.json.Json.int	Int	mayAllocate
+get	std.json.Json.float	Float	mayAllocate
+get	std.json.Json.bool	Bool	mayAllocate
+get	std.json.Json.isNull	Bool	mayAllocate
+get	std.json.Json.isString	Bool	mayAllocate
+get	std.json.Json.isNumber	Bool	mayAllocate
+get	std.json.Json.isArray	Bool	mayAllocate
+get	std.json.Json.isObject	Bool	mayAllocate
+type	String	std	String	0
+type	Float	std	Float	0
+type	Int	std	Int	0
+type	List	std	List	0
+type	Map	std	Map	0
+type	Set	std	Set	0
+type	Deque	std	Deque	0
+type	PriorityQueue	std	PriorityQueue	0
+type	PersistentList	std	PersistentList	0
+type	PersistentMap	std	PersistentMap	0
+type	SortedSet	std	SortedSet	0
+type	SortedMap	std	SortedMap	0
+type	SlotMap	std	SlotMap	0
+type	Error	std	Error	0
+type	Future	std	Future	0
+type	Worker	std	Worker	0
+type	WorkerChannel	std	WorkerChannel	0
+type	HttpServer	std.http	HttpServer	0
+type	HttpRequest	std.http	HttpRequest	0
+type	HttpResponse	std.http	HttpResponse	0
+type	Document	std.dom	Document	0
+type	Element	std.dom	Element	1	Node
+type	Event	std.dom	Event	0
+type	DOMTokenList	std.dom	DOMTokenList	0
+type	CSSStyleDeclaration	std.dom	CSSStyleDeclaration	0
+type	Window	std.dom	Window	0
+type	Console	std.dom	Console	0
+type	Text	std.dom	Text	1	Node
+type	DocumentFragment	std.dom	DocumentFragment	1	Node
+type	Node	std.dom	Node	0
+type	DOMStringMap	std.dom	DOMStringMap	0
+type	DOMRect	std.dom	DOMRect	0
+type	History	std.dom	History	0
+type	Location	std.dom	Location	0
+type	Json	std.json	Json	0
+
+module	std	std	\N	\N	511
+module	std.http	std.http	net	\N	511
+module	std.dom	std.dom	\N	\N	511
+module	std.json	std.json	\N	\N	511
+module	std.trace	std.trace	\N	\N	511
+module	std.process	std.process	process	windows, macos, linux, android	463
+module	std.fs	std.fs	fs	windows, macos, linux, android	463
+module	std.env	std.env	env	windows, macos, linux, android, ios	479
+module	nativeplatform	nativeplatform	\N	\N	511
+module	nativememory	nativememory	\N	\N	511
+module	nativesystem	nativesystem	system	\N	511
+module	nativeproject	nativeproject	process	\N	511
+module	nativeunbound	nativeunbound	process	\N	511
+module	nativemath	nativemath	\N	\N	511
+moduleAlias	http	std.http
+sourceModuleProviders	0
+generatedModuleProviders	13
+
+surface	CLI
+function	std.cli.args	List<String>	mayAllocate
+function	std.cli.eprint	Null	-	text:Any
+function	std.cli.readLine	String?	mayAllocate
+function	std.cli.readAll	String	mayAllocate
+function	std.cli.isTerminal	Bool	-
+function	std.cli.frogPath	String?	mayAllocate
+function	std.cli.readText	String?	mayAllocate	byteCount:Int
+function	std.cli.writeText	Null	-	text:String
+
+module	std.cli	std.cli	\N	windows, macos, linux	463
+
+method	std.String.repeat	String	mayAllocate	count:Int
+method	std.String.padStart	String	mayAllocate	width:Int	fill?:String
+method	std.String.padEnd	String	mayAllocate	width:Int	fill?:String
+function	std.webgl.webgl2	WebGL2RenderingContext?	mayAllocate	canvas:Element	options?:Any?
+function	std.webgl.Float32Array	Float32Array	mayAllocate	source:Any
+function	std.webgl.Int32Array	Int32Array	mayAllocate	source:Any
+function	std.webgl.Uint32Array	Uint32Array	mayAllocate	source:Any
+function	std.webgl.Uint16Array	Uint16Array	mayAllocate	source:Any
+function	std.webgl.Uint8Array	Uint8Array	mayAllocate	source:Any
+function	std.webgl.requestAnimationFrame	Int	mayAllocate	callback:Any
+function	std.webgl.cancelAnimationFrame	Void	mayAllocate	id:Int
+function	std.webgl.onScreen	Void	mayAllocate	element:Element	changed:Any
+function	std.webgl.onPixels	Void	mayAllocate	element:Element	changed:Any
+function	std.webgl.lessMotion	Bool	mayAllocate
+function	std.webgl.copyPicture	Void	mayAllocate	from:Element	to:Element	width:Int	height:Int
+function	std.webgl.matrixProduct	Void	mayAllocate	into:Float32Array	left:Float32Array	right:Float32Array
+function	std.webgl.matrixInverse	Bool	mayAllocate	into:Float32Array	from:Float32Array
+function	std.webgl.matrixPlace	Void	mayAllocate	into:Float32Array	x:Float	y:Float	z:Float	turnX:Float	turnY:Float	turnZ:Float	sizeX:Float	sizeY:Float	sizeZ:Float
+function	std.webgl.onContent	Void	mayAllocate	element:Element	changed:Any
+function	std.webgl.loadBytes	Void	mayAllocate	address:String	most:Int	done:Any
+function	std.webgl.imageOf	Void	mayAllocate	bytes:Uint8Array	type:String	done:Any
+function	std.webgl.matrixReach	Float	mayAllocate	matrix:Float32Array	x:Float	y:Float	z:Float	radius:Float	sight:Float32Array
+get	std.webgl.WebGL2RenderingContext.canvas	Element	mayAllocate
+get	std.webgl.WebGL2RenderingContext.drawingBufferWidth	Int	mayAllocate
+get	std.webgl.WebGL2RenderingContext.drawingBufferHeight	Int	mayAllocate
+method	std.webgl.WebGL2RenderingContext.beginQuery	Void	mayAllocate	target:Int	query:WebGLQuery
+method	std.webgl.WebGL2RenderingContext.beginTransformFeedback	Void	mayAllocate	primitiveMode:Int
+method	std.webgl.WebGL2RenderingContext.bindBufferBase	Void	mayAllocate	target:Int	index:Int	buffer:WebGLBuffer?
+method	std.webgl.WebGL2RenderingContext.bindBufferRange	Void	mayAllocate	target:Int	index:Int	buffer:WebGLBuffer?	offset:Int	size:Int
+method	std.webgl.WebGL2RenderingContext.bindSampler	Void	mayAllocate	unit:Int	sampler:WebGLSampler?
+method	std.webgl.WebGL2RenderingContext.bindTransformFeedback	Void	mayAllocate	target:Int	tf:WebGLTransformFeedback?
+method	std.webgl.WebGL2RenderingContext.bindVertexArray	Void	mayAllocate	array:WebGLVertexArrayObject?
+method	std.webgl.WebGL2RenderingContext.blitFramebuffer	Void	mayAllocate	srcX0:Int	srcY0:Int	srcX1:Int	srcY1:Int	dstX0:Int	dstY0:Int	dstX1:Int	dstY1:Int	mask:Int	filter:Int
+method	std.webgl.WebGL2RenderingContext.clearBufferfi	Void	mayAllocate	buffer:Int	drawbuffer:Int	depth:Float	stencil:Int
+method	std.webgl.WebGL2RenderingContext.clearBufferfv	Void	mayAllocate	buffer:Int	drawbuffer:Int	values:Any	srcOffset?:Int
+method	std.webgl.WebGL2RenderingContext.clearBufferiv	Void	mayAllocate	buffer:Int	drawbuffer:Int	values:Any	srcOffset?:Int
+method	std.webgl.WebGL2RenderingContext.clearBufferuiv	Void	mayAllocate	buffer:Int	drawbuffer:Int	values:Any	srcOffset?:Int
+method	std.webgl.WebGL2RenderingContext.clientWaitSync	Int	mayAllocate	sync:WebGLSync	flags:Int	timeout:Int
+method	std.webgl.WebGL2RenderingContext.compressedTexImage3D	Void	mayAllocate	target:Int	level:Int	internalformat:Int	width:Int	height:Int	depth:Int	border:Int	srcData:Any	srcOffset?:Int	srcLengthOverride?:Int
+method	std.webgl.WebGL2RenderingContext.compressedTexSubImage3D	Void	mayAllocate	target:Int	level:Int	xoffset:Int	yoffset:Int	zoffset:Int	width:Int	height:Int	depth:Int	format:Int	srcData:Any	srcOffset?:Int	srcLengthOverride?:Int
+method	std.webgl.WebGL2RenderingContext.copyBufferSubData	Void	mayAllocate	readTarget:Int	writeTarget:Int	readOffset:Int	writeOffset:Int	size:Int
+method	std.webgl.WebGL2RenderingContext.copyTexSubImage3D	Void	mayAllocate	target:Int	level:Int	xoffset:Int	yoffset:Int	zoffset:Int	x:Int	y:Int	width:Int	height:Int
+method	std.webgl.WebGL2RenderingContext.createQuery	WebGLQuery	mayAllocate
+method	std.webgl.WebGL2RenderingContext.createSampler	WebGLSampler	mayAllocate
+method	std.webgl.WebGL2RenderingContext.createTransformFeedback	WebGLTransformFeedback	mayAllocate
+method	std.webgl.WebGL2RenderingContext.createVertexArray	WebGLVertexArrayObject	mayAllocate
+method	std.webgl.WebGL2RenderingContext.deleteQuery	Void	mayAllocate	query:WebGLQuery?
+method	std.webgl.WebGL2RenderingContext.deleteSampler	Void	mayAllocate	sampler:WebGLSampler?
+method	std.webgl.WebGL2RenderingContext.deleteSync	Void	mayAllocate	sync:WebGLSync?
+method	std.webgl.WebGL2RenderingContext.deleteTransformFeedback	Void	mayAllocate	tf:WebGLTransformFeedback?
+method	std.webgl.WebGL2RenderingContext.deleteVertexArray	Void	mayAllocate	vertexArray:WebGLVertexArrayObject?
+method	std.webgl.WebGL2RenderingContext.drawArraysInstanced	Void	mayAllocate	mode:Int	first:Int	count:Int	instanceCount:Int
+method	std.webgl.WebGL2RenderingContext.drawBuffers	Void	mayAllocate	buffers:Any
+method	std.webgl.WebGL2RenderingContext.drawElementsInstanced	Void	mayAllocate	mode:Int	count:Int	type:Int	offset:Int	instanceCount:Int
+method	std.webgl.WebGL2RenderingContext.drawRangeElements	Void	mayAllocate	mode:Int	start:Int	end:Int	count:Int	type:Int	offset:Int
+method	std.webgl.WebGL2RenderingContext.endQuery	Void	mayAllocate	target:Int
+method	std.webgl.WebGL2RenderingContext.endTransformFeedback	Void	mayAllocate
+method	std.webgl.WebGL2RenderingContext.fenceSync	WebGLSync?	mayAllocate	condition:Int	flags:Int
+method	std.webgl.WebGL2RenderingContext.framebufferTextureLayer	Void	mayAllocate	target:Int	attachment:Int	texture:WebGLTexture?	level:Int	layer:Int
+method	std.webgl.WebGL2RenderingContext.getActiveUniformBlockName	String?	mayAllocate	program:WebGLProgram	uniformBlockIndex:Int
+method	std.webgl.WebGL2RenderingContext.getActiveUniformBlockParameter	Any?	mayAllocate	program:WebGLProgram	uniformBlockIndex:Int	pname:Int
+method	std.webgl.WebGL2RenderingContext.getActiveUniforms	Any?	mayAllocate	program:WebGLProgram	uniformIndices:Any	pname:Int
+method	std.webgl.WebGL2RenderingContext.getBufferSubData	Void	mayAllocate	target:Int	srcByteOffset:Int	dstBuffer:Any	dstOffset?:Int	length?:Int
+method	std.webgl.WebGL2RenderingContext.getFragDataLocation	Int	mayAllocate	program:WebGLProgram	name:String
+method	std.webgl.WebGL2RenderingContext.getIndexedParameter	Any?	mayAllocate	target:Int	index:Int
+method	std.webgl.WebGL2RenderingContext.getInternalformatParameter	Any?	mayAllocate	target:Int	internalformat:Int	pname:Int
+method	std.webgl.WebGL2RenderingContext.getQuery	WebGLQuery?	mayAllocate	target:Int	pname:Int
+method	std.webgl.WebGL2RenderingContext.getQueryParameter	Any?	mayAllocate	query:WebGLQuery	pname:Int
+method	std.webgl.WebGL2RenderingContext.getSamplerParameter	Any?	mayAllocate	sampler:WebGLSampler	pname:Int
+method	std.webgl.WebGL2RenderingContext.getSyncParameter	Any?	mayAllocate	sync:WebGLSync	pname:Int
+method	std.webgl.WebGL2RenderingContext.getTransformFeedbackVarying	WebGLActiveInfo?	mayAllocate	program:WebGLProgram	index:Int
+method	std.webgl.WebGL2RenderingContext.getUniformBlockIndex	Int	mayAllocate	program:WebGLProgram	uniformBlockName:String
+method	std.webgl.WebGL2RenderingContext.getUniformIndices	Any?	mayAllocate	program:WebGLProgram	uniformNames:List<String>
+method	std.webgl.WebGL2RenderingContext.invalidateFramebuffer	Void	mayAllocate	target:Int	attachments:Any
+method	std.webgl.WebGL2RenderingContext.invalidateSubFramebuffer	Void	mayAllocate	target:Int	attachments:Any	x:Int	y:Int	width:Int	height:Int
+method	std.webgl.WebGL2RenderingContext.isQuery	Bool	mayAllocate	query:WebGLQuery?
+method	std.webgl.WebGL2RenderingContext.isSampler	Bool	mayAllocate	sampler:WebGLSampler?
+method	std.webgl.WebGL2RenderingContext.isSync	Bool	mayAllocate	sync:WebGLSync?
+method	std.webgl.WebGL2RenderingContext.isTransformFeedback	Bool	mayAllocate	tf:WebGLTransformFeedback?
+method	std.webgl.WebGL2RenderingContext.isVertexArray	Bool	mayAllocate	vertexArray:WebGLVertexArrayObject?
+method	std.webgl.WebGL2RenderingContext.pauseTransformFeedback	Void	mayAllocate
+method	std.webgl.WebGL2RenderingContext.readBuffer	Void	mayAllocate	src:Int
+method	std.webgl.WebGL2RenderingContext.renderbufferStorageMultisample	Void	mayAllocate	target:Int	samples:Int	internalformat:Int	width:Int	height:Int
+method	std.webgl.WebGL2RenderingContext.resumeTransformFeedback	Void	mayAllocate
+method	std.webgl.WebGL2RenderingContext.samplerParameterf	Void	mayAllocate	sampler:WebGLSampler	pname:Int	param:Float
+method	std.webgl.WebGL2RenderingContext.samplerParameteri	Void	mayAllocate	sampler:WebGLSampler	pname:Int	param:Int
+method	std.webgl.WebGL2RenderingContext.texImage3D	Void	mayAllocate	target:Int	level:Int	internalformat:Int	width:Int	height:Int	depth:Int	border:Int	format:Int	type:Int	srcData:Any?	srcOffset?:Int
+method	std.webgl.WebGL2RenderingContext.texStorage2D	Void	mayAllocate	target:Int	levels:Int	internalformat:Int	width:Int	height:Int
+method	std.webgl.WebGL2RenderingContext.texStorage3D	Void	mayAllocate	target:Int	levels:Int	internalformat:Int	width:Int	height:Int	depth:Int
+method	std.webgl.WebGL2RenderingContext.texSubImage3D	Void	mayAllocate	target:Int	level:Int	xoffset:Int	yoffset:Int	zoffset:Int	width:Int	height:Int	depth:Int	format:Int	type:Int	srcData:Any?	srcOffset?:Int
+method	std.webgl.WebGL2RenderingContext.transformFeedbackVaryings	Void	mayAllocate	program:WebGLProgram	varyings:List<String>	bufferMode:Int
+method	std.webgl.WebGL2RenderingContext.uniform1ui	Void	mayAllocate	location:WebGLUniformLocation?	v0:Int
+method	std.webgl.WebGL2RenderingContext.uniform1uiv	Void	mayAllocate	location:WebGLUniformLocation?	data:Any	srcOffset?:Int	srcLength?:Int
+method	std.webgl.WebGL2RenderingContext.uniform2ui	Void	mayAllocate	location:WebGLUniformLocation?	v0:Int	v1:Int
+method	std.webgl.WebGL2RenderingContext.uniform2uiv	Void	mayAllocate	location:WebGLUniformLocation?	data:Any	srcOffset?:Int	srcLength?:Int
+method	std.webgl.WebGL2RenderingContext.uniform3ui	Void	mayAllocate	location:WebGLUniformLocation?	v0:Int	v1:Int	v2:Int
+method	std.webgl.WebGL2RenderingContext.uniform3uiv	Void	mayAllocate	location:WebGLUniformLocation?	data:Any	srcOffset?:Int	srcLength?:Int
+method	std.webgl.WebGL2RenderingContext.uniform4ui	Void	mayAllocate	location:WebGLUniformLocation?	v0:Int	v1:Int	v2:Int	v3:Int
+method	std.webgl.WebGL2RenderingContext.uniform4uiv	Void	mayAllocate	location:WebGLUniformLocation?	data:Any	srcOffset?:Int	srcLength?:Int
+method	std.webgl.WebGL2RenderingContext.uniformBlockBinding	Void	mayAllocate	program:WebGLProgram	uniformBlockIndex:Int	uniformBlockBinding:Int
+method	std.webgl.WebGL2RenderingContext.uniformMatrix2x3fv	Void	mayAllocate	location:WebGLUniformLocation?	transpose:Bool	data:Any	srcOffset?:Int	srcLength?:Int
+method	std.webgl.WebGL2RenderingContext.uniformMatrix2x4fv	Void	mayAllocate	location:WebGLUniformLocation?	transpose:Bool	data:Any	srcOffset?:Int	srcLength?:Int
+method	std.webgl.WebGL2RenderingContext.uniformMatrix3x2fv	Void	mayAllocate	location:WebGLUniformLocation?	transpose:Bool	data:Any	srcOffset?:Int	srcLength?:Int
+method	std.webgl.WebGL2RenderingContext.uniformMatrix3x4fv	Void	mayAllocate	location:WebGLUniformLocation?	transpose:Bool	data:Any	srcOffset?:Int	srcLength?:Int
+method	std.webgl.WebGL2RenderingContext.uniformMatrix4x2fv	Void	mayAllocate	location:WebGLUniformLocation?	transpose:Bool	data:Any	srcOffset?:Int	srcLength?:Int
+method	std.webgl.WebGL2RenderingContext.uniformMatrix4x3fv	Void	mayAllocate	location:WebGLUniformLocation?	transpose:Bool	data:Any	srcOffset?:Int	srcLength?:Int
+method	std.webgl.WebGL2RenderingContext.vertexAttribDivisor	Void	mayAllocate	index:Int	divisor:Int
+method	std.webgl.WebGL2RenderingContext.vertexAttribI4i	Void	mayAllocate	index:Int	x:Int	y:Int	z:Int	w:Int
+method	std.webgl.WebGL2RenderingContext.vertexAttribI4iv	Void	mayAllocate	index:Int	values:Any
+method	std.webgl.WebGL2RenderingContext.vertexAttribI4ui	Void	mayAllocate	index:Int	x:Int	y:Int	z:Int	w:Int
+method	std.webgl.WebGL2RenderingContext.vertexAttribI4uiv	Void	mayAllocate	index:Int	values:Any
+method	std.webgl.WebGL2RenderingContext.vertexAttribIPointer	Void	mayAllocate	index:Int	size:Int	type:Int	stride:Int	offset:Int
+method	std.webgl.WebGL2RenderingContext.waitSync	Void	mayAllocate	sync:WebGLSync	flags:Int	timeout:Any
+method	std.webgl.WebGL2RenderingContext.bufferData	Void	mayAllocate	target:Int	srcData:Any?	usage:Int	srcOffset?:Int	length?:Int
+method	std.webgl.WebGL2RenderingContext.bufferSubData	Void	mayAllocate	target:Int	dstByteOffset:Int	srcData:Any	srcOffset?:Int	length?:Int
+method	std.webgl.WebGL2RenderingContext.compressedTexImage2D	Void	mayAllocate	target:Int	level:Int	internalformat:Int	width:Int	height:Int	border:Int	srcData:Any	srcOffset?:Int	srcLengthOverride?:Int
+method	std.webgl.WebGL2RenderingContext.compressedTexSubImage2D	Void	mayAllocate	target:Int	level:Int	xoffset:Int	yoffset:Int	width:Int	height:Int	format:Int	srcData:Any	srcOffset?:Int	srcLengthOverride?:Int
+method	std.webgl.WebGL2RenderingContext.readPixels	Void	mayAllocate	x:Int	y:Int	width:Int	height:Int	format:Int	type:Int	dstData:Any?	dstOffset?:Int
+method	std.webgl.WebGL2RenderingContext.texImage2D	Void	mayAllocate	target:Int	level:Int	internalformat:Int	width:Int	height:Int	border:Any	format?:Int	type?:Int	srcData?:Any?	srcOffset?:Int
+method	std.webgl.WebGL2RenderingContext.texSubImage2D	Void	mayAllocate	target:Int	level:Int	xoffset:Int	yoffset:Int	width:Int	height:Int	format:Any	type?:Int	srcData?:Any?	srcOffset?:Int
+method	std.webgl.WebGL2RenderingContext.uniform1fv	Void	mayAllocate	location:WebGLUniformLocation?	data:Any	srcOffset?:Int	srcLength?:Int
+method	std.webgl.WebGL2RenderingContext.uniform1iv	Void	mayAllocate	location:WebGLUniformLocation?	data:Any	srcOffset?:Int	srcLength?:Int
+method	std.webgl.WebGL2RenderingContext.uniform2fv	Void	mayAllocate	location:WebGLUniformLocation?	data:Any	srcOffset?:Int	srcLength?:Int
+method	std.webgl.WebGL2RenderingContext.uniform2iv	Void	mayAllocate	location:WebGLUniformLocation?	data:Any	srcOffset?:Int	srcLength?:Int
+method	std.webgl.WebGL2RenderingContext.uniform3fv	Void	mayAllocate	location:WebGLUniformLocation?	data:Any	srcOffset?:Int	srcLength?:Int
+method	std.webgl.WebGL2RenderingContext.uniform3iv	Void	mayAllocate	location:WebGLUniformLocation?	data:Any	srcOffset?:Int	srcLength?:Int
+method	std.webgl.WebGL2RenderingContext.uniform4fv	Void	mayAllocate	location:WebGLUniformLocation?	data:Any	srcOffset?:Int	srcLength?:Int
+method	std.webgl.WebGL2RenderingContext.uniform4iv	Void	mayAllocate	location:WebGLUniformLocation?	data:Any	srcOffset?:Int	srcLength?:Int
+method	std.webgl.WebGL2RenderingContext.uniformMatrix2fv	Void	mayAllocate	location:WebGLUniformLocation?	transpose:Bool	data:Any	srcOffset?:Int	srcLength?:Int
+method	std.webgl.WebGL2RenderingContext.uniformMatrix3fv	Void	mayAllocate	location:WebGLUniformLocation?	transpose:Bool	data:Any	srcOffset?:Int	srcLength?:Int
+method	std.webgl.WebGL2RenderingContext.uniformMatrix4fv	Void	mayAllocate	location:WebGLUniformLocation?	transpose:Bool	data:Any	srcOffset?:Int	srcLength?:Int
+method	std.webgl.WebGL2RenderingContext.activeTexture	Void	mayAllocate	texture:Int
+method	std.webgl.WebGL2RenderingContext.attachShader	Void	mayAllocate	program:WebGLProgram	shader:WebGLShader
+method	std.webgl.WebGL2RenderingContext.bindAttribLocation	Void	mayAllocate	program:WebGLProgram	index:Int	name:String
+method	std.webgl.WebGL2RenderingContext.bindBuffer	Void	mayAllocate	target:Int	buffer:WebGLBuffer?
+method	std.webgl.WebGL2RenderingContext.bindFramebuffer	Void	mayAllocate	target:Int	framebuffer:WebGLFramebuffer?
+method	std.webgl.WebGL2RenderingContext.bindRenderbuffer	Void	mayAllocate	target:Int	renderbuffer:WebGLRenderbuffer?
+method	std.webgl.WebGL2RenderingContext.bindTexture	Void	mayAllocate	target:Int	texture:WebGLTexture?
+method	std.webgl.WebGL2RenderingContext.blendColor	Void	mayAllocate	red:Float	green:Float	blue:Float	alpha:Float
+method	std.webgl.WebGL2RenderingContext.blendEquation	Void	mayAllocate	mode:Int
+method	std.webgl.WebGL2RenderingContext.blendEquationSeparate	Void	mayAllocate	modeRGB:Int	modeAlpha:Int
+method	std.webgl.WebGL2RenderingContext.blendFunc	Void	mayAllocate	sfactor:Int	dfactor:Int
+method	std.webgl.WebGL2RenderingContext.blendFuncSeparate	Void	mayAllocate	srcRGB:Int	dstRGB:Int	srcAlpha:Int	dstAlpha:Int
+method	std.webgl.WebGL2RenderingContext.checkFramebufferStatus	Int	mayAllocate	target:Int
+method	std.webgl.WebGL2RenderingContext.clear	Void	mayAllocate	mask:Int
+method	std.webgl.WebGL2RenderingContext.clearColor	Void	mayAllocate	red:Float	green:Float	blue:Float	alpha:Float
+method	std.webgl.WebGL2RenderingContext.clearDepth	Void	mayAllocate	depth:Float
+method	std.webgl.WebGL2RenderingContext.clearStencil	Void	mayAllocate	s:Int
+method	std.webgl.WebGL2RenderingContext.colorMask	Void	mayAllocate	red:Bool	green:Bool	blue:Bool	alpha:Bool
+method	std.webgl.WebGL2RenderingContext.compileShader	Void	mayAllocate	shader:WebGLShader
+method	std.webgl.WebGL2RenderingContext.copyTexImage2D	Void	mayAllocate	target:Int	level:Int	internalformat:Int	x:Int	y:Int	width:Int	height:Int	border:Int
+method	std.webgl.WebGL2RenderingContext.copyTexSubImage2D	Void	mayAllocate	target:Int	level:Int	xoffset:Int	yoffset:Int	x:Int	y:Int	width:Int	height:Int
+method	std.webgl.WebGL2RenderingContext.createBuffer	WebGLBuffer	mayAllocate
+method	std.webgl.WebGL2RenderingContext.createFramebuffer	WebGLFramebuffer	mayAllocate
+method	std.webgl.WebGL2RenderingContext.createProgram	WebGLProgram	mayAllocate
+method	std.webgl.WebGL2RenderingContext.createRenderbuffer	WebGLRenderbuffer	mayAllocate
+method	std.webgl.WebGL2RenderingContext.createShader	WebGLShader?	mayAllocate	type:Int
+method	std.webgl.WebGL2RenderingContext.createTexture	WebGLTexture	mayAllocate
+method	std.webgl.WebGL2RenderingContext.cullFace	Void	mayAllocate	mode:Int
+method	std.webgl.WebGL2RenderingContext.deleteBuffer	Void	mayAllocate	buffer:WebGLBuffer?
+method	std.webgl.WebGL2RenderingContext.deleteFramebuffer	Void	mayAllocate	framebuffer:WebGLFramebuffer?
+method	std.webgl.WebGL2RenderingContext.deleteProgram	Void	mayAllocate	program:WebGLProgram?
+method	std.webgl.WebGL2RenderingContext.deleteRenderbuffer	Void	mayAllocate	renderbuffer:WebGLRenderbuffer?
+method	std.webgl.WebGL2RenderingContext.deleteShader	Void	mayAllocate	shader:WebGLShader?
+method	std.webgl.WebGL2RenderingContext.deleteTexture	Void	mayAllocate	texture:WebGLTexture?
+method	std.webgl.WebGL2RenderingContext.depthFunc	Void	mayAllocate	func:Int
+method	std.webgl.WebGL2RenderingContext.depthMask	Void	mayAllocate	flag:Bool
+method	std.webgl.WebGL2RenderingContext.depthRange	Void	mayAllocate	zNear:Float	zFar:Float
+method	std.webgl.WebGL2RenderingContext.detachShader	Void	mayAllocate	program:WebGLProgram	shader:WebGLShader
+method	std.webgl.WebGL2RenderingContext.disable	Void	mayAllocate	cap:Int
+method	std.webgl.WebGL2RenderingContext.disableVertexAttribArray	Void	mayAllocate	index:Int
+method	std.webgl.WebGL2RenderingContext.drawArrays	Void	mayAllocate	mode:Int	first:Int	count:Int
+method	std.webgl.WebGL2RenderingContext.drawElements	Void	mayAllocate	mode:Int	count:Int	type:Int	offset:Int
+method	std.webgl.WebGL2RenderingContext.enable	Void	mayAllocate	cap:Int
+method	std.webgl.WebGL2RenderingContext.enableVertexAttribArray	Void	mayAllocate	index:Int
+method	std.webgl.WebGL2RenderingContext.finish	Void	mayAllocate
+method	std.webgl.WebGL2RenderingContext.flush	Void	mayAllocate
+method	std.webgl.WebGL2RenderingContext.framebufferRenderbuffer	Void	mayAllocate	target:Int	attachment:Int	renderbuffertarget:Int	renderbuffer:WebGLRenderbuffer?
+method	std.webgl.WebGL2RenderingContext.framebufferTexture2D	Void	mayAllocate	target:Int	attachment:Int	textarget:Int	texture:WebGLTexture?	level:Int
+method	std.webgl.WebGL2RenderingContext.frontFace	Void	mayAllocate	mode:Int
+method	std.webgl.WebGL2RenderingContext.generateMipmap	Void	mayAllocate	target:Int
+method	std.webgl.WebGL2RenderingContext.getActiveAttrib	WebGLActiveInfo?	mayAllocate	program:WebGLProgram	index:Int
+method	std.webgl.WebGL2RenderingContext.getActiveUniform	WebGLActiveInfo?	mayAllocate	program:WebGLProgram	index:Int
+method	std.webgl.WebGL2RenderingContext.getAttachedShaders	List<WebGLShader>?	mayAllocate	program:WebGLProgram
+method	std.webgl.WebGL2RenderingContext.getAttribLocation	Int	mayAllocate	program:WebGLProgram	name:String
+method	std.webgl.WebGL2RenderingContext.getBufferParameter	Any?	mayAllocate	target:Int	pname:Int
+method	std.webgl.WebGL2RenderingContext.getContextAttributes	Any?	mayAllocate
+method	std.webgl.WebGL2RenderingContext.getError	Int	mayAllocate
+method	std.webgl.WebGL2RenderingContext.getExtension	Any?	mayAllocate	name:String
+method	std.webgl.WebGL2RenderingContext.getFramebufferAttachmentParameter	Any?	mayAllocate	target:Int	attachment:Int	pname:Int
+method	std.webgl.WebGL2RenderingContext.getParameter	Any?	mayAllocate	pname:Int
+method	std.webgl.WebGL2RenderingContext.getProgramInfoLog	String?	mayAllocate	program:WebGLProgram
+method	std.webgl.WebGL2RenderingContext.getProgramParameter	Any?	mayAllocate	program:WebGLProgram	pname:Int
+method	std.webgl.WebGL2RenderingContext.getRenderbufferParameter	Any?	mayAllocate	target:Int	pname:Int
+method	std.webgl.WebGL2RenderingContext.getShaderInfoLog	String?	mayAllocate	shader:WebGLShader
+method	std.webgl.WebGL2RenderingContext.getShaderParameter	Any?	mayAllocate	shader:WebGLShader	pname:Int
+method	std.webgl.WebGL2RenderingContext.getShaderPrecisionFormat	WebGLShaderPrecisionFormat?	mayAllocate	shadertype:Int	precisiontype:Int
+method	std.webgl.WebGL2RenderingContext.getShaderSource	String?	mayAllocate	shader:WebGLShader
+method	std.webgl.WebGL2RenderingContext.getSupportedExtensions	List<String>?	mayAllocate
+method	std.webgl.WebGL2RenderingContext.getTexParameter	Any?	mayAllocate	target:Int	pname:Int
+method	std.webgl.WebGL2RenderingContext.getUniform	Any?	mayAllocate	program:WebGLProgram	location:WebGLUniformLocation
+method	std.webgl.WebGL2RenderingContext.getUniformLocation	WebGLUniformLocation?	mayAllocate	program:WebGLProgram	name:String
+method	std.webgl.WebGL2RenderingContext.getVertexAttrib	Any?	mayAllocate	index:Int	pname:Int
+method	std.webgl.WebGL2RenderingContext.getVertexAttribOffset	Int	mayAllocate	index:Int	pname:Int
+method	std.webgl.WebGL2RenderingContext.hint	Void	mayAllocate	target:Int	mode:Int
+method	std.webgl.WebGL2RenderingContext.isBuffer	Bool	mayAllocate	buffer:WebGLBuffer?
+method	std.webgl.WebGL2RenderingContext.isContextLost	Bool	mayAllocate
+method	std.webgl.WebGL2RenderingContext.isEnabled	Bool	mayAllocate	cap:Int
+method	std.webgl.WebGL2RenderingContext.isFramebuffer	Bool	mayAllocate	framebuffer:WebGLFramebuffer?
+method	std.webgl.WebGL2RenderingContext.isProgram	Bool	mayAllocate	program:WebGLProgram?
+method	std.webgl.WebGL2RenderingContext.isRenderbuffer	Bool	mayAllocate	renderbuffer:WebGLRenderbuffer?
+method	std.webgl.WebGL2RenderingContext.isShader	Bool	mayAllocate	shader:WebGLShader?
+method	std.webgl.WebGL2RenderingContext.isTexture	Bool	mayAllocate	texture:WebGLTexture?
+method	std.webgl.WebGL2RenderingContext.lineWidth	Void	mayAllocate	width:Float
+method	std.webgl.WebGL2RenderingContext.linkProgram	Void	mayAllocate	program:WebGLProgram
+method	std.webgl.WebGL2RenderingContext.pixelStorei	Void	mayAllocate	pname:Int	param:Any
+method	std.webgl.WebGL2RenderingContext.polygonOffset	Void	mayAllocate	factor:Float	units:Float
+method	std.webgl.WebGL2RenderingContext.renderbufferStorage	Void	mayAllocate	target:Int	internalformat:Int	width:Int	height:Int
+method	std.webgl.WebGL2RenderingContext.sampleCoverage	Void	mayAllocate	value:Float	invert:Bool
+method	std.webgl.WebGL2RenderingContext.scissor	Void	mayAllocate	x:Int	y:Int	width:Int	height:Int
+method	std.webgl.WebGL2RenderingContext.shaderSource	Void	mayAllocate	shader:WebGLShader	source:String
+method	std.webgl.WebGL2RenderingContext.stencilFunc	Void	mayAllocate	func:Int	ref:Int	mask:Int
+method	std.webgl.WebGL2RenderingContext.stencilFuncSeparate	Void	mayAllocate	face:Int	func:Int	ref:Int	mask:Int
+method	std.webgl.WebGL2RenderingContext.stencilMask	Void	mayAllocate	mask:Int
+method	std.webgl.WebGL2RenderingContext.stencilMaskSeparate	Void	mayAllocate	face:Int	mask:Int
+method	std.webgl.WebGL2RenderingContext.stencilOp	Void	mayAllocate	fail:Int	zfail:Int	zpass:Int
+method	std.webgl.WebGL2RenderingContext.stencilOpSeparate	Void	mayAllocate	face:Int	fail:Int	zfail:Int	zpass:Int
+method	std.webgl.WebGL2RenderingContext.texParameterf	Void	mayAllocate	target:Int	pname:Int	param:Float
+method	std.webgl.WebGL2RenderingContext.texParameteri	Void	mayAllocate	target:Int	pname:Int	param:Int
+method	std.webgl.WebGL2RenderingContext.uniform1f	Void	mayAllocate	location:WebGLUniformLocation?	x:Float
+method	std.webgl.WebGL2RenderingContext.uniform1i	Void	mayAllocate	location:WebGLUniformLocation?	x:Int
+method	std.webgl.WebGL2RenderingContext.uniform2f	Void	mayAllocate	location:WebGLUniformLocation?	x:Float	y:Float
+method	std.webgl.WebGL2RenderingContext.uniform2i	Void	mayAllocate	location:WebGLUniformLocation?	x:Int	y:Int
+method	std.webgl.WebGL2RenderingContext.uniform3f	Void	mayAllocate	location:WebGLUniformLocation?	x:Float	y:Float	z:Float
+method	std.webgl.WebGL2RenderingContext.uniform3i	Void	mayAllocate	location:WebGLUniformLocation?	x:Int	y:Int	z:Int
+method	std.webgl.WebGL2RenderingContext.uniform4f	Void	mayAllocate	location:WebGLUniformLocation?	x:Float	y:Float	z:Float	w:Float
+method	std.webgl.WebGL2RenderingContext.uniform4i	Void	mayAllocate	location:WebGLUniformLocation?	x:Int	y:Int	z:Int	w:Int
+method	std.webgl.WebGL2RenderingContext.useProgram	Void	mayAllocate	program:WebGLProgram?
+method	std.webgl.WebGL2RenderingContext.validateProgram	Void	mayAllocate	program:WebGLProgram
+method	std.webgl.WebGL2RenderingContext.vertexAttrib1f	Void	mayAllocate	index:Int	x:Float
+method	std.webgl.WebGL2RenderingContext.vertexAttrib1fv	Void	mayAllocate	index:Int	values:Any
+method	std.webgl.WebGL2RenderingContext.vertexAttrib2f	Void	mayAllocate	index:Int	x:Float	y:Float
+method	std.webgl.WebGL2RenderingContext.vertexAttrib2fv	Void	mayAllocate	index:Int	values:Any
+method	std.webgl.WebGL2RenderingContext.vertexAttrib3f	Void	mayAllocate	index:Int	x:Float	y:Float	z:Float
+method	std.webgl.WebGL2RenderingContext.vertexAttrib3fv	Void	mayAllocate	index:Int	values:Any
+method	std.webgl.WebGL2RenderingContext.vertexAttrib4f	Void	mayAllocate	index:Int	x:Float	y:Float	z:Float	w:Float
+method	std.webgl.WebGL2RenderingContext.vertexAttrib4fv	Void	mayAllocate	index:Int	values:Any
+method	std.webgl.WebGL2RenderingContext.vertexAttribPointer	Void	mayAllocate	index:Int	size:Int	type:Int	normalized:Bool	stride:Int	offset:Int
+method	std.webgl.WebGL2RenderingContext.viewport	Void	mayAllocate	x:Int	y:Int	width:Int	height:Int
+get	std.webgl.WebGLActiveInfo.name	String	mayAllocate
+get	std.webgl.WebGLActiveInfo.size	Int	mayAllocate
+get	std.webgl.WebGLActiveInfo.type	Int	mayAllocate
+get	std.webgl.WebGLShaderPrecisionFormat.precision	Int	mayAllocate
+get	std.webgl.WebGLShaderPrecisionFormat.rangeMax	Int	mayAllocate
+get	std.webgl.WebGLShaderPrecisionFormat.rangeMin	Int	mayAllocate
+get	std.webgl.Float32Array.length	Int	mayAllocate
+method	std.webgl.Float32Array.get	Float	mayAllocate	index:Int
+method	std.webgl.Float32Array.set	Void	mayAllocate	index:Int	value:Float
+method	std.webgl.Float32Array.setAll	Void	mayAllocate	values:Any	start?:Int
+method	std.webgl.Float32Array.fill	Void	mayAllocate	value:Float	start?:Int	end?:Int
+method	std.webgl.Float32Array.part	Float32Array	mayAllocate	start:Int	end?:Int
+get	std.webgl.Int32Array.length	Int	mayAllocate
+method	std.webgl.Int32Array.get	Int	mayAllocate	index:Int
+method	std.webgl.Int32Array.set	Void	mayAllocate	index:Int	value:Int
+method	std.webgl.Int32Array.setAll	Void	mayAllocate	values:Any	start?:Int
+method	std.webgl.Int32Array.fill	Void	mayAllocate	value:Int	start?:Int	end?:Int
+method	std.webgl.Int32Array.part	Int32Array	mayAllocate	start:Int	end?:Int
+get	std.webgl.Uint32Array.length	Int	mayAllocate
+method	std.webgl.Uint32Array.get	Int	mayAllocate	index:Int
+method	std.webgl.Uint32Array.set	Void	mayAllocate	index:Int	value:Int
+method	std.webgl.Uint32Array.setAll	Void	mayAllocate	values:Any	start?:Int
+method	std.webgl.Uint32Array.fill	Void	mayAllocate	value:Int	start?:Int	end?:Int
+method	std.webgl.Uint32Array.part	Uint32Array	mayAllocate	start:Int	end?:Int
+get	std.webgl.Uint16Array.length	Int	mayAllocate
+method	std.webgl.Uint16Array.get	Int	mayAllocate	index:Int
+method	std.webgl.Uint16Array.set	Void	mayAllocate	index:Int	value:Int
+method	std.webgl.Uint16Array.setAll	Void	mayAllocate	values:Any	start?:Int
+method	std.webgl.Uint16Array.fill	Void	mayAllocate	value:Int	start?:Int	end?:Int
+method	std.webgl.Uint16Array.part	Uint16Array	mayAllocate	start:Int	end?:Int
+get	std.webgl.Uint8Array.length	Int	mayAllocate
+method	std.webgl.Uint8Array.get	Int	mayAllocate	index:Int
+method	std.webgl.Uint8Array.set	Void	mayAllocate	index:Int	value:Int
+method	std.webgl.Uint8Array.setAll	Void	mayAllocate	values:Any	start?:Int
+method	std.webgl.Uint8Array.fill	Void	mayAllocate	value:Int	start?:Int	end?:Int
+method	std.webgl.Uint8Array.part	Uint8Array	mayAllocate	start:Int	end?:Int
+method	std.webgl.Float32Array.asInts	Int32Array	mayAllocate
+type	WebGL2RenderingContext	std.webgl	WebGL2RenderingContext	0
+type	WebGLBuffer	std.webgl	WebGLBuffer	0
+type	WebGLProgram	std.webgl	WebGLProgram	0
+type	WebGLShader	std.webgl	WebGLShader	0
+type	WebGLTexture	std.webgl	WebGLTexture	0
+type	WebGLFramebuffer	std.webgl	WebGLFramebuffer	0
+type	WebGLRenderbuffer	std.webgl	WebGLRenderbuffer	0
+type	WebGLVertexArrayObject	std.webgl	WebGLVertexArrayObject	0
+type	WebGLUniformLocation	std.webgl	WebGLUniformLocation	0
+type	WebGLQuery	std.webgl	WebGLQuery	0
+type	WebGLSampler	std.webgl	WebGLSampler	0
+type	WebGLSync	std.webgl	WebGLSync	0
+type	WebGLTransformFeedback	std.webgl	WebGLTransformFeedback	0
+type	WebGLActiveInfo	std.webgl	WebGLActiveInfo	0
+type	WebGLShaderPrecisionFormat	std.webgl	WebGLShaderPrecisionFormat	0
+type	Float32Array	std.webgl	Float32Array	0
+type	Int32Array	std.webgl	Int32Array	0
+type	Uint32Array	std.webgl	Uint32Array	0
+type	Uint16Array	std.webgl	Uint16Array	0
+type	Uint8Array	std.webgl	Uint8Array	0
+
+module	std.webgl	std.webgl	\N	\N	511
+
+function	std.fory.decode	Result<T, Error>	mayAllocate generic=T	bytes:List<UInt8>
+function	std.fory.encode	List<UInt8>	mayAllocate generic=T	value:T
+function	std.fory.headerStyle	Void	-	style:String
+function	std.fory.register	Void	mayAllocate generic=T	namespace:String	name:String
+function	std.fory.registerId	Void	mayAllocate generic=T	id:Int
+function	std.fory.schemaHash	Int	mayAllocate generic=T
+function	std.codec.contentType	String	-	codec:String
+function	std.codec.fromBytes	Result<T, Error>	mayAllocate generic=T	codec:String	bytes:List<UInt8>
+function	std.codec.toBytes	List<UInt8>	mayAllocate generic=T	codec:String	value:T
+
+alias	fory.decode	std.fory.decode
+alias	fory.encode	std.fory.encode
+alias	fory.headerStyle	std.fory.headerStyle
+alias	fory.register	std.fory.register
+alias	fory.registerId	std.fory.registerId
+alias	fory.schemaHash	std.fory.schemaHash
+alias	codec.contentType	std.codec.contentType
+alias	codec.fromBytes	std.codec.fromBytes
+alias	codec.toBytes	std.codec.toBytes
+
+module	std.fory	std.fory	\N	windows, macos, linux, android, ios	479
+module	std.codec	std.codec	\N	windows, macos, linux, android, ios	479
+moduleAlias	fory	std.fory
+moduleAlias	codec	std.codec
+
+function	interop.jvm.args	List<String>	mayAllocate
+function	interop.jvm.property	String	mayAllocate	name:String	fallback:String
+function	interop.jvm.env	String	mayAllocate	name:String	fallback:String
+function	interop.jvm.version	String	mayAllocate
+function	interop.jvm.vendor	String	mayAllocate
+function	interop.jvm.maxMemory	Int	mayAllocate
+
+module	interop.jvm	interop.jvm	env	jvm	448

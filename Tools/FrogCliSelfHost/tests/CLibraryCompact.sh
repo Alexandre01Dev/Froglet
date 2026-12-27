@@ -37,7 +37,8 @@ cold() {
     compiled "$1" fletllvm-lib.c
     compiled "$1" tiny.ll
     compiled "$1" tiny_lib.c
-    test -s "$cache/fletllvm-lib-$2.o"
+    grep -Fq -- '-DFLETLLVM_NONEMPTY=1' "$CC_LOG"
+    test -s "$cache/fletllvm-lib-$2-nonempty.o"
 }
 # What no function of the header reaches is left out on a Mac, in every profile; elsewhere the linker is not asked.
 left_out() {

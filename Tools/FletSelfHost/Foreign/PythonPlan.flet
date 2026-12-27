@@ -11,7 +11,7 @@
 //   anything else, no annotation         Any: a value when it is one of the above, else the object
 import Foreign.PythonReader.{readPythonType, insideQuotes, isName, PythonFile, PythonFunction, PythonParameter, PythonType, PythonClass, PythonField, PythonImport};
 import Foreign.PythonFiles.{pythonSources, installedSources, sourcesOfText, PythonSources, PythonSource};
-import Foreign.PythonHome.{findPython, PythonHome, pythonSystem};
+import Foreign.PythonHome.{findPython, installedPython, PythonHome, pythonSystem};
 import Foreign.PythonModules.{findPythonModule, PythonFound};
 import Foreign.PythonPackages.{modulesOfPackage};
 import Foreign.ForeignNeeds.{missingModules};
@@ -2063,24 +2063,28 @@ export fun loadPythonUnit(path: String, name: String): ForeignUnit? {
 
 /// The unit of what `import python "name"` names, a module of the Python of a program whose sources are in `folder`. Its text says
 /// what is wrong when there is none.
-export fun loadPythonModule(name: String, folder: String): ForeignUnit? {
-    PythonHome? home = findPython(folder);
+export fun loadPythonModule(name: String, folder: String, standardOnly: Bool = false): ForeignUnit? {
+    PythonHome? home = if (standardOnly) installedPython(true) else findPython(folder);
     PythonFound? found = if (home == null) null else findPythonModule(home, name);
-    PythonContract? contract = readContract(combine(folder, "python/${name}.fleti"), name);
+    PythonContract? contract = if (standardOnly) null else readContract(combine(folder, "python/${name}.fleti"), name);
     PythonSources sources = installedSources(name, found, home, pythonSystem());
     ForeignUnit unit = unitOf(PythonPlanner(sources, "fletn_${symbolText(name.replace(".", "__"))}", contract), home);
     if (contract == null && home == null && unit.module.problems.length == 0) {
-        String asked = environmentVariable("FROG_PYTHON") ?? "";
+        String asked = if (standardOnly) "" else environmentVariable("FROG_PYTHON") ?? "";
         String reason = if (asked != "") "FROG_PYTHON names ${asked}, where there is no Python 3.9 or later with its library." else
             "no Python 3.9 or later was found: not in the project's .venv or VIRTUAL_ENV, nor in the folders of Homebrew, python.org, uv, pyenv, /usr and /usr/local. " +
             "Install one, or set FROG_PYTHON to its python.";
-        unit.module.problems.add(ForeignProblem("FLET1392", "'${name}' is a module of Python, and ${reason}"));
+        unit.module.problems.add(ForeignProblem("FLET1392", if (standardOnly) "No installed Python standard library was found for '${name}'." else "'${name}' is a module of Python, and ${reason}"));
     } else if (contract == null && found == null && home != null) {
         List<String> packages = [];
         for (place in home.folders) {
             if (place.endsWith("-packages")) {
                 packages.add(place);
             }
+        }
+        if (standardOnly) {
+            unit.module.problems.add(ForeignProblem("FLET1302", "Python's standard library has no module '${name}'."));
+            return unit;
         }
         List<String> modules = modulesOfPackage(home, name);
         unit.module.problems.add(ForeignProblem("FLET1302", if (modules.length > 0) "'${name}' is a package, which is installed; its module is ${modules[0]}: import python \"${modules[0]}\"." else "Python has no module '${name}' for this program: it is not in the standard library of ${home.executable}, nor in " +
@@ -2090,7 +2094,7 @@ export fun loadPythonModule(name: String, folder: String): ForeignUnit? {
 }
 
 /// `froglet.python`.
-export fun loadPythonBridge(): ForeignUnit? {
+export fun loadPythonBridge(signaturesOnly: Bool = false): ForeignUnit? {
     PythonSources sources = sourcesOfText(pythonBridgeName, pythonBridgeText(), pythonSystem());
-    return unitOf(PythonPlanner(sources, prefixOf("froglet.python"), null), findPython(""));
+    return unitOf(PythonPlanner(sources, prefixOf("froglet.python"), null), if (signaturesOnly) null else findPython(""));
 }

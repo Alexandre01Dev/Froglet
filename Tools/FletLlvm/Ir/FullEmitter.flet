@@ -20,11 +20,17 @@
 import Bytecode.Module.{Module, regionEnd, ModulePlaces, isShimHandle, isFloatName, Function, Constant, Parameter, Capture, ClassDef, ClassField, ClassMethod, EnumDef, EnumVariantDef, RecordDef, RecordFieldDef, EventHandlerDef, ExternDef, ExportedGlobal};
 import Bytecode.ByteSource.{hexDigit};
 import Ir.StackEffects.{enumVariantArity, opPops, opPushes};
-import Ir.Kinds.{Facts, afterDot, originsOf, resultTested, resultMark, freshGlobalsOf, takenAsFloat, givesFloat, declaresEquals, marksPersistent, Layout, packedEnum, byAddress, elementLayout};
+import Ir.Kinds.{Facts, afterDot, originsOf, resultTested, resultMark, freshGlobalsOf, takenAsFloat, givesFloat, declaresEquals, marksPersistent, Layout, packedEnum, byAddress, elementLayout, widthOf};
 import Ir.Frames.{factsOf};
 import Ir.Handlers.{keepCaught};
 import Ir.PairedProducts.{pairedCoefficient, productAxes, emitProducts};
 import Ir.IntegerExtrema.{emitIntegerExtreme};
+import Ir.Utf8Bytes.{emitUtf8Bytes};
+import Ir.LocalGraphs.{LocalGraph, GraphWord, localGraph, conditionalGraph, loopGraph, graphProblem, cycleSites, omittedExterns, libraryGraph, privatePrefix};
+import Ir.GraphRegions.{GraphRegion, graphRegion, graphLoopShape};
+import Ir.LoopShapes.{LoopShape, countdownShape};
+import Ir.TreeRegions.{TreeRegion, treeRegion, RetainedTree, retainedTree};
+import Ir.TreeStorage.{emitTreeStorage, emitTreeReader};
 
 class StringPool {
     var literals: List<String> = [];
@@ -452,23 +458,6 @@ fun scalarConstant(c: Constant): String {
     };
 }
 
-/// The least value of an exact-width integer type and how many it has, or nothing for another type.
-fun widthOf(c: Constant): List<Int> {
-    if (c.kind != 5) {
-        return noNumbers();
-    }
-    return match (c.text) {
-        "UInt8" => [0, 256],
-        "Byte" => [0, 256],
-        "Int8" => [-128, 256],
-        "UInt16" => [0, 65536],
-        "Int16" => [-32768, 65536],
-        "UInt32" => [0, 4294967296],
-        "Int32" => [-2147483648, 4294967296],
-        _ => noNumbers()
-    };
-}
-
 /// What a CheckType against the type constant `c` tests inline (FullWriter.checkType), as fletllvm_classify_type
 /// classifies its text: 0 any value but null (Any), a kind (1 Bool, 2 Int, 5 List, 6 String, 7 Map, 32 Set), 100 a
 /// Float (Float, Float64: an Int is converted, by the runtime), 101 an Int or a Float (Number), 102 a Float within
@@ -805,6 +794,40 @@ fun operandTable(op: Int, second: Bool): String {
     };
 }
 
+// A worker sees just its share of a module. Only the coordinator can
+// establish these conditions and inspect a callee in a different unit.
+// 1: complete analysis. 2: whole, straight-line local graphs only. A real
+// foreign call can change process state, even with no pointer arguments.
+// In particular never move the first world lookup across such a call.
+fun graphWorld(m: Module, facts: Facts, ends: List<Int>): Int {
+    if (!m.givenKnown || !m.directMemoryState || m.graphMode == "reference" || meetsOthers(m) ||
+            m.ops.contains(50)) { return -1; }
+    for (name in m.nativeNames) {
+        if (name.startsWith("nativememory.")) { return -1; }
+    }
+    if (m.externs.length == 0) { return 1; }
+    if (m.events.length != 0) { return -1; }
+    for (foreign in m.externs) {
+        if (isShimHandle(foreign.handle)) { return -1; }
+    }
+    var omitted = omittedExterns(m, facts, ends);
+    String integers = "basilhtjm";
+    Int scope = 1;
+    for (ip in 0..m.ops.length) {
+        if (m.ops[ip] != 74 || omitted.contains(ip)) { continue; }
+        Int id = m.operands[ip];
+        if (id < 0 || id >= m.externs.length) { return -1; }
+        ExternDef x = m.externs[id];
+        if (x.symbol.startsWith("froglet_") || x.symbol.startsWith("fletllvm_") ||
+                x.returns.length != 1 || (x.returns != "v" && !integers.contains(x.returns))) { return -1; }
+        for (p in 0..x.parameters.length) {
+            if (!integers.contains(x.parameters.substring(p, 1))) { return -1; }
+        }
+        scope = 2;
+    }
+    return scope;
+}
+
 class FullWriter {
     var module: Module;
     var pool: StringPool;
@@ -826,7 +849,10 @@ class FullWriter {
     var called: Map<Int, Bool> = {};
     var calledDirect: Map<Int, Bool> = {};
     var readsMemoryState: Bool = false;
+    var treeReaders: Set<String>;
+    var heldTree: RetainedTree? = null;
     var hasByteList: Bool = false;
+    var hasUtf8Encoder: Bool = false;
     // Only the whole module can rule out a memory observer in another function.
     var compactExtrema: Bool = false;
     var emittedIntMin: Bool = false;
@@ -841,6 +867,20 @@ class FullWriter {
     var hasCheckedPrefix: Bool = false;
     var limitedBody: Bool = false;
     var projected: Bool = false;
+    var libraryGraphs: Bool = false;
+    var libraryEntry: Int = 0;
+    var readsLibraryState: Bool = false;
+    var readsGraphWorld: Bool = false;
+    var libraryOwners: Int = 0;
+    var projectsReads: Bool = false;
+    // A partially projected branch can select the ordinary body on every
+    // call. Test its input first and do not mark that body cold.
+    var ordinaryTest: String = "";
+    var ordinaryBody: Bool = false;
+    var graphPolicy: Int = 0;
+    var closedGraphs: Set<Int>;
+    var graphFactories: Set<Int>;
+    var graphReads: Set<Int>;
     var temp: Int = 0;
     var labelCounter: Int = 0;
     // The first instruction of the body being written: labels and private globals are named from it, so that the IR of
@@ -987,6 +1027,7 @@ class FullWriter {
     init(module: Module, pool: StringPool) {
         this.module = module;
         this.pool = pool;
+        this.treeReaders = Set<String>();
         this.function = -1;
         this.ownEquals = declaresEquals(this.module);
     }
@@ -1182,6 +1223,14 @@ class FullWriter {
     fun flagAt(ip: Int): Int {
         Facts? facts = this.facts;
         return if (facts == null) 0 else (facts as Facts).flags[ip] % 8;
+    }
+
+    /// Direct calls use all six bits. The low bits alone may describe the
+    /// first payload of an enum, which says nothing about errors in the call.
+    fun directCallFlag(): Int {
+        Facts? facts = this.facts;
+        if (facts == null || this.module.ops[this.current] != 33) { return 0; }
+        return (facts as Facts).flags[this.current];
     }
 
     /// That of an instruction that sets a field or makes the reference one is set through: 1 when the object is of its class,
@@ -2348,7 +2397,7 @@ class FullWriter {
         for (k in 0..size) {
             Bool flat = flats[k] > 0 && this.heldByParts(flats[k]);
             // What goes from its parts to a cell has a count of its own.
-            Bool free = ways[k] > 0 && (flat || !boxes[k]) && (ways[k] == 1 || !this.keepsCounts);
+            Bool free = ways[k] > 0 && (flat || !boxes[k]) && (ways[k] != 2 || !this.keepsCounts);
             lent[k] = free && ways[k] == 2;
             if (flat) {
                 // Its words: `%l<k>.<i>` (flatWords).
@@ -2565,15 +2614,25 @@ class FullWriter {
 
     fun emitBody(fnName: String, funcId: Int, start: Int, end: Int, localCount: Int, paramCount: Int, capturedLocals: List<Int>) {
         this.limitedBody = false;
+        this.ordinaryBody = false;
         this.plainLoop = false;
         this.bodyWithCounts(fnName, funcId, start, end, localCount, paramCount, capturedLocals);
+        // A partial proof is a dispatch, not a reason to disable independent
+        // optimizations in the other arm. Any such optimization emits its own
+        // guarded fallback, including for a quota on the projected arm.
+        String baseName = fnName;
+        if (this.ordinaryTest != "") {
+            this.ordinaryBody = true;
+            baseName = ".ordinary." + fnName;
+            this.bodyWithCounts(baseName, funcId, start, end, localCount, paramCount, capturedLocals);
+        }
         if (this.reuseBase >= 0) {
             this.plainLoop = true;
-            this.bodyWithCounts(".plain." + fnName, funcId, start, end, localCount, paramCount, capturedLocals);
+            this.bodyWithCounts(".plain." + baseName, funcId, start, end, localCount, paramCount, capturedLocals);
         }
         if (this.projected) {
             this.limitedBody = true;
-            this.bodyWithCounts(".limited." + fnName, funcId, start, end, localCount, paramCount, capturedLocals);
+            this.bodyWithCounts(".limited." + baseName, funcId, start, end, localCount, paramCount, capturedLocals);
         }
     }
 
@@ -2591,9 +2650,12 @@ class FullWriter {
 
     fun writeBody(fnName: String, funcId: Int, start: Int, end: Int, localCount: Int, paramCount: Int, capturedLocals: List<Int>) {
         this.bodyEnd = end;
+        this.heldTree = null;
         this.reuseBase = -1;
         this.reuseSpan = -1;
         this.projected = false;
+        this.projectsReads = false;
+        this.ordinaryTest = "";
         Facts? facts = this.facts;
         if (funcId >= 0 && facts != null && !(facts as Facts).reached[funcId]) {
             // Nothing calls it: the module's table has fletllvm_unreached_fn in its place (emitModuleInit).
@@ -2699,7 +2761,15 @@ class FullWriter {
                 this.newCell(k);
             }
         }
-        if (runsFor || paramCount != 1 || cells.length != 1 || this.paramKind[0] != 2 ||
+        if (this.libraryGraphs) {
+            // This entry belongs only to the C bridge. Nothing in the
+            // program's function table may dispatch to it.
+            if (!this.emitPrivateGraph(flow, start, end)) {
+                this.out = unit;
+                return;
+            }
+            this.module.libraryEntries.add(this.libraryEntry);
+        } else if (runsFor || paramCount != 1 || cells.length != 1 || this.paramKind[0] != 2 ||
             this.resultFact != 2 || !this.borrowedParam[0] || this.resultFloat || !this.emitRecurrence(start, end, unit)) {
             this.emitCode(flow, start, end);
         }
@@ -2710,14 +2780,14 @@ class FullWriter {
 
         this.out = unit;
         if (direct) {
-            if (!typed && !this.limitedBody) {
+            if (!typed && !this.limitedBody && !this.ordinaryBody) {
                 this.emitCommonEntry(fnName, paramCount);
             }
             // A body of thousands of lines stays one function: for a constant argument that picks one way of a long `match`,
             // clang writes all of it at every call before it takes the rest away.
             String apart = if (code.length + this.cold.length > 4000) "noinline " else "";
             if (this.limitedBody) { apart = "cold noinline "; }
-            this.out.add("define ${if (this.plainLoop || this.limitedBody || this.staysInFile(funcId)) "internal " else ""}${resultType(this.resultWords())} @${directSymbolOf(fnName)}(ptr %mod, ${if (runsFor) "ptr %env, " else ""}${statusParameter()}${this.parameterNames(shape, paramCount)}) ${this.quiet()}${apart}{");
+            this.out.add("define ${if (this.plainLoop || this.limitedBody || this.ordinaryBody || this.staysInFile(funcId)) "internal " else ""}${resultType(this.resultWords())} @${directSymbolOf(fnName)}(ptr %mod, ${if (runsFor) "ptr %env, " else ""}${statusParameter()}${this.parameterNames(shape, paramCount)}) ${this.quiet()}${apart}{");
         } else {
             this.out.add("define void @${fnName}(ptr %mod, ptr %env, ptr %args, i32 %argc, ptr %ret, ${statusParameter()}) ${this.quiet()}{");
         }
@@ -2734,22 +2804,40 @@ class FullWriter {
             this.line("br i1 ${worth}, label %remember, label %ordinary");
             this.label("ordinary");
             String value = this.op("call i64 @${directSymbolOf(".plain." + fnName)}(ptr %mod, ptr %status${this.parameterNames(shape, paramCount)})");
-            this.line("ret i64 ${value}");
+            this.line("ret i64 ${value}, !either !2");
             this.label("remember");
         }
         if (this.projected) {
             // A quota or an injected failure makes allocation observable.
             // Choose the ordinary body before taking ownership of any argument.
-            this.readsMemoryState = true;
-            this.unlikely(this.needsAllocations(), "limited", "unlimited");
+            if (this.ordinaryTest != "") {
+                String ordinary = this.op(this.ordinaryTest);
+                this.line("br i1 ${ordinary}, label %limited, label %graph.check");
+                this.label("graph.check");
+            }
+            if (this.libraryGraphs && facts == null) {
+                // A library entry has a tagged, dynamically supplied argument.
+                // A failed tag test must run the complete original function.
+                this.unlikely(this.op("icmp ne i64 %p0.1, 2"), "limited", "graph.domain");
+                this.label("graph.domain");
+                this.line("%graph.storage = call i32 @fletllvm_lib_graph_storage(ptr %mod, i32 ${this.module.operands[start]}, i32 ${this.libraryOwners})");
+                this.unlikely(this.op("icmp slt i32 %graph.storage, 0"), "limited", "unlimited");
+            } else {
+                this.readsMemoryState = true;
+                this.unlikely(this.needsAllocations(), "limited", "unlimited");
+            }
             this.label("limited");
             String type = resultType(this.resultWords());
-            String call = "call ${type} @${directSymbolOf(".limited." + fnName)}(ptr %mod, ${if (runsFor) "ptr %env, " else ""}ptr %status${this.parameterNames(shape, paramCount)})";
+            String fallback = if (this.libraryGraphs) "flet_fn_${this.libraryEntry}" else
+                (if (this.ordinaryTest != "") ".ordinary." else ".limited.") + fnName;
+            String call = "call ${type} @${directSymbolOf(fallback)}(ptr %mod, ${if (runsFor) "ptr %env, " else ""}ptr %status${this.parameterNames(shape, paramCount)})";
+            // The delegated body owns the status. Its failures must still
+            // reach the caller if the object writer inlines this wrapper.
             if (type == "void") {
                 this.line(call);
-                this.line("ret void");
+                this.line("ret void, !either !2");
             } else {
-                this.line("ret ${type} ${this.op(call)}");
+                this.line("ret ${type} ${this.op(call)}, !either !2");
             }
             this.label("unlimited");
         }
@@ -2968,10 +3056,15 @@ class FullWriter {
         VEntry given = this.takenParameter(p);
         if (this.homes[p] >= 2) {
             VEntry e = this.shaped(given, 47);
-            this.ownCount(e);
             if (this.homes[p] == 3 && !this.homeStays[p]) {
+                // A failed cell allocation has no place to release the
+                // argument from. Leave a borrowed argument with its caller
+                // and expose any newly boxed value to the failure path.
+                this.push(e);
                 this.newCell(p);
+                this.forget(1);
             }
+            this.ownCount(e);
             String place = this.homeAt(p);
             this.toMemory(e, place, this.at(place, 8), memoryNote(9));
             return;
@@ -3088,13 +3181,22 @@ class FullWriter {
         }
     }
 
+    /// Before its first store or after giving its count to a field, a
+    /// record local has nothing to drop on this path. Shared failure
+    /// exits still read the original counts from memory.
+    fun emptyRecord(k: Int, first: Bool): Bool {
+        return this.localCounted[k] == 36 && !this.checks() && !meetsOthers(this.module) &&
+            (first || this.localNow.get("%m${k}") == "0");
+    }
+
     /// Gives back what the locals may hold here, but for plain local `moved`, whose value went elsewhere.
     fun releaseLocals(moved: Int) {
         var rank = this.filledNow;
         while (rank > 0) {
             rank -= 1;
-            if (this.chain[rank] != moved) {
-                this.releaseLocal(this.chain[rank]);
+            Int k = this.chain[rank];
+            if (k != moved && !this.emptyRecord(k, false)) {
+                this.releaseLocal(k);
             }
         }
     }
@@ -3155,6 +3257,13 @@ class FullWriter {
 
     /// Returns the words of the result: nothing, the only one, or the first two, the others where the caller wants them.
     fun giveBackCount(types: List<String>, words: List<String>, said: String) {
+        // All ordinary and failed returns of a retained-tree caller meet
+        // here. The runtime accepts null before acquisition, on fallback
+        // and after the reader has already released the rows.
+        if (this.heldTree != null) {
+            String rows = this.op("load ptr, ptr %tree.rows");
+            this.line("call void @froglet_mem_free(ptr ${rows})");
+        }
         if (types.length == 0) {
             this.line("ret void" + said);
             return;
@@ -3298,10 +3407,574 @@ class FullWriter {
         }
     }
 
+    // This requires a whole program. Check allocation observers once per
+    // writer, including handlers outside the function under consideration.
+    fun allowsGraphs(local: Bool = false): Bool {
+        Module m = this.module;
+        if (!(this.graphPolicy == 1 || (local && this.graphPolicy == 2)) ||
+                !m.directMemoryState || this.limitedBody ||
+                this.function < 0 || this.facts == null || this.checks() || m.graphMode == "reference") { return false; }
+        for (home in this.homes) { if (home != 0) { return false; } }
+        return true;
+    }
+
+    // A factory may feed several aliases and field writes before its
+    // last use. Verify all such uses before committing any projection.
+    fun composedGraph(start: Int, end: Int, facts: Facts): LocalGraph? {
+        Module m = this.module;
+        Map<Int, LocalGraph> calls = {};
+        Int owner = -1;
+        for (ip in start..end) {
+            if (m.ops[ip] != 33) { continue; }
+            Int id = m.operands[ip];
+            if (id < 0 || id >= m.functions.length || id == this.function || calls.length >= 16) { return null; }
+            var f = m.functions[id];
+            Int first = f.entryPoint;
+            if (first < 0 || first >= m.ops.length || m.ops[first] != 36 ||
+                    f.parameters.length != m.operands2[ip] || m.given.containsKey(ip)) { return null; }
+            if (owner < 0) { owner = m.operands[first]; }
+            if (owner < 0 || m.operands[first] != owner) { return null; }
+            Int last = regionEnd(m, first);
+            if (last - first > 256) { return null; }
+            var sites = virtualReferences(m, first, last, analyseFlow(m, first, last), blockLeaders(m, first, last));
+            List<String> inputs = [];
+            inputs.resize(f.parameters.length, "");
+            LocalGraph? factory = localGraph(m, facts, id, first, last, sites, inputs);
+            if (factory == null) { return null; }
+            calls[ip] = factory;
+        }
+        if (owner < 0) { return null; }
+        LocalGraph? graph = localGraph(m, facts, this.function, start, end, this.refSites, null, calls, owner);
+        if (graph != null && (m.graphMode == "static" || m.inspectCycles)) {
+            for (ip in calls) {
+                this.graphFactories.add(m.operands[ip]);
+                this.graphReads.add(ip);
+            }
+        }
+        return graph;
+    }
+
+    fun emitLocalGraph(start: Int, end: Int): Bool {
+        Module m = this.module;
+        if (start >= end || end - start > 256 || m.classes.length == 0 || this.resultFact != 2 ||
+                this.resultFloat || !this.allowsGraphs(true)) { return false; }
+        LocalGraph? graph = null;
+        if (m.ops[start] == 36 && this.refSites.length > 0) {
+            graph = localGraph(m, this.facts as Facts, this.function, start, end, this.refSites);
+            if (graph == null && this.graphPolicy == 1) {
+                for (ip in start..end) {
+                    if (m.ops[ip] == 49) {
+                        if (this.emitLoopGraph(start, end, graphLoopShape(m, this.function, start, end, ip - 7))) { return true; }
+                        break;
+                    }
+                    if (m.ops[ip] == 32) {
+                        if (this.emitLoopGraph(start, end, countdownShape(m, start, end, ip - 3))) { return true; }
+                        if (!this.ordinaryBody && this.emitConditionalGraph(start, end)) { return true; }
+                        break;
+                    }
+                }
+            }
+        }
+        if (graph == null && this.graphPolicy == 1) { graph = this.composedGraph(start, end, this.facts as Facts); }
+        if (graph == null) { return false; }
+        if (m.graphMode == "static" || m.inspectCycles) { this.closedGraphs.add(this.function); }
+        // The ordinary body still runs under a quota or failure injection.
+        this.projected = true;
+        this.filledNow = 0;
+        this.emitGraphWords(graph);
+        return true;
+    }
+
+    fun emitGraphWords(graph: LocalGraph) {
+        this.emitGraphSegment(graph.words, 0, graph.words.length);
+        this.line("ret i64 ${graph.words[graph.result].bits}");
+    }
+
+    // Keep the original allocation sequence whenever the host can observe
+    // admission or failure. Each successful create pushes a single owner;
+    // failure() releases just that prefix, including on arithmetic overflow.
+    // No edge is installed in memory. All aliases live in the proof's
+    // field tables, so the final release cannot leave a cycle candidate.
+    fun emitPrivateCells(graph: LocalGraph, start: Int, tagged: Bool) {
+        this.filledNow = 0;
+        Int owner = this.module.operands[start];
+        for (i in 0..graph.nodes.length) {
+            this.current = start + 2 * i;
+            if (!this.create(this.current, 36, owner, 0, 9)) {
+                throw Error("FLET2005", "FletLlvm: missing private object layout.");
+            }
+        }
+        this.emitGraphSegment(graph.words, 0, graph.words.length);
+        this.releaseHeld(0);
+        this.forget(graph.nodes.length);
+        String bits = graph.words[graph.result].bits;
+        if (tagged) { this.returnWords(bits, "2", ""); }
+        else { this.line("ret i64 ${bits}"); }
+    }
+
+    fun emitPrivateGraph(flow: RegionFlow, start: Int, end: Int): Bool {
+        Module m = this.module;
+        if (this.function < 0 || start >= end || end - start > 256 || m.ops[start] != 36 ||
+                this.refSites.length == 0 || this.resultFloat || this.vs.length != 0 ||
+                newInstance(m, m.operands[start]) == "") { return false; }
+        for (home in this.homes) { if (home != 0) { return false; } }
+        Facts? facts = this.facts;
+        if (facts != null) {
+            if (!this.limitedBody || this.graphPolicy <= 0 || !m.graphWorldAdapter || this.resultFact != 2 || this.checks()) { return false; }
+            LocalGraph? graph = localGraph(m, facts as Facts, this.function, start, end, this.refSites);
+            if (graph == null || !privatePrefix(m, facts, graph, start, end) || !graph.privateRing()) { return false; }
+            this.readsGraphWorld = true;
+            m.needsGraphWorld = true;
+            String immediate = this.op("call i32 @fletllvm_graph_immediate(i32 ${if (this.graphPolicy == 1) 1 else 0})");
+            this.line("br i1 ${this.op("icmp ne i32 ${immediate}, 0")}, label %graph.cells, label %graph.original");
+            this.label("graph.cells");
+            this.emitPrivateCells(graph, start, false);
+            this.label("graph.original");
+            // Continue with the unchanged allocation and release sequence.
+            return false;
+        }
+        if (!this.libraryGraphs || this.limitedBody || this.resultFact != 47 ||
+                this.borrowedParam.length == 0 || !this.borrowedParam[0]) { return false; }
+        LocalGraph? graph = libraryGraph(m, this.function, start, end, this.refSites, flow.depthAt);
+        if (graph == null || !privatePrefix(m, null, graph, start, end)) { return false; }
+        this.projected = true;
+        this.readsLibraryState = true;
+        this.libraryOwners = graph.nodes.length;
+        this.filledNow = 0;
+        this.unlikely(this.op("icmp ne i32 %graph.storage, 0"), "graph.cells", "graph.values");
+        this.label("graph.cells");
+        this.emitPrivateCells(graph, start, true);
+        this.label("graph.values");
+        this.emitGraphSegment(graph.words, 0, graph.words.length);
+        this.returnWords(graph.words[graph.result].bits, "2", "");
+        return true;
+    }
+
+    fun emitGraphSegment(words: List<GraphWord>, first: Int, last: Int) {
+        Module m = this.module;
+        for (i in first..last) {
+            var word = words[i];
+            if (word.ip >= 0) {
+                this.current = word.ip;
+                // instantiate imports literals and arguments only. An arithmetic
+                // word still has the original operands and instruction here.
+                Int op = m.ops[word.ip];
+                String x = words[word.left].bits;
+                String y = words[word.right].bits;
+                word.bits = if (this.fitsInteger(op)) this.naturalArithmetic(op, x, y) else this.integers(op, x, y);
+            }
+        }
+    }
+
+    // At every header the reachable graph has the same named roots and
+    // ordered links. Move only the integers, simultaneously, via SSA phis.
+    fun emitLoopGraph(start: Int, end: Int, plan: LoopShape?): Bool {
+        if (plan == null) { return false; }
+        var shape = plan as LoopShape;
+        LocalGraph? graph = loopGraph(this.module, this.facts as Facts, this.function, start, end, this.refSites, shape);
+        if (graph == null) { return false; }
+        if (this.module.graphMode == "static" || this.module.inspectCycles) { this.closedGraphs.add(this.function); }
+        this.projected = true;
+        this.filledNow = 0;
+        var words = graph.words;
+        this.emitGraphSegment(words, 0, shape.before);
+        // Checked operations in the prefix and body can split basic blocks.
+        String from = this.block;
+        this.line("br label %shape.test");
+        this.label("shape.test");
+        this.line("%shape.index = phi i64 [ 0, %${from} ], [ %shape.step, %shape.latch ]");
+        for (i in 0..shape.initial.length) {
+            String initial = words[shape.initial[i]].bits;
+            this.line("%shape.value.${i} = phi i64 [ ${initial}, %${from} ], [ %shape.next.${i}, %shape.latch ]");
+        }
+        String more = this.op("icmp slt i64 %shape.index, ${words[shape.limit].bits}");
+        this.line("br i1 ${more}, label %shape.body, label %shape.exit");
+        this.label("shape.body");
+        this.emitGraphSegment(words, shape.body, shape.suffix);
+        this.line("br label %shape.latch");
+        this.label("shape.latch");
+        for (i in 0..shape.next.length) {
+            this.line("%shape.next.${i} = add i64 ${words[shape.next[i]].bits}, 0");
+        }
+        this.line("%shape.step = add nuw nsw i64 %shape.index, 1");
+        this.line("br label %shape.test");
+        this.label("shape.exit");
+        this.emitGraphSegment(words, shape.suffix, words.length);
+        this.line("ret i64 ${words[graph.result].bits}");
+        return true;
+    }
+
+    // The test itself only reads scalar inputs and constants. Route a
+    // publishing or otherwise unproved path to the original body. Keep
+    // checked operations (even overwritten values) on their own path.
+    fun emitConditionalGraph(start: Int, end: Int): Bool {
+        Facts facts = this.facts as Facts;
+        LocalGraph? yes = conditionalGraph(this.module, facts, this.function, start, end, this.refSites, true);
+        LocalGraph? no = conditionalGraph(this.module, facts, this.function, start, end, this.refSites, false);
+        if (yes == null && no == null) { return false; }
+        if (yes == null || no == null) {
+            if (this.module.graphMode == "static") { return false; }
+            // A while header can look like an if whose only proven path
+            // skips the loop. Leave the entire loop to the regular emitter.
+            for (ip in start..end) {
+                Int op = this.module.ops[ip];
+                if ((op == 31 || op == 32) && this.module.operands[ip] <= ip) { return false; }
+            }
+        }
+        LocalGraph test = if (yes != null) yes as LocalGraph else no as LocalGraph;
+        if (no != null && (no.comparison != test.comparison || no.testLeft != test.testLeft ||
+                no.testRight != test.testRight)) { return false; }
+        if (yes != null && no != null && (this.module.graphMode == "static" || this.module.inspectCycles)) {
+            this.closedGraphs.add(this.function);
+        }
+        String predicate = match (test.comparison) {
+            24 => "eq", 25 => "ne", 26 => "slt", 27 => "sle", 28 => "sgt", _ => "sge"
+        };
+        this.projected = true;
+        this.filledNow = 0;
+        String a = if (yes == null) "limited" else "graph.yes";
+        String b = if (no == null) "limited" else "graph.no";
+        if (yes == null || no == null) {
+            String inverse = match (test.comparison) {
+                24 => "ne", 25 => "eq", 26 => "sge", 27 => "sgt", 28 => "sle", _ => "slt"
+            };
+            this.ordinaryTest = "icmp ${if (yes == null) predicate else inverse} i64 ${test.testLeft}, ${test.testRight}";
+            this.line("br label %${if (yes == null) b else a}");
+        } else {
+            String take = this.op("icmp ${predicate} i64 ${test.testLeft}, ${test.testRight}");
+            this.line("br i1 ${take}, label %${a}, label %${b}");
+        }
+        if (yes != null) {
+            this.label(a);
+            this.emitGraphWords(yes);
+        }
+        if (no != null) {
+            this.label(b);
+            this.emitGraphWords(no);
+        }
+        return true;
+    }
+
+    // Only this use is replaced. A different caller may keep the result.
+    // The factory accepts already evaluated scalar arguments. Do not move
+    // even checked arithmetic across the call (error sites must survive).
+    fun readGraph(ip: Int, end: Int, id: Int): Int {
+        Module m = this.module;
+        if (id < 0 || id >= m.functions.length || id == this.function || m.given.containsKey(ip) ||
+                this.tryIps.length != 0 || this.reuseBase >= 0 || this.plainLoop) { return ip; }
+        Function f = m.functions[id];
+        Int first = f.entryPoint;
+        Int count = m.operands2[ip];
+        if (count != f.parameters.length || count > this.vs.length || first >= m.ops.length ||
+                m.ops[first] != 36 || !this.allowsGraphs()) { return ip; }
+        Int last = regionEnd(m, first);
+        if (last - first > 256) { return ip; }
+        List<String> args = [];
+        for (p in 0..count) {
+            VEntry arg = this.entryAt(count - p - 1);
+            if (arg.kind != 2 || arg.parts != null || arg.state == 4 || arg.bits == "") { return ip; }
+            args.add(arg.bits);
+        }
+        Facts facts = this.facts as Facts;
+        var sites = virtualReferences(m, first, last, analyseFlow(m, first, last), blockLeaders(m, first, last));
+        LocalGraph? graph = localGraph(m, facts, id, first, last, sites, args);
+        if (graph == null || !graph.follow(m, facts, m.operands[first], ip, end, this.base, this.leaders)) { return ip; }
+        if (m.graphMode == "static" || m.inspectCycles) {
+            this.graphFactories.add(id);
+            this.graphReads.add(ip);
+        }
+        this.projected = true;
+        this.projectsReads = true;
+        this.finish(count, this.intEntry(graph.words[graph.result].bits));
+        return graph.afterRead;
+    }
+
+    // This path is pure, with immutable scalar inputs. If a cast, index or
+    // arithmetic operation might fail, the original body performs the check
+    // at its original source location. No operation publishes any effect.
+    fun regionGuard(ok: String) {
+        String more = this.freshLabel("region.ok");
+        this.likely(ok, more, "limited");
+        this.label(more);
+    }
+
+    fun regionIdentity(id: Int, facts: Facts): Bool {
+        Module m = this.module;
+        if (id < 0 || id >= m.functions.length || id == this.function) { return false; }
+        var f = m.functions[id];
+        Int first = f.entryPoint;
+        if (f.parameters.length != 1 || first < 0 || first >= m.ops.length || m.ops[first] != 36) { return false; }
+        Int last = regionEnd(m, first);
+        if (last - first > 256) { return false; }
+        var sites = virtualReferences(m, first, last, analyseFlow(m, first, last), blockLeaders(m, first, last));
+        LocalGraph? graph = localGraph(m, facts, id, first, last, sites);
+        if (graph == null || graph.result != graph.inputBase) { return false; }
+        for (word in graph.words) { if (word.ip >= 0) { return false; } }
+        return true;
+    }
+
+    fun regionArithmetic(op: Int, x: String, y: String): String {
+        // GraphRegion admits division only by a positive literal.
+        if (op >= 20) { return this.integers(op, x, y); }
+        if (this.fitsInteger(op)) { return this.naturalArithmetic(op, x, y); }
+        String name = if (op == 17) "sadd" else if (op == 18) "ssub" else "smul";
+        String pair = this.op("call { i64, i1 } @llvm.${name}.with.overflow.i64(i64 ${x}, i64 ${y})");
+        String overflow = this.op("extractvalue { i64, i1 } ${pair}, 1");
+        this.regionGuard(this.op("xor i1 ${overflow}, true"));
+        return this.op("extractvalue { i64, i1 } ${pair}, 0");
+    }
+
+    fun regionRow(field: Int, width: String, index: String): String {
+        return this.op("getelementptr inbounds ${width}, ptr %region.field.${field}, i64 ${index}");
+    }
+
+    fun emitGraphRegion(start: Int, end: Int): Bool {
+        Module m = this.module;
+        if (start >= end || m.ops[start] != 41 || m.classes.length == 0 || m.graphMode == "static" ||
+                this.resultFact != 2 || this.resultFloat || !this.allowsGraphs()) { return false; }
+        Facts facts = this.facts as Facts;
+        GraphRegion? region = graphRegion(m, facts, this.function, start, end);
+        if (region == null) { return false; }
+        var r = region as GraphRegion;
+        for (ip in r.steps) {
+            if (!this.runs(ip) || (m.ops[ip] == 33 && !this.regionIdentity(m.operands[ip], facts))) { return false; }
+        }
+        if (m.inspectCycles) { this.closedGraphs.add(this.function); }
+        this.projected = true;
+        this.filledNow = 0;
+        var f = m.functions[this.function];
+        var a = m.operands;
+        var ops = m.ops;
+        String name = m.classes[r.owner].name;
+        for (field in 0..r.layout.links.length) {
+            if (field != r.indexedField) {
+                this.line("%region.field.${field} = alloca ${r.fieldWidth(field)}, i64 ${r.count}, align 16");
+            }
+        }
+        for (slot in 0..f.localCount) {
+            this.line("%region.slot.${slot} = alloca i64");
+            if (slot < f.parameters.length) { this.line("store i64 %p${slot}.0, ptr %region.slot.${slot}"); }
+        }
+        List<String> stack = [];
+        String storeWidth = "";
+        for (ip in r.steps) {
+            this.current = ip;
+            Int op = ops[ip];
+            Int arg = a[ip];
+            if (r.indexedField >= 0 && ip > r.creationLoop + 23 && ip < a[r.creationLoop + 20] - 10) {
+                continue;
+            }
+            if (r.loops.contains(ip)) {
+                if (ip == r.creationLoop && r.indexedField >= 0) {
+                    // The last index gives the largest sum. Test it even
+                    // if no index is ever read, and before skipping a store.
+                    this.line("%region.base = load i64, ptr %region.slot.${r.indexedBase}");
+                    Int high = 9223372036854775807 - (r.count - 1);
+                    this.regionGuard(this.op("icmp sle i64 %region.base, ${high}"));
+                }
+                Int item = a[ip + 22];
+                String stop = if (ops[ip + 3] == 0) "${m.constants[a[ip + 3]].intValue}"
+                    else this.op("load i64, ptr %region.slot.${a[ip + 3]}");
+                this.line("store i64 0, ptr %region.slot.${item}");
+                this.line("br label %region.test.${ip}");
+                this.label("region.test.${ip}");
+                String index = this.op("load i64, ptr %region.slot.${item}");
+                String more = this.op("icmp slt i64 ${index}, ${stop}");
+                this.line("br i1 ${more}, label %region.body.${ip}, label %region.done.${ip}");
+                this.label("region.body.${ip}");
+            } else if (op == 31) {
+                Int h = arg - 9;
+                Int item = a[h + 22];
+                String index = this.op("load i64, ptr %region.slot.${item}");
+                String next = this.op("add nuw nsw i64 ${index}, 1");
+                this.line("store i64 ${next}, ptr %region.slot.${item}");
+                this.line("br label %region.test.${h}");
+                this.label("region.done.${h}");
+            } else if (op == 0) {
+                var c = m.constants[arg];
+                stack.add(if (c.kind == 0) "-1" else "${c.intValue}");
+            } else if (op == 3) {
+                stack.add(if (arg == r.roots) "" else this.op("load i64, ptr %region.slot.${arg}"));
+            } else if (op == 4) {
+                String value = stack.pop();
+                if (f.declaredLocalType(arg) == name) { this.regionGuard(this.op("icmp ne i64 ${value}, -1")); }
+                this.line("store i64 ${value}, ptr %region.slot.${arg}");
+            } else if (op == 36) {
+                String index = this.op("load i64, ptr %region.slot.${r.creationIndex}");
+                for (field in 0..r.layout.links.length) {
+                    if (field == r.indexedField || r.overwritten.contains(field)) { continue; }
+                    Int initial = r.layout.defaults[field];
+                    String bits = if (initial == 0) "-1" else r.layout.words[-initial - 1].bits;
+                    String width = r.fieldWidth(field);
+                    this.line("store ${width} ${bits}, ptr ${this.regionRow(field, width, index)}");
+                }
+                // The indexed initializer is the entire creation body.
+                if (r.indexedField < 0) { stack.add(index); }
+            } else if (op == 43) {
+                String index = stack.pop();
+                stack.pop();
+                // Negative indices count from the end. Use a wrapping add:
+                // a positive input may be MAX even though the sum is unused.
+                if (!this.natural(ip)) {
+                    String negative = this.op("icmp slt i64 ${index}, 0");
+                    String relative = this.op("add i64 ${index}, ${r.count}");
+                    index = this.op("select i1 ${negative}, i64 ${relative}, i64 ${index}");
+                }
+                this.regionGuard(this.op("icmp ult i64 ${index}, ${r.count}"));
+                stack.add(index);
+            } else if (op == 13 || op == 80) {
+                if (m.constants[arg].text == name) {
+                    this.regionGuard(this.op("icmp ne i64 ${stack[stack.length - 1]}, -1"));
+                }
+            } else if (op == 7 || op == 38) {
+                String index = stack.pop();
+                this.regionGuard(this.op("icmp ne i64 ${index}, -1"));
+                if (arg == r.indexedField) {
+                    stack.add(this.op("add nsw i64 %region.base, ${index}"));
+                } else {
+                    String width = r.fieldWidth(arg);
+                    String place = this.regionRow(arg, width, index);
+                    if (op == 7) {
+                        storeWidth = width;
+                        stack.add(place);
+                    } else {
+                        String bits = this.op("load ${width}, ptr ${place}");
+                        stack.add(if (width == "i64") bits else this.op("sext ${width} ${bits} to i64"));
+                    }
+                }
+            } else if (op == 12) {
+                String value = stack.pop();
+                String place = stack.pop();
+                String bits = if (storeWidth == "i64") value else this.op("trunc i64 ${value} to ${storeWidth}");
+                this.line("store ${storeWidth} ${bits}, ptr ${place}");
+            } else if (op >= 17 && op <= 21) {
+                String right = stack.pop();
+                String left = stack.pop();
+                stack.add(this.regionArithmetic(op, left, right));
+            } else if (op == 56) {
+                this.line("ret i64 ${stack.pop()}");
+            }
+            // A proved identity call leaves its only argument on the stack.
+        }
+        return true;
+    }
+
+    fun treeReaderName(r: TreeRegion): String {
+        String reader = "fl_tree_read_${r.weight}_${r.empty}";
+        if (this.treeReaders.length == 0) { emitTreeStorage(this.extraGlobals); }
+        if (!this.treeReaders.contains(reader)) {
+            this.treeReaders.add(reader);
+            emitTreeReader(this.extraGlobals, reader, r.weight, r.empty);
+        }
+        return reader;
+    }
+
+    // Only the consumer of a private tree changes representation. Other
+    // users of the same constructor or reader still see ordinary records.
+    fun emitTreeRegion(start: Int, end: Int): Bool {
+        Module m = this.module;
+        if (m.records.length == 0 || m.graphMode != "auto" || this.resultFact != 2 || this.resultFloat ||
+                start >= end || m.ops[start] != 3 || !this.allowsGraphs()) { return false; }
+        TreeRegion? proof = treeRegion(m, this.facts as Facts, this.function, start, end);
+        if (proof == null) { return false; }
+        var r = proof as TreeRegion;
+        if (r.weight < 0 || r.empty < 0 || r.weight > 2147483647 || r.empty > 2147483647) { return false; }
+        String reader = this.treeReaderName(r);
+        this.projected = true;
+        this.filledNow = 0;
+        // The unsigned check rejects negative arguments. The reserved row
+        // at zero keeps indexing one-based. Never shift before the guard.
+        this.regionGuard(this.op("icmp ule i64 %p0.0, 22"));
+        String bytes = this.op("shl nuw nsw i64 16, %p0.0");
+        String rows = this.op("call ptr @froglet_mem_alloc(i64 ${bytes})");
+        // A contiguous reservation can fail even when individual records
+        // would fit. No source effect has happened yet; try the original.
+        this.regionGuard(this.op("icmp ne ptr ${rows}, null"));
+        String depth = this.op("trunc i64 %p0.0 to i32");
+        String root = this.op("call fastcc i32 @fl_tree_make(ptr ${rows}, i32 0, i32 ${depth})");
+        String sum = this.op("call fastcc i64 @${reader}(ptr ${rows}, i32 ${root})");
+        this.line("call void @froglet_mem_free(ptr ${rows})");
+        this.line("ret i64 ${sum}");
+        return true;
+    }
+
+    // Keep the ordinary record local null on the fast path. The private
+    // pointer is never tagged as a record. Row zero holds the actual root.
+    fun prepareHeldTree(flow: RegionFlow, start: Int, end: Int) {
+        Module m = this.module;
+        // A program entry returns a tagged value even when it declares
+        // Int. The replacement affects only the two inner direct calls.
+        if (m.records.length == 0 || m.graphMode != "auto" || end - start > 512 ||
+                !this.allowsGraphs() || m.functions[this.function].returnTypeName != "Int") { return; }
+        RetainedTree? found = retainedTree(m, this.facts as Facts, this.function, start, end, flow.depthAt);
+        if (found == null) { return; }
+        Int slot = m.operands[(found as RetainedTree).make + 2];
+        if (!this.isPlainLocal(slot) || this.localFlat[slot] != 0 || this.localCounted[slot] != 36) { return; }
+        this.heldTree = found;
+        this.projected = true;
+        this.framePlaces.add("%tree.rows = alloca ptr");
+        this.framePlaces.add("store ptr null, ptr %tree.rows");
+    }
+
+    // Refusal must not restart the caller: it may already have printed,
+    // mutated a global or consumed input. Emit just the original span at
+    // its original instruction numbers, with the usual status edges.
+    fun originalTreeSpan(start: Int, end: Int) {
+        Module m = this.module;
+        for (ip in start..end) {
+            this.current = ip;
+            this.filledNow = this.filled[ip - this.base];
+            this.emitInstruction(ip, m.ops[ip], m.operands[ip], m.operands2[ip]);
+        }
+        this.arrive(-1, false);
+    }
+
+    fun makeHeldTree(ip: Int) {
+        String arg = this.entryAt(0).bits;
+        this.likely(this.op("icmp ule i64 ${arg}, 22"), "tree.reserve", "tree.original");
+        this.label("tree.reserve");
+        String bytes = this.op("shl nuw nsw i64 16, ${arg}");
+        String rows = this.op("call ptr @froglet_mem_alloc(i64 ${bytes})");
+        this.likely(this.op("icmp ne ptr ${rows}, null"), "tree.build", "tree.original");
+        this.label("tree.build");
+        String depth = this.op("trunc i64 ${arg} to i32");
+        String root = this.op("call fastcc i32 @fl_tree_make(ptr ${rows}, i32 0, i32 ${depth})");
+        this.line("store i32 ${root}, ptr ${rows}, align 8");
+        this.line("store ptr ${rows}, ptr %tree.rows");
+        this.line("br label %tree.ready");
+        this.label("tree.original");
+        this.originalTreeSpan(ip, ip + 3);
+        this.line("br label %tree.ready");
+        this.label("tree.ready");
+    }
+
+    fun readHeldTree(ip: Int, score: TreeRegion) {
+        String reader = this.treeReaderName(score);
+        String rows = this.op("load ptr, ptr %tree.rows");
+        this.likely(this.op("icmp ne ptr ${rows}, null"), "tree.visit", "tree.record");
+        this.label("tree.visit");
+        String root = this.op("load i32, ptr ${rows}, align 8");
+        String sum = this.op("call fastcc i64 @${reader}(ptr ${rows}, i32 ${root})");
+        this.line("call void @froglet_mem_free(ptr ${rows})");
+        this.line("store ptr null, ptr %tree.rows");
+        this.line("br label %tree.done");
+        this.label("tree.record");
+        this.originalTreeSpan(ip, ip + 2);
+        String old = this.entryAt(0).bits;
+        this.forget(1);
+        String from = this.block;
+        this.line("br label %tree.done");
+        this.label("tree.done");
+        this.push(this.intEntry(this.op("phi i64 [ ${sum}, %tree.visit ], [ ${old}, %${from} ]")));
+    }
+
     /// The code in [start, end): each block the program reaches, its operand stack in registers.
     fun emitCode(flow: RegionFlow, start: Int, end: Int) {
-        if (this.compactExtrema) { this.findExtrema(flow, start, end); }
-        if (end == start + 12 && this.function >= 0 && this.facts != null && this.module.ops[start + 3] == 33) {
+        if (this.limitedBody) { this.emitPrivateGraph(flow, start, end); }
+        if (this.emitLocalGraph(start, end) || this.emitGraphRegion(start, end) || this.emitTreeRegion(start, end)) { return; }
+        this.prepareHeldTree(flow, start, end);
+        if (this.heldTree == null && this.compactExtrema) { this.findExtrema(flow, start, end); }
+        if (this.heldTree == null && end == start + 12 && this.function >= 0 && this.facts != null && this.module.ops[start + 3] == 33) {
             this.pairedProducts(start);
         }
         // Whether the code before the instruction goes on to it.
@@ -3312,6 +3985,7 @@ class FullWriter {
         var iteration = -1;
         var limit = 0;
         var repeatAt = -1;
+        var repeatHandler = -1;
         var accumulator = -1;
         var period = 0;
         var seed = "";
@@ -3367,6 +4041,27 @@ class FullWriter {
             }
             Int op = this.module.ops[ip];
             Int a = this.module.operands[ip];
+            // No competing multi-instruction rewrite may skip either site.
+            if (this.heldTree != null) {
+                var tree = this.heldTree as RetainedTree;
+                if (ip == tree.make) {
+                    this.makeHeldTree(ip);
+                    resume = ip + 3;
+                } else if (ip == tree.read) {
+                    this.readHeldTree(ip, tree.score);
+                    resume = ip + 2;
+                } else {
+                    open = !this.emitInstruction(ip, op, a, this.module.operands2[ip]);
+                }
+                continue;
+            }
+            if (op == 33 && ip + 1 < end && this.module.ops[ip + 1] == 38 &&
+                    (this.refs == null || this.graphPolicy == 1) &&
+                    !this.limitedBody && iteration < 0 && view < 0 && repeatAt < 0 &&
+                    (!this.projected || this.projectsReads)) {
+                resume = this.readGraph(ip, end, a);
+                if (resume > ip) { continue; }
+            }
             // Enter only after the original test: an empty loop touches neither list.
             if (op == 3 && depth == 0 && rel >= 4 && ip + 12 < end && this.refs == null &&
                     this.module.directMemoryState && iteration < 0 && view < 0 && !this.limitedBody && !this.projected &&
@@ -3452,10 +4147,17 @@ class FullWriter {
                     this.entryAt(0).bits == "0" && this.kindAt(ip) == 2 && iteration < 0 && !this.projected &&
                     this.module.directMemoryState && this.refs == null && !this.limitedBody && facts != null) {
                 Int jump = this.module.operands[ip + 4] - 1;
-                Int store = this.beforeIntStore(jump - 1) - 3;
-                period = this.slicePeriod(flow, ip + 1, store, jump);
+                Int handler = if (this.module.ops[ip + 5] == 50) this.module.operands[ip + 5] else -1;
+                Int store = if (handler >= 0) handler - 3 else this.beforeIntStore(jump - 1) - 3;
+                period = if (handler >= 0) this.caughtPeriod(flow, ip + 1, handler, jump)
+                    else this.slicePeriod(flow, ip + 1, store, jump);
                 if (period > 0) {
                     repeatAt = jump;
+                    repeatHandler = handler;
+                    if (handler >= 0) {
+                        this.framePlaces.add("%cached${jump} = alloca i1");
+                        this.line("store i1 true, ptr %cached${jump}");
+                    }
                     accumulator = this.module.operands[store];
                     seed = this.loadLocal(accumulator, 2).bits;
                     for (side in ["low", "high"]) {
@@ -3464,10 +4166,19 @@ class FullWriter {
                     }
                 }
             }
+            if (ip == repeatHandler) {
+                this.noteCaught(repeatAt);
+            }
             if (ip == repeatAt) {
-                this.repeatSlices(a, ip, accumulator, period, seed);
+                this.repeatPeriod(a, ip, accumulator, period, seed, repeatHandler >= 0);
             }
             open = !this.emitInstruction(ip, op, if (op == 3 && a == view) source else a, this.module.operands2[ip]);
+            if (op == 57 && rel >= 25 && depth == 1 && ip + 1 < end && this.module.ops[ip + 1] == 31 &&
+                    this.module.ops[ip - 1] == 55 && this.module.ops[ip - 4] == 32 && this.refs == null &&
+                    this.module.directMemoryState && facts != null && this.function >= 0 && this.tryIps.length == 0 &&
+                    !this.limitedBody && !this.projected && view < 0 && iteration < 0 && this.byteLookupLoop(ip - 25)) {
+                this.appendLookups(ip - 25);
+            }
             if (op == 4 && depth == 1 && rel >= 8 && this.module.ops[ip - 1] == 49 &&
                     this.vs.length == 0 && !this.limitedBody && !this.projected) {
                 this.affineRange(flow, ip - 8, end);
@@ -3572,11 +4283,169 @@ class FullWriter {
         return if (slice && adding) period else 0;
     }
 
+    /// A closed leaf over Ints. Every allocation it can request is on a
+    /// throwing path; the handler must see a cached Error for us to skip it.
+    fun periodicLeaf(id: Int, count: Int): Bool {
+        Module m = this.module;
+        if (id < 0 || id >= m.functions.length || count < 0) { return false; }
+        Function f = m.functions[id];
+        List<Int> shape = this.shapeOf(id);
+        if (f.parameters.length != count || shape.length != count + 1 || shape[count] != 2 ||
+                f.returnTypeName != "Int" || f.captureCount != 0 || f.capturedLocalCount != 0 ||
+                f.captures.length != 0 || f.capturedLocals.length != 0 || f.cellTypeSlots.length != 0) { return false; }
+        for (k in 0..count) {
+            if (shape[k] != 2 || f.parameters[k].isReference || typeOfParameter(m, id, k) != "Int") { return false; }
+        }
+        Int start = f.entryPoint;
+        Int end = regionEnd(m, start);
+        if (end - start > 128) { return false; }
+        for (p in start..end) {
+            Int op = m.ops[p];
+            // homesOf considers even dead captures when allocating entry cells.
+            if (op == 5 || op == 60 || op == 65) { return false; }
+            if (!this.runs(p)) { continue; }
+            Int a = m.operands[p];
+            if (m.given.containsKey(p)) { return false; }
+            if (op == 0) {
+                Int kind = m.constants[a].kind;
+                if (kind != 3 && kind != 5) { return false; }
+            } else if (op == 3 || op == 4 || (op >= 17 && op <= 22)) {
+                if (this.kindAt(p) != 2) { return false; }
+            } else if (op == 13 || op == 15) {
+                if (this.flagAt(p) != 1) { return false; }
+            } else if (op == 31 || op == 32) {
+                if (a <= p || a >= end) { return false; }
+            } else if (op == 37) {
+                if (a != 2 || p + 1 >= end || m.ops[p + 1] != 53 || m.operands[p + 1] != 0) { return false; }
+            } else if (op == 53) {
+                if (a != 0 || p == start || m.ops[p - 1] != 37) { return false; }
+            } else if ((op < 23 || op > 30) && !(op == 56 && a < 0)) { return false; }
+        }
+        return true;
+    }
+
+    /// One addition or subtraction on success, at most one in the handler.
+    /// Neither the decision nor the term can read the accumulator. The only
+    /// other state carried round the loop is the induction variable and the
+    /// last Error, overwritten before use only on the exceptional edge.
+    fun caughtPeriod(flow: RegionFlow, h: Int, handler: Int, jump: Int): Int {
+        Module m = this.module;
+        List<Int> ops = m.ops;
+        List<Int> a = m.operands;
+        Int advance = this.beforeIntStore(jump - 1) - 2;
+        Int leave = advance - 4;
+        if (this.function < 0 || this.checks() || meetsOthers(m) || m.externs.length != 0 ||
+                m.rethrows || m.places != null || this.tryIps.length != 0 || jump - h > 128 || handler < h + 11 ||
+                handler > leave - 4 || ops[h] != 3 || a[h - 1] != a[h] || !this.fixedInt(h + 1) ||
+                ops[h + 2] != 26 || this.flagAt(h + 3) != 0 || ops[jump] != 31 || a[jump] != h ||
+                ops[advance] != 3 || a[advance] != a[h] || !this.intLiteral(advance + 1, 1) ||
+                ops[advance + 2] != 17 || ops[jump - 1] != 4 || a[jump - 1] != a[h] ||
+                flow.depthAt[h - this.base] != 0 || flow.depthAt[advance - this.base] != 0) { return 0; }
+        // One exhaustive handler. The compiler's final rethrow (LoadLocal,
+        // Throw) is dead. LeaveTry and LeaveCatch jump to the same increment.
+        if (this.remembers(h + 4) || m.operands2[h + 4] < 0 || !catchesAll(m.constants[m.operands2[h + 4]]) ||
+                ops[handler - 3] != 4 || ops[handler - 2] != 51 || ops[handler - 1] != 31 ||
+                a[handler - 1] != advance || ops[handler] != 4 || ops[handler + 1] != 3 ||
+                a[handler + 1] != a[handler] || ops[handler + 2] != 14 || this.flagAt(handler + 2) != 1 ||
+                ops[handler + 3] != 32 || this.flagAt(handler + 3) != 2 || a[handler + 3] != leave + 2 ||
+                ops[leave] != 52 || ops[leave + 1] != 31 || a[leave + 1] != advance ||
+                ops[leave + 2] != 3 || ops[leave + 3] != 53 || this.runs(leave + 2) || this.runs(leave + 3)) { return 0; }
+        Int index = a[h];
+        Int sum = a[handler - 3];
+        Int error = a[handler];
+        if (index == sum || index == error || sum == error || !this.isPlainLocal(error) ||
+                !this.plainIntWord(index) || !this.plainIntWord(sum) || this.borrowedParam[index] ||
+                this.borrowedParam[sum] || this.kindAt(handler) != 79 || flow.depthAt[handler - this.base] != 1) { return 0; }
+        for (name in m.nativeNames) {
+            if (name.startsWith("nativememory.")) { return 0; }
+        }
+        for (p in this.base..this.bodyEnd) {
+            if (p >= h && p <= jump) { continue; }
+            if ((ops[p] == 31 || ops[p] == 32 || ops[p] == 50) && a[p] >= h && a[p] <= jump) { return 0; }
+        }
+        var period = 0;
+        var adding = false;
+        var stored = -1;
+        for (p in h..jump + 1) {
+            if (p == leave + 2 || p == leave + 3) { continue; }
+            if (!this.runs(p) || m.given.containsKey(p)) { return 0; }
+            Int op = ops[p];
+            Int k = a[p];
+            Int kind = this.kindAt(p);
+            if (p == handler - 2) {
+                if (stored != p - 1 || adding) { return 0; }
+                stored = -1;
+            }
+            if (p < h + 5 || (p >= handler - 2 && p < handler + 4) || (p >= leave && p < advance) || p == jump) { continue; }
+            if (p >= advance) {
+                if (kind != 2 || (op == 13 && m.constants[k].text != "Int")) { return 0; }
+                continue;
+            }
+            Int depth = flow.depthAt[p - this.base];
+            // Only the final arithmetic operation may consume the old sum.
+            if (adding && depth <= opPops(m, op, k, m.operands2[p])) {
+                if (depth != 2 || (op != 17 && op != 18) || kind != 2) { return 0; }
+                Int store = if (ops[p + 1] == 4) p + 1 else p + 2;
+                if (store >= leave || this.beforeIntStore(store) != p || ops[store] != 4 || a[store] != sum) { return 0; }
+                adding = false;
+                stored = store;
+            }
+            if (op == 3) {
+                if (k == error) {
+                    if (p < handler || ops[p + 1] != 54 || kind != 79) { return 0; }
+                } else if (kind != 2 || !this.plainIntWord(k)) {
+                    return 0;
+                } else if (k == index) {
+                    if (ops[p + 1] != 0 || ops[p + 2] != 21) { return 0; }
+                    Constant d = m.constants[a[p + 1]];
+                    if (d.kind != 3 || d.intValue <= 0 || (period != 0 && period != d.intValue)) { return 0; }
+                    period = d.intValue;
+                } else if (k == sum) {
+                    if (depth != 0 || adding || stored >= 0) { return 0; }
+                    adding = true;
+                }
+            } else if (op == 4) {
+                if (p != stored || k != sum || kind != 2 || depth != 1) { return 0; }
+            } else if (op == 0) {
+                if (kind != 2 && kind != 6) { return 0; }
+            } else if (op == 13 || op == 15) {
+                if (this.flagAt(p) != 1 || kind != 2 || (op == 13 && m.constants[k].text != "Int")) { return 0; }
+            } else if (op == 33) {
+                if (kind != 2 || !this.periodicLeaf(k, m.operands2[p])) { return 0; }
+            } else if (op == 54) {
+                if (p < handler || ops[p - 1] != 3 || a[p - 1] != error || listPropertyOf(m.constants[k]) >= 0 ||
+                        ops[p + 1] != 0 || this.kindAt(p + 1) != 6 || (ops[p + 2] != 24 && ops[p + 2] != 25)) { return 0; }
+            } else if (op == 31 || op == 32) {
+                if (p < handler || adding || k <= p || k > leave || depth != opPops(m, op, k, 0) ||
+                        flow.depthAt[k - this.base] != 0) { return 0; }
+            } else if (op < 17 || op > 30 || (op <= 22 && kind != 2)) { return 0; }
+        }
+        return if (adding) 0 else period;
+    }
+
+    /// Only a module-owned constant Error (FROGLET_NUMBER_CONSTANT_ERROR)
+    /// repeats without allocation. In particular an overflow of the first
+    /// period's accumulator, even when caught and ignored, cancels the skip.
+    fun noteCaught(jump: Int) {
+        VEntry e = this.entryAt(0);
+        String boxed = this.freshLabel("boxed");
+        String cancel = this.freshLabel("cancel");
+        String done = this.freshLabel("caught");
+        this.line("br i1 ${this.isKind(e, 11)}, label %${boxed}, label %${cancel}");
+        this.label(boxed);
+        String cached = this.op("icmp eq i32 ${this.numberIn(this.cell(e))}, 11");
+        this.line("br i1 ${cached}, label %${done}, label %${cancel}");
+        this.label(cancel);
+        this.line("store i1 false, ptr %cached${jump}");
+        this.line("br label %${done}");
+        this.label(done);
+    }
+
     /// Execute the first period with the original bounds, reads and failure
     /// sites. Each later prefix is the same prefix translated by a multiple
     /// of the period's change. If both extremes fit at the furthest shift,
     /// all intermediate additions fit too. Otherwise resume one step at a time.
-    fun repeatSlices(h: Int, jump: Int, sum: Int, period: Int, seed: String) {
+    fun repeatPeriod(h: Int, jump: Int, sum: Int, period: Int, seed: String, caught: Bool) {
         Int index = this.module.operands[h];
         String i = this.loadLocal(index, 2).bits;
         String value = this.loadLocal(sum, 2).bits;
@@ -3588,10 +4457,18 @@ class FullWriter {
             this.line("store i64 ${next}, ptr %${side}${jump}");
             extremes.add(next);
         }
-        String test = this.freshLabel("slice_period");
-        String resume = this.freshLabel("slice_resume");
+        String test = this.freshLabel(if (caught) "caught_period" else "slice_period");
+        String resume = this.freshLabel(if (caught) "caught_resume" else "slice_resume");
         this.line("br i1 ${this.op("icmp eq i64 ${i}, ${period}")}, label %${test}, label %${resume}");
         this.label(test);
+        if (caught) {
+            this.readsMemoryState = true;
+            String ready = this.freshLabel("repeat");
+            String cached = this.op("load i1, ptr %cached${jump}");
+            String free = this.op("xor i1 ${this.needsAllocations()}, true");
+            this.line("br i1 ${this.both(cached, free)}, label %${ready}, label %${resume}");
+            this.label(ready);
+        }
         // Here n >= period > 0. Advance to the largest multiple <= n,
         // leaving every temporary as the last complete period would.
         String n = this.affineWord(h + 1);
@@ -4398,6 +5275,137 @@ class FullWriter {
         this.line("br i1 ${this.op("icmp eq i64 ${offset}, 4")}, label %${retry}, label %${found}");
         this.label(found);
         this.finishIntLoop(after, retry);
+    }
+
+    /// while (i < limit) { UInt8 x = src[i]; i += 1; UInt8 y = table[x];
+    ///     if (y OP bound) { dst.add(y); } else ... }
+    /// Only the successful append must go straight back to the test.
+    fun byteLookupLoop(h: Int): Bool {
+        Module m = this.module;
+        List<Int> a = m.operands;
+        Int back = a[h + 26];
+        Int cmp = m.ops[h + 20];
+        if (this.checks() || meetsOthers(m) || this.unchecked || this.plainLoop ||
+                this.flagAt(h + 3) != 0 || this.flagAt(h + 21) != 0 ||
+                this.flagAt(h + 6) != 2 || this.flagAt(h + 24) != 2 || cmp < 24 || cmp > 29 ||
+                !this.fixedInt(h + 19) || !this.intLiteral(h + 10, 1) ||
+                listMethodOf(m.constants[a[h + 24]]) != 1) { return false; }
+        if (back != h && (back <= h + 26 || back >= this.bodyEnd || m.ops[back] != 31 || a[back] != h ||
+                m.operands2[back] != 0 || !this.runs(back) || m.given.containsKey(back))) { return false; }
+        Int i = a[h];
+        Int limit = a[h + 1];
+        Int src = a[h + 4];
+        Int x = a[h + 8];
+        Int table = a[h + 13];
+        Int y = a[h + 17];
+        Int dst = a[h + 22];
+        if (i == limit || !this.plainIntWord(i) || this.borrowedParam[i] || !this.plainIntWord(limit) ||
+                x == y || src == dst || src == table || dst == table) { return false; }
+        for (k in [src, table, dst]) {
+            if (!this.isPlainLocal(k) || k == i || k == limit || k == x || k == y) { return false; }
+        }
+        for (k in [x, y]) {
+            // widthsOf requires a UInt8/Byte check at every store to this local.
+            if (!this.isPlainLocal(k) || this.localWidth[k] != "i8 z" || this.localCounted[k] != 0 ||
+                    this.borrowedParam[k] || k == i || k == limit) { return false; }
+        }
+        List<Int> code = [3, 3, 26, 32, 3, 3, 43, 13, 4, 3, 0, 17, 4, 3, 3, 43, 13, 4,
+            3, m.ops[h + 19], cmp, 32, 3, 3, 55, 57, 31];
+        List<Int> args = [i, limit, 0, a[h + 3], src, i, 0, a[h + 7], x, i, a[h + 10], 0, i,
+            table, x, 0, a[h + 16], y, y, a[h + 19], 0, a[h + 21], dst, y, a[h + 24], 0, back];
+        for (k in 0..code.length) {
+            Int p = h + k;
+            if (m.ops[p] != code[k] || a[p] != args[k] || m.operands2[p] != (if (k == 24) 1 else 0) ||
+                    !this.runs(p) || m.given.containsKey(p) || (k > 0 && k < 26 && this.entries[p - this.base] != 0)) { return false; }
+            if (k == 3 || k == 21 || k >= 24) { continue; }
+            Int kind = if (k == 4 || k == 22) 5 else if (k == 13) 69 else if (k == 2 || k == 20) 1 else 2;
+            if (this.kindAt(p) != kind) { return false; }
+        }
+        return true;
+    }
+
+    /// The scalar append has already succeeded. Copy a run that needs no
+    /// growth, leaving the first failed check or rejected key to the original
+    /// loop, including all effects of its other branch.
+    fun appendLookups(h: Int) {
+        List<Int> a = this.module.operands;
+        String i = this.loadLocal(a[h], 2).bits;
+        // Alternating hits and misses would pay for all the guards on every
+        // append. Space out probes after a short run. An index reset or a
+        // wrapped distance merely retries the guards sooner.
+        String retry = this.freshLabel("lookup_scalar");
+        String probe = this.freshLabel("lookup_probe");
+        String last = "%lookup${h - this.base}";
+        this.framePlaces.add("${last} = alloca i64");
+        this.framePlaces.add("store i64 -256, ptr ${last}");
+        String distance = this.op("sub i64 ${i}, ${this.op("load i64, ptr ${last}")}");
+        this.line("br i1 ${this.op("icmp uge i64 ${distance}, 256")}, label %${probe}, label %${retry}");
+        this.label(probe);
+        this.line("store i64 ${i}, ptr ${last}");
+        String limit = this.loadLocal(a[h + 1], 2).bits;
+        String src = this.cell(this.loadLocal(a[h + 4], 5));
+        String table = this.cell(this.loadLocal(a[h + 13], 69));
+        String dst = this.cell(this.loadLocal(a[h + 22], 5));
+        String countAt = this.at(dst, 8);
+        String count = this.op("load i64, ptr ${countAt}${memoryNote(5)}");
+        String capacity = this.op("load i64, ptr ${this.at(dst, 16)}${memoryNote(6)}");
+        String size = this.op("load i64, ptr ${this.at(src, 8)}${memoryNote(5)}");
+        String keys = this.op("load i64, ptr ${this.at(table, 8)}${memoryNote(5)}");
+        String room = this.op("sub i64 ${capacity}, ${count}");
+        String left = this.op("sub i64 ${limit}, ${i}");
+        String n = this.op("select i1 ${this.op("icmp slt i64 ${room}, ${left}")}, i64 ${room}, i64 ${left}");
+        String forward = this.both(this.op("icmp sge i64 ${i}, 0"), this.op("icmp slt i64 ${i}, ${limit}"));
+        String fits = this.both(this.op("icmp ule i64 ${limit}, ${size}"), this.op("icmp uge i64 ${keys}, 256"));
+        String distinct = this.both(this.op("icmp ne ptr ${src}, ${dst}"), this.op("icmp ne ptr ${table}, ${dst}"));
+        this.readsMemoryState = true;
+        String free = this.op("icmp eq i8 ${this.op("load i8, ptr @froglet_oom_catchable")}, 0");
+        String check = this.freshLabel("lookup_check");
+        String ok = this.both(this.both(forward, fits), this.both(distinct, free));
+        this.likely(this.both(ok, this.op("icmp sge i64 ${n}, 4")), check, retry);
+        this.label(check);
+        this.requireBytes(src, retry);
+        this.requireBytes(dst, retry);
+        // Distinct lists own their storage. A read-only view cannot extend
+        // into the unused suffix of the destination.
+        String from = this.elementAt(this.op("load ptr, ptr ${this.at(src, 24)}${memoryNote(6)}"), i, 3);
+        String to = this.elementAt(this.op("load ptr, ptr ${this.at(dst, 24)}${memoryNote(6)}"), count, 3);
+        String data = this.op("load ptr, ptr ${this.at(table, 24)}${memoryNote(6)}");
+        String bound = this.fixedWord(h + 19);
+        List<String> predicates = ["eq", "ne", "slt", "sle", "sgt", "sge"];
+        String cmp = predicates[this.module.ops[h + 20] - 24];
+        String start = this.block;
+        String loop = this.freshLabel("lookup_bytes");
+        String write = this.freshLabel("lookup_add");
+        String done = this.freshLabel("lookup_done");
+        String update = this.freshLabel("lookup_update");
+        this.line("br label %${loop}");
+        this.label(loop);
+        String next = this.fresh();
+        String pos = this.op("phi i64 [ 0, %${start} ], [ ${next}, %${write} ]");
+        String byte = this.op("load i8, ptr ${this.elementAt(from, pos, 3)}${memoryNote(7)}");
+        String key = this.op("zext i8 ${byte} to i64");
+        String value = this.op("load i64, ptr ${this.elementAt(data, key, 1)}${memoryNote(7)}");
+        String valid = this.op("icmp ult i64 ${value}, 256");
+        this.likely(this.both(valid, this.op("icmp ${cmp} i64 ${value}, ${bound}")), write, done);
+        this.label(write);
+        this.line("store i8 ${this.op("trunc i64 ${value} to i8")}, ptr ${this.elementAt(to, pos, 3)}${memoryNote(7)}");
+        this.setLocal(a[h + 8], this.intEntry(key));
+        this.setLocal(a[h + 17], this.intEntry(value));
+        this.line("${next} = add nuw nsw i64 ${pos}, 1");
+        this.line("br i1 ${this.op("icmp ult i64 ${next}, ${n}")}, label %${loop}, label %${done}");
+        this.label(done);
+        String added = this.op("phi i64 [ ${pos}, %${loop} ], [ ${next}, %${write} ]");
+        String again = this.op("select i1 ${this.op("icmp ult i64 ${added}, 8")}, i64 ${i}, i64 -256");
+        this.line("store i64 ${again}, ptr ${last}");
+        this.line("br i1 ${this.op("icmp eq i64 ${added}, 0")}, label %${retry}, label %${update}");
+        this.label(update);
+        String total = this.op("add nuw nsw i64 ${count}, ${added}");
+        this.line("store i64 ${total}, ptr ${countAt}${memoryNote(5)}");
+        this.moveVersionAfterAdd(dst, total, h + 24, added);
+        this.setLocal(a[h], this.intEntry(this.op("add nuw nsw i64 ${i}, ${added}")));
+        this.line("br label %${retry}");
+        this.label(retry);
+        this.arrive(-1, false);
     }
 
     /// while (i < limit) { j -= 1; dst[i] = src[j]; i += 1; }
@@ -5353,6 +6361,18 @@ class FullWriter {
             return;
         }
         if (this.localCounted[k] == 0) {
+            if (e.kind == 6 && this.flagAt(this.current) == 3 && !this.checks()) {
+                // The module has a count of this literal for the whole run.
+                // Returning the call's count cannot be the last release, even
+                // when a match has lent the payload to the copy on top.
+                VEntry? owner = if (e.state == 5) e else this.giverOf(e);
+                if (owner != null) {
+                    String p = this.cell(e);
+                    String n = this.op("load i32, ptr ${p}${memoryNote(3)}");
+                    this.line("store i32 ${this.op("sub nsw i32 ${n}, 1")}, ptr ${p}${memoryNote(3)}");
+                    (owner as VEntry).state = 2;
+                }
+            }
             if (this.localLent[k]) {
                 for (leaf in this.leavesOf(e)) {
                     this.countLost = this.countLost || leaf.state == 5;
@@ -5362,7 +6382,8 @@ class FullWriter {
             this.drop(1);
             return;
         }
-        if (this.chainOf[k] > this.filledNow) {
+        Bool first = this.chainOf[k] > this.filledNow;
+        if (first) {
             this.filledNow = this.chainOf[k];
         }
         VEntry? giver = if (this.moved == k || this.localFlat[k] > 0) null else this.giverOf(e);
@@ -5378,8 +6399,8 @@ class FullWriter {
                 this.ownCount(other);
             }
         }
-        if (this.moved == k) {
-            // Its value's count went into the new one (joinTexts, fillFields).
+        if (this.moved == k || (giver == null && this.emptyRecord(k, first))) {
+            // Nothing to displace, or its count went into the new value.
             this.moved = 999999999;
             this.setLocal(k, e);
             this.forget(1);
@@ -5646,6 +6667,17 @@ class FullWriter {
 
     // ── Arithmetic ─────────────────────────────────────────────────────────────────────────────────────────────
 
+    // Flag 3 is the bound from Kinds.fitsNatural only for Add and Multiply.
+    fun fitsInteger(op: Int): Bool {
+        return (op == 17 || op == 19) && this.module.ops[this.current] == op &&
+            this.flagAt(this.current) == 3 && !this.checks();
+    }
+
+    fun naturalArithmetic(op: Int, x: String, y: String): String {
+        String name = if (op == 17) "add" else "mul";
+        return this.op("${name} nuw nsw i64 ${x}, ${y}");
+    }
+
     /// `x` op `y` as Ints, checked: an overflow, a zero divisor and MIN / -1 fail.
     fun integers(op: Int, x: String, y: String): String {
         if (op <= 19) {
@@ -5671,11 +6703,34 @@ class FullWriter {
         if (this.natural(this.current)) {
             this.checkNatural(x);
             this.checkNatural(y);
-            // All callers may agree on a power of two without agreeing on
-            // its value. Keep the ordinary remainder in checked builds.
-            if (op == 21 && !literal && this.flagAt(this.current) == 3 && !this.checks()) {
-                String mask = this.op("sub i64 ${y}, 1");
-                return this.op("and i64 ${x}, ${mask}");
+            // Keep the ordinary operations in checked builds.
+            if (!this.checks()) {
+                Int flag = this.flagAt(this.current);
+                // All callers may agree on a power of two without agreeing on its value.
+                if (op == 21 && !literal && flag == 3) {
+                    String mask = this.op("sub i64 ${y}, 1");
+                    return this.op("and i64 ${x}, ${mask}");
+                }
+                if (flag == 5) { return if (op == 20) "0" else x; }
+                if (op == 21 && literal && flag == 6) {
+                    // Modulo 2^k - 1 the high word contributes once. The
+                    // sum is strictly below 2d, so one subtraction suffices.
+                    Int mask = this.module.constants[this.module.operands[this.current - 1]].intValue;
+                    Int shift = 0;
+                    while (mask > 0) { shift += 1; mask /= 2; }
+                    String lo = this.op("and i64 ${x}, ${y}");
+                    String hi = this.op("lshr i64 ${x}, ${shift}");
+                    String sum = this.op("add nuw nsw i64 ${lo}, ${hi}");
+                    String take = this.op("icmp uge i64 ${sum}, ${y}");
+                    String less = this.op("sub i64 ${sum}, ${y}");
+                    return this.op("select i1 ${take}, i64 ${less}, i64 ${sum}");
+                }
+                if (flag == 4) {
+                    String take = this.op("icmp uge i64 ${x}, ${y}");
+                    if (op == 20) { return this.op("zext i1 ${take} to i64"); }
+                    String less = this.op("sub i64 ${x}, ${y}");
+                    return this.op("select i1 ${take}, i64 ${less}, i64 ${x}");
+                }
             }
             return this.op("${if (op == 20) "udiv" else "urem"} i64 ${x}, ${y}");
         }
@@ -5727,6 +6782,10 @@ class FullWriter {
         VEntry a = this.top(1);
         VEntry b = this.top(0);
         if (a.kind == 2 && b.kind == 2) {
+            if (this.fitsInteger(op)) {
+                this.finish(2, this.intEntry(this.naturalArithmetic(op, a.bits, b.bits)));
+                return;
+            }
             String r = this.integers(op, a.bits, b.bits);
             this.finish(2, this.intEntry(r));
             return;
@@ -6403,46 +7462,117 @@ class FullWriter {
         return true;
     }
 
-    /// A closed Int leaf with one straight-line loop. A successful call must
+    fun integerStruct(k: Int): Bool {
+        Facts facts = this.facts as Facts;
+        if (k < 0 || k >= facts.structParts.length) { return false; }
+        List<Int>? fields = facts.structParts[k];
+        if (fields == null) { return false; }
+        for (field in fields) {
+            if (field != 2) { return false; }
+        }
+        return true;
+    }
+
+    /// Only the outer call takes an input from outside this graph, a single
+    /// Int. All receivers come from its own frame or a nested call. Even a
+    /// temporary allocation would be visible to quotas and failure injection:
+    /// require frame storage, virtual field references and unboxed returns.
+    fun closedCalculation(id: Int, head: Int, jump: Int, checked: Map<Int, Bool>): Bool {
+        if (checked.containsKey(id)) { return checked[id]; }
+        if (checked.length >= 8) { return false; }
+        checked[id] = false; // A call back into an unfinished proof is recursive.
+        Module m = this.module;
+        Facts facts = this.facts as Facts;
+        Function f = m.functions[id];
+        Int start = f.entryPoint;
+        Int end = regionEnd(m, start);
+        List<Int> shape = facts.shapes[id];
+        if (end - start > 128 || shape.length != f.parameters.length + 1 || facts.valued[id] ||
+            f.captures.length != 0 || f.capturedLocals.length != 0 || f.captureCount != 0 ||
+            f.capturedLocalCount != 0 || f.cellTypeSlots.length != 0) { return false; }
+        // Fact 9 does not identify a class. Only CreateObject below can
+        // introduce an object, and each field access proves its class.
+        for (i in 0..f.parameters.length) {
+            if (f.parameters[i].isReference || (shape[i] != 2 && shape[i] != 9)) { return false; }
+        }
+        Int result = shape[f.parameters.length];
+        if (result != 2 && result != 32 && result != 60 &&
+            (result % 64 != 26 || !this.integerStruct(result / 64 - 1))) { return false; }
+        List<Int> ops = m.ops;
+        List<Int> a = m.operands;
+        Map<Int, Int>? sites = null;
+        for (p in start..end) {
+            if (!this.runs(p) || m.given.containsKey(p)) { return false; }
+            Int op = ops[p];
+            Int kind = this.kindAt(p);
+            if (op == 0) {
+                if (m.constants[a[p]].kind > 3) { return false; }
+            } else if (op == 3 || op == 4 || op == 13) {
+                if (kind != 2 && kind != 9) { return false; }
+                if ((op == 4 && head >= 0 && a[p] == 0) || (op == 13 && this.flagAt(p) != 1)) { return false; }
+            } else if (op == 15) {
+                if (facts.choices.containsKey(p)) {
+                    if (this.flagAt(p) < 4) { return false; }
+                } else if (this.flagAt(p) != 1) { return false; }
+            } else if (op == 36) {
+                if (this.flagAt(p) != 1 || !this.integerStruct(a[p]) || newInstance(m, a[p]) == "") { return false; }
+            } else if (op == 7 || op == 38 || op == 39 || op == 40) {
+                if (this.fieldFlagAt(p) % 4 != 1 || !this.integerStruct(m.operands2[p])) { return false; }
+                if (op == 7) {
+                    if (sites == null) {
+                        sites = virtualReferences(m, start, end, analyseFlow(m, start, end), blockLeaders(m, start, end));
+                    }
+                    if (!(sites as Map<Int, Int>).containsKey(p - start)) { return false; }
+                }
+            } else if (op == 33 || op == 34) {
+                Int target = if (op == 33) a[p] else facts.targets.get(p) ?? -1;
+                Int count = m.operands2[p] + (if (op == 34) 1 else 0);
+                if (target < 0 || target >= m.functions.length || m.functions[target].parameters.length != count ||
+                    (op == 34 && this.flagAt(p) % 4 != 1) || !this.closedCalculation(target, -1, -1, checked) ||
+                    (facts.shapes[target][count] % 64 == 26 && this.flagAt(p) < 4)) { return false; }
+            } else if (op >= 17 && op <= 22) {
+                if (kind != 2) { return false; }
+            } else if (op == 31 || op == 32) {
+                // Helpers are straight-line. Branches inside the loop can
+                // skip work but cannot bypass its step or reach the return.
+                if (p == jump || (head >= 0 && p == head + 3)) { continue; }
+                if (p < head + 4 || a[p] <= p || a[p] > jump - 4) { return false; }
+            } else if (op == 56) {
+                if (p <= jump || a[p] >= 0) { return false; }
+                // homesOf examines the entire region. Even an unreachable
+                // reference or closure can force a cell in the prologue.
+                for (tail in p + 1..end) {
+                    if (this.runs(tail) || ops[tail] == 5 || ops[tail] == 60 || ops[tail] == 65) { return false; }
+                }
+                checked[id] = true;
+                return true;
+            } else if (op != 16 && op != 57 && (op < 10 || op > 12) && (op < 26 || op > 29)) {
+                return false;
+            }
+        }
+        return false;
+    }
+
+    /// A closed Int calculation with one loop. A successful call must
     /// run max(n, 0) turns: zero start, sole unit step, no early exit. An
     /// upper bound alone would admit a loop starting at n - 1.
     fun countedCalculation(id: Int): Bool {
         Module m = this.module;
         Function f = m.functions[id];
-        if (f.parameters.length != 1 || f.parameters[0].isReference || f.captures.length != 0 ||
-            f.capturedLocals.length != 0 || f.captureCount != 0 || f.capturedLocalCount != 0 ||
-            f.cellTypeSlots.length != 0 || f.returnTypeName != "Int" || typeOfParameter(m, id, 0) != "Int") { return false; }
+        if (f.parameters.length != 1 || f.returnTypeName != "Int" || typeOfParameter(m, id, 0) != "Int") { return false; }
         Int start = f.entryPoint;
         Int end = regionEnd(m, start);
         if (end - start < 16 || end - start > 128) { return false; }
         List<Int> ops = m.ops;
         List<Int> a = m.operands;
-        var head = -1;
         var jump = -1;
-        var returned = false;
         for (p in start..end) {
-            if (returned) { break; }
-            if (!this.runs(p) || m.given.containsKey(p)) { return false; }
-            Int op = ops[p];
-            if (op == 0) {
-                if (m.constants[a[p]].kind != 3) { return false; }
-            } else if (op == 3 || op == 4 || (op >= 17 && op <= 22)) {
-                if (this.kindAt(p) != 2 || (op == 4 && a[p] == 0)) { return false; }
-            } else if (op == 13 || op == 15) {
-                if (this.flagAt(p) != 1 || (op == 13 && typeTestKind(m.constants[a[p]]) != 2)) { return false; }
-            } else if (op == 26) {
-                if (head >= 0 || p < start + 2 || p + 1 >= end || ops[p + 1] != 32) { return false; }
-                head = p - 2;
-            } else if (op == 32) {
-                if (head < 0 || p != head + 3) { return false; }
-            } else if (op == 31) {
-                if (jump >= 0 || head < 0 || p < head + 10 || a[p] != head || a[head + 3] != p + 1) { return false; }
-                jump = p;
-            } else if (op == 56) {
-                returned = true;
-            } else { return false; }
+            if (ops[p] == 31 && a[p] < p) { jump = p; break; }
         }
-        if (!returned || jump < 0 || ops[head] != 3 || ops[head + 1] != 3 || a[head + 1] != 0) { return false; }
+        if (jump < 0) { return false; }
+        Int head = a[jump];
+        if (head < start || jump < head + 10 || ops[head] != 3 || ops[head + 1] != 3 || a[head + 1] != 0 ||
+            ops[head + 2] != 26 || ops[head + 3] != 32 || a[head + 3] != jump + 1) { return false; }
         Int index = a[head];
         if (index == 0 || ops[jump - 4] != 3 || a[jump - 4] != index || !this.intLiteral(jump - 3, 1) ||
             ops[jump - 2] != 17 || ops[jump - 1] != 4 || a[jump - 1] != index) { return false; }
@@ -6454,7 +7584,8 @@ class FullWriter {
             if (value < start || !this.intLiteral(value, 0)) { return false; }
             initialized = true;
         }
-        return initialized;
+        Map<Int, Bool> checked = {};
+        return initialized && this.closedCalculation(id, head, jump, checked);
     }
 
     /// A loop-invariant count, optionally offset by a small remainder. Only
@@ -6601,7 +7732,10 @@ class FullWriter {
         } else {
             r = this.op(call);
         }
-        this.checkStatus(false);
+        Int proof = this.directCallFlag();
+        if (proof != 2 || this.checks()) {
+            this.checkStatus(false);
+        }
         if (fact == 60) {
             VEntry a = this.entryAt(count - 1);
             VEntry same = a.sameAgain();
@@ -6612,7 +7746,8 @@ class FullWriter {
             this.boundBy(same, meet(same.fact(), kind));
             return;
         }
-        VEntry result = this.given(r, fact, kind);
+        Int tags = if (fact >= 64 && fact % 64 == 8) proof else 0;
+        VEntry result = this.given(r, fact, kind, tags);
         if (id == this.function && this.plainResult) { result.tag = "4"; }
         this.finish(count, result);
     }
@@ -6644,7 +7779,7 @@ class FullWriter {
     }
 
     /// What a call gave as `r`, of the type resultType says of the words of `fact`: a value of its own, of fact `kind` too.
-    fun given(r: String, fact: Int, kind: Int): VEntry {
+    fun given(r: String, fact: Int, kind: Int, tags: Int = 0): VEntry {
         List<String> types = this.wordTypes(fact);
         List<String> words = [];
         if (types.length == 1) {
@@ -6656,8 +7791,24 @@ class FullWriter {
                 words.add(if (types[i] == "double") this.op("bitcast i64 ${word} to double") else word);
             }
         }
-        for (i in 2..types.length) {
-            words.add(this.op("load ${types[i]}, ptr ${this.at("%rest", 8 * i - 16)}"));
+        if (tags >= 8 && types.length == 3) {
+            // The producer fixes the payload tag on each arm. Derive it from
+            // the variant already in a register, keeping the normal call ABI.
+            String first = this.op("icmp eq i64 ${words[0]}, 1");
+            if (this.checks()) {
+                String actual = this.op("load i64, ptr %rest");
+                String expected = this.op("select i1 ${first}, i32 ${tags % 8}, i32 ${tags / 8}");
+                this.line("call void @fletllvm_check_fact(i64 ${actual}, i32 ${expected}, i32 ${this.checkIp()})");
+                words.add(actual);
+            } else {
+                // Both variant tests then depend on the very same condition as the payload tag.
+                words[0] = this.op("select i1 ${first}, i64 1, i64 2");
+                words.add(this.op("select i1 ${first}, i64 ${tags % 8}, i64 ${tags / 8}"));
+            }
+        } else {
+            for (i in 2..types.length) {
+                words.add(this.op("load ${types[i]}, ptr ${this.at("%rest", 8 * i - 16)}"));
+            }
         }
         VEntry e = this.fromWords(fact, words, 5, -1);
         if (fact % 64 == 26) {
@@ -7335,9 +8486,17 @@ class FullWriter {
     /// With a quota or a nonempty literal the same site can see tagged values.
     fun requireBytes(cell: String, miss: String) {
         String def = this.op("load ptr, ptr ${this.at(cell, 32)}${memoryNote(11)}");
+        String found = this.freshLabel("bytes");
+        if (this.refs == null && this.module.directMemoryState && !this.checks()) {
+            // Lists packed here share an immutable descriptor. The runtime
+            // can supply another one with the same layout.
+            this.byteDefinition();
+            String inspect = this.freshLabel("byte_layout");
+            this.likely(this.op("icmp eq ptr ${def}, @fl.bytes.def"), found, inspect);
+            this.label(inspect);
+        }
         String slot = this.op("load i8, ptr ${this.at(def, 8)}${memoryNote(11)}");
         String refs = this.op("load i8, ptr ${this.at(def, 24)}${memoryNote(11)}");
-        String found = this.freshLabel("bytes");
         this.likely(this.both(this.op("icmp eq i8 ${slot}, 19"), this.op("icmp eq i8 ${refs}, 0")), found, miss);
         this.label(found);
     }
@@ -7819,6 +8978,62 @@ class FullWriter {
         return this.elementFrom(place, form, kind, stays);
     }
 
+    /// A dense SlotMap of Ints or Floats has no child to release. Use the
+    /// runtime's full handle check before touching either index. As in
+    /// froglet_slots_remove, a moved value keeps its slot and generation.
+    fun removeSlotWord(c: VEntry, handle: String): String {
+        String place = this.op("call ptr @fletllvm_slots_find(i64 ${c.bits}, i32 ${c.type}, i64 ${handle})");
+        String live = this.op("icmp ne ptr ${place}, null");
+        String take = this.freshLabel("slot_take");
+        String move = this.freshLabel("slot_move");
+        String release = this.freshLabel("slot_release");
+        String retire = this.freshLabel("slot_retire");
+        String recycle = this.freshLabel("slot_recycle");
+        String done = this.freshLabel("slot_done");
+        this.line("br i1 ${live}, label %${take}, label %${done}");
+        this.label(take);
+        // FrogletSlotMap: count, values, slot_of_value, slots, free_head.
+        // Each FrogletSlot is a pair of 32-bit words (generation, position).
+        String cell = this.cell(c);
+        String count = this.at(cell, 16);
+        String last = this.op("sub i64 ${this.op("load i64, ptr ${count}${memoryNote(5)}")}, 1");
+        String slots = this.op("load ptr, ptr ${this.at(cell, 48)}");
+        String index = this.op("and i64 ${handle}, 4294967295");
+        String slot = this.op("getelementptr inbounds i64, ptr ${slots}, i64 ${index}");
+        String position = this.at(slot, 4);
+        String old = this.op("load i32, ptr ${position}");
+        String hole = this.op("zext i32 ${old} to i64");
+        this.line("br i1 ${this.op("icmp eq i64 ${hole}, ${last}")}, label %${release}, label %${move}");
+        this.label(move);
+        String values = this.op("load ptr, ptr ${this.at(cell, 32)}");
+        String owners = this.op("load ptr, ptr ${this.at(cell, 40)}");
+        String tail = this.op("getelementptr inbounds i32, ptr ${owners}, i64 ${last}");
+        String moved = this.op("load i32, ptr ${tail}");
+        String owner = this.op("getelementptr inbounds i64, ptr ${slots}, i32 ${moved}");
+        String word = this.op("load i64, ptr ${this.elementAt(values, last, 1)}${memoryNote(7)}");
+        this.line("store i64 ${word}, ptr ${place}${memoryNote(7)}");
+        this.line("store i32 ${moved}, ptr ${this.op("getelementptr inbounds i32, ptr ${owners}, i64 ${hole}")}");
+        this.line("store i32 ${old}, ptr ${this.at(owner, 4)}");
+        this.line("br label %${release}");
+        this.label(release);
+        this.line("store i64 ${last}, ptr ${count}${memoryNote(5)}");
+        this.moveVersion(cell);
+        String generation = this.op("trunc i64 ${this.op("lshr i64 ${handle}, 32")} to i32");
+        this.unlikely(this.op("icmp eq i32 ${generation}, 2147483647"), retire, recycle);
+        this.label(retire);
+        this.line("store i32 -2147483648, ptr ${position}");
+        this.line("br label %${done}");
+        this.label(recycle);
+        String head = this.at(cell, 56);
+        String next = this.op("or i32 ${this.op("load i32, ptr ${head}")}, -2147483648");
+        this.line("store i32 ${this.op("add i32 ${generation}, 1")}, ptr ${slot}");
+        this.line("store i32 ${next}, ptr ${position}");
+        this.line("store i32 ${this.op("trunc i64 ${index} to i32")}, ptr ${head}");
+        this.line("br label %${done}");
+        this.label(done);
+        return live;
+    }
+
     /// Whether the value of `receiver` is given back right after the method called at `ip`, whose result takes its place in
     /// the local it comes from: what the receiver alone holds can then be written in place (fletllvm_vector_add).
     fun givenBack(ip: Int, receiver: VEntry): Bool {
@@ -7921,7 +9136,11 @@ class FullWriter {
             }
             if (name == "remove") {
                 this.pin();
-                this.finish(2, this.boolEntry(this.op("call i1 @fletllvm_slots_remove(${cell}, i64 ${last.bits})")));
+                Bool words = (form == 1 || form == 2) && this.module.directMemoryState &&
+                    this.refs == null && !this.checks() && !meetsOthers(this.module);
+                String removed = if (words) this.removeSlotWord(c, last.bits)
+                    else this.op("call i1 @fletllvm_slots_remove(${cell}, i64 ${last.bits})");
+                this.finish(2, this.boolEntry(removed));
                 return true;
             }
             if (name != "contains" && name != "get") {
@@ -8412,6 +9631,8 @@ class FullWriter {
     /// arguments of a call, or the value a field takes, which a Float field keeps as one.
     fun testGiven(op: Int, op1: Int, op2: Int, given: Int) {
         if (op == 33) {
+            Int proof = this.directCallFlag();
+            if ((proof == 1 || proof == 2) && !this.checks()) { return; }
             this.lendTop(op2);
             this.line("call void @fletllvm_check_given(ptr %mod, i32 ${this.tableRef("f", op1)}, ptr %s0, i32 ${op2}, i64 ${given}, ptr %status)");
             this.checkStatus(false);
@@ -8498,7 +9719,7 @@ class FullWriter {
     }
 
     fun checkType(ip: Int, typeConst: Int, kind: Int) {
-        if (this.flagAt(ip) == 1) {
+        if (this.flagAt(ip) == 1 || (this.flagAt(ip) == 3 && !this.checks())) {
             this.boundBy(this.entryAt(0), meet(this.entryAt(0).fact(), kind));
             return;
         }
@@ -9677,6 +10898,16 @@ class FullWriter {
         if (c.kind >= 32) {
             this.mustHold(this.op("icmp ne i64 ${c.tag}, 0"), "call void @fletllvm_fail_slice(ptr %status)");
         }
+        // A view has the same dynamic bounds contract as a copied slice.
+        // Only null (omitted) and Int have valid payloads here.
+        for (bound in [start, end]) {
+            if (bound.tag != "0" && bound.tag != "2") {
+                String tag = this.op("and i64 ${bound.tag}, 255");
+                String omitted = this.op("icmp eq i64 ${tag}, 0");
+                String integer = this.op("icmp eq i64 ${tag}, 2");
+                this.mustHold(this.op("or i1 ${omitted}, ${integer}"), "call void @fletllvm_fail_slice_bound(ptr %status)");
+            }
+        }
         String cell = "%o${ip - this.base}";
         this.framePlaces.add("${cell} = alloca [6 x i64]");
         this.line("call void @fletllvm_slice_view(ptr ${cell}, i64 ${c.bits}, i64 ${this.elementSize(c.type)}, i64 ${start.bits}, i64 ${start.tag}, i64 ${end.bits}, i64 ${end.tag})");
@@ -9701,23 +10932,29 @@ class FullWriter {
         return true;
     }
 
-    /// Only a direct return after the allocation can consume local counts.
-    /// Boxing any operand could still fail, leaving a handler with live locals.
-    fun returningRecord(ip: Int, count: Int, kind: Int): Bool {
+    /// Which owners a successful allocation can consume: all on return
+    /// (-1), just the rank of the local it replaces, or none (0). Boxing
+    /// an operand could still fail, leaving a handler with live locals.
+    fun recordTransfer(ip: Int, count: Int, kind: Int): Int {
         Int next = ip + 1;
         if (this.filledNow == 0 || this.filledNow > 32 || this.vs.length != count ||
-            this.resultFact != kind || this.heldByParts(kind) || this.checks() || meetsOthers(this.module) ||
-            next - this.base >= this.entries.length || this.entries[next - this.base] != 0 ||
-            this.module.ops[next] != 56 || this.module.operands[next] >= 0 || !this.runs(next)) { return false; }
-        for (v in this.vs) { if (v.parts != null || v.state == 4) { return false; } }
-        return true;
+            this.heldByParts(kind) || this.checks() || meetsOthers(this.module) ||
+            next >= this.bodyEnd || this.leaders[next - this.base] || !this.runs(next)) { return 0; }
+        for (v in this.vs) { if (v.parts != null || v.state == 4) { return 0; } }
+        Int op = this.module.ops[next];
+        Int k = this.module.operands[next];
+        if (op == 56 && k < 0 && this.resultFact == kind) { return -1; }
+        if (op == 4 && kind >= 64 && kind % 64 == 4 && this.isPlainLocal(k) && this.localCounted[k] == 36 &&
+            this.localFlat[k] == 0 && this.kindAt(next) == kind) { return this.chainOf[k]; }
+        return 0;
     }
 
     /// Named fields can be staged in uncounted locals. Match both SSA words
     /// against a plain owner, then clear its tag once, even for repeated fields.
-    fun moveRecordPart(e: VEntry): Bool {
+    fun moveRecordPart(e: VEntry, transfer: Int): Bool {
         if ((e.state != 2 && e.state != 6) || e.kind % 32 != 4 || !e.bits.startsWith("%")) { return false; }
         for (rank in 0..this.filledNow) {
+            if (transfer > 0 && rank + 1 != transfer) { continue; }
             Int k = this.chain[rank];
             if (this.homes[k] == 0 && this.localFlat[k] == 0 && this.localCounted[k] == 36 &&
                 this.localNow.get("%l${k}") == e.bits && this.localNow.get("%m${k}") == e.tag) {
@@ -9730,8 +10967,10 @@ class FullWriter {
                     left = this.op("select i1 ${plain}, i64 0, i64 ${e.tag}");
                     this.line("call void @fl_keep_some(i64 ${e.bits}, i64 ${left})");
                 }
-                this.line("store i64 ${left}, ptr %m${k}");
-                this.localNow.remove("%m${k}");
+                // A return may use a shared epilogue. An immediate store
+                // uses localWord and overwrites the slot itself.
+                if (transfer < 0) { this.line("store i64 ${left}, ptr %m${k}"); }
+                this.localNow["%m${k}"] = left;
                 return true;
             }
         }
@@ -9787,10 +11026,10 @@ class FullWriter {
         this.checkStatus(false);
         String cell = this.op("inttoptr i64 ${bits} to ptr");
         Layout? layout = if (op == 70) this.recordLayout(op1) else this.enumLayout(op1);
-        Bool move = op == 70 && layout != null && layout.tags.contains(4) && this.returningRecord(ip, count, kind);
+        Int transfer = if (op == 70 && layout != null && layout.tags.contains(4)) this.recordTransfer(ip, count, kind) else 0;
         for (i in 0..count) {
             VEntry e = this.top(count - 1 - i);
-            if (!move || heldIn(layout, i) != 4 || !this.moveRecordPart(e)) { this.ownCount(e); }
+            if (transfer == 0 || heldIn(layout, i) != 4 || !this.moveRecordPart(e, transfer)) { this.ownCount(e); }
             this.toPlace(e, cell, layout, i, memoryNote(11));
             // Its count is the cell's now.
             if (e.state == 5) {
@@ -9946,6 +11185,10 @@ class FullWriter {
         String number = this.tableRef("n", native);
         String symbol = if (name == "std.print") this.printSymbol(argc) else this.nativeSymbol(name);
         String call = "call void @${symbol}(ptr %mod, i32 ${number}, ptr ${this.slotOr(argc)}, i32 ${argc}, ptr %tmp, ptr %status)";
+        if (name == "std.toUtf8" && argc == 1 && kind == 5 && this.module.directUtf8 && this.flagAt(this.current) == 2) {
+            this.finish(1, this.encodedList(call));
+            return;
+        }
         if (name == "std.fs.readBytes" && argc == 1 && kind == 5 && this.flagAt(this.current) == 2 &&
                 this.module.directByteReads && this.module.grants == null && this.module.directMemoryState &&
                 this.refs == null && !this.checks() && !this.unchecked && !this.limitedBody && this.entryAt(0).kind == 6) {
@@ -9993,6 +11236,48 @@ class FullWriter {
         this.line("br label %${join}");
         this.label(join);
         return this.merge(kind, 5, [picked, other], [fast, slowEnd]);
+    }
+
+    /// An isolated encoding site would ordinarily pack the native result
+    /// into List<Int>. Retain both allocations on all constrained runs.
+    fun encodedList(call: String): VEntry {
+        VEntry text = this.entryAt(0);
+        if (text.kind != 6 || !this.module.directMemoryState || this.refs != null || this.checks() ||
+                this.limitedBody || this.unchecked || this.module.externs.length != 0 || meetsOthers(this.module)) {
+            VEntry plain = this.asHeld(call, 69);
+            return this.entry(5, 5, plain.bits, "5");
+        }
+        this.byteDefinition();
+        if (!this.hasUtf8Encoder) {
+            emitUtf8Bytes(this.extraGlobals);
+            this.hasUtf8Encoder = true;
+        }
+        String old = this.freshLabel("encode_ints");
+        String measure = this.freshLabel("encode_size");
+        String fill = this.freshLabel("encode_bytes");
+        String done = this.freshLabel("encode_done");
+        this.unlikely(this.needsAllocations(), old, measure);
+        this.label(measure);
+        VEntry length = this.result("call void @fletllvm_property_utf8Length(ptr %mod, ptr %s0, i32 0, ptr %tmp, ptr %status)", 2);
+        this.likely(this.op("icmp ule i64 ${length.bits}, 2147483599"), fill, old);
+        this.label(fill);
+        // Form 3 reserves one byte per slot, with no references. Install
+        // the UInt8 descriptor before writing or publishing any element.
+        String bits = this.op("call i64 @fletllvm_new_list(ptr %mod, i32 3, i64 ${length.bits}, ptr %status)");
+        this.checkStatus(false);
+        String cell = this.op("inttoptr i64 ${bits} to ptr");
+        this.line("store ptr @fl.bytes.def, ptr ${this.at(cell, 32)}");
+        String data = this.op("load ptr, ptr ${this.at(cell, 24)}${memoryNote(6)}");
+        this.line("call void @fl.encode.utf8(ptr ${data}, ptr ${this.cell(text)}, i64 ${length.bits})");
+        String fast = this.block;
+        this.line("br label %${done}");
+        this.label(old);
+        VEntry normal = this.asHeld(call, 69);
+        String slow = this.block;
+        this.line("br label %${done}");
+        this.label(done);
+        String joined = this.op("phi i64 [ ${bits}, %${fast} ], [ ${normal.bits}, %${slow} ]");
+        return this.entry(5, 5, joined, "5");
     }
 
     /// Preserve the native file reader's compact result when every write through
@@ -10444,6 +11729,7 @@ fun emitRuntimeDecls(out: List<String>) {
     out.add("declare void @fletllvm_fail_key_plain(i64, i64, ptr)");
     out.add("declare void @fletllvm_fail_step(ptr)");
     out.add("declare void @fletllvm_fail_slice(ptr)");
+    out.add("declare void @fletllvm_fail_slice_bound(ptr)");
     out.add("declare void @fletllvm_fail_clamp(ptr, i64, i64)");
     out.add("declare void @fletllvm_fail_clamp_real(ptr, double, double)");
     out.add("declare void @fletllvm_unreached(ptr)");
@@ -11380,17 +12666,44 @@ fun memoryStateDeclarations(out: List<String>) {
     out.add("@froglet_oom_catchable = external global i8");
 }
 
+// The C bridge calls glue compiled in the exporting module, so two modules
+// may export different functions of the same name. Follow only a transparent
+// Int -> Int forwarding body, by resolved ID. A shadowing parameter can
+// require a second forwarder. Anything else keeps the original entry.
+fun libraryGraphTarget(m: Module, entry: Int, ends: List<Int>): Int {
+    Int id = entry;
+    for (depth in 0..3) {
+        if (id < 0 || id >= m.functions.length) { return -1; }
+        Function f = m.functions[id];
+        Int ip = f.entryPoint;
+        if (ip < 0 || ip >= ends[id] || f.parameters.length != 1) { return -1; }
+        if (m.ops[ip] == 36) { return id; }
+        if (f.localCount != 1 || f.parameters[0].isReference || f.llvmParameterType(0) != "Int" ||
+                f.returnTypeName != "Int" || f.runtimeReturnTypeName != null ||
+                f.captureCount != 0 || f.capturedLocalCount != 0 || f.captures.length != 0 ||
+                f.capturedLocals.length != 0 || f.cellTypeSlots.length != 0 ||
+                ip + 3 > ends[id] || m.ops[ip] != 3 || m.operands[ip] != 0 ||
+                m.ops[ip + 1] != 33 || m.operands2[ip + 1] != 1 ||
+                m.ops[ip + 2] != 56 || m.operands[ip + 2] >= 0 ||
+                m.given.containsKey(ip) || m.given.containsKey(ip + 1) || m.given.containsKey(ip + 2)) { return -1; }
+        id = m.operands[ip + 1];
+    }
+    return -1;
+}
+
 /// Emits the entire module as one standalone LLVM IR (.ll) translation unit supporting all 82 opcodes. A `library` is
 /// called by code that is not in the module: nothing is taken for granted of its values. With `check`, each value whose
 /// kind is taken for granted is checked when it is loaded (fletllvm_check_fact). `collector`: the program's own threshold
 /// of the cycle collector, in candidates; 0: the runtime's. `unwinds`: each function keeps the table that says how to unwind it.
-export fun emitFullModule(module: Module, entryFuncName: String? = null, library: Bool = false, check: Bool = false, collector: Int = 0, unwinds: Bool = false): String {
+export fun emitFullModule(module: Module, entryFuncName: String? = null, library: Bool = false, check: Bool = false, collector: Int = 0, unwinds: Bool = false, exports: Set<Int>? = null): String {
     keepCaught(module);
     StringPool pool = StringPool();
     FullWriter w = FullWriter(module, pool);
-    nameResults(module, functionRegionEnds(module));
-    Facts? facts = if (library) null else factsOf(module, functionRegionEnds(module), entryFunctions(module, entryFuncName));
+    List<Int> ends = functionRegionEnds(module);
+    nameResults(module, ends);
+    Facts? facts = if (library) null else factsOf(module, ends, entryFunctions(module, entryFuncName));
     if (facts != null) {
+        w.graphPolicy = graphWorld(module, facts as Facts, ends);
         (facts as Facts).check = check;
         (facts as Facts).collectorThreshold = collector;
         (facts as Facts).unwinds = unwinds;
@@ -11407,10 +12720,37 @@ export fun emitFullModule(module: Module, entryFuncName: String? = null, library
     }
     List<Int> emptyCaps = [];
     w.emitBody("flet_top", -1, 0, regionEnd(module, 0), 0, 0, emptyCaps);
-    List<Int> ends = functionRegionEnds(module);
     for (fi in 0..module.functions.length) {
         Function f = module.functions[fi];
         w.emitBody("flet_fn_${fi}", fi, f.entryPoint, ends[fi], f.localCount, f.parameters.length, f.capturedLocals);
+    }
+    if (library) { module.libraryEntries.clear(); }
+    if (library && exports != null && module.givenKnown && module.graphMode == "auto" &&
+            !check && !meetsOthers(module) && module.events.length == 0 && module.externs.length == 0) {
+        w.libraryGraphs = true;
+        for (name in module.nativeNames) {
+            if (name.startsWith("nativememory.")) { w.libraryGraphs = false; break; }
+        }
+        if (w.libraryGraphs) {
+            for (entry in 0..module.functions.length) {
+                if (!(exports as Set<Int>).contains(entry)) { continue; }
+                Int fi = libraryGraphTarget(module, entry, ends);
+                if (fi < 0) { continue; }
+                Function f = module.functions[fi];
+                w.libraryEntry = entry;
+                w.bodyWithCounts("flet_abi_${entry}", fi, f.entryPoint, ends[fi], f.localCount, 1, f.capturedLocals);
+            }
+        }
+    }
+    module.graphProven = false;
+    if (module.graphMode == "static" || (module.inspectCycles && facts != null)) {
+        module.graphProblem = graphProblem(module, facts, entryFunctions(module, entryFuncName), ends,
+            w.closedGraphs, w.graphFactories, w.graphReads);
+        module.graphProven = module.graphProblem == "";
+    }
+    if (module.inspectCycles && facts != null) {
+        module.cycleNote = cycleSites(module, facts as Facts, entryFunctions(module, entryFuncName), ends,
+            w.closedGraphs, w.graphFactories, w.graphReads);
     }
     List<String> initOut = [];
     emitModuleInit(module, initOut, null, facts);
@@ -11422,6 +12762,8 @@ export fun emitFullModule(module: Module, entryFuncName: String? = null, library
     out.add("");
     emitRuntimeDecls(out);
     if (w.readsMemoryState) { memoryStateDeclarations(out); }
+    if (w.readsLibraryState) { out.add("declare i32 @fletllvm_lib_graph_storage(ptr, i32, i32) nounwind"); }
+    if (w.readsGraphWorld) { out.add("declare i32 @fletllvm_graph_immediate(i32) nounwind"); }
     programMainDeclarations(module, entryFuncName, out);
     pool.emitGlobals(out);
     for (g in w.extraGlobals) {
@@ -11611,7 +12953,9 @@ fun stableSymbols(module: Module, ends: List<Int>): List<String> {
         }
     }
     List<String> symbols = [];
-    Map<String, Bool> used = {};
+    // No symbol is ever removed. Every smaller suffix was already taken,
+    // possibly by a different name that escaped to the same spelling.
+    Map<String, Int> nextSuffix = {};
     for (fi in 0..n) {
         String name = module.functions[fi].name;
         var base = "";
@@ -11622,12 +12966,16 @@ fun stableSymbols(module: Module, ends: List<Int>): List<String> {
             base = "flet_f_" + symbolText(name);
         }
         var symbol = base;
-        var again = 1;
-        while (used.containsKey(symbol)) {
+        var again = nextSuffix.get(base) ?? 0;
+        if (again > 0) {
             symbol = "${base}.${again}";
-            again += 1;
+            while (nextSuffix.containsKey(symbol)) {
+                again += 1;
+                symbol = "${base}.${again}";
+            }
+            nextSuffix[base] = again + 1;
         }
-        used[symbol] = true;
+        nextSuffix[symbol] = 1;
         symbols.add(symbol);
     }
     return symbols;
@@ -11852,6 +13200,15 @@ export class FullUnits {
     var facts: Facts;
 
     var ownEquals: Bool = false;
+    // The full module stays on the coordinator. Keep the proof results
+    // together until all the function units have been written.
+    var inspectGraphs: Bool = false;
+    var graphPolicy: Int = 0;
+    var graphLayouts: Set<Int>;
+    var graphUnits: Set<Int>;
+    var closedGraphs: Set<Int>;
+    var graphFactories: Set<Int>;
+    var graphReads: Set<Int>;
 
     init(module: Module, funcsPerUnit: Int, entryFuncName: String?) {
         keepCaught(module);
@@ -11863,6 +13220,15 @@ export class FullUnits {
         this.symbols = stableSymbols(module, this.ends);
         nameResults(module, this.ends);
         this.facts = factsOf(module, this.ends, entryFunctions(module, entryFuncName));
+        if (module.classes.length > 0 || module.records.length > 0) {
+            this.graphPolicy = graphWorld(module, this.facts, this.ends);
+        }
+        this.inspectGraphs = this.graphPolicy > 0;
+        if (this.inspectGraphs) {
+            for (id in 0..module.classes.length) {
+                if (LocalGraph().layout(module.classes[id])) { this.graphLayouts.add(id); }
+            }
+        }
         UnitRefs top = UnitRefs("@flet_refs_top");
         scanRefs(module, top, -1, 0, regionEnd(module, 0), this.facts);
         this.tables.add(top);
@@ -11982,8 +13348,58 @@ export class FullUnits {
         UnitRefs table = UnitRefs("@flet_refs_" + name.substring(5));
         for (fi in functions) {
             scanRefs(this.module, table, fi, this.module.functions[fi].entryPoint, this.ends[fi], this.facts);
+            if (this.inspectGraphs && !this.graphUnits.contains(this.members.length) && this.graphCandidate(fi)) {
+                this.graphUnits.add(this.members.length);
+            }
         }
         this.tables.add(table);
+    }
+
+    // Overestimate the set of users. A unit containing a call can depend
+    // on fields, constants or instructions absent from its local key.
+    fun graphCandidate(fi: Int): Bool {
+        Module m = this.module;
+        Int first = m.functions[fi].entryPoint;
+        Int end = this.ends[fi];
+        if (first < 0 || first >= end) { return false; }
+        // Every object proof (including a projected callee) passes layout().
+        // Preserve the usual worker and cache path for unrelated classes.
+        if (m.ops[first] == 36 && this.graphLayouts.contains(m.operands[first])) { return true; }
+        if (this.graphPolicy == 2) { return false; }
+        if (m.ops[first] == 41 && this.graphLayouts.length > 0) { return true; }
+        for (ip in first..end) {
+            if (m.ops[ip] != 33) { continue; }
+            Int id = m.operands[ip];
+            if (id < 0 || id >= m.functions.length) { continue; }
+            Int target = m.functions[id].entryPoint;
+            if (target >= 0 && target < m.ops.length && m.ops[target] == 36 &&
+                    this.graphLayouts.contains(m.operands[target])) { return true; }
+            if (m.records.length > 0 && this.facts.kinds[ip] == 68 && end - first <= 512) { return true; }
+        }
+        return false;
+    }
+
+    fun needsGraphModule(i: Int): Bool {
+        return this.inspectGraphs && !this.facts.check && this.graphUnits.contains(i);
+    }
+
+    // Diagnostic oracle for the selection above. Give the writer every
+    // available callee even for units sent to a worker in production.
+    // Use a separate FullUnits: this also records the writer's proofs.
+    fun withGraphModule(i: Int): String {
+        if (!this.holdsFunctions(i) || !this.inspectGraphs || this.facts.check) { return this.unitIr(i); }
+        return functionUnitIr(this.module, this.unitName(i), this.tables[i], this.members[i - 1],
+            this.symbols, this.ends, this.facts, this);
+    }
+
+    fun graphFailure(): String {
+        return graphProblem(this.module, this.facts, entryFunctions(this.module, this.entryFuncName), this.ends,
+            this.closedGraphs, this.graphFactories, this.graphReads);
+    }
+
+    fun cycleNotice(): String {
+        return cycleSites(this.module, this.facts, entryFunctions(this.module, this.entryFuncName), this.ends,
+            this.closedGraphs, this.graphFactories, this.graphReads);
     }
 
     /// The code checks each value whose kind it takes for granted (FROG_CHECK_KINDS).
@@ -12034,7 +13450,8 @@ export class FullUnits {
         return w;
     }
 
-    /// Everything the IR of function unit `i` is written from: its table's size, and for each of its functions, its
+    /// For units requiring the full graph module the exact IR is the key.
+    /// Everything the IR of an ordinary function unit `i` is written from: its table's size, and for each of its functions, its
     /// symbol, its size, its locals, parameters and captured locals, and each instruction (opcode and operands, a module
     /// index as its slot in the unit's table, a jump's target relative to the function, a call's callee by symbol),
     /// with the two things an instruction reads elsewhere in the module: the arity of an enum variant (MakeEnum, and
@@ -12045,8 +13462,9 @@ export class FullUnits {
     /// the same key give it the same IR from the same emitter: the key of a cache entry also holds the emitter's
     /// identity.
     fun key(i: Int): String {
+        if (this.needsGraphModule(i)) { return this.unitIr(i); }
         UnitRefs table = this.tables[i];
-        List<String> parts = ["fletllvm unit key 31 check ${this.facts.check}", "${this.unitName(i)}${if (this.module.places == null) "" else " places"}${if (meetsOthers(this.module)) " others" else ""} table ${table.values.length}"];
+        List<String> parts = ["fletllvm unit key 60 check ${this.facts.check}", "${this.unitName(i)}${if (this.module.places == null) "" else " places"}${if (meetsOthers(this.module)) " others" else ""} table ${table.values.length}"];
         for (slot in 0..table.values.length) {
             if (table.kinds[slot] == "r" || table.kinds[slot] == "e") {
                 parts.add("${table.kinds[slot]}${slot} ${this.typeText(table, table.kinds[slot] == "r", table.values[slot])}");
@@ -12302,7 +13720,8 @@ export class FullUnits {
             }
             return u.join("\n");
         }
-        return functionUnitIr(module, this.unitName(i), this.tables[i], this.members[i - 1], this.symbols, this.ends, this.facts);
+        return functionUnitIr(module, this.unitName(i), this.tables[i], this.members[i - 1], this.symbols, this.ends, this.facts,
+            if (this.needsGraphModule(i)) this else null);
     }
 
     /// The instructions of function unit `i`, a measure of the time its IR takes to write.
@@ -12331,11 +13750,18 @@ fun tellOthers(module: Module, out: List<String>) {
 /// The IR of the function unit `name`: the functions `functions` of `module`, whose table is `table`, `symbols` and
 /// `ends` holding every function's symbol and the end of its code. It reads of the module only what FullUnits.key holds
 /// (a thread gives it a module, and facts, with nothing else: UnitShares.flet).
-export fun functionUnitIr(module: Module, name: String, table: UnitRefs, functions: List<Int>, symbols: List<String>, ends: List<Int>, facts: Facts): String {
+/// Only the coordinator supplies `whole` for units with interprocedural proofs.
+export fun functionUnitIr(module: Module, name: String, table: UnitRefs, functions: List<Int>, symbols: List<String>, ends: List<Int>, facts: Facts, whole: FullUnits? = null): String {
     FullWriter w = FullWriter(module, StringPool());
     w.symbols = symbols;
     w.refs = table;
     w.know(facts);
+    if (whole != null) {
+        w.graphPolicy = whole.graphPolicy;
+        w.closedGraphs = whole.closedGraphs;
+        w.graphFactories = whole.graphFactories;
+        w.graphReads = whole.graphReads;
+    }
     Map<Int, Bool> defined = {};
     for (fi in functions) {
         Function f = module.functions[fi];
@@ -12348,6 +13774,7 @@ export fun functionUnitIr(module: Module, name: String, table: UnitRefs, functio
     u.add("");
     emitRuntimeDecls(u);
     if (w.readsMemoryState) { memoryStateDeclarations(u); }
+    if (w.readsGraphWorld) { u.add("declare i32 @fletllvm_graph_immediate(i32) nounwind"); }
     calledDeclarations(w, defined, u);
     refTableDeclaration(table, u);
     u.add("");

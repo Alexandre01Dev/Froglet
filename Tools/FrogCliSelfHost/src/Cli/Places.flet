@@ -44,6 +44,20 @@ fun startIn(source: SourceText, start: Int): Int {
     return (at.line - 1) * 65536 + at.column - 1;
 }
 
+/// NativeModule.convertCode preserves instruction indices. Resolve just the
+/// rejected instruction, without adding source paths to a distributed build.
+export fun instructionPlace(module: BytecodeModule, ip: Int): String {
+    if (ip < 0 || ip >= module.instructions.length) { return ""; }
+    Instruction instruction = module.instructions[ip];
+    Int file = instruction.sourceIndex;
+    if (file < 0 || file >= module.sources.length) { return ""; }
+    SourceText source = module.sources[file];
+    Int start = instruction.span.start;
+    if (start < 0 || start > source.length() || source.filePath == "") { return ""; }
+    TextPosition at = source.getPosition(start);
+    return "${source.filePath}:${at.line}:${at.column}";
+}
+
 export fun placesOf(module: BytecodeModule): ModulePlaces {
     List<UInt8> out = [];
     var last = 0;
