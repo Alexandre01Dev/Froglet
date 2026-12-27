@@ -93,25 +93,12 @@ export fun App(): Node {
             WebGL2. A native program has that one and the <Term id="spir-v">SPIR-V</Term> for Vulkan, Metal and Direct3D.
         </p>
 
-        <h2>What does not work yet</h2>
+        <h2>Names that Froglet keeps</h2>
         <p>
-            These are faults of the compiler. They concern only what Froglet sees of a shader: what the card gets is right. The
-            first six give wrong numbers without a message. The others stop the import.
+            Froglet already uses some names for what it sees of a file: among them <code>Program</code> and
+            the word <code>Target</code>, or <code>passes</code>, <code>program</code>, <code>write</code> and
+            the keyword <code>class</code>. An exported shader or a parameter cannot take such a name, and frog says
+            which one (<Diag code="FLET1381"/>).
         </p>
-        <table>
-            <thead><tr><th>In the .dew file</th><th>What happens in Froglet</th><th>Until then</th></tr></thead>
-            <tbody>
-                <tr><td>a number below 0.0001, such as <code>0.00003</code></td><td>it is read as 3</td><td>write <code>0.0001</code> or more in what Froglet calls</td></tr>
-                <tr><td><code>normalize</code>, <code>log</code></td><td>wrong for a vector shorter than 1, and for a number below 1</td><td>calculate it in Froglet</td></tr>
-                <tr><td><code>mat3(m)</code>, of a <code>Mat4</code></td><td>it takes the first nine numbers, which are not the right ones</td><td>write <code>mat3(m[0].xyz, m[1].xyz, m[2].xyz)</code></td></tr>
-                <tr><td><code>v[i] = x</code> in a vector, when <code>i</code> is not a constant</td><td>the first part changes, whatever <code>i</code> is</td><td>use a list in place of the vector</td></tr>
-                <tr><td>a list copied into a <code>var</code>, then changed</td><td>the first list changes too</td><td>copy it element by element</td></tr>
-                <tr><td>a matrix with a default</td><td>the default is replaced by a matrix that changes nothing</td><td>give the matrix from Froglet</td></tr>
-                <tr><td><code>Float(b)</code> or <code>Int(b)</code>, of a Bool</td><td>the import fails</td><td>write <code>if (b) 1.0 else 0.0</code></td></tr>
-                <tr><td>a struct with a default</td><td>the import fails</td><td>give no default</td></tr>
-                <tr><td>an exported function with a list of vectors or structs, or that returns a struct with an Int, a Bool or a list</td><td>the import fails</td><td>do not export it, or return Floats and vectors</td></tr>
-                <tr><td>a shader called like something of <code>graphic.shader</code>, such as <code>Program</code> or <code>Target</code>; a parameter called <code>passes</code>, <code>program</code>, <code>write</code> or like a word of Froglet, such as <code>class</code></td><td>the import fails</td><td>choose another name</td></tr>
-            </tbody>
-        </table>
     </Page>;
 }

@@ -1,4 +1,4 @@
-// from: 74bf90c4
+// from: 8eb44222
 include std.dom;
 import site.{Page, Example, Xref, Diag, Term};
 
@@ -17,9 +17,10 @@ export fun App(): Node {
                 <tr><td>Afficher un objet dont la classe n’a pas de <code>toString</code></td><td><Diag code="FLET9032"/></td><td>oui</td><td>oui</td></tr>
                 <tr><td>Une fonction qui s’appelle elle-même, sur 10 000 niveaux</td><td>oui</td><td><Diag code="FLET2027"/></td><td>oui</td></tr>
                 <tr><td>Workers, <code>std.parallel</code></td><td>oui</td><td><Diag code="FLET3301"/></td><td>non</td></tr>
-                <tr><td><code>std.json</code>, <code>std.trace</code>, <code>std.memory</code></td><td>oui</td><td>oui</td><td>non</td></tr>
+                <tr><td><code>std.json</code>, <code>std.trace</code></td><td>oui</td><td>oui</td><td>non</td></tr>
+                <tr><td><code>std.memory</code></td><td>oui</td><td>répond 0 et -1</td><td>répond 0 et -1</td></tr>
                 <tr><td>Fichiers, variables du système, autres programmes</td><td>oui</td><td>refusé à la construction, <Diag code="FLET1725"/></td><td>oui</td></tr>
-                <tr><td><code>std.http</code></td><td>un avertissement à la construction, <Diag code="FLETC1502"/>, puis s’arrête là</td><td><Diag code="FLET3301"/></td><td>non</td></tr>
+                <tr><td><code>std.http</code></td><td>oui</td><td><Diag code="FLET3301"/></td><td>non</td></tr>
                 <tr><td>Écrans et dessins : <code>std.dom</code>, <code>std.ui</code>, <code>std.webgl</code></td><td>le même avertissement, puis s’arrête là</td><td>oui</td><td>non</td></tr>
                 <tr><td>Shaders dans des fichiers <code>.dew</code>, <code>graphic.shader</code></td><td>oui</td><td>oui, sans <Term id="spir-v">SPIR-V</Term></td><td>oui</td></tr>
                 <tr><td>Bibliothèques C, avec <code>extern</code></td><td>sur macOS et Linux</td><td>refusé à la construction, <Diag code="CCMEL04"/>. Dans un écran, s’arrête à l’appel, <Diag code="FLET3301"/></td><td>non</td></tr>

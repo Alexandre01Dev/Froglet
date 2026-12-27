@@ -99,16 +99,15 @@ export fun App(): Node {
         <Example id="std/core/min-max"/>
         <p>
             With one argument, <code>min(values)</code> and <code>max(values)</code> give the smallest and the largest
-            number of a List. Look at its length first: for an empty List, a page fails with <code>FLET2507</code>, and a
-            native program answers null. A Map, a PriorityQueue or a single number is <code>FLET1216</code> at compile
-            time. A Set and a Deque work in a page; a native program does not take them yet (<code>FLET3001</code>).
+            number of a List. A Set and a Deque work too. An empty collection fails
+            with <code>FLET2507</code>, so look at its length first. A Map, a PriorityQueue or a single number
+            is <code>FLET1216</code> at compile time.
         </p>
         <Example id="std/core/min-max-list"/>
         <Example id="std/core/min-empty"/>
         <p>
             <code>clamp(value, minimum, maximum)</code> is <code>min(max(value, minimum), maximum)</code>. Give the
-            bounds in this order, and no NaN: a page refuses anything else with <code>FLET3002</code>, and a native
-            program does not check. A non-numeric argument is <code>FLET1216</code>. All three are real-time safe and
+            bounds in this order, and no NaN: anything else is <code>FLET3002</code> when it runs. A non-numeric argument is <code>FLET1216</code>. All three are real-time safe and
             allocate nothing.
         </p>
         <Example id="std/core/clamp"/>

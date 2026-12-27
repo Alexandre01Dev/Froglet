@@ -1,4 +1,4 @@
-// from: 88f1b550
+// from: e5ec7932
 include std.dom;
 import site.{Page, Example, Live, Xref, Diag, Term};
 
@@ -101,25 +101,12 @@ export fun App(): Node {
             le <Term id="spir-v">SPIR-V</Term> pour Vulkan, Metal et Direct3D.
         </p>
 
-        <h2>Ce qui ne marche pas encore</h2>
+        <h2>Les noms que Froglet garde</h2>
         <p>
-            Ce sont des défauts du compilateur. Ils ne touchent que ce que Froglet voit d’un shader : ce que la carte reçoit est
-            juste. Les six premiers donnent des nombres faux sans rien dire. Les autres arrêtent l’import.
+            Froglet se sert déjà de certains noms pour ce qu’il voit d’un fichier : parmi eux <code>Program</code> et
+            le mot <code>Target</code>, ou <code>passes</code>, <code>program</code>, <code>write</code> et
+            le mot-clé <code>class</code>. Un shader exporté ou un paramètre ne peut pas porter un tel nom, et frog dit
+            lequel (<Diag code="FLET1381"/>).
         </p>
-        <table>
-            <thead><tr><th>Dans le fichier .dew</th><th>Ce qui se passe en Froglet</th><th>En attendant</th></tr></thead>
-            <tbody>
-                <tr><td>un nombre inférieur à 0.0001, comme <code>0.00003</code></td><td>il est lu comme un 3</td><td>n’allez pas plus bas que <code>0.0001</code> dans ce que Froglet appelle</td></tr>
-                <tr><td><code>normalize</code>, <code>log</code></td><td>résultat faux pour un vecteur de longueur inférieure à 1, et pour un nombre inférieur à 1</td><td>faites ce calcul en Froglet</td></tr>
-                <tr><td><code>mat3(m)</code>, d’une <code>Mat4</code></td><td>elle prend les neuf premiers nombres, qui ne sont pas les bons</td><td>écrivez <code>mat3(m[0].xyz, m[1].xyz, m[2].xyz)</code></td></tr>
-                <tr><td><code>v[i] = x</code> dans un vecteur, quand <code>i</code> n’est pas une constante</td><td>la première partie change, quel que soit <code>i</code></td><td>prenez une liste à la place du vecteur</td></tr>
-                <tr><td>une liste copiée dans une <code>var</code>, puis changée</td><td>la première liste change aussi</td><td>copiez-la élément par élément</td></tr>
-                <tr><td>une matrice qui a une valeur par défaut</td><td>cette valeur est remplacée par une matrice qui ne change rien</td><td>donnez la matrice depuis Froglet</td></tr>
-                <tr><td><code>Float(b)</code> ou <code>Int(b)</code>, d’un Bool</td><td>l’import échoue</td><td>écrivez <code>if (b) 1.0 else 0.0</code></td></tr>
-                <tr><td>un struct qui a une valeur par défaut</td><td>l’import échoue</td><td>ne donnez pas de valeur par défaut</td></tr>
-                <tr><td>une fonction exportée qui prend une liste de vecteurs ou de structs, ou qui donne un struct avec un Int, un Bool ou une liste</td><td>l’import échoue</td><td>ne l’exportez pas, ou faites-lui donner des Floats et des vecteurs</td></tr>
-                <tr><td>un shader qui porte un nom de <code>graphic.shader</code>, comme <code>Program</code> ou <code>Target</code> ; un paramètre nommé <code>passes</code>, <code>program</code>, <code>write</code> ou comme un mot de Froglet, par exemple <code>class</code></td><td>l’import échoue</td><td>choisissez un autre nom</td></tr>
-            </tbody>
-        </table>
     </Page>;
 }

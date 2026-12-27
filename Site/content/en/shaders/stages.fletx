@@ -118,8 +118,8 @@ export fun App(): Node {
         <h2>Where the declarations go</h2>
         <p>
             Write <code>vary</code>, <code>attribute</code> and <code>texture</code> at the top level of a shader's body, or of what
-            fills a slot. Inside an <code>if</code> or a <code>for</code>, frog drops them without a word. The error comes later,
-            on the line that uses the name: it does not exist.
+            fills a slot. Inside an <code>if</code> or a <code>for</code>, they are an error
+            (<Diag code="FLET1380"/>).
         </p>
     </Page>;
 }

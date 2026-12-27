@@ -1,7 +1,1 @@
-{
-  "id": "std/data/no-csv",
-  "expectExit": 1,
-  "expectCodes": [
-    "FLET1725"
-  ]
-}
+{ "id": "std/data/no-csv" }

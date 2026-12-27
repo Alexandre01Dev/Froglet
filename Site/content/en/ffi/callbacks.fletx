@@ -6,8 +6,8 @@ export fun App(): Node {
     return <Page needs={["ffi/types", "ffi/ownership"]}>
         <p>
             An <code>extern</code> cannot give C a Froglet function yet, as <code>qsort</code>'s comparator, <code>sqlite3_exec</code>'s row callback or curl's write callback would need: a parameter that is a function
-            is refused with <Diag code="FLET1852"/>. A function exported by <code>frog build --lib</code> cannot take one
-            from C either (<Diag code="FLETC1515"/>).
+            is refused with <Diag code="FLET1852"/>. The other way works: a function
+            that <code>frog build --lib</code> exports can take a function, which its caller gives.
         </p>
 
         <h2>Planned design for callbacks</h2>
@@ -31,8 +31,7 @@ export fun App(): Node {
         <p>
             Let frog read the header of the library, <code>import c "sqlite3.h" as sqlite</code>, instead of writing
             an <code>extern</code>: there, a function pointer takes a Froglet function. See <Xref page="ffi/foreign-files#c">C, in
-            Files in other languages</Xref>. The headers of C itself, such as the <code>stdlib.h</code> of <code>qsort</code>, are
-            not read.
+            Files in other languages</Xref>.
         </p>
         <p>
             Many C libraries offer a step or poll alternative to callbacks — for

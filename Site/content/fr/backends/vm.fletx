@@ -1,4 +1,4 @@
-// from: c8ea0fc9
+// from: f11207b0
 include std.dom;
 import site.{Page, Example, Code, Note, Xref, Diag, Term};
 
@@ -56,8 +56,8 @@ export fun App(): Node {
         </p>
         <Code text={"Native function 'std.json.parse' is not available in this virtual machine."}/>
         <p>
-            Il lui manque les workers, <code>std.json</code>, <code>std.http</code>, <code>std.trace</code>, <code>std.memory</code> et
-            aussi <code>std.system</code>. Elle n’a rien de ce qui est réservé aux pages, comme <code>std.dom</code> ou
+            Il lui manque les workers, <code>std.json</code>, <code>std.http</code>, <code>std.trace</code> et
+            aussi <code>std.system</code>. <code>std.memory</code> répond qu’il n’a rien ramassé et ne mesure rien. Elle n’a rien de ce qui est réservé aux pages, comme <code>std.dom</code> ou
             les dessins de <code>std.webgl</code>. Elle n’appelle pas non plus les bibliothèques écrites en C. Pour suivre une partie d’un tel
             programme dans le débogueur, appelez cette partie depuis un petit fichier à elle.
         </p>

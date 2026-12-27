@@ -56,11 +56,10 @@ export fun App(): Node {
 
         <h2>What a native program does not have</h2>
         <p>
-            <code>std.dom</code> and <code>std.webgl</code> are for pages only, and <code>std.http</code> is not in the native
-            runtime yet. A program that uses one of them is built all the same, with a warning that gives the
+            <code>std.dom</code> and <code>std.webgl</code> are for pages only. A program that uses one of them is built all the same, with a warning that gives the
             name and the line (<Diag code="FLETC1502"/>). It runs, and stops if it gets to that line:
         </p>
-        <Code text={"FLET3001 A native program has no std.http.escapeHtml."}/>
+        <Code text={"FLET3001 A native program has no std.webgl.Float32Array."}/>
         <p>
             Use something else there, or catch the failure with <code>try</code>.
         </p>
@@ -71,8 +70,8 @@ export fun App(): Node {
 
         <h2>What may surprise you</h2>
         <p>
-            This function promises an Int, and can end without <code>return</code>. frog accepts it, the function
-            gives <code>null</code>, and the program goes on with it.
+            This function promises an Int, and can end without <code>return</code>. <code>frog check</code> accepts it.
+The program stops when it comes to that end, with <Diag code="FLET2006"/>.
         </p>
         <Example id="backends/native/no-return"/>
         <p>Add <code>return 1;</code> as the last line of <code>depth</code>.</p>

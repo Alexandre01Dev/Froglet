@@ -39,9 +39,9 @@ export fun App(): Node {
         <p>
             The entry is a function declared at module scope, or a lambda written in the call, so that the compiler can
             see what it captures and which statics it reaches; anything else is <code>FLET1981</code>. The arguments
-            are checked against its parameters (<code>FLET1205</code>, <code>FLET1216</code>). What a lambda needs, give
-            it as an argument: one that reads a <code>const</code> of the function around it compiles, then stops the
-            program with <code>FLET2040</code>.
+            are checked against its parameters (<code>FLET1205</code>, <code>FLET1216</code>). A lambda may read
+            a constant of the function around it that holds an immutable value. One that reads a variable
+            which can still change is <code>FLET1982</code>: copy it into a <code>const</code>, or give it as an argument.
         </p>
         <Example id="std/workers/entry-not-declared"/>
         <p>
@@ -121,8 +121,7 @@ export fun App(): Node {
         <h2>Limits</h2>
         <ul>
             <li>A page has no threads: <code>Worker.spawn</code> stops there with <code>FLET3301</code>. <code>bands</code> works.</li>
-            <li>A library made by <code>frog build --lib</code> has no workers: it builds, and <code>Worker.spawn</code> fails there with <code>FLET3001</code>.</li>
-            <li>A Deque, a PriorityQueue, a SortedSet, a SortedMap or a SlotMap crosses only with <code>move</code>, as a List, a Map or a Set does (<code>FLET2043</code> without it).</li>
+                        <li>A Deque, a PriorityQueue, a SortedSet, a SortedMap or a SlotMap crosses only with <code>move</code>, as a List, a Map or a Set does (<code>FLET2043</code> without it).</li>
             <li>Not done yet: cancelling a worker, <code>own</code> on fields and parameters, thread-per-core servers.</li>
         </ul>
     </Page>;

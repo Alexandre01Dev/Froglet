@@ -1,2 +1,2 @@
 3
-null
+FLET2006: Function 'depth' expects return type 'Int', but returned 'Null'.

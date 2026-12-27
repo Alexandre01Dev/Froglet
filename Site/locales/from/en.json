@@ -485,7 +485,8 @@
         "f772cb61"
     ],
     "footer.ai": [
-        "acfa2dbd"
+        "acfa2dbd",
+        "dac14c6e"
     ],
     "footer.glossary": [
         "2367879e"
@@ -596,7 +597,8 @@
         "9aa527e3"
     ],
     "install.notYet": [
-        "f337e00f"
+        "f337e00f",
+        "e803f092"
     ],
     "install.since": [
         "59085434"
@@ -1216,7 +1218,8 @@
         "2ee1bd96"
     ],
     "page/reference/tiers": [
-        "ce18f886"
+        "ce18f886",
+        "f87b6dab"
     ],
     "page/reference/editions": [
         "eb8c7cf1"
@@ -2213,7 +2216,8 @@
         "bc4400da"
     ],
     "page/ai": [
-        "acfa2dbd"
+        "acfa2dbd",
+        "dac14c6e"
     ],
     "page/glossary": [
         "2367879e"
@@ -2341,11 +2345,14 @@
     "reason/It starts curl, which a page cannot do.": [
         "cc05ecfd"
     ],
-    "reason/The module is not in frog yet.": [
-        "7a17f829"
+    "reason/It listens to a port.": [
+        "10db19fe"
     ],
     "reason/It asks the server vote-api, and that module is not in frog yet.": [
         "86525589"
+    ],
+    "reason/The module is not in frog yet.": [
+        "7a17f829"
     ],
     "reason/A page runs main.flet alone, without the startup line of project.pad.": [
         "203ce9c6"
@@ -2423,10 +2430,12 @@
         "a52707d5"
     ],
     "reason/It waits for what you type; the output shown is a run where Mint was typed.": [
-        "e7948724"
+        "e7948724",
+        "00b7fa72"
     ],
     "reason/It waits for what you type; the output shown is a run where Lily, Mint and Moss were typed, one on each line.": [
-        "9bbf4188"
+        "9bbf4188",
+        "79f1a2eb"
     ],
     "reason/In a page it stops, and a native program prints 10.": [
         "8de156f5"

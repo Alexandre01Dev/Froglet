@@ -16,7 +16,8 @@ export fun App(): Node {
         <Code text={"\$ curl \"http://127.0.0.1:8080/api/frogs?color=green\"\n{\"count\":1,\"frogs\":[{\"name\":\"treefrog\",\"color\":\"green\"}]}\n\$ curl \"http://127.0.0.1:8080/frogs/lily%20pad\"\nHello, lily pad\n\$ curl -d \"name=Ana\" http://127.0.0.1:8080/echo\ngot Ana (application/x-www-form-urlencoded)        (status 201)\n\$ curl http://127.0.0.1:8080/nowhere\nNo page at /nowhere                                (status 404)"}/>
         <p>
             The top-level code sets the routes up and calls <code>listen</code>; then <code>frog run</code> keeps the
-            program alive and answers requests until Ctrl+C or SIGTERM.
+            program alive and answers requests until Ctrl+C or SIGTERM. The command <code>frog run --port 9000 main.flet</code> makes
+            it listen on that port instead of the one the program asks for.
         </p>
 
         <h2>HttpServer</h2>
@@ -85,7 +86,7 @@ export fun App(): Node {
             answers by itself, without calling a handler, a request it refuses: malformed, or without exactly one
             Host header (400); a declared body over 1 MiB (413); a head over 16 KiB or 100 fields (431); a body sent
             with <code>Transfer-Encoding</code> instead of <code>Content-Length</code> (501); another HTTP version
-            (505); a head not received within 10 seconds (408); more than 512 requests waiting for the program, or a
+            (505); a head not received within 10 seconds, or a body within 30 (408); more than 512 requests waiting for the program, or a
             handler that has not answered within 30 seconds (503). It serves 256 connections at once, 1,000 requests
             per kept-alive connection, and closes one idle for 5 seconds. It writes no header a handler could split.
         </p>
@@ -93,15 +94,23 @@ export fun App(): Node {
         <h2>Threads</h2>
         <p>
             Every handler runs on one thread, the same as the rest of the program, one at a time, so handlers need no
-            locks: a handler that computes for a second makes the others wait.
+            locks: a handler that computes for a second makes the others wait. In a native program the same thread
+            also reads the connections, so nothing is read meanwhile.
+        </p>
+
+        <h2>Where it runs</h2>
+        <p>
+            In the programs that <code>frog run</code> and <code>frog build</code> make, with no other runtime to
+            install. A web page has no server. A C library has none either: <code>listen</code> fails there
+            with <code>FLET3201</code>.
         </p>
 
         <h2>Capability</h2>
         <p>
             <code>std.http</code> stands for the capability <code>net</code>: a package that reaches it declares it. In an
             application, <code>listen</code> checks the address against the <code>capability net</code> line, such
-            as <code>capability net "localhost:8080"</code>, and fails with <code>FLET3006</code> outside it or without
-            the line, naming what to add (<Xref page="security/grants">grants</Xref>).
+            as <code>capability net "localhost:8080"</code>, and fails with <code>FLET3006</code> outside it. A project
+            without the line does not compile (<code>FLET4202</code>). Both messages name what to add (<Xref page="security/grants">grants</Xref>).
         </p>
     </Page>;
 }

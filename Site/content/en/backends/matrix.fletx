@@ -17,9 +17,10 @@ export fun App(): Node {
                 <tr><td>Printing an object whose class has no <code>toString</code></td><td><Diag code="FLET9032"/></td><td>yes</td><td>yes</td></tr>
                 <tr><td>A function that calls itself 10,000 times deep</td><td>yes</td><td><Diag code="FLET2027"/></td><td>yes</td></tr>
                 <tr><td>Workers, <code>std.parallel</code></td><td>yes</td><td><Diag code="FLET3301"/></td><td>no</td></tr>
-                <tr><td><code>std.json</code>, <code>std.trace</code>, <code>std.memory</code></td><td>yes</td><td>yes</td><td>no</td></tr>
+                <tr><td><code>std.json</code>, <code>std.trace</code></td><td>yes</td><td>yes</td><td>no</td></tr>
+                <tr><td><code>std.memory</code></td><td>yes</td><td>it answers 0 and -1</td><td>it answers 0 and -1</td></tr>
                 <tr><td>Files, variables of the system, other programs</td><td>yes</td><td>refused when built, <Diag code="FLET1725"/></td><td>yes</td></tr>
-                <tr><td><code>std.http</code></td><td>a warning when built, <Diag code="FLETC1502"/>, then stops there</td><td><Diag code="FLET3301"/></td><td>no</td></tr>
+                <tr><td><code>std.http</code></td><td>yes</td><td><Diag code="FLET3301"/></td><td>no</td></tr>
                 <tr><td>Screens and drawings: <code>std.dom</code>, <code>std.ui</code>, <code>std.webgl</code></td><td>the same warning, then stops there</td><td>yes</td><td>no</td></tr>
                 <tr><td>Shaders in <code>.dew</code> files, <code>graphic.shader</code></td><td>yes</td><td>yes, without <Term id="spir-v">SPIR-V</Term></td><td>yes</td></tr>
                 <tr><td>C libraries, with <code>extern</code></td><td>on macOS and Linux</td><td>refused when built, <Diag code="CCMEL04"/>. In a screen, it stops at the call, <Diag code="FLET3301"/></td><td>no</td></tr>

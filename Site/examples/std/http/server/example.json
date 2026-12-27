@@ -1,5 +1,1 @@
-{
-  "id": "std/http/server",
-  "run": false,
-  "reason": "the module is not in frog yet"
-}
+{ "id": "std/http/server", "run": false, "reason": "it listens to a port" }
