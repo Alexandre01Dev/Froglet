@@ -3,7 +3,7 @@ import Bytecode.BytecodeModule.{BytecodeModule, FletSourceText};
 import Bytecode.FletFunction.{FletFunction};
 import Runtime.FletVirtualMachine.{FletVirtualMachine, FletExecutionResult, FletDebugHook, FletCallRedirect};
 import Runtime.TypedProgram.{TypedProgram, compileTypedProgram};
-import Runtime.Values.{FletRuntimeError, FletClosure};
+import Runtime.Values.{FletRuntimeError, FletClosure, FletFuture};
 import StandardLibrary.StandardFletModule.{StandardFletModule};
 include std.cli as cli;
 
@@ -47,7 +47,7 @@ class Hook : FletDebugHook {
         return true;
     }
 
-    fun whileWaiting(): Bool { return true; }
+    fun whileWaiting(): Bool { return !this.stop; }
 }
 
 class Redirect : FletCallRedirect {
@@ -172,4 +172,31 @@ fun checkPrograms(eager: Bool) {
     print("VM parity passed");
 }
 
+fun checkTimers() {
+    FletVirtualMachine vm = machine();
+    FletFuture cancelled = vm.startSleep(0.0) as FletFuture;
+    FletFuture late = vm.startSleep(30.0) as FletFuture;
+    FletFuture immediate = vm.startSleep(0.0) as FletFuture;
+    vm.stopTimer(cancelled);
+    assert(vm.awaitNextTimer());
+    assert(immediate.completed && !late.completed && !cancelled.completed);
+    vm.stopTimer(late);
+    assert(vm.liveTimerCount == 0 && !vm.awaitNextTimer());
+
+    var before = now();
+    FletFuture wait = vm.startSleep(0.015) as FletFuture;
+    assert(vm.awaitNextTimer());
+    assert(wait.completed && now() - before >= 14ms);
+    assert(!vm.awaitNextTimer());
+
+    Hook hook = Hook();
+    hook.stop = true;
+    vm.debugHook = hook;
+    FletFuture pending = vm.startSleep(30.0) as FletFuture;
+    assert(vm.awaitNextTimer());
+    assert(!pending.completed && vm.continuationFailures.length == 1);
+    vm.stopTimer(pending);
+}
+
+checkTimers();
 checkPrograms(cli.args()[0] == "eager");

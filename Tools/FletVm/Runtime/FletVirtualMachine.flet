@@ -426,12 +426,8 @@ export class FletVirtualMachine {
     /// Microtask queue and async state (port of FletVirtualMachine.Futures.cs).
     var scheduledTasks: List<FletScheduledTask> = [];
     var failedFutures: List<FletFuture> = [];
-    /// The timers sleep made (FletVirtualMachine.Timers.cs), one entry per timer in parallel tables: its Future, its
-    /// deadline on the host clock in seconds, and whether it fired or was cancelled. They fire in deadline order, then
-    /// in the order they were made (the index), when nothing else is runnable.
-    var timerFutures: List<FletFuture> = [];
-    var timerDeadlines: List<Float> = [];
-    var timerDone: List<Bool> = [];
+    /// The stable heap orders equal deadlines by creation. Cancelled timers are discarded at the head.
+    var timers: FletPriorityQueue;
     var liveTimerCount: Int = 0;
     var continuationFailures: List<FletRuntimeError> = [];
     var instructionBudget: Int;
@@ -495,6 +491,7 @@ export class FletVirtualMachine {
     var typedError: FletRuntimeError? = null;
 
     init(module: BytecodeModule, host: IFletHostModule) {
+        this.timers = FletPriorityQueue(0);
         this.module = module;
         this.host = host;
         this.instructionBudget = -1;
@@ -8281,10 +8278,8 @@ export class FletVirtualMachine {
             seconds = 0.0;
         }
         FletFuture future = FletFuture(this.takeIdentity());
-        future.timer = this.timerFutures.length + 1;
-        this.timerFutures.add(future);
-        this.timerDeadlines.add(this.clockNow() + seconds);
-        this.timerDone.add(false);
+        future.timer = 1;
+        this.timers.push(future, this.clockNow() + seconds);
         this.liveTimerCount += 1;
         return future;
     }
@@ -8317,8 +8312,10 @@ export class FletVirtualMachine {
     }
 
     fun stopTimer(future: FletFuture) {
-        this.timerDone[future.timer - 1] = true;
         this.liveTimerCount -= 1;
+        if (this.liveTimerCount == 0) {
+            this.timers.clearAll();
+        }
         future.timer = 0;
         future.stopped = true;
     }
@@ -8444,19 +8441,17 @@ export class FletVirtualMachine {
         if (this.liveTimerCount == 0) {
             return false;
         }
-        var next = -1;
-        for (i in 0..this.timerFutures.length) {
-            if (!this.timerDone[i] && (next < 0 || this.timerDeadlines[i] < this.timerDeadlines[next])) {
-                next = i;
-            }
-        }
-        if (next < 0) {
-            return false;
-        }
-        Float deadline = this.timerDeadlines[next];
-        // Froglet has no blocking wait: the clock is read until it reaches the deadline.
+        this.discardStoppedTimers();
+        Float deadline = this.timers.priorities[0];
         var clock = this.clockNow();
         while (clock < deadline) {
+            var seconds = deadline - clock;
+            if (this.debugHook != null && seconds > 0.016) {
+                seconds = 0.016;
+            }
+            // Host sleep uses the runtime's blocking clock. Only the duration crosses the worker boundary.
+            var sleeper = Worker.spawn(waitForVmTimer, seconds);
+            sleeper.joinBlocking();
             clock = this.clockNow();
             FletDebugHook? hook = this.debugHook;
             if (hook != null && !hook.whileWaiting()) {
@@ -8468,30 +8463,33 @@ export class FletVirtualMachine {
         if (clock > upTo) {
             upTo = clock;
         }
-        // FireTimersDueBy: deadline order, then creation order.
-        while (true) {
-            var due = -1;
-            for (i in 0..this.timerFutures.length) {
-                if (!this.timerDone[i] && this.timerDeadlines[i] <= upTo && (due < 0 || this.timerDeadlines[i] < this.timerDeadlines[due])) {
-                    due = i;
-                }
-            }
-            if (due < 0) {
+        while (this.liveTimerCount > 0) {
+            this.discardStoppedTimers();
+            if (this.timers.priorities[0] > upTo) {
                 break;
             }
-            this.timerDone[due] = true;
-            this.liveTimerCount -= 1;
-            FletFuture fired = this.timerFutures[due];
-            fired.timer = 0;
-            List<Any?> payload = [null];
-            this.completeFutureValue(fired, FletEnumValue("Result", "Ok", payload, this.takeSerial()));
+            if (this.timers.pop() is FletFuture fired) {
+                this.liveTimerCount -= 1;
+                fired.timer = 0;
+                List<Any?> payload = [null];
+                this.completeFutureValue(fired, FletEnumValue("Result", "Ok", payload, this.takeSerial()));
+            }
         }
         if (this.liveTimerCount == 0) {
-            this.timerFutures.clear();
-            this.timerDeadlines.clear();
-            this.timerDone.clear();
+            this.timers.clearAll();
         }
         return true;
+    }
+
+    fun discardStoppedTimers() {
+        while (this.timers.count() > 0) {
+            if (this.timers.peek() is FletFuture head) {
+                if (head.timer != 0) {
+                    return;
+                }
+            }
+            this.timers.pop();
+        }
     }
 
     /// `task`: the Future of the async function that awaits, which cancel() finds there; null for `then`.
@@ -9939,4 +9937,8 @@ fun normalizeReverse(value: Any?, count: Int, fallback: Int): Int {
         return index;
     }
     return fallback;
+}
+
+fun waitForVmTimer(seconds: Float) {
+    await sleep(seconds * 1s);
 }
