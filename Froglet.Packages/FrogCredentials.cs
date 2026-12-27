@@ -113,6 +113,7 @@ public sealed class FrogCredentials
     /// an HTTP address is refused without being echoed unless it is plainly a folder: it may be a token typed in the
     /// wrong place, which must not reach the terminal's scrollback or a CI log a second time.
     /// </summary>
+    /// <param name="location">Registry address or directory supplied by the caller.</param>
     /// <param name="display">How a folder is shown in a message.</param>
     public static string LoginAddress(string location, Func<string, string>? display = null)
     {

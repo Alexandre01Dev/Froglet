@@ -9,7 +9,7 @@
     <Nullable>enable</Nullable>
     <RootNamespace>Froglet.Moss</RootNamespace>
     <LilyFrameRoot Condition="'$(LilyFrameRoot)' == '' and '$(LILYFRAME_ROOT)' != ''">$(LILYFRAME_ROOT)</LilyFrameRoot>
-    <LilyFrameRoot Condition="'$(LilyFrameRoot)' == '' and Exists('$(MSBuildThisFileDirectory)..\..\LillyFrame\src')">$(MSBuildThisFileDirectory)..\..\LillyFrame</LilyFrameRoot>
+    <LilyFrameRoot Condition="'$(LilyFrameRoot)' == '' and Exists('$(MSBuildThisFileDirectory)..\..\LilyFrame\src')">$(MSBuildThisFileDirectory)..\..\LilyFrame</LilyFrameRoot>
     <!-- Stable class names (MossClassNames, LilyFrame since 2026-12-12) when the checkout has them: an older one still
          builds, its classes atomic whatever frog is asked. -->
     <LilyFrameMossEmitter>$(LilyFrameRoot)\src\LilyFrame.Style\Moss\AtomicCssEmitter.cs</LilyFrameMossEmitter>

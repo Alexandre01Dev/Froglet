@@ -40,6 +40,7 @@ public static class FrogRegistryAddress
     /// unique-local, sent with a warning; any other address, or a name that does not resolve, refused — unless the
     /// registry is listed in <see cref="AllowHttpTokenVariable"/>, which sends it with the warning.
     /// </summary>
+    /// <param name="uri">Registry URI to classify.</param>
     /// <param name="resolve">The resolver (tests); default <see cref="System.Net.Dns.GetHostAddresses(string)"/>.</param>
     /// <param name="allowed">The opt-in list; default the environment variable.</param>
     public static FrogTokenTransport TransportFor(Uri uri, Func<string, System.Net.IPAddress[]>? resolve = null, string? allowed = null)

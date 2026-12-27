@@ -6,6 +6,14 @@ namespace Froglet.Packages.Projects;
 
 /// <summary>A field an extension adds to <c>frog new</c> (a question) or to <c>frog config</c> (a stored setting).</summary>
 /// <param name="Id">Its id inside the extension (<c>theme</c>); the setting is <c>ext.&lt;extension&gt;.&lt;id&gt;</c>.</param>
+/// <param name="Label">Displayed field name.</param>
+/// <param name="Help">Description shown in the wizard.</param>
+/// <param name="Choices">Allowed choices, when enumerated.</param>
+/// <param name="Default">Initial value, when specified.</param>
+/// <param name="Pattern">Validation rule for text.</param>
+/// <param name="Required">Whether the field requires a value.</param>
+/// <param name="Min">Optional lower bound.</param>
+/// <param name="Max">Optional upper bound.</param>
 /// <param name="Type"><c>text</c>, <c>number</c>, <c>bool</c>, <c>choice</c> or <c>choices</c>.</param>
 /// <param name="Stored">Kept in the project's <c>ext.&lt;extension&gt; { … }</c> block, so <c>frog config</c> shows it.</param>
 /// <param name="Ask">Asked by <c>frog new</c> for these templates (<c>core:app</c>, <c>ext:lilyframe/app</c>, <c>*</c>).</param>

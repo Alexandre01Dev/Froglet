@@ -25,7 +25,7 @@
     <None Include="Web/Ui/**" Link="ui/%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
   <Target Name="FrogpkgNeedsLilyFrame" BeforeTargets="ResolveProjectReferences"
-          Condition="'$(LilyFrameRoot)' == '' and '$(LILYFRAME_ROOT)' == '' and !Exists('$(MSBuildThisFileDirectory)..\..\LillyFrame\src')">
+          Condition="'$(LilyFrameRoot)' == '' and '$(LILYFRAME_ROOT)' == '' and !Exists('$(MSBuildThisFileDirectory)..\..\LilyFrame\src')">
     <Error Text="frogpkg's site is MOSS: set LILYFRAME_ROOT (or -p:LilyFrameRoot=) to a LilyFrame checkout." />
   </Target>
   <ItemGroup>
