@@ -81,6 +81,7 @@ cmp "$d/want" "$d/output"
 FROG_CHECK_KINDS=1 build "$d/alias.flet" checked
 check alias 0
 build "$d/alias.flet" split 1
+"$frog" build --native --release --gc reference --chunks 1 "$d/alias.flet" -o "$d/normal"
 for case in checked split; do
     "$d/$case" > "$d/output"
     cmp "$d/want" "$d/output"
@@ -97,14 +98,15 @@ for name,values in [('FROGLET_FAIL_ALLOC_AT',range(1,33)),
     failures=0
     for v in values:
         env=dict(os.environ,**{name:str(v)})
-        expected=answer('split',env)
+        expected=answer('normal',env)
+        assert answer('split',env)==expected,(name,v,expected)
         assert answer('alias',env)==expected,(name,v,expected)
         failures+=b'FLET9030' in expected[2]
     assert failures>0,name
 PY
 
-# These sites all stay on the ordinary path. In particular neither an
-# escaped cycle nor a null dereference may be treated as a local scalar.
+# Only the last function has two closed paths. The escaped cycle,
+# captured graph and dynamic type check must use the ordinary path.
 cat > "$d/outside.flet" <<'FLET'
 class Item { var n: Int = 0; var next: Item? = null; }
 fun escape(n: Int): Item {
@@ -130,7 +132,7 @@ var read = capture(23);
 print((kept.next as Item).n, read(), dynamic(7), conditional(5), conditional(0));
 FLET
 build "$d/outside.flet" outside
-check outside 0
+check outside 1
 test "$(FROGLET_GC_THRESHOLD=1 "$d/outside")" = '17 23 7 5 0'
 
 { echo 'import std.memory as memory;'; cat "$d/lowered.flet"; echo 'print(memory.collect() > 0);'; } > "$d/observed.flet"
@@ -307,7 +309,12 @@ for name in kept outside observed typed cast; do
     grep -q -- '--gc static' "$d/problem"
     test ! -f "$d/refused"
 done
-for args in '--native --gc off' '--native --gc auto --gc static' '--bytecode --gc static' '--native --gc static --chunks 1'; do
+"$frog" build --native --clang --gc static --chunks 1 "$d/pair.flet" -o "$d/split-pair"
+test "$("$d/split-pair")" = '1074203578281370'
+if "$frog" build --native --clang --gc static --chunks 1 "$d/kept.flet" -o "$d/refused" 2>"$d/problem"; then exit 1; fi
+grep -q -- '--gc static' "$d/problem"
+test ! -f "$d/refused"
+for args in '--native --gc off' '--native --gc auto --gc static' '--bytecode --gc static'; do
     if "$frog" build $args "$d/pair.flet" -o "$d/refused" 2>"$d/problem"; then exit 1; fi
     grep -q -- '--gc' "$d/problem"
 done

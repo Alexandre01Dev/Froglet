@@ -136,11 +136,11 @@ if [ "$verify" = 1 ]; then
                  CheckedVectorAdds IntegerLoops DivisionGuards PowerRemainders ByteStreams ByteFiles ReverseBytes \
                  ScalarFieldBorrows IntegerScans RangeLists ListAppendRows SlicePeriods BoundedIndices CarryRanges \
                  ListExtrema SlotLookups CaughtPeriods StructCalls EnumReturns ScalarCallStatus BoundedRemainders \
-                 Utf8Bytes ByteLookup LocalGraphs GraphRegions FieldStores NativeModule BodyChecks UnitCache BuildCache; do
+                 Utf8Bytes ByteLookup LocalGraphs GraphRegions GraphCoverage RetainedTrees FieldStores MemoryHost NativeModule BodyChecks UnitCache BuildCache; do
         echo "release check: $suite"
         mkdir "$work/$suite"
         script="$here/tests/$suite.sh"
-        if [ "$suite" = FieldStores ]; then script="$here/../FletVm/tests/$suite.sh"; fi
+        case "$suite" in FieldStores|MemoryHost) script="$here/../FletVm/tests/$suite.sh";; esac
         HOME="$work/$suite" USERPROFILE="$work/$suite" TMPDIR="$work/$suite" \
             bash "$script" "$candidate" "$work/$suite"
     done

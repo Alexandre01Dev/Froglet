@@ -11,6 +11,8 @@ ROOT = Path(__file__).resolve().parents[3]
 CASES = (
     ("local", "static", b"1074203578281370", "label %unlimited"),
     ("shared", "auto", b"35314902551300", "%region.field."),
+    ("temporary", "auto", b"40957", "@fl_tree_make("),
+    ("rotate", "auto", b"102030 3010 11000 1010089698", "shape.test:"),
 )
 SYSTEMS = ("pc-windows-msvc", "unknown-linux-gnu", "apple-macosx14.0")
 
@@ -56,7 +58,7 @@ def check_case(frog, clang, folder, name, policy, want, marker):
         env.pop(key, None)
     for mode in ("reference", policy):
         exe = folder / (name + "-" + mode + (".exe" if os.name == "nt" else ""))
-        subprocess.run([frog, "build", "--release", "--native", "--gc", mode, "--keep-ir",
+        subprocess.run([frog, "build", "--release", "--native", "--clang", "--gc", mode, "--keep-ir",
                         "--chunks", "128", src, "-o", exe], env=env, check=True, timeout=180)
         ir, = folder.glob(f".frog/cache/selfhost-rt/work_{name}-*/module.ll")
         code = ir.read_text(encoding="utf-8")

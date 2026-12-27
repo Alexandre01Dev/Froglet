@@ -39,10 +39,10 @@ suites=(CountedCalls ListTransfers ListZeroFill PairedProducts RecordTransfers R
         CheckedVectorAdds IntegerLoops DivisionGuards PowerRemainders ByteStreams ByteFiles ReverseBytes
         ScalarFieldBorrows IntegerScans RangeLists ListAppendRows SlicePeriods BoundedIndices CarryRanges
         ListExtrema SlotLookups CaughtPeriods StructCalls EnumReturns ScalarCallStatus BoundedRemainders
-        Utf8Bytes ByteLookup LocalGraphs GraphRegions FieldStores NativeModule BodyChecks UnitCache BuildCache)
+        Utf8Bytes ByteLookup LocalGraphs GraphRegions GraphCoverage RetainedTrees FieldStores MemoryHost NativeModule BodyChecks UnitCache BuildCache)
 for suite in "${suites[@]}"; do
     script="tests/$suite.sh"
-    if [ "$suite" = FieldStores ]; then script="../FletVm/tests/$suite.sh"; fi
+    case "$suite" in FieldStores|MemoryHost) script="../FletVm/tests/$suite.sh";; esac
     test -f "$here/../$script"
     cat > "$driver/$script" <<'SH'
 set -eu
@@ -80,7 +80,7 @@ run 17 CarryRanges.sh
 test "$(tail -1 "$LOG")" = CarryRanges.sh
 run 17 ListExtrema.sh
 test "$(tail -1 "$LOG")" = ListExtrema.sh
-for suite in SlotLookups CaughtPeriods StructCalls EnumReturns ScalarCallStatus BoundedRemainders Utf8Bytes ByteLookup LocalGraphs GraphRegions FieldStores BodyChecks; do
+for suite in SlotLookups CaughtPeriods StructCalls EnumReturns ScalarCallStatus BoundedRemainders Utf8Bytes ByteLookup LocalGraphs GraphRegions GraphCoverage RetainedTrees FieldStores MemoryHost BodyChecks; do
     run 17 "$suite.sh"
     test "$(tail -1 "$LOG")" = "$suite.sh"
 done

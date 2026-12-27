@@ -21,7 +21,7 @@ root=$(cd "$(dirname "$0")/../../.." && pwd)
 mkdir -p "$work/home"
 work=$(cd "$work" && pwd)
 frog=$(cd "$(dirname "$frog")" && pwd)/$(basename "$frog")
-export HOME="$work/home" USERPROFILE="$work/home" FROG_REPO_ROOT="$root" FROG_JOBS="${FROG_JOBS:-2}"
+export HOME="$work/home" USERPROFILE="$work/home" FROG_REPO_ROOT="$root" FROG_JOBS="${FROG_JOBS:-2}" NO_COLOR=1
 unset FROG_NO_CACHE NO_SUCH_VARIABLE_HERE
 cc=${CC:-clang}
 case "$(uname -s)" in Darwin) library=.dylib ;; *) library=.so ;; esac
@@ -100,7 +100,8 @@ symbol: FLET3103 Extern function 'missing': Native library 'shapes' does not exp
 library: FLET3102 Extern function 'absent': Native library 'nolibrary' could not be loaded: tried $tried.
 release: FLET3103 Extern function 'strdup' releases its result with 'no_such_free': Native library 'c' does not export a symbol named 'no_such_free'.
 -1 33"
-check "every shape of extern, frog run" "$expected" "$("$frog" run shapes.flet 2>&1)"
+check "every shape of extern, frog run" "warning: cycle collection may be needed (16 creation sites including List in lists).
+$expected" "$("$frog" run shapes.flet 2>&1)"
 # FROG_CHECK_KINDS: each value is checked against what the emitter takes it for, an extern's result among them.
 FROG_CHECK_KINDS=1 "$frog" build --native --chunks 2 -o "$work/shapes-units" shapes.flet > units.log 2>&1 || cat units.log
 check "every shape of extern, in many units, every kind checked" "$expected" "$("$work/shapes-units" 2>&1)"
@@ -148,7 +149,8 @@ own 1 true
 NULL left in a ref: FLET3105 Extern function 'two_out' left NULL in a 'ref Pointer'; declare it 'ref Pointer?' if the library may write none.
 own 1
 NULL returned: FLET3105 Extern function 'none_out' returned NULL where it promises a String; declare 'String?' if the library may return none."
-check "an argument that is not of its parameter's type is refused" "$expected" "$("$frog" run contracts.flet 2>&1)"
+check "an argument that is not of its parameter's type is refused" "warning: cycle collection may be needed (28 creation sites including closure in numbers).
+$expected" "$("$frog" run contracts.flet 2>&1)"
 
 expected="opened true mode 416
 missing -1 true
@@ -159,7 +161,8 @@ ioctl 0 5
 read 5 hello...........
 snprintf 20 -7 2.50 héé -8 0.5
 FROM A WORKER and FROM ANOTHER 5"
-check "the C library: variadic functions, errno, workers" "$expected" "$("$frog" run libc.flet 2>&1)"
+check "the C library: variadic functions, errno, workers" "warning: cycle collection may be needed (5 creation sites including List in main).
+$expected" "$("$frog" run libc.flet 2>&1)"
 says "the units give the same IR as their shares" "units give the same IR as their shares" \
     "$(FROG_CHECK_NATIVE_MODULE=1 FROG_NO_CACHE=1 "$frog" build --native --chunks 2 -o "$work/libc-units" libc.flet 2>&1)"
 
@@ -176,7 +179,8 @@ print(fromUtf8(text[:size]));
 size = sprintf(ref text, "%d %.1f", -7, 0.5);
 print(fromUtf8(text[:size]));
 END
-    check "macOS's own variadic functions" "41 2.50
+    check "macOS's own variadic functions" "warning: cycle collection may be needed (1 creation site including List in top level).
+41 2.50
 -7 0.5" "$("$frog" run macos.flet 2>&1)"
 fi
 
@@ -232,7 +236,12 @@ END
 out=$("$frog" run lazy.flet 2>&1)
 code=$?
 check "an error of an extern that nobody catches: exit 2" "4
-FLET3102: Extern function 'absent': Native library 'nolibrary' could not be loaded: tried $tried.
+error FLET3102: Extern function 'absent': Native library 'nolibrary' could not be loaded: tried $tried.
+  --> lazy.flet:1:47
+  |
+1 | extern \"nolibrary\" fun absent(x: Int32): Int32
+  |                                               ^
+error: Runtime error
 2" "$out
 $code"
 
@@ -260,7 +269,8 @@ class Session {
 Session s = Session();
 print(s.names);
 END
-check "a field that starts as an empty PersistentMap" "PersistentMap{}" "$("$frog" run session.flet 2>&1)"
+check "a field that starts as an empty PersistentMap" "warning: cycle collection may be needed (1 creation site including Session in top level).
+PersistentMap{}" "$("$frog" run session.flet 2>&1)"
 
 # Where a program looks for its libraries: beside it once it has moved, never in the folder it is started from.
 mkdir -p "$work/made" "$work/moved" "$work/elsewhere"
