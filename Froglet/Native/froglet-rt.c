@@ -2870,6 +2870,7 @@ static FROGLET_RT_TLS FrogletStatus froglet_continuation_failure;
 /* A failure that waits while other code runs keeps its texts: they may be an Error's, which goes with who held it. */
 #ifdef FROGLET_RT_WORKERS
 static void froglet_workers_drain(FrogletStatus *status);
+static double froglet_workers_go_on(uint64_t mark, FrogletStatus *status);
 static const char *froglet_keep_text_as(const char *text, bool exact);
 #define FROGLET_KEPT_FAILURE(failure) \
     ((FrogletStatus){ froglet_keep_text_as((failure).code, true), \
@@ -2943,10 +2944,13 @@ static bool froglet_post(FrogletValue callback, FrogletValue result, FrogletStat
     return true;
 }
 
-/* Runs what the futures left to run, and with `release` gives back what holds them: NULL until there is a future, so that a program
- * that makes none does not hold it. (Not static: clang would call the one function a static pointer is ever given, and hold it.) */
-void (*froglet_futures_end)(FrogletStatus *status, bool release) = NULL;
-static void froglet_futures_end_now(FrogletStatus *status, bool release);
+/* What is done with what the futures left to run: run to its end, run so and what holds it given back, or run as far as it goes
+ * without waiting for a time to come. */
+typedef enum FrogletFuturesEnd { FROGLET_FUTURES_DRAIN, FROGLET_FUTURES_SETTLE, FROGLET_FUTURES_GO_ON } FrogletFuturesEnd;
+/* NULL until there is a future, so that a program that makes none does not hold it. (Not static: clang would call the one
+ * function a static pointer is ever given, and hold it.) */
+double (*froglet_futures_end)(FrogletStatus *status, FrogletFuturesEnd how, uint64_t mark) = NULL;
+static double froglet_futures_end_now(FrogletStatus *status, FrogletFuturesEnd how, uint64_t mark);
 
 FROGLET_RT_API FrogletValue froglet_future_new(FrogletStatus *status) {
 #ifndef FROGLET_RT_WORKERS
@@ -3403,10 +3407,12 @@ FROGLET_RT_API FrogletValue froglet_std_sleep(double seconds, FrogletStatus *sta
     return future;
 }
 
-/* The earliest timer, by deadline then by creation; -1 when none waits. */
-static ptrdiff_t froglet_timer_next(void) {
+/* The earliest timer of those created before `mark`, by deadline then by creation; -1 when none waits. */
+static ptrdiff_t froglet_timer_next(uint64_t mark) {
     ptrdiff_t best = -1;
     for (size_t index = 0; index < froglet_timer_count; index++) {
+        if (froglet_timers[index].sequence >= mark)
+            continue;
         if (best < 0 || froglet_timers[index].deadline < froglet_timers[best].deadline ||
             (froglet_timers[index].deadline == froglet_timers[best].deadline &&
                 froglet_timers[index].sequence < froglet_timers[best].sequence))
@@ -3432,20 +3438,24 @@ static void froglet_run_posted(void) {
     }
 }
 
-FROGLET_RT_API double froglet_futures_run(void) {
+/* The timers that began before `mark` alone. */
+static double froglet_futures_run_before(uint64_t mark) {
     for (;;) {
         froglet_run_posted();
         /* As the virtual machine's drain: once a continuation failed, no timer is waited for. */
         if (froglet_has_continuation_failure)
             return -1.0;
-        ptrdiff_t next = froglet_timer_next();
+        ptrdiff_t next = froglet_timer_next(UINT64_MAX);
         if (next < 0)
             return -1.0;
         double now = froglet_clock_now();
         if (froglet_timers[next].deadline > now)
             return froglet_timers[next].deadline - now;
+        next = froglet_timer_next(mark);
+        if (next < 0 || froglet_timers[next].deadline > now)
+            return 0.0;
         /* Every timer due by now, in order, each posting what waits for it. */
-        while ((next = froglet_timer_next()) >= 0 && froglet_timers[next].deadline <= now) {
+        while ((next = froglet_timer_next(mark)) >= 0 && froglet_timers[next].deadline <= now) {
             FrogletValue future = froglet_retain(froglet_timers[next].future);
             froglet_timer_remove((size_t)next);
             FrogletStatus status = FROGLET_OK;
@@ -3458,6 +3468,8 @@ FROGLET_RT_API double froglet_futures_run(void) {
         }
     }
 }
+
+FROGLET_RT_API double froglet_futures_run(void) { return froglet_futures_run_before(UINT64_MAX); }
 
 static void froglet_failed_futures_clear(void) {
     for (size_t index = 0; index < froglet_failed_count; index++)
@@ -3507,7 +3519,20 @@ FROGLET_SMALL static void froglet_futures_wait(double seconds) {
 #endif
 }
 
-FROGLET_MAYBE_UNUSED static void froglet_futures_end_now(FrogletStatus *status, bool release) {
+/* `mark`: froglet_futures_mark's as the host's call began. A sleep that began since waits for the next call, one of no time too: the host draws and
+ * listens in between. A failure that
+ * nothing awaits is told once no sleep is left that could end in an await of it, as on the web. */
+static double froglet_futures_go_on_now(uint64_t mark, FrogletStatus *status) {
+    double wait = froglet_futures_run_before(mark);
+    if (wait >= 0.0 && !froglet_has_continuation_failure)
+        return wait;
+    /* Another may have failed too, or wait for its time: the next call goes on with it. */
+    return froglet_futures_take_failure(status) ? 0.0 : wait;
+}
+
+FROGLET_MAYBE_UNUSED static double froglet_futures_end_now(FrogletStatus *status, FrogletFuturesEnd how, uint64_t mark) {
+    if (how == FROGLET_FUTURES_GO_ON)
+        return froglet_futures_go_on_now(mark, status);
     for (;;) {
         double wait = froglet_futures_run();
         if (wait < 0.0)
@@ -3516,8 +3541,9 @@ FROGLET_MAYBE_UNUSED static void froglet_futures_end_now(FrogletStatus *status, 
             froglet_futures_wait(wait);
     }
     froglet_futures_take_failure(status);
-    if (release)
+    if (how == FROGLET_FUTURES_SETTLE)
         froglet_futures_release();
+    return -1.0;
 }
 
 FROGLET_RT_API void froglet_futures_drain(FrogletStatus *status) {
@@ -3526,7 +3552,7 @@ FROGLET_RT_API void froglet_futures_drain(FrogletStatus *status) {
     return;
 #endif
     if (froglet_futures_end != NULL)
-        froglet_futures_end(status, false);
+        (void)froglet_futures_end(status, FROGLET_FUTURES_DRAIN, UINT64_MAX);
 }
 
 FROGLET_RT_API void froglet_futures_settle(FrogletStatus *status) {
@@ -3535,7 +3561,17 @@ FROGLET_RT_API void froglet_futures_settle(FrogletStatus *status) {
     return;
 #endif
     if (froglet_futures_end != NULL)
-        froglet_futures_end(status, true);
+        (void)froglet_futures_end(status, FROGLET_FUTURES_SETTLE, UINT64_MAX);
+}
+
+FROGLET_RT_API uint64_t froglet_futures_mark(void) { return froglet_next_timer_sequence; }
+
+FROGLET_RT_API double froglet_futures_go_on(uint64_t mark, FrogletStatus *status) {
+#ifdef FROGLET_RT_WORKERS
+    return froglet_workers_go_on(mark, status);
+#else
+    return froglet_futures_end != NULL ? froglet_futures_end(status, FROGLET_FUTURES_GO_ON, mark) : -1.0;
+#endif
 }
 
 FROGLET_RT_API void froglet_futures_release(void) {
@@ -6842,6 +6878,17 @@ static void froglet_workers_drain(FrogletStatus *status) {
     }
     froglet_futures_take_failure(status);
     froglet_workers_take_unobserved(status);
+}
+
+/* What a worker posts wakes no host: it is looked for again soon, for as long as something is waited for from one. */
+static double froglet_workers_go_on(uint64_t mark, FrogletStatus *status) {
+    froglet_inbox_drain();
+    double wait = froglet_futures_go_on_now(mark, status);
+    if (!froglet_failed(status))
+        froglet_workers_take_unobserved(status);
+    if (froglet_failed(status))
+        return 0.0;
+    return froglet_pending_external > 0 && (wait < 0.0 || wait > 0.015) ? 0.015 : wait;
 }
 
 FROGLET_RT_API void froglet_workers_settle(FrogletStatus *status) {

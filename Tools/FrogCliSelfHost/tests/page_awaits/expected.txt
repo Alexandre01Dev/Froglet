@@ -1,0 +1,88 @@
+attached once
+counted 100
+do 'ready'
+  shows 'before'
+  shows 'after 21'
+do 'later'
+  shows '42'
+  waited for its time: yes
+do 'ask'
+answer 'yes'
+  shows 'told yes'
+do 'ask'
+refusal 'no'
+  shows 'Refused no'
+counted 102
+do 'both'
+  shows '[2, 4]'
+do 'yield'
+  shows 'turn 0'
+  shows 'turn 1'
+  shows 'turn 2'
+  the host's own turns meanwhile: 3
+do 'limit'
+  shows 'TimedOut'
+do 'cancel'
+  shows 'cancelled'
+do 'lost'
+  the timer's call fails: FLET2032 A Future failed and nothing awaited it: Oops: nobody awaits it
+do 'two lost'
+  the timer's call fails: FLET2032 A Future failed and nothing awaited it: Oops: nobody awaits it
+do 'far'
+do 'near'
+  timers it asked for: 2, set at once: 1
+  shows 'near'
+  and set for the far one: 1
+do 'ready'
+  shows 'before'
+  shows 'after 21'
+a wake that was not asked for: 0
+counted 100
+do 'later'
+  shows '42'
+in all, a moment, with 1 timer at most
+alive: 0
+attached for each call
+counted 100
+do 'ready'
+  shows 'before'
+  shows 'after 21'
+do 'later'
+  shows '42'
+  waited for its time: yes
+do 'ask'
+answer 'yes'
+  shows 'told yes'
+do 'ask'
+refusal 'no'
+  shows 'Refused no'
+counted 102
+do 'both'
+  shows '[2, 4]'
+do 'yield'
+  shows 'turn 0'
+  shows 'turn 1'
+  shows 'turn 2'
+  the host's own turns meanwhile: 3
+do 'limit'
+  shows 'TimedOut'
+do 'cancel'
+  shows 'cancelled'
+do 'lost'
+  the timer's call fails: FLET2032 A Future failed and nothing awaited it: Oops: nobody awaits it
+do 'two lost'
+  the timer's call fails: FLET2032 A Future failed and nothing awaited it: Oops: nobody awaits it
+do 'far'
+do 'near'
+  timers it asked for: 2, set at once: 1
+  shows 'near'
+  and set for the far one: 1
+do 'ready'
+  shows 'before'
+  shows 'after 21'
+a wake that was not asked for: 0
+counted 100
+do 'later'
+  shows '42'
+in all, a moment, with 1 timer at most
+alive: 0

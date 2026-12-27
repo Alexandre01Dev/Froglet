@@ -5339,6 +5339,11 @@ FROGLET_RT_API void froglet_futures_note_sites(int32_t (*site_of)(const FrogletS
 /* The same for a program that goes on: its top-level code has ended and its entry function comes next. The workers that
  * still run are left to it. */
 FROGLET_RT_API void froglet_futures_drain(FrogletStatus *status);
+/* For a host with a loop of its own, after each call it makes, `mark` taken before it: what is ready is run, nothing is waited
+ * for, and a sleep of that call's, of no time too, ends in another one. The seconds until there is more to run, 0 at once, -1 when nothing waits for a time; with the first failure in `status`, the others for the
+ * next call. */
+FROGLET_RT_API uint64_t froglet_futures_mark(void);
+FROGLET_RT_API double froglet_futures_go_on(uint64_t mark, FrogletStatus *status);
 /* Drops whatever is still queued or waiting (a run that failed, a library being destroyed). */
 FROGLET_RT_API void froglet_futures_release(void);
 

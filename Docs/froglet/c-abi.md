@@ -611,6 +611,15 @@ that fails returns `<LIB>_FAILED` with the error, which the host reports and goe
 listener's exception. std.json's documents are freed when the call from the host returns (FLET3302 for a value kept
 longer).
 
+**What waits.** A page has its host's loop, and none of its own. After each `dom_dispatch`, `dom_message` or
+export, the library runs what an `await` left ready; it never waits. `dom_attach` and `dom_forget` run nothing. For a `sleep()` it asks for one timer, the earliest: `op` 2
+with `other` from 65537 to 66560, a listener that is no function of the script's, taken back by `op` 4 when an earlier one is
+needed. The host treats it as any other: `dom_dispatch(other, 0)` when it is due, then `dom_forget(other)`. A sleep
+that began in a call ends in a later one, `sleep(0ms)` too, so the host draws in between. A failure that nothing awaits is the
+error of the call after which no sleep is left (`FLET2032`). The top-level code of a page does not wait either: what it left goes on
+after the host's first call. A page that starts workers is asked again every 15 ms while it waits for one. A library without
+std.dom runs its Futures as it starts, and not after a call.
+
 std.trace reaches the engine's black box through the same function: `trace.mark(name, detail)` is `op` 180 (`text`
 the name, `text2` the detail, absent when the call gave none), a measure's begin 181 (`text` the name) and its end 182
 (nothing else), `trace.report(reason)` 183 (`text` the reason; `value` non-zero when a report is being written). The
