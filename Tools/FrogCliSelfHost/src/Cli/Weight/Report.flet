@@ -1,0 +1,176 @@
+// What the build says of a site's weight: what each page opens with, before and after, what was done, and what was kept and
+// why. Sizes are those of the files; a server that compresses sends less of the texts.
+import Host.IntroSort.{introSort};
+import Cli.Weight.Addresses.{folderOf, placeFrom};
+import Cli.Weight.Page.{PageTag};
+import Cli.Weight.Preloads.{importsOf};
+import Cli.Weight.Site.{Site, SiteFile, SiteRef, WeightNote};
+
+/// What a page asks for by itself when it opens: itself, its sheets, its scripts and the modules they import, the pictures
+/// that its HTML shows at once, and the fonts of its sheets, all of them: which ones its text needs is known once it is
+/// drawn. What a script adds is not in it.
+export class Opening {
+    var page: String;
+    var files: List<SiteFile> = [];
+    var bytes: Int = 0;
+    var fonts: Int = 0;
+
+    init(page: String) {
+        this.page = page;
+    }
+
+    fun add(file: SiteFile, isAfter: Bool): Bool {
+        if (this.files.contains(file)) { return false; }
+        this.files.add(file);
+        const size = if (isAfter) file.bytes.length else file.weightBefore;
+        this.bytes += size;
+        if (file.kind == "font") { this.fonts += size; }
+        return true;
+    }
+}
+
+export fun openingsOf(site: Site, isAfter: Bool): List<Opening> {
+    List<Opening> all = [];
+    for (file in site.files) {
+        if (file.kind != "page") { continue; }
+        const one = Opening(file.path);
+        one.add(file, isAfter);
+        follow(site, file, one, isAfter);
+        all.add(one);
+    }
+    return all;
+}
+
+fun follow(site: Site, file: SiteFile, opening: Opening, isAfter: Bool) {
+    for (link in file.refs) {
+        if (isAfter && link.isOut) { continue; }
+        const to = if (isAfter) link.target() else link.to;
+        if (to == null) { continue; }
+        const role = link.role;
+        if (role == "picture") {
+            const tag = link.tag;
+            if (file.kind != "page" || tag == null || tag.name != "img" || link.form == "set" || (tag.value("loading") ?? "").toLower() == "lazy") { continue; }
+        } else if (role != "sheet" && role != "import" && role != "script" && role != "module" && role != "font" && role != "preload") {
+            continue;
+        }
+        if (opening.add(to, isAfter)) { follow(site, to, opening, isAfter); }
+    }
+    for (facts in file.scripts) {
+        List<SiteFile> found = [];
+        importsOf(site, folderOf(file.path), facts, found);
+        for (one in found) { opening.add(one, isAfter); }
+    }
+}
+
+/// `1,234 KB`.
+export fun sizeText(bytes: Int): String {
+    if (bytes < 10240) { return "${bytes} bytes"; }
+    const digits = str((bytes + 512) / 1024);
+    var text = "";
+    for (i in 0..digits.length) {
+        if (i > 0 && (digits.length - i) % 3 == 0) { text = text + ","; }
+        text = text + digits.substring(i, 1);
+    }
+    return text + " KB";
+}
+
+/// `900 KB`, `1.5 MB`, `200000`; -1 when it is no size.
+export fun sizeFrom(text: String): Int {
+    const lower = text.trim().toLower().replace(" ", "").replace("_", "");
+    var number = lower;
+    var unit = 1;
+    for (pair in [["kb", 1024], ["mb", 1048576], ["b", 1]]) {
+        const ending = pair[0] as String;
+        if (number == lower && lower.endsWith(ending)) {
+            number = lower.substring(0, lower.length - ending.length);
+            unit = pair[1] as Int;
+        }
+    }
+    var whole = 0;
+    var part = 0;
+    var scale = 0;
+    if (number == "" || number == ".") { return -1; }
+    for (i in 0..number.length) {
+        const letter = number.substring(i, 1);
+        if (letter == "." && scale == 0) { scale = 1; continue; }
+        const digit = "0123456789".indexOf(letter);
+        if (digit < 0 || whole > 999999999) { return -1; }
+        if (scale == 0) { whole = whole * 10 + digit; } else if (scale < 1000) { part = part * 10 + digit; scale = scale * 10; }
+    }
+    return whole * unit + (if (scale > 1) part * unit / scale else 0);
+}
+
+export class WeightReport {
+    var site: Site;
+    var before: List<Opening>;
+    var after: List<Opening>;
+    var budget: Int;
+    var failure: String? = null;
+
+    init(site: Site, before: List<Opening>, after: List<Opening>, budget: Int) {
+        this.site = site;
+        this.before = before;
+        this.after = after;
+        this.budget = budget;
+    }
+
+    /// The pages that open with more than the budget, a line each.
+    fun over(): List<String> {
+        List<String> all = [];
+        if (this.budget <= 0) { return all; }
+        for (one in this.after) {
+            if (one.bytes > this.budget) { all.add("${one.page} opens with ${sizeText(one.bytes)}, over the budget of ${sizeText(this.budget)}"); }
+        }
+        return all;
+    }
+
+    /// The report, whole, or its first lines of each part.
+    fun lines(isWhole: Bool): List<String> {
+        List<String> out = [];
+        List<Int> order = [];
+        for (i in 0..this.after.length) { order.add(i); }
+        introSort(order, fun(a: Int, b: Int): Int {
+            return if (this.after[a].bytes != this.after[b].bytes) this.after[b].bytes - this.after[a].bytes else a - b;
+        });
+        out.add("Weight of the pages as they open (files as written, before compression):");
+        const shown = if (isWhole) order.length else 5;
+        for (k in 0..order.length) {
+            if (k >= shown) {
+                out.add("  … and ${order.length - shown} lighter page(s)");
+                break;
+            }
+            const was = this.before[order[k]];
+            const now = this.after[order[k]];
+            const sizes = if (was.bytes == now.bytes) sizeText(now.bytes) else "${sizeText(was.bytes)} -> ${sizeText(now.bytes)}";
+            const files = if (was.files.length == now.files.length) "${now.files.length} file(s)" else "${was.files.length} -> ${now.files.length} files";
+            out.add("  ${now.page}: ${sizes}, ${files}${if (now.fonts > 0) ", fonts at most " + sizeText(now.fonts) else ""}");
+        }
+        this.part("done", "Made lighter, the same result:", isWhole, out);
+        this.part("kept", "Kept as it is, in doubt:", isWhole, out);
+        this.part("advice", "To look at yourself:", isWhole, out);
+        return out;
+    }
+
+    fun part(kind: String, title: String, isWhole: Bool, out: List<String>) {
+        List<WeightNote> notes = [];
+        for (note in this.site.notes) {
+            if (note.kind == kind) { notes.add(note); }
+        }
+        if (notes.length == 0) { return; }
+        List<Int> order = [];
+        for (i in 0..notes.length) { order.add(i); }
+        introSort(order, fun(a: Int, b: Int): Int {
+            return if (notes[a].saved != notes[b].saved) notes[b].saved - notes[a].saved else a - b;
+        });
+        out.add(title);
+        const shown = if (isWhole) notes.length else 6;
+        for (k in 0..order.length) {
+            if (k >= shown) {
+                out.add("  … and ${order.length - shown} more (--report <file> writes them all)");
+                break;
+            }
+            const note = notes[order[k]];
+            out.add("  ${note.where}: ${note.text}${if (note.saved > 0) " [" + sizeText(note.saved) + "]" else ""}");
+        }
+    }
+}

@@ -1,0 +1,984 @@
+// What a script of the site does with the site's files, read from its tree (TypeScript/TsParser.flet reads JavaScript too):
+// the modules it imports, the addresses it may build (Weight/Addresses.flet), and what it asks of a page that a change of
+// the page's text could answer otherwise. Nothing here decides: Weight/Site.flet does, and keeps what it cannot prove.
+include TypeScript.TsKinds;
+import TypeScript.TsText.{TsText, TsProblem};
+import TypeScript.TsSyntax.{TsNode};
+import TypeScript.TsParser.{tsParse};
+import Cli.Weight.Addresses.{hole, rooted, against, namingsIn, Naming, isElsewhere};
+
+/// `import "./a.js"`, `export … from`, `import("./a.js")`.
+export class ScriptImport {
+    /// As written, or a pattern when `isKnown` is false.
+    var url: String;
+    var line: Int;
+    /// Asked when the module is, whatever it does then.
+    var isStatic: Bool;
+    var isKnown: Bool;
+    /// `with { type: "json" }`
+    var isPlain: Bool = true;
+    /// The place of the address in the text, its quotes included; -1 when it is built.
+    var start: Int;
+    var end: Int;
+
+    init(url: String, line: Int, isStatic: Bool, isKnown: Bool) {
+        this.url = url;
+        this.line = line;
+        this.isStatic = isStatic;
+        this.isKnown = isKnown;
+        this.start = -1;
+        this.end = -1;
+    }
+}
+
+export class ScriptFacts {
+    /// Why the script is not understood: every file of the site may then be asked by it.
+    var problem: String? = null;
+    var imports: List<ScriptImport> = [];
+    var names: List<Naming> = [];
+    /// The words that are the ending of a file, alone: `"png"`.
+    var endings: Map<String, Bool> = {};
+    /// What it reads, by its kind, and the line of the first place that does: "address" (`img.src`), "sheets" (the rules of
+    /// the page's sheets), "inner" (the text of a <style>), "links" (the <link> elements), "styles" (`getComputedStyle(x).backgroundImage`), "place" (its own
+    /// address), "all" (`x.querySelectorAll("*")`, `x.head`: the links too when `x` is the document), "text" (`fetch`), "wraps" (`window.fetch = f(window.fetch)`), "images", "frames" (requestAnimationFrame).
+    /// "my links", "my sheets": those of `document` itself, the page the script runs in; "my document": `document` handed to
+    /// something. "down", "up": it reaches into the pages it shows in a frame, or into the one that shows its own.
+    var reads: Map<String, Int> = {};
+    /// The addresses whose <link> it looks for by name, `link[href="record.css"]`, and the line.
+    var asked: Map<String, Int> = {};
+    var tree: TsNode? = null;
+    var source: TsText? = null;
+}
+
+class Bound {
+    var node: TsNode? = null;
+    /// A parameter: its function's name, and its number.
+    var of: String = "";
+    var number: Int = 0;
+    var scope: Scope? = null;
+    var values: List<String>? = null;
+}
+
+/// `document`, the page's own.
+fun isDocument(node: TsNode?): Bool {
+    return node != null && node.kind == nName && node.text == "document";
+}
+
+class Called {
+    var given: List<TsNode>;
+    var scope: Scope;
+
+    init(given: List<TsNode>, scope: Scope) {
+        this.given = given;
+        this.scope = scope;
+    }
+}
+
+class Scope {
+    var names: Map<String, Bound> = {};
+    var parent: Scope? = null;
+
+    init(parent: Scope?) {
+        this.parent = parent;
+    }
+
+    fun find(name: String): Bound? {
+        const found = this.names.get(name);
+        if (found != null) { return found; }
+        const above = this.parent;
+        return if (above == null) null else above.find(name);
+    }
+
+    fun unknown(name: String) {
+        this.names[name] = Bound();
+    }
+}
+
+/// More ways than this to build one address: it is a hole.
+fun mostWays(): Int { return 48; }
+
+export class ScriptReader {
+    var source: TsText;
+    var path: String;
+    var endings: Map<String, Bool>;
+    var facts: ScriptFacts;
+    /// The names whose list or object may be written to, or handed to something that may.
+    var escaped: Map<String, Bool> = {};
+    /// Where each function of the script is called by its name, found by a first walk that notes nothing else: what its
+    /// parameters may be is written there.
+    var calls: Map<String, List<Called>> = {};
+    var isFirst: Bool = false;
+    /// What the texts of the script would find if they were selectors; `asksUnknown`: one that is not known is asked with.
+    var loose: Map<String, Int> = {};
+    var asksUnknown: Bool = false;
+    /// In what `window.fetch = …` is given.
+    var isWrapping: Bool = false;
+
+    /// `endings`: those of the site's files.
+    init(path: String, text: String, endings: Map<String, Bool>) {
+        this.path = path;
+        this.facts = ScriptFacts();
+        this.source = TsText(path, text);
+        this.endings = endings;
+    }
+
+    fun read(): ScriptFacts {
+        this.facts.source = this.source;
+        try {
+            const tree = tsParse(this.source);
+            this.facts.tree = tree;
+            this.followUses(tree);
+            this.isFirst = true;
+            const first = Scope(null);
+            this.declare(tree.items, first);
+            this.walkAll(tree.items, first);
+            this.isFirst = false;
+            this.facts.imports.clear();
+            const scope = Scope(null);
+            this.declare(tree.items, scope);
+            this.walkAll(tree.items, scope);
+            if (this.loose.containsKey("root") && this.loose.containsKey("down")) { this.facts.reads["my links"] = this.loose["down"]; }
+            if (this.asksUnknown) {
+                if (this.loose.containsKey("every") && !this.facts.reads.containsKey("all")) { this.facts.reads["all"] = this.loose["every"]; }
+                for (kind in this.loose) {
+                    if (kind == "every" || kind == "root" || kind == "down") { continue; }
+                    if (!this.facts.reads.containsKey(kind)) { this.facts.reads[kind] = this.loose[kind]; }
+                }
+            }
+        } catch (problem: TsProblem) {
+            this.facts.problem = "line ${this.source.position(problem.start).line}: ${problem.message}";
+        }
+        return this.facts;
+    }
+
+    fun line(node: TsNode): Int {
+        return this.source.position(node.start).line;
+    }
+
+    fun noteRead(kind: String, node: TsNode) {
+        const noted = if (kind == "text" && this.isWrapping) "wraps" else kind;
+        if (!this.facts.reads.containsKey(noted)) { this.facts.reads[noted] = this.line(node); }
+    }
+
+    // ==== names ====
+
+    fun declareTarget(target: TsNode?, scope: Scope) {
+        if (target == null) { return; }
+        const node = target as TsNode;
+        if (node.kind == nName) { scope.unknown(node.text); return; }
+        for (item in node.tsList()) {
+            this.declareTarget(if (item.kind == nBindElement && item.b != null) item.b else item.a, scope);
+        }
+    }
+
+    /// The names that `statements` declare for themselves.
+    fun declare(statements: List<TsNode>?, scope: Scope) {
+        if (statements == null) { return; }
+        for (one in statements as List<TsNode>) { this.declareOne(one, scope); }
+    }
+
+    fun declareOne(one: TsNode, scope: Scope) {
+        if (one.kind == nVar) {
+            for (declarator in one.tsList()) {
+                const name = declarator.a;
+                if (one.op == kConst && name != null && name.kind == nName && declarator.c != null) {
+                    const bound = Bound();
+                    bound.node = declarator.c;
+                    bound.scope = scope;
+                    scope.names[name.text] = bound;
+                } else {
+                    this.declareTarget(name, scope);
+                }
+            }
+        } else if (one.kind == nFunctionDecl && one.a != null) {
+            const bound = Bound();
+            bound.node = one;
+            bound.scope = scope;
+            scope.names[(one.a as TsNode).text] = bound;
+        } else if (one.kind == nClassDecl) {
+            this.declareTarget(one.a, scope);
+        } else if (one.kind == nImport) {
+            this.declareTarget(one.a, scope);
+            this.declareTarget(one.b, scope);
+            for (item in one.tsList()) { this.declareTarget(item.a, scope); }
+        } else if (one.kind == nExportDefault && one.a != null) {
+            this.declareOne(one.a as TsNode, scope);
+        }
+    }
+
+    /// The `var` of a function are its own, wherever they stand.
+    fun declareVars(node: TsNode, scope: Scope) {
+        const kind = node.kind;
+        if (kind == nFunction || kind == nArrow || kind == nFunctionDecl || kind == nMethod || kind == nGetter || kind == nSetter || kind == nClass || kind == nClassDecl || kind == nConstructor) { return; }
+        if (kind == nVar && node.op == kVar) {
+            for (declarator in node.tsList()) { this.declareTarget(declarator.a, scope); }
+        }
+        for (child in this.children(node)) { this.declareVars(child, scope); }
+    }
+
+    fun children(node: TsNode): List<TsNode> {
+        List<TsNode> all = [];
+        for (one in [node.a, node.b, node.c, node.d]) {
+            if (one != null) { all.add(one as TsNode); }
+        }
+        for (list in [node.items, node.more, node.extra, node.decorators]) {
+            if (list != null) {
+                for (one in list as List<TsNode>) { all.add(one); }
+            }
+        }
+        return all;
+    }
+
+    /// Notes the names that are used for something else than reading what they hold: `NAMES.push(…)`, `keep(NAMES)`.
+    fun followUses(node: TsNode) {
+        const kind = node.kind;
+        if (kind == nMember || kind == nIndex) {
+            const of = node.a as TsNode;
+            if (of.kind != nName) { this.followUses(of); }
+            if (node.b != null) { this.followUses(node.b as TsNode); }
+            return;
+        }
+        if (kind == nAssign || kind == nUpdate || (kind == nUnary && node.op == kDelete)) {
+            var to = node.a as TsNode;
+            while ((to.kind == nMember || to.kind == nIndex) && to.a != null) { to = to.a as TsNode; }
+            if (to.kind == nName) { this.escaped[to.text] = true; this.escaped[to.text + "="] = true; }
+        }
+        if (kind == nCall) {
+            const called = node.a as TsNode;
+            if (called.kind == nMember && (called.a as TsNode).kind == nName) {
+                const of = (called.a as TsNode).text;
+                if (["push", "pop", "shift", "unshift", "splice", "sort", "reverse", "fill", "copyWithin", "set", "add"].contains(called.text)) { this.escaped[of] = true; }
+                if (of == "Object" && ["keys", "values", "entries"].contains(called.text)) {
+                    for (one in node.tsList()) {
+                        if (one.kind != nName) { this.followUses(one); }
+                    }
+                    return;
+                }
+            }
+        }
+        if (kind == nCall && (node.a as TsNode).kind == nName) {
+            for (one in node.tsList()) { this.followUses(one); }
+            return;
+        }
+        if (kind == nExportName && node.star == false) { this.escaped[node.text] = true; }
+        if (kind == nName) { this.escaped[node.text] = true; return; }
+        if ((kind == nSpread || kind == nForOf || (kind == nBinary && node.op == kIn)) && node.b != null && (node.b as TsNode).kind == nName) {
+            this.followUses(node.a as TsNode);
+            if (node.d != null) { this.followUses(node.d as TsNode); }
+            return;
+        }
+        if (kind == nSpread && (node.a as TsNode).kind == nName) { return; }
+        if (kind == nVar && node.has(kExport)) {
+            for (one in node.tsList()) {
+                if (one.a != null && (one.a as TsNode).kind == nName) { this.escaped[(one.a as TsNode).text] = true; }
+            }
+        }
+        if (kind == nDeclarator || kind == nProperty || kind == nParam) {
+            // The name declared, or the key, is no use of it; `{ NAMES }` hands it on.
+            const first = node.a as TsNode;
+            if (first.kind != nName) { this.followUses(first); } else if (kind == nProperty && node.b == null) { this.escaped[first.text] = true; }
+            if (node.b != null) { this.followUses(node.b as TsNode); }
+            if (node.c != null) { this.followUses(node.c as TsNode); }
+            return;
+        }
+        for (child in this.children(node)) { this.followUses(child); }
+    }
+
+    // ==== values ====
+
+    fun unknown(): List<String> { return [hole()]; }
+
+    fun either(a: List<String>, b: List<String>): List<String> {
+        List<String> all = [];
+        for (list in [a, b]) {
+            for (one in list) {
+                if (!all.contains(one)) { all.add(one); }
+            }
+        }
+        return if (all.length > mostWays()) this.unknown() else all;
+    }
+
+    fun after(a: List<String>, b: List<String>): List<String> {
+        if (a.length * b.length > mostWays()) {
+            // The first part is what names a folder: it is kept when it is one.
+            return if (a.length == 1) [a[0] + hole()] else this.unknown();
+        }
+        List<String> all = [];
+        for (one in a) {
+            for (two in b) {
+                const text = if (one.endsWith(hole()) && two.startsWith(hole())) one + two.substring(1) else one + two;
+                if (!all.contains(text)) { all.add(text); }
+            }
+        }
+        return all;
+    }
+
+    /// The body of a function that only gives a value.
+    fun given(node: TsNode): TsNode? {
+        const body = node.c;
+        if (body == null || node.star || node.has(kAsync)) { return null; }
+        if (body.kind != nBlock) { return body; }
+        const inside = body.tsList();
+        return if (inside.length == 1 && inside[0].kind == nReturn) inside[0].a else null;
+    }
+
+    fun isAddress(node: TsNode): Bool {
+        return node.kind == nNew && node.a != null && (node.a as TsNode).kind == nName && (node.a as TsNode).text == "URL" && node.tsList().length > 0;
+    }
+
+    /// Every text that `node` may be, as patterns.
+    fun values(node: TsNode?, scope: Scope, depth: Int): List<String> {
+        if (node == null || depth > 12) { return this.unknown(); }
+        const kind = node.kind;
+        if (kind == nString || kind == nNumber) { return [node.text]; }
+        if (kind == nParen || kind == nAwait) { return this.values(node.a, scope, depth + 1); }
+        if (kind == nTemplate) {
+            List<String> all = [""];
+            for (item in node.tsList()) { all = this.after(all, this.values(item, scope, depth + 1)); }
+            return all;
+        }
+        if (kind == nBinary) {
+            if (node.op == tPlus) { return this.after(this.values(node.a, scope, depth + 1), this.values(node.b, scope, depth + 1)); }
+            if (node.op == tOrOr || node.op == tNullish || node.op == tAndAnd) { return this.either(this.values(node.a, scope, depth + 1), this.values(node.b, scope, depth + 1)); }
+            return this.unknown();
+        }
+        if (kind == nConditional) { return this.either(this.values(node.b, scope, depth + 1), this.values(node.c, scope, depth + 1)); }
+        if (kind == nName) {
+            const found = scope.find(node.text);
+            if (found == null) { return this.unknown(); }
+            if (found.values != null) { return found.values as List<String>; }
+            if (found.of != "") { return this.asked(found, depth); }
+            const value = found.node;
+            if (value == null || value.kind == nFunctionDecl) { return this.unknown(); }
+            return this.values(value, found.scope as Scope, depth + 1);
+        }
+        if (this.isAddress(node)) {
+            const given = node.tsList();
+            List<String> all = [];
+            const paths = this.values(given[0], scope, depth + 1);
+            const bases = if (given.length > 1) this.values(given[1], scope, depth + 1) else this.unknown();
+            for (base in bases) {
+                for (path in paths) { all.add(if (given.length > 1) against(base, path) else path); }
+            }
+            return if (all.length > mostWays()) this.unknown() else all;
+        }
+        if (kind == nMember) {
+            const of = node.a as TsNode;
+            if (of.kind == nImportMeta && node.text == "url") { return [rooted() + this.path]; }
+            if (node.text == "href") {
+                const found = if (of.kind == nName) scope.find(of.text) else null;
+                const made = if (this.isAddress(of)) of else if (found != null && found.node != null) found.node as TsNode else of;
+                if (this.isAddress(made)) { return this.values(of, scope, depth + 1); }
+                return this.unknown();
+            }
+            return this.inside(of, node.text, scope, depth + 1);
+        }
+        if (kind == nIndex) { return this.inside(node.a as TsNode, null, scope, depth + 1); }
+        if (kind == nCall) {
+            const called = node.a as TsNode;
+            if (called.kind == nMember && called.text == "toString" && node.tsList().length == 0) { return this.values(called.a, scope, depth + 1); }
+            if (called.kind != nName) { return this.unknown(); }
+            if (called.text == "String" && scope.find("String") == null && node.tsList().length == 1) { return this.values(node.tsList()[0], scope, depth + 1); }
+            const found = scope.find(called.text);
+            if (found == null || found.node == null) { return this.unknown(); }
+            const function = found.node as TsNode;
+            if (function.kind != nArrow && function.kind != nFunction && function.kind != nFunctionDecl) { return this.unknown(); }
+            const body = this.given(function);
+            if (body == null) { return this.unknown(); }
+            const inner = Scope(found.scope);
+            const asked = function.tsList();
+            const given = node.tsList();
+            for (i in 0..asked.length) {
+                const name = asked[i].a;
+                if (name != null && name.kind == nName && !asked[i].rest && asked[i].c == null && i < given.length && given[i].kind != nSpread) {
+                    const bound = Bound();
+                    bound.values = this.values(given[i], scope, depth + 1);
+                    inner.names[name.text] = bound;
+                } else {
+                    this.declareTarget(name, inner);
+                }
+            }
+            return this.values(body, inner, depth + 1);
+        }
+        return this.unknown();
+    }
+
+    /// What a parameter may be: what each call of its function gives it.
+    fun asked(parameter: Bound, depth: Int): List<String> {
+        const calls = this.calls.get(parameter.of);
+        if (calls == null || this.isFirst || depth > 8 || (calls as List<Called>).length > 40) { return this.unknown(); }
+        List<String> all = [];
+        for (one in calls as List<Called>) {
+            for (given in one.given) {
+                if (given.kind == nSpread) { return this.unknown(); }
+            }
+            const texts = if (parameter.number < one.given.length) this.values(one.given[parameter.number], one.scope, depth + 3) else ["undefined"];
+            all = this.either(all, texts);
+        }
+        return all;
+    }
+
+    /// The texts of a list or of an object written in the script: `NAMES[i]`, `FOLDERS.game`.
+    fun inside(of: TsNode, member: String?, scope: Scope, depth: Int): List<String> {
+        var node = of;
+        var where = scope;
+        for (i in 0..4) {
+            if (node.kind == nParen && node.a != null) { node = node.a as TsNode; continue; }
+            if (node.kind != nName) { break; }
+            const found = where.find(node.text);
+            if (found == null || found.node == null || this.escaped.containsKey(node.text)) { return this.unknown(); }
+            node = found.node as TsNode;
+            where = found.scope as Scope;
+        }
+        if (node.kind != nArray && node.kind != nObject) { return this.unknown(); }
+        if (member != null && node.kind == nArray) { return this.unknown(); }
+        List<String> all = [];
+        for (item in node.tsList()) {
+            if (node.kind == nArray) {
+                all = this.either(all, this.values(item, where, depth + 1));
+            } else if (item.kind == nProperty) {
+                const key = item.a;
+                if (member != null && key != null && (key.kind == nName || key.kind == nString) && key.text != member) { continue; }
+                all = this.either(all, this.values(item.b ?? key, where, depth + 1));
+            } else {
+                // A function of the object may write to it.
+                return this.unknown();
+            }
+        }
+        return if (all.length == 0) this.unknown() else all;
+    }
+
+    // ==== the walk ====
+
+    fun walkAll(nodes: List<TsNode>?, scope: Scope) {
+        if (nodes == null) { return; }
+        for (one in nodes as List<TsNode>) { this.walk(one, scope); }
+    }
+
+    fun walkIf(node: TsNode?, scope: Scope) {
+        if (node != null) { this.walk(node as TsNode, scope); }
+    }
+
+    /// Whether `node` puts texts together: its parts are read with it, not alone.
+    fun joins(node: TsNode): Bool {
+        const kind = node.kind;
+        if (kind == nTemplate || this.isAddress(node)) { return true; }
+        if (kind == nParen) { return node.a != null && this.joins(node.a as TsNode); }
+        if (kind == nBinary && node.op == tPlus) { return this.holdsText(node); }
+        return kind == nMember && node.text == "href" && this.isAddress(node.a as TsNode);
+    }
+
+    fun holdsText(node: TsNode): Bool {
+        if (node.kind == nString || node.kind == nTemplate) { return true; }
+        if (node.kind == nParen) { return this.holdsText(node.a as TsNode); }
+        if (node.kind == nConditional) { return this.holdsText(node.b as TsNode) || this.holdsText(node.c as TsNode); }
+        if (node.kind == nBinary && (node.op == tPlus || node.op == tOrOr || node.op == tNullish)) { return this.holdsText(node.a as TsNode) || this.holdsText(node.b as TsNode); }
+        return false;
+    }
+
+    /// The parts of what is put together that do something else than give their text.
+    fun walkParts(node: TsNode, scope: Scope) {
+        const kind = node.kind;
+        if (kind == nString || kind == nName || kind == nNumber) { return; }
+        if (kind == nTemplate) {
+            for (item in node.tsList()) { this.walkParts(item, scope); }
+        } else if (kind == nParen) {
+            this.walkParts(node.a as TsNode, scope);
+        } else if (kind == nBinary && (node.op == tPlus || node.op == tOrOr || node.op == tNullish || node.op == tAndAnd)) {
+            this.walkParts(node.a as TsNode, scope);
+            this.walkParts(node.b as TsNode, scope);
+        } else if (kind == nConditional) {
+            this.walk(node.a as TsNode, scope);
+            this.walkParts(node.b as TsNode, scope);
+            this.walkParts(node.c as TsNode, scope);
+        } else if (this.isAddress(node)) {
+            for (item in node.tsList()) { this.walkParts(item, scope); }
+        } else if (kind == nMember && node.text == "href" && this.isAddress(node.a as TsNode)) {
+            this.walkParts(node.a as TsNode, scope);
+        } else {
+            this.walk(node, scope);
+        }
+    }
+
+    fun nameAll(texts: List<String>, node: TsNode) {
+        if (this.isFirst) { return; }
+        const line = this.line(node);
+        for (text in texts) { namingsIn(text, this.endings, this.path, line, this.facts.names); }
+    }
+
+    fun noteText(text: String, node: TsNode) {
+        if (this.isFirst) { return; }
+        const word = text.toLower();
+        const bare = if (word.startsWith(".")) word.substring(1) else word;
+        if (this.endings.containsKey(bare)) { this.facts.endings[bare] = true; }
+        if (text.contains("[src") || text.contains("[poster") || text.contains("[data=")) { this.noteRead("address", node); }
+        // A selector, if some question of the script is put with a text that is not known (walkQuery).
+        if (asksHref(text) || selects(text, "link")) { this.noteLoose("links", node); }
+        if (selects(this.withoutFiles(text), "style")) { this.noteLoose("inner", node); }
+        if (text.contains("[style")) { this.noteRead("inline", node); }
+        // The names of what a page's module asks of the runtime of a page (Cli/PageRuntime.flet).
+        if (text.startsWith("std.dom.")) { this.noteNative(text.substring(8), node); }
+        if (text == "*" || text.endsWith(" *") || text.contains(" * ")) { this.noteLoose("every", node); }
+    }
+
+    fun noteNative(name: String, node: TsNode) {
+        if (name == "\$Element.getAttribute" || name == "\$Element.attributes" || name == "\$Element.outerHTML" || name == "\$Element.src") {
+            this.noteRead("address", node);
+            this.noteRead("inline", node);
+        }
+        if (name == "getComputedStyle" || name.startsWith("\$CSSStyleDeclaration.get")) { this.noteRead("styles", node); }
+        if (name.endsWith(".querySelector") || name.endsWith(".querySelectorAll") || name.endsWith(".matches") || name.endsWith(".closest")) { this.asksUnknown = true; }
+        // The page whole, and what goes down in it.
+        if (name == "\$Document.head") { this.noteRead("my links", node); }
+        if (name == "\$Document.documentElement" || name == "\$Element.parentElement") { this.noteLoose("root", node); }
+        if (["\$Element.children", "\$Element.childElementCount", "\$Element.firstElementChild", "\$Element.lastElementChild", "\$Element.previousElementSibling", "\$Element.innerHTML"].contains(name)) { this.noteLoose("down", node); }
+    }
+
+    fun noteLoose(kind: String, node: TsNode) {
+        if (!this.loose.containsKey(kind)) { this.loose[kind] = this.line(node); }
+    }
+
+    /// `querySelector(…)` and the like: which elements it may find, among those that a pass changes.
+    fun walkQuery(called: TsNode, given: List<TsNode>, scope: Scope) {
+        if (this.isFirst) { return; }
+        const whole = isDocument(called.a);
+        for (text in if (given.length == 0) this.unknown() else this.values(given[0], scope, 0)) {
+            const codes = toUtf8(text);
+            for (i in 0..codes.length) {
+                // What the code puts where the name of an element stands.
+                if (codes[i] == 1 && (i == 0 || codes[i - 1] == 32 || codes[i - 1] == 44 || codes[i - 1] == 62 || codes[i - 1] == 40)) { this.asksUnknown = true; }
+                if (codes[i] == 42 && (i == 0 || codes[i - 1] == 32 || codes[i - 1] == 44 || codes[i - 1] == 62 || codes[i - 1] == 40)) { this.noteRead(if (whole) "my links" else "all", called); }
+            }
+            // `link[href="record.css"]`: this one alone.
+            var rest = text;
+            while (true) {
+                Int at = rest.indexOf("link[href=\"");
+                if (at < 0) { break; }
+                const url = rest.substring(at + 11);
+                Int close = url.indexOf("\"]");
+                if (close < 0 || url.substring(0, close).contains(hole())) { break; }
+                this.facts.asked[url.substring(0, close)] = this.line(called);
+                rest = rest.substring(0, at) + "a" + url.substring(close + 2);
+            }
+            if (asksHref(rest) || selects(rest, "link")) { this.noteRead(if (whole) "my links" else "links", called); }
+            if (selects(rest, "style")) { this.noteRead("inner", called); }
+        }
+    }
+
+    /// `style.css` is a file here before it is the class `css` of a <style>.
+    fun withoutFiles(text: String): String {
+        var left = text;
+        for (ending in this.endings) { left = left.replace("style." + ending, "file"); }
+        return left;
+    }
+
+    /// `name`: what it is called by, and by nothing else; "" when it goes elsewhere.
+    fun walkFunction(node: TsNode, scope: Scope, name: String = "") {
+        const inner = Scope(scope);
+        if (node.kind == nFunction && node.a != null) { this.declareTarget(node.a, inner); }
+        const known = name != "" && !this.escaped.containsKey(name) && !(node.kind == nFunction && node.a != null);
+        const parameters = node.tsList();
+        for (i in 0..parameters.length) {
+            const parameter = parameters[i];
+            this.declareTarget(parameter.a, inner);
+            const own = parameter.a;
+            if (known && own != null && own.kind == nName && !parameter.rest && parameter.c == null && !this.escaped.containsKey(own.text + "=")) {
+                const bound = Bound();
+                bound.of = name;
+                bound.number = i;
+                inner.names[own.text] = bound;
+            }
+            this.walkIf(parameter.c, inner);
+            this.walkTarget(parameter.a, inner);
+        }
+        if (node.c != null) {
+            this.declareVars(node.c as TsNode, inner);
+            this.walk(node.c as TsNode, inner);
+        }
+    }
+
+    /// The values given by default in a pattern: `{ lang = "en" }`.
+    fun walkTarget(target: TsNode?, scope: Scope) {
+        if (target == null) { return; }
+        for (item in target.tsList()) {
+            this.walkIf(item.c, scope);
+            this.walkTarget(item.a, scope);
+            this.walkTarget(item.b, scope);
+        }
+    }
+
+    fun walkImport(node: TsNode) {
+        const known = node.text;
+        const one = ScriptImport(known, this.line(node), true, true);
+        const text = this.source.tsSlice(node.start, node.end);
+        for (quote in ["\"", "'"]) {
+            Int at = text.indexOf(quote + known + quote);
+            // Its last place: `import { "a b" as c } from "a b"`.
+            var from = at;
+            while (from >= 0) {
+                const next = text.substring(from + 1).indexOf(quote + known + quote);
+                if (next < 0) { break; }
+                from = from + 1 + next;
+                at = from;
+            }
+            if (at >= 0) {
+                one.start = node.start + at;
+                one.end = one.start + known.length + 2;
+                one.isPlain = !text.substring(at + known.length + 2).contains("{");
+            }
+        }
+        if (one.start < 0) { one.isPlain = false; }
+        this.facts.imports.add(one);
+    }
+
+    fun walk(node: TsNode, scope: Scope) {
+        const kind = node.kind;
+        if (kind == nString) {
+            this.noteText(node.text, node);
+            this.nameAll([node.text], node);
+            return;
+        }
+        if (this.joins(node)) {
+            const texts = this.values(node, scope, 0);
+            for (text in texts) { this.noteText(text, node); }
+            this.nameAll(texts, node);
+            this.walkParts(node, scope);
+            return;
+        }
+        if (kind == nTaggedTemplate) {
+            this.walkIf(node.a, scope);
+            this.walkIf(node.b, scope);
+            return;
+        }
+        if (kind == nImport || (kind == nExportNames && node.star) || kind == nExportAll) {
+            this.walkImport(node);
+            return;
+        }
+        if (kind == nExportNames) { return; }
+        if (kind == nImportCall) {
+            const given = node.tsList();
+            if (given.length == 0) { return; }
+            const plain = given[0].kind == nString;
+            for (url in this.values(given[0], scope, 0)) {
+                const one = ScriptImport(url, this.line(node), false, plain && given.length == 1);
+                if (one.isKnown) {
+                    one.start = given[0].start;
+                    one.end = given[0].end;
+                }
+                this.facts.imports.add(one);
+            }
+            // import() reads its address from the module's own.
+            List<String> places = [];
+            for (url in this.values(given[0], scope, 0)) { places.add(against(rooted() + this.path, url)); }
+            this.nameAll(places, node);
+            this.walkParts(given[0], scope);
+            for (i in 1..given.length) { this.walk(given[i], scope); }
+            return;
+        }
+        if (kind == nImportMeta) { this.noteRead("place", node); return; }
+        if (kind == nName) {
+            this.walkName(node, scope);
+            return;
+        }
+        if (kind == nMember) {
+            if (node.text == "postMessage") {
+                // A message is all that goes to the other window.
+                const to = node.a as TsNode;
+                if (to.kind == nMember && to.text == "contentWindow") { this.walkIf(to.a, scope); return; }
+                if (to.kind == nName) { return; }
+                if (to.kind == nMember && (to.text == "parent" || to.text == "top" || to.text == "opener")) { this.walkHolder(to.a as TsNode, scope); return; }
+            }
+            this.walkMember(node);
+            const of = node.a as TsNode;
+            if (of.kind == nMember && (of.text == "head" || of.text == "documentElement")) {
+                // What is asked of it was looked at with it.
+                this.walkHolder(of.a as TsNode, scope);
+                return;
+            }
+            if (node.text == "head" || node.text == "documentElement") { this.noteRead(if (isDocument(of)) "my links" else "all", node); }
+            this.walkHolder(of, scope);
+            return;
+        }
+        if (kind == nAssign) {
+            const to = node.a as TsNode;
+            // `img.src = …` writes: only what it is a member of is read.
+            const over = if (node.op == tAssign && to.kind == nMember) to.a else null;
+            if (over != null && over.kind == nMember && (over.text == "head" || over.text == "documentElement")) {
+                this.walkHolder(over.a as TsNode, scope);
+            } else if (over != null) {
+                this.walkHolder(over, scope);
+            } else {
+                this.walk(to, scope);
+            }
+            if (to.kind == nMember && to.text == "download") { this.walkParts(node.b as TsNode, scope); return; }
+            // `window.fetch = told(window.fetch)`: who asks for a file is who calls it, seen where that is.
+            const was = this.isWrapping;
+            const holder = if (to.kind == nMember) to.a else null;
+            if (node.op == tAssign && to.kind == nMember && to.text == "fetch" && holder != null && holder.kind == nName && ["window", "self", "globalThis"].contains(holder.text)) { this.isWrapping = true; }
+            this.walkIf(node.b, scope);
+            this.isWrapping = was;
+            return;
+        }
+        if (kind == nCall || kind == nNew) {
+            this.walkCall(node, scope);
+            return;
+        }
+        if (kind == nFunction || kind == nArrow || kind == nFunctionDecl || kind == nMethod || kind == nGetter || kind == nSetter || kind == nConstructor) {
+            if (kind != nFunction && kind != nArrow && kind != nFunctionDecl && node.a != null && (node.a as TsNode).kind == nComputed) { this.walkIf((node.a as TsNode).a, scope); }
+            this.walkFunction(node, scope, if (kind == nFunctionDecl && node.a != null) (node.a as TsNode).text else "");
+            return;
+        }
+        if (kind == nBlock || kind == nStaticBlock || kind == nCase || kind == nSwitch || kind == nFor || kind == nForIn || kind == nForOf || kind == nCatch || kind == nTry) {
+            this.walkBlock(node, scope);
+            return;
+        }
+        if (kind == nIf && node.a != null && (node.a as TsNode).kind == nMember && (node.a as TsNode).text == "fetch") {
+            // Whether there is one.
+            this.walkIf(node.b, scope);
+            this.walkIf(node.c, scope);
+            return;
+        }
+        if (kind == nProperty) {
+            const key = node.a as TsNode;
+            if (key.kind == nComputed) { this.walkIf(key.a, scope); } else if (key.kind == nString || (key.kind == nName && node.b != null)) { this.nameKey(key); } else { this.walk(key, scope); }
+            this.walkIf(node.b, scope);
+            this.walkIf(node.c, scope);
+            return;
+        }
+        if (kind == nField) {
+            const key = node.a as TsNode;
+            if (key.kind == nComputed) { this.walkIf(key.a, scope); }
+            this.walkIf(node.c, scope);
+            return;
+        }
+        if (kind == nDeclarator) {
+            this.walkTarget(node.a, scope);
+            this.walkReads(node.a);
+            const own = node.a as TsNode;
+            const value = node.c;
+            if (value != null && own.kind == nName && (value.kind == nArrow || value.kind == nFunction)) { this.walkFunction(value, scope, own.text); } else { this.walkIf(value, scope); }
+            return;
+        }
+        if (kind == nLabeled || kind == nBreak || kind == nContinue) {
+            for (child in this.children(node)) {
+                if (child.kind != nName) { this.walk(child, scope); }
+            }
+            return;
+        }
+        for (child in this.children(node)) { this.walk(child, scope); }
+    }
+
+    /// What something is asked of: `document` alone there is handed to nobody.
+    fun walkHolder(node: TsNode, scope: Scope) {
+        if (node.kind != nName || node.text != "document") { this.walk(node, scope); }
+    }
+
+    /// `const { src } = img` reads it too.
+    fun walkReads(target: TsNode?) {
+        if (target == null) { return; }
+        for (item in target.tsList()) {
+            if (item.kind == nBindElement && target.kind == nBindObject && item.a != null && (item.a as TsNode).kind == nName) { this.noteMember((item.a as TsNode).text, item); }
+        }
+    }
+
+    /// The key of an object may be a file's name: `{ "style.css": css }`.
+    fun nameKey(key: TsNode) {
+        if (key.kind == nString) { this.nameAll([key.text], key); }
+    }
+
+    fun walkName(node: TsNode, scope: Scope) {
+        const name = node.text;
+        if ((name == "fetch" || name == "XMLHttpRequest" || name == "eval" || name == "importScripts" || name == "Worker" || name == "EventSource" || name == "WebSocket") && scope.find(name) == null) {
+            this.noteRead("text", node);
+        }
+        if (name == "requestAnimationFrame" && scope.find(name) == null) { this.noteRead("frames", node); }
+        if (name == "document" && scope.find(name) == null) { this.noteRead("my document", node); }
+        if (["parent", "top", "opener", "frameElement"].contains(name) && scope.find(name) == null) { this.noteRead("up", node); }
+        if (name == "frames" && scope.find(name) == null) { this.noteRead("down", node); }
+        if (name == "eval" && scope.find(name) == null) { this.facts.problem = "line ${this.line(node)}: eval may run any script"; }
+    }
+
+    fun noteMember(name: String, node: TsNode) {
+        if (name == "src" || name == "currentSrc" || name == "srcset" || name == "poster" || name == "attributes" || name == "outerHTML") { this.noteRead("address", node); }
+        // A <link> is in the hands of who has found it, or the head: that is noted where it is.
+        if (name == "attributes" || name == "outerHTML") { this.noteRead("inline", node); }
+        if (name == "cssRules") { this.noteRead("sheets", node); }
+        if (name == "backgroundImage" || name == "maskImage" || name == "webkitMaskImage" || name == "borderImageSource" || name == "listStyleImage" || name == "background" || name == "mask") { this.noteRead("styles", node); }
+        if (name == "aspectRatio") { this.noteRead("inline", node); }
+        if (name == "styleSheets") { this.noteRead(if (isDocument(node.a)) "my sheets" else "sheets", node); }
+        if (name == "ownerDocument" || name == "getRootNode") { this.noteRead("my document", node); }
+        if (name == "contentDocument" || name == "contentWindow") { this.noteRead("down", node); }
+        if (["parent", "top", "opener", "frameElement"].contains(name) && node.a != null && (node.a as TsNode).kind == nName && ["window", "self", "globalThis"].contains((node.a as TsNode).text)) { this.noteRead("up", node); }
+        if (name == "currentScript") { this.noteRead("place", node); }
+        if (name == "requestAnimationFrame") { this.noteRead("frames", node); }
+        if (name == "fetch" || name == "XMLHttpRequest" || name == "Worker") { this.noteRead("text", node); }
+        if (name == "getEntriesByType" || name == "getEntriesByName" || name == "getEntries" || name == "PerformanceObserver") { this.noteRead("links", node); }
+    }
+
+    fun walkMember(node: TsNode) {
+        this.noteMember(node.text, node);
+        // The head of the page, and the page whole: only what adds to them, or what says nothing of what they hold.
+        const of = node.a as TsNode;
+        const name = if (of.kind == nMember) of.text else "";
+        if (name == "head" && !["append", "appendChild", "prepend", "insertAdjacentElement", "insertAdjacentHTML"].contains(node.text)) { this.noteRead(if (isDocument(of.a)) "my links" else "all", node); }
+        if (name == "documentElement" && !["lang", "dir", "dataset", "style", "classList", "className", "clientWidth", "clientHeight", "offsetWidth", "offsetHeight", "scrollWidth", "scrollHeight", "scrollTop", "scrollLeft", "setAttribute", "getAttribute", "hasAttribute", "removeAttribute", "toggleAttribute", "addEventListener", "removeEventListener", "getBoundingClientRect", "requestFullscreen", "contains", "animate"].contains(node.text)) { this.noteRead(if (isDocument(of.a)) "my links" else "all", node); }
+    }
+
+    fun walkCall(node: TsNode, scope: Scope) {
+        const called = node.a;
+        const given = node.tsList();
+        if (this.isFirst && called != null && called.kind == nName && node.kind == nCall) {
+            const known = this.calls.get(called.text);
+            if (known == null) { this.calls[called.text] = [Called(given, scope)]; } else { (known as List<Called>).add(Called(given, scope)); }
+        }
+        if (called != null && called.kind == nMember) {
+            const name = called.text;
+            if (name == "getAttribute" || name == "getAttributeNS" || name == "getAttributeNode" || name == "removeAttribute" || name == "hasAttribute") {
+                const asked = if (given.length == 0) this.unknown() else this.values(given[given.length - 1], scope, 0);
+                for (one in asked) {
+                    if (one.contains(hole()) || one == "src" || one == "srcset" || one == "poster" || one == "data") { this.noteRead("address", node); }
+                    if (one.contains(hole()) || one == "style") { this.noteRead("inline", node); }
+                }
+            }
+            if (["querySelector", "querySelectorAll", "closest", "matches", "getElementsByTagName"].contains(name)) { this.walkQuery(called, given, scope); }
+            if (name == "getPropertyValue") { this.noteRead("styles", node); }
+            if (name == "createElement" && given.length == 1 && given[0].kind == nString) {
+                // The name of what is made, not of what is looked for.
+                this.walkIf(called, scope);
+                return;
+            }
+        }
+        if (this.makesSheet(node, scope)) { return; }
+        if (called != null && given.length > 0 && ((called.kind == nName && called.text == "getComputedStyle") || (called.kind == nMember && (called.text == "observe" || called.text == "getComputedStyle")))) {
+            // The style or the size of the page whole: nothing of what it holds.
+            const seen = given[0];
+            if (seen.kind == nMember && seen.text == "documentElement" && seen.a != null) {
+                this.walkHolder(seen.a as TsNode, scope);
+                this.walkIf(called, scope);
+                for (i in 1..given.length) { this.walk(given[i], scope); }
+                return;
+            }
+        }
+        this.walkIf(called, scope);
+        // `NAMES.map(name => …)`: what `name` may be is written there.
+        List<String>? each = null;
+        if (called != null && called.kind == nMember && ["map", "forEach", "flatMap", "filter", "some", "every", "find"].contains(called.text)) {
+            const all = this.inside(called.a as TsNode, null, scope, 0);
+            if (!all.contains(hole())) { each = all; }
+        }
+        for (one in given) {
+            if (each != null && one.kind == nArrow && one.tsList().length > 0 && one.tsList()[0].c == null && (one.tsList()[0].a as TsNode).kind == nName && one.c != null) {
+                const inner = Scope(scope);
+                const bound = Bound();
+                bound.values = each;
+                inner.names[((one.tsList()[0]).a as TsNode).text] = bound;
+                for (i in 1..one.tsList().length) { this.declareTarget(one.tsList()[i].a, inner); }
+                this.declareVars(one.c as TsNode, inner);
+                this.walk(one.c as TsNode, inner);
+            } else {
+                this.walk(one, scope);
+            }
+        }
+    }
+
+    fun property(of: TsNode, name: String): TsNode? {
+        for (item in of.tsList()) {
+            if (item.kind != nProperty) { continue; }
+            const key = item.a;
+            if (key != null && (key.kind == nName || key.kind == nString) && key.text == name) { return item.b ?? key; }
+        }
+        return null;
+    }
+
+    /// `Object.assign(document.createElement("link"), { rel: "stylesheet", href })`: a sheet of the page, whose text no
+    /// script is given.
+    fun makesSheet(node: TsNode, scope: Scope): Bool {
+        const called = node.a;
+        const given = node.tsList();
+        if (called == null || called.kind != nMember || called.text != "assign" || (called.a as TsNode).kind != nName || (called.a as TsNode).text != "Object" || given.length != 2 || given[1].kind != nObject) { return false; }
+        const making = given[0];
+        if (making.kind != nCall || (making.a as TsNode).kind != nMember || (making.a as TsNode).text != "createElement" || making.tsList().length != 1 || making.tsList()[0].text != "link") { return false; }
+        const rel = this.property(given[1], "rel");
+        const href = this.property(given[1], "href");
+        if (rel == null || rel.kind != nString || rel.text != "stylesheet" || href == null) { return false; }
+        List<String> places = [];
+        for (text in this.values(href, scope, 0)) {
+            // A page's own script gives an address read from the page.
+            places.add(if (this.path.endsWith(".html") || this.path.endsWith(".htm")) against(rooted() + this.path, text) else text);
+        }
+        const from = this.facts.names.length;
+        this.nameAll(places, href);
+        for (i in from..this.facts.names.length) { this.facts.names[i].isRead = false; }
+        this.walkParts(href, scope);
+        for (item in given[1].tsList()) {
+            if (item.kind != nProperty || (item.b ?? item.a) != href) { this.walk(item, scope); }
+        }
+        return true;
+    }
+
+    fun walkBlock(node: TsNode, scope: Scope) {
+        const inner = Scope(scope);
+        if (node.kind == nFor || node.kind == nForIn || node.kind == nForOf) {
+            // `for (const x of …)`: its name has a value that changes.
+            if (node.a != null && (node.a as TsNode).kind == nVar) {
+                for (declarator in (node.a as TsNode).tsList()) { this.declareTarget(declarator.a, inner); }
+            }
+        } else if (node.kind == nCatch && node.a != null) {
+            this.declareTarget((node.a as TsNode).a, inner);
+        }
+        if (node.kind == nSwitch) {
+            for (one in node.tsList()) { this.declare(one.items, inner); }
+        } else {
+            this.declare(node.items, inner);
+        }
+        if (node.kind == nCatch) {
+            this.walkIf(node.c, inner);
+            this.walkIf(node.b, inner);
+            return;
+        }
+        for (child in this.children(node)) { this.walk(child, inner); }
+    }
+}
+
+/// Whether the text `text` may choose, by their href, elements that may be a <link>: `[href$=".css"]`, not `a[href="#"]`.
+fun asksHref(text: String): Bool {
+    var rest = text;
+    while (true) {
+        Int at = rest.indexOf("[href");
+        if (at < 0) { return false; }
+        const before = toUtf8(rest.substring(0, at));
+        var start = before.length;
+        while (start > 0 && before[start - 1] != 32 && before[start - 1] != 44 && before[start - 1] != 62 && before[start - 1] != 40) { start -= 1; }
+        // It begins by the name of an element: `use[href]` finds no <link>.
+        const first: Int = if (start < before.length) before[start] else 0;
+        const isNamed = (first >= 97 && first <= 122) || (first >= 65 && first <= 90);
+        if (!isNamed || text.toLower().contains("link[")) { return true; }
+        rest = rest.substring(at + 5);
+    }
+    return true;
+}
+
+/// Whether the text `text` may be a selector of the elements `tag`: `link[href]`, `head > link`.
+export fun selects(text: String, tag: String): Bool {
+    if (text.length > 400 || !text.contains(tag)) { return false; }
+    const c = toUtf8(text);
+    const t = toUtf8(tag);
+    for (i in 0..c.length - t.length + 1) {
+        var same = true;
+        for (k in 0..t.length) {
+            if (c[i + k] != t[k]) { same = false; break; }
+        }
+        if (!same) { continue; }
+        const before: Int = if (i == 0) 32 else c[i - 1];
+        const next: Int = if (i + t.length == c.length) 0 else c[i + t.length];
+        // Space, `,`, `>`, `+`, `~`, `(` before; the end, or what goes on a selector, after.
+        if ((before == 32 || before == 44 || before == 62 || before == 43 || before == 126 || before == 40) &&
+            (next == 0 || next == 91 || next == 44 || next == 58 || next == 46 || next == 62 || next == 43 || next == 126 || next == 41 || next == 35)) { return true; }
+    }
+    return false;
+}
+
+/// What the script `text`, at `path` in the site, does with the files whose endings are `endings`.
+export fun readScript(path: String, text: String, endings: Map<String, Bool>): ScriptFacts {
+    return ScriptReader(path, text, endings).read();
+}

@@ -405,6 +405,95 @@ otherwise.
 
 ## Size: what a page pays for
 
+### Inspect a build
+
+```sh
+frog build --target web notes -o out --report weight.txt --budget "1 MB"
+```
+
+Open the report and look at the heaviest page first. A failed budget names the page.
+The estimate counts files before transport compression. A sheet may name fonts that
+the browser never requests. Scripts may load more files later. Measure the first
+screen with a cold cache, scroll, and check the network again. Inspect process and
+graphics memory separately.
+
+The default build lets identical files share an address, joins sheets when it can
+preserve their order and relative URLs, and adds preload hints. A copy at the old
+address can still be needed by a script. Keep the entire output directory.
+Use a separate output directory with `--no-optimize` for comparison. That switch
+also skips the weight report and budget check.
+
+### A page that displays its own sources
+
+The compiler leaves source files out of the web directory. A tutorial may read
+one back as text after the first screen appears. In a separate build, list the
+public examples explicitly, one relative path per line. Use the same names that
+the page requests. The lab accepts .flet, .fletx and .moss files in existing
+output directories and refuses to replace other content.
+
+```sh
+node Examples/Froglet/web_weight/lab/public.mjs notes out public-examples.txt
+```
+
+Open this build over HTTP and exercise every example. For a page taken from a
+larger site, keep the same neighbouring folders for shared styles, scripts and
+fonts. A successful weight check cannot detect a missing file fetched at runtime.
+
+### Direct JavaScript for literal output
+
+To try the first compiler pass on a program that prints literal strings, use a
+fresh directory. For example, put `print("Hello");`
+in `hello.flet` and run the following command.
+
+```sh
+frog build --target web hello.flet -o web-hello --direct-js --budget 1KB
+```
+
+The compiler recognises the instructions for a sequence of literal print calls.
+It writes the page and the JavaScript module with the usual `call` export. The
+page loads no virtual machine. If the compiler finds a function, an included
+page, other instructions, or a string that may need truncation, it uses the
+standard writer for the entire module. Screens and directory builds also keep
+their existing writer. The flag is opt-in. `--keep-all`, `--no-optimize` and
+the project setting that disables optimisation take precedence. Existing files
+belonging to other pages in the same directory are left alone.
+
+Run `node Tools/FrogCliSelfHost/tests/DirectWeb.mjs /path/to/frog` to check
+the generated modules, console output, budget and fallback behaviour.
+
+The direct JavaScript prototype in `Examples/Froglet/web_weight/lab/apply.mjs`
+works on a separate build. A single converted module can run without preloading
+`froglet-vm.js`. Other entry points may still require that file. Compare the
+DOM, text input and pictures for both versions before using a converted page.
+
+### Lossless image trials
+
+The following tools work on a copy. Both require a fresh destination outside the
+input directory. Run them from the repository root.
+
+```sh
+node Examples/Froglet/web_weight/lab/png.mjs out out-png
+node Examples/Froglet/web_weight/lab/webp.mjs out webp-trial
+```
+
+The PNG trial keeps addresses and ancillary chunks. It tests new row filters on
+non-interlaced, eight-bit RGB and RGBA files and compares the decoded rows before
+keeping a smaller result. Animated PNGs pass through unchanged.
+
+The WebP trial needs cwebp and dwebp. It converts each distinct eligible PNG once
+and compares all four channels, including colour under transparent pixels. Its
+manifest lists the original addresses and the smaller candidates. The tool leaves
+the pages untouched. Check colour profiles and every consumer of the address
+before changing formats. Neither trial runs as part of a normal build.
+
+Keep the first view readable before loading an animation. Pause work out of view
+and on hidden tabs. Test returning to the same position. When trying smaller
+fonts, keep a fallback for user input and test accents and punctuation. Check
+both languages and interactive states before removing a style that went unused
+in a single trace.
+
+### Runtime size
+
 The two runtimes are linked by use:
 - **The module runtime** (`froglet-lib.js`) is cut into chunks, each naming the chunks it needs. The compiler keeps
   only the chunks the module's code names. The counter's `logic.js` carries 656 bytes gzipped of runtime; a module
