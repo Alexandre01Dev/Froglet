@@ -15,6 +15,8 @@ python3 -B "$here/GraphReserve.py" "$1" "$2"
 python3 -B "$here/GraphPlain.py" "$1" "$2"
 python3 -B "$here/GraphAbi.py" "$1" "$2"
 python3 -B "$here/GraphCallbacks.py" "$1" "$2"
+python3 -B "$here/GraphRings.py" "$1" "$2"
+python3 -B "$here/GraphCascades.py" "$1" "$2"
 python3 -B "$here/GraphLanguages.py" "$1" "$2" 7 --probe
 python3 -B "$here/GraphPrograms.py" "$1" "$2" --probe
 python3 -B "$here/GraphVm.py" "$1" "$2" 129

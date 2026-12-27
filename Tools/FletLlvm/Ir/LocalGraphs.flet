@@ -108,8 +108,10 @@ export class LocalGraph {
     }
 
     fun layout(c: ClassDef): Bool {
+        // Methods do not run on allocation or release. No constructor,
+        // dispatch or escape of the receiver is allowed by the path proof.
         if (c.isAbstract || c.isInterface || c.isStruct || c.isError || c.baseClassId >= 0 ||
-                c.constructors.length != 0 || c.unnamedConstructor != null || c.methods.length != 0 ||
+                c.constructors.length != 0 || c.unnamedConstructor != null ||
                 c.fields.length == 0 || c.fields.length > 16 || c.name.utf8Length >= 255) { return false; }
         // A class may have a name such as Number. Runtime type checks use
         // the built-in meaning before looking up the user-defined class.
