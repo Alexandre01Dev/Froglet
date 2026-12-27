@@ -131,6 +131,18 @@ check("the rest of the response is refused after events(), and a wrong event too
     b"data: FLET3002 An event's name must be one line.\n\ndata: FLET3002 An event has 1048576 bytes at most.\n\n",
     until(link, None).partition(b"\r\n\r\n")[2])
 
+# Bytes.
+head, body = ask("GET", "/bytes")
+check("a body in bytes comes as it is", bytes(range(256)), body)
+check("with its type and its headers", [True, True, True], [line in head for line in
+    (b"Content-Type: image/png\r\n", b"Content-Encoding: identity\r\n", b"Content-Length: 256\r\n")])
+head, body = ask("GET", "/nothing")
+check("and may be empty", [b"HTTP/1.1 201 Created", b""], [head.split(b"\r\n")[0], body])
+check("what is no byte, and what is no type, is refused",
+    "\n".join(["FLET3002 The type of the response's bytes must be visible ASCII characters, such as image/png."] * 3 +
+    ["FLET3002 The response's bytes must be from 0 to 255."] * 3 + ["FLET3002 The response's bytes must be a List<UInt8>."]).encode(),
+    ask("GET", "/wrong")[1])
+
 # The bound of open answers, which are nobody else's connections. (One of the server's is kept by /fails.)
 links, refused = [], b""
 start = time.perf_counter()

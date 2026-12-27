@@ -938,6 +938,7 @@ method	std.webgl.Uint8Array.setAll	Void	mayAllocate	values:Any	start?:Int
 method	std.webgl.Uint8Array.fill	Void	mayAllocate	value:Int	start?:Int	end?:Int
 method	std.webgl.Uint8Array.part	Uint8Array	mayAllocate	start:Int	end?:Int
 method	std.webgl.Float32Array.asInts	Int32Array	mayAllocate
+method	std.http.HttpResponse.bytes	Void	mayAllocate	body:List<UInt8>	type:String
 method	std.http.HttpResponse.events	HttpEvents	mayAllocate
 method	std.http.HttpEvents.send	Bool	mayAllocate	data:String	event?:String
 method	std.http.HttpEvents.close	Void	mayAllocate

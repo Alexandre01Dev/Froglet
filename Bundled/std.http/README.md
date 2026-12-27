@@ -76,10 +76,19 @@ A handler is any `fun(HttpRequest, HttpResponse): Void`.
 | `response.header(name, value)` | sets a header (visible ASCII only) and returns the response; framing headers belong to the server |
 | `response.text(body)`, `response.html(body)` | sends text/plain or text/html in UTF-8 |
 | `response.json(value)` | sends a Map as an object, a List as an array, a record as an object |
+| `response.bytes(body, type)` | sends a `List<UInt8>` as it is, under the type given, such as a picture or a file compressed already (native programs) |
 | `response.events()` | keeps the answer open and gives an `HttpEvents` (native programs) |
 | `escapeHtml(text)` | escapes `&`, `<`, `>`, `"` and `'`: pass visitor text through it before it goes into HTML |
 
 Both are valid only inside their handler.
+
+A file that is compressed already goes out so:
+
+```froglet
+if ((request.header("Accept-Encoding") ?? "").contains("gzip")) {
+    response.header("Content-Encoding", "gzip").header("Vary", "Accept-Encoding").bytes(packed, "text/html; charset=utf-8");
+}
+```
 
 ## Speaking first: HttpEvents
 
@@ -152,7 +161,7 @@ FLET3201), not the web build.
 
 A native program answers as the C# frog does, byte for byte (`Tools/FrogCliSelfHost/tests/HttpServer.sh`), but for this:
 
-- `response.events()` is its own (`Tools/FrogCliSelfHost/tests/HttpEvents.sh`);
+- `response.bytes()` and `response.events()` are its own (`Tools/FrogCliSelfHost/tests/HttpEvents.sh`);
 - a form of more than 10000 fields reads as one that cannot be decoded, without any field;
 - the line printed when a handler fails shows the control characters of a path as `%0A`, and has its file and line in a
   program that `frog run` starts, not in one that `frog build` makes;

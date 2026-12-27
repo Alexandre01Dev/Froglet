@@ -1,4 +1,4 @@
-// What HttpEvents.sh asks (requests.py): answers that stay open for events.
+// What HttpEvents.sh asks (requests.py): answers that stay open for events, and answers in bytes.
 include std.http;
 
 List<HttpEvents> followers = [];
@@ -43,5 +43,26 @@ server.get("/after", fun(request: HttpRequest, response: HttpResponse) {
 });
 server.get("/many", fun(request: HttpRequest, response: HttpResponse) { kept.add(response.events()); });
 server.get("/plain", fun(request: HttpRequest, response: HttpResponse) { response.text("plain"); });
+server.get("/bytes", fun(request: HttpRequest, response: HttpResponse) {
+    List<UInt8> body = [];
+    for (i in 0..256) { body.add(i); }
+    response.header("Content-Encoding", "identity").bytes(body, "image/png");
+});
+server.get("/nothing", fun(request: HttpRequest, response: HttpResponse) {
+    List<UInt8> body = [];
+    response.status(201).bytes(body, "application/octet-stream");
+});
+server.get("/wrong", fun(request: HttpRequest, response: HttpResponse) {
+    List<UInt8> body = [1];
+    List<String> said = [];
+    for (type in ["", "text/plain\r\nX-Split: 1", "té"]) {
+        try { response.bytes(body, type); } catch (e: Error) { said.add("${e.code} ${e.message}"); }
+    }
+    Any untyped = response;
+    for (one in [[256], [-1], ["a"], "text"]) {
+        try { untyped.bytes(one, "image/png"); } catch (e: Error) { said.add("${e.code} ${e.message}"); }
+    }
+    response.text(said.join("\n"));
+});
 server.listen(0);
 print(server.url);

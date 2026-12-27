@@ -336,16 +336,18 @@ member	%263	Uint8Array	setAll	std.webgl	Uint8Array	setAll	Method	1	2	0	1	0	1	Voi
 member	%264	Uint8Array	fill	std.webgl	Uint8Array	fill	Method	1	3	0	1	0	1	Void	0	3	value	Int	0	0	start	Int	1	0	end	Int	1	0
 member	%265	Uint8Array	part	std.webgl	Uint8Array	part	Method	1	2	0	1	0	1	Uint8Array	0	2	start	Int	0	0	end	Int	1	0
 member	%266	Float32Array	asInts	std.webgl	Float32Array	asInts	Method	0	0	0	1	0	1	Int32Array	0	0
-# std.http, what native programs have beyond the C# frog's server (Tools/FletLlvm/runtime/fletllvm-http.h): an answer
-# that stays open for events. (Members are read in the order of their numbers.)
-member	%267	HttpResponse	events	std.http	HttpResponse	events	Method	0	0	0	1	0	1	HttpEvents	0	0
-member	%268	HttpEvents	send	std.http	HttpEvents	send	Method	1	2	0	1	0	1	Bool	0	2	data	String	0	0	event	String	1	0
-member	%269	HttpEvents	close	std.http	HttpEvents	close	Method	0	0	0	1	0	1	Void	0	0
-member	%270	HttpEvents	open	std.http	HttpEvents	open	Property	0	0	0	1	0	1	Bool	0	0
-memberName	events	1	%267
-memberName	send	1	%268
-memberName	close	1	%269
-memberName	open	1	%270
+# std.http, what native programs have beyond the C# frog's server (Tools/FletLlvm/runtime/fletllvm-http.h): an answer in
+# bytes, and one that stays open for events. (Members are read in the order of their numbers.)
+member	%267	HttpResponse	bytes	std.http	HttpResponse	bytes	Method	2	2	0	1	0	1	Void	0	2	body	List<UInt8>	0	0	type	String	0	0
+member	%268	HttpResponse	events	std.http	HttpResponse	events	Method	0	0	0	1	0	1	HttpEvents	0	0
+member	%269	HttpEvents	send	std.http	HttpEvents	send	Method	1	2	0	1	0	1	Bool	0	2	data	String	0	0	event	String	1	0
+member	%270	HttpEvents	close	std.http	HttpEvents	close	Method	0	0	0	1	0	1	Void	0	0
+member	%271	HttpEvents	open	std.http	HttpEvents	open	Property	0	0	0	1	0	1	Bool	0	0
+memberName	bytes	1	%267
+memberName	events	1	%268
+memberName	send	1	%269
+memberName	close	1	%270
+memberName	open	1	%271
 type	HttpEvents	std.http	HttpEvents	0
 memberName	canvas	1	%3
 memberName	drawingBufferWidth	1	%4

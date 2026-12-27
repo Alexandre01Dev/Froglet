@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # HttpEvents.sh <frog> <work folder>: what the server of std.http in native programs has beyond the C# frog's
 # (Tools/FletLlvm/runtime/fletllvm-http.h): answers that stay open for events (response.events(), text/event-stream), with
-# their bounds and their ends. Needs python3, and 1,100 open files.
+# their bounds and their ends, and answers in bytes (response.bytes()). Needs python3, and 1,100 open files.
 set -u
 [ $# -eq 2 ] || { echo "usage: HttpEvents.sh <frog> <work folder>" >&2; exit 2; }
 frog=$(cd "$(dirname "$1")" && pwd)/$(basename "$1")

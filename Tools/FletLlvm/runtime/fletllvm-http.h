@@ -826,13 +826,47 @@ static void fletllvm_http_set_body(FletLlvmHttpExchange *exchange, FrogletValue 
     fletllvm_fory_bytes_end(&made);
 }
 
+/* response.bytes: the body as it is, under the type it is given. */
+static void fletllvm_http_set_bytes(FletLlvmHttpExchange *exchange, FrogletValue value, FrogletValue type, FrogletStatus *status) {
+    FletLlvmFory call = { fletllvm_active_mod, status, FLETLLVM_FORY_FINE, { NULL, 0 } };
+    FletLlvmHttpSlice named = { NULL, 0 };
+    if (value.kind != FROGLET_LIST) {
+        fletllvm_http_invalid(status, "The response's bytes must be a List<UInt8>.");
+        return;
+    }
+    if (!fletllvm_http_is_visible(type, &named) || named.length == 0) {
+        fletllvm_http_invalid(status, "The type of the response's bytes must be visible ASCII characters, such as image/png.");
+        return;
+    }
+    const FrogletList *list = froglet_as_list(value);
+    bool packed = list->definition->element_kind == FROGLET_SLOT_UINT8;
+    for (int64_t i = 0; !packed && i < list->count; i++) {
+        FrogletValue one = froglet_element_boxed(list->definition, (const char *)list->items + (size_t)i * list->definition->element_size);
+        if (one.kind != FROGLET_INTEGER || froglet_as_i64(one) < 0 || froglet_as_i64(one) > 255) {
+            fletllvm_http_invalid(status, "The response's bytes must be from 0 to 255.");
+            return;
+        }
+    }
+    fletllvm_http_set_field(exchange, (FletLlvmHttpSlice){ (const uint8_t *)"Content-Type", 12 }, named, status);
+    exchange->body.length = 0;
+    uint8_t *to = froglet_failed(status) ? NULL : fletllvm_fory_room(&call, &exchange->body, (size_t)list->count);
+    if (to == NULL)
+        return;
+    if (packed && list->count > 0)
+        memcpy(to, list->items, (size_t)list->count);
+    for (int64_t i = 0; !packed && i < list->count; i++)
+        to[i] = (uint8_t)froglet_as_i64(froglet_element_boxed(list->definition,
+            (const char *)list->items + (size_t)i * list->definition->element_size));
+    exchange->body.length = (size_t)list->count;
+}
+
 enum {
     FLETLLVM_HTTP_GET, FLETLLVM_HTTP_POST, FLETLLVM_HTTP_ROUTE, FLETLLVM_HTTP_NOT_FOUND, FLETLLVM_HTTP_LISTEN, FLETLLVM_HTTP_STOP,
     FLETLLVM_HTTP_PORT, FLETLLVM_HTTP_URL, FLETLLVM_HTTP_LISTENING,
     FLETLLVM_HTTP_METHOD, FLETLLVM_HTTP_PATH, FLETLLVM_HTTP_QUERY, FLETLLVM_HTTP_HEADERS, FLETLLVM_HTTP_PARAMS, FLETLLVM_HTTP_BODY,
     FLETLLVM_HTTP_FORM, FLETLLVM_HTTP_HEADER,
     FLETLLVM_HTTP_STATUS, FLETLLVM_HTTP_SET_HEADER, FLETLLVM_HTTP_TEXT, FLETLLVM_HTTP_HTML, FLETLLVM_HTTP_JSON,
-    FLETLLVM_HTTP_EVENTS, FLETLLVM_HTTP_SEND, FLETLLVM_HTTP_CLOSE_EVENTS, FLETLLVM_HTTP_OPEN
+    FLETLLVM_HTTP_BYTES, FLETLLVM_HTTP_EVENTS, FLETLLVM_HTTP_SEND, FLETLLVM_HTTP_CLOSE_EVENTS, FLETLLVM_HTTP_OPEN
 };
 
 /* A property of a request that is a Map, always the same one. */
@@ -905,6 +939,9 @@ static bool fletllvm_http_response_member(FletLlvmHttpExchange *exchange, int me
         case FLETLLVM_HTTP_SET_HEADER:
             fletllvm_http_set_header(exchange, args[0], args[1], status);
             return !froglet_failed(status);
+        case FLETLLVM_HTTP_BYTES:
+            fletllvm_http_set_bytes(exchange, args[0], args[1], status);
+            return false;
         default:
             fletllvm_http_set_body(exchange, args[0], member == FLETLLVM_HTTP_TEXT ? "text/plain; charset=utf-8"
                 : member == FLETLLVM_HTTP_HTML ? "text/html; charset=utf-8" : NULL, status);
@@ -2564,7 +2601,7 @@ static void fletllvm_http_member(FrogletValue self, const char *name, const Frog
 #undef FLETLLVM_HTTP_OF
 #define FLETLLVM_HTTP_OF fletllvm_http_response_class
         X("status", STATUS, 1, 1), X("header", SET_HEADER, 2, 2), X("text", TEXT, 1, 1), X("html", HTML, 1, 1), X("json", JSON, 1, 1),
-        X("events", EVENTS, 0, 0),
+        X("bytes", BYTES, 2, 2), X("events", EVENTS, 0, 0),
 #undef FLETLLVM_HTTP_OF
 #define FLETLLVM_HTTP_OF fletllvm_http_events_class
         X("send", SEND, 1, 2), X("close", CLOSE_EVENTS, 0, 0), X("open", OPEN, -1, -1)
