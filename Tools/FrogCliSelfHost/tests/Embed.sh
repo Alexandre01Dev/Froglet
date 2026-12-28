@@ -68,6 +68,15 @@ check "git is told to leave .lily" pages/.lily/.gitignore eval '[ "$(cat pages/.
 "$frog" embed pages/script.flet --release > script.txt 2>&1
 d=pages/.lily/embed/script.json
 check "a script is embedded" script.txt json $d 'd["kind"] == "script" and "page" not in d and "styles" not in d and [(v["name"], v["type"], v["doc"]) for v in d["values"]] == [("turns", "Int", "The number of turns."), ("side", "Side", "")]'
+# (The lexer keeps the words it met in a file of 4096 characters or more: `use` is a directive's or a name there too.)
+mkdir long; { echo 'use graphic.nowhere;'; } > long/directive.flet
+{ for i in $(seq 1 80); do echo "// line $i of words that say nothing, there to make this file a long one"; done
+  echo 'extern "app" fun use(item: String);'; echo 'export fun twice(item: String): Int { use(item); use(item); return 2; }'; } > long/long.flet
+{ sed -n 1,80p long/long.flet; cat long/directive.flet; } > long/wrong.flet
+"$frog" embed long/long.flet > long.txt 2>&1
+check "a function of the application named use, in a long file" long.txt json long/.lily/embed/long.json '[f["name"] for f in d["application"]] == ["use"] and [f["name"] for f in d["functions"]] == ["twice"]'
+"$frog" check --no-fix long/directive.flet > short.txt 2>&1; "$frog" check --no-fix long/wrong.flet > long.txt 2>&1
+check "and the directive is still one there" long.txt eval 'grep -q "^error" short.txt && [ "$(grep "^error FLET" short.txt)" = "$(grep "^error FLET" long.txt)" ]'
 "$frog" embed pages/names.fletx --release > names.txt 2>&1
 check "a page whose names are the bridge's too, with a start of its own" names.txt eval '[ "$(wc -l < names.txt)" -eq 1 ] && grep -q "^Embedded" names.txt'
 check "nothing is left of the writing" pages eval '[ -z "$(find pages -name ".new-*" -o -name "*.tmp")" ]'

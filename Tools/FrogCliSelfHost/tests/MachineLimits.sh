@@ -57,6 +57,15 @@ check "in a sandbox a program prints to its host, reads a clock in milliseconds 
 python3 host.py run "$embed" reading.fletbc > reading.txt 2>&1
 check "std.json reads, refuses and writes as in a native program" reading.txt eval '[ -s reading.want ] && cmp reading.want reading.txt'
 
+# A wait holds the host as a loop does.
+printf 'async fun late() {\n    await sleep(60s);\n    print("woke");\n}\nlate();\n' > waiting.flet
+sed 's/60s/20ms/' waiting.flet > short.flet
+for file in waiting short; do "$frog" build --bytecode $file.flet -o $file.fletbc > build.txt 2>&1; done
+FLETVM_STEPS=2000000 python3 host.py run "$embed" waiting.fletbc > waiting.txt 2>&1
+check "a wait past the steps is an error at its place" waiting.txt eval 'grep -q "FLET5006: .*waiting.flet:2:5" waiting.txt && ! grep -q woke waiting.txt'
+FLETVM_STEPS=2000000 python3 host.py run "$embed" short.fletbc > waiting.txt 2>&1
+check "and a short one ends as it would" waiting.txt eval '[ "$(cat waiting.txt)" = woke ]'
+
 # The page runner is opened by another library, which sets no limit: the environment does.
 FLETVM_STEPS=200000 python3 host.py page "$dom" endless.fletbc large.fletbc > steps.txt 2>&1
 check "FLETVM_STEPS ends a page's call that does not end, and the next page opens" steps.txt \
