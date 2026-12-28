@@ -1290,8 +1290,7 @@ export class FletFuture {
     var result: Any? = null;
     /// The continuations that wait, each followed by the Future of the async function it is of, or null.
     var pending: List<Any?> = [];
-    /// The timer this Future waits on (made by sleep): its index in the machine's timer tables plus one, 0 for none (a
-    /// field default is a literal, and -1 is not one). Its cancel (C#'s Canceller) is the machine's stopTimer.
+    /// One while this sleep is queued, zero once cancelled or fired.
     var timer: Int = 0;
     /// For cancel(), as Froglet/Native/froglet-rt.h says them: what it waits for (null; true, an async function that runs; a
     /// Future; the list of the Futures it is made of; a function), where the request is (askNext...), whether the program

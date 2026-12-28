@@ -12,7 +12,7 @@ import Dump.ModuleDump.{writeModuleDump};
 import CompileDriver.{compileSource, CompiledSource, lastPhaseTimes, setCompileProgress, setContractChecks, setBytecodeBackend, setBodyCache};
 import Cli.Contracts.{runContractTests, runCompared};
 import Ccmel.BytecodeWriter.{writeBytecode};
-import std.codec as codec;
+include std.codec as codec;
 import Cli.AnalysisSession.{machinePlatform, defaultHost, claimSourceLanguages, targetWeb, targetJvm, replayCheck, bodyCacheFor, saveBodyCache};
 import Cli.Jvm.{writeProgramJar, buildJavaLibrary, JavaLibrary, javaProgram, javaRelease, isJavaName, ownFolder, removeOwnFolder};
 import Compilation.BodyRecords.{BodyCache};

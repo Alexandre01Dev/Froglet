@@ -298,7 +298,10 @@ public sealed class PluginHostModule : IFletModule
     private static FletCallResult Report(ref FletCallContext context, ReadOnlySpan<FletValue> arguments) =>
         Guard(ref context, arguments, static (ref FletCallContext context, ReadOnlySpan<FletValue> arguments) =>
         {
-            IFletObjectRuntime runtime = (FletVirtualMachine)context.Runtime;
+            if (context.Runtime is not FletVirtualMachine host)
+                throw new FletPluginException(FletPluginRuntime.MainCode,
+                    "std.plugins runs on the virtual machine: run the program with 'frog run' (or --vm).");
+            IFletObjectRuntime runtime = host;
             FletValue list = runtime.CreateDefaultList(FletListForm.General);
             foreach (string line in RuntimeOf(ref context, arguments[0]).LastReport)
                 list.AsList().Add(FletValue.FromString(line));

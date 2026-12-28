@@ -17,7 +17,7 @@ public enum FletServerNodeKind
 
     /// <summary>
     /// Markup the host already rendered and vouches for (a sanitised README, say), written into the output as it is.
-    /// Froglet code never makes one: only the host, through <see cref="FletServerDom.Trusted"/>.
+    /// Froglet code never makes one: only the host, through <c>FletServerDom.Trusted</c>.
     /// </summary>
     Trusted
 }

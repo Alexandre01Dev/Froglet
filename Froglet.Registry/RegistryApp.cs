@@ -102,6 +102,8 @@ public static partial class RegistryApp
             }
             catch (RegistryException exception) when (!context.Response.HasStarted)
             {
+                if (exception.Status == StatusCodes.Status503ServiceUnavailable)
+                    app.Logger.LogWarning("Registry service unavailable. Request {TraceId} at {Utc}", context.TraceIdentifier, DateTimeOffset.UtcNow);
                 await Refuse(context, exception.Status, exception.Message).ConfigureAwait(false);
             }
             catch (BadHttpRequestException exception) when (!context.Response.HasStarted)
@@ -112,6 +114,11 @@ public static partial class RegistryApp
             catch (InvalidDataException) when (!context.Response.HasStarted)
             {
                 await Refuse(context, 400, "Malformed form.").ConfigureAwait(false);
+            }
+            catch (Exception exception) when (IsApi(context) && !context.Response.HasStarted
+                && !context.RequestAborted.IsCancellationRequested && exception is not OperationCanceledException)
+            {
+                await UnexpectedApiFailure(context, app.Logger, exception).ConfigureAwait(false);
             }
         });
 
@@ -245,6 +252,18 @@ public static partial class RegistryApp
 
     private static bool IsApi(HttpContext context) =>
         context.Request.Path.StartsWithSegments("/v1") || context.Request.Path.StartsWithSegments("/api");
+
+    // A caller can reconcile the version index and give the operator a reference without sharing
+    // request data. Exception messages may contain parts of the submitted archive.
+    internal static Task UnexpectedApiFailure(HttpContext context, ILogger logger, Exception exception)
+    {
+        string reference = context.TraceIdentifier;
+        logger.LogError("Registry API failure {FailureType}. Request {TraceId} at {Utc}",
+            exception.GetType().Name, reference, DateTimeOffset.UtcNow);
+        context.Response.Clear();
+        return Refuse(context, StatusCodes.Status500InternalServerError,
+            $"Registry error. Reference {reference}. Check the version index before retrying a publication.");
+    }
 
     private static async Task Refuse(HttpContext context, int status, string message)
     {

@@ -347,6 +347,10 @@ public static class FletModuleTier
     /// runtime header when a function recurses), one entry per function, the exports, CCMEL's body. Null when the
     /// unit has no runtime header include to put the guard after.
     /// </summary>
+    /// <param name="unit">C backend source.</param>
+    /// <param name="entries">Functions to expose to the runtime.</param>
+    /// <param name="cName">Maps function IDs to C names.</param>
+    /// <param name="guardStack">Enables stack guards.</param>
     /// <param name="linkedRuntime">
     /// The unit for the prebuilt runtime (<see cref="FletTierRuntime"/>) instead: CCMEL's declarations public and its
     /// body left out, to be linked in. It starts with <see cref="FletTierRuntime.Prefix"/>, what the precompiled header

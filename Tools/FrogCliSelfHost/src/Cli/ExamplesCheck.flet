@@ -1188,11 +1188,17 @@ export fun runExamples(args: CliArguments): Int {
         removeScratch(scratch as String);
     }
     Bool json = args.hasFlag("json");
-    if (args.getValue("output") != null) { writeAllText(getFullPath(args.getValue("output") as String), reportText(outcomes) + "\n"); }
+    if (args.getValue("output") != null) {
+        if (!writeAllText(getFullPath(args.getValue("output") as String), reportText(outcomes) + "\n")) {
+            return sayFailure("Cannot write the example report", "Check --output and its parent folder.");
+        }
+    }
     else if (json) { cli.writeText(reportText(outcomes) + "\n"); }
     var failed = 0;
+    var skipped = 0;
     for (outcome in outcomes) {
-        Bool isFailure = outcome.status == "failed" || outcome.status == "invalid";
+        if (outcome.status == "skipped") { skipped += 1; }
+        Bool isFailure = outcome.status != "passed" && outcome.status != "compiled" && outcome.status != "skipped";
         if (isFailure) { failed += 1; }
         if (json) { continue; }
         String name = (if (outcome.id != "") outcome.id else displayPath(outcome.origin)) + (if (outcome.tier != "") " ${outcome.tier}" else "");
@@ -1211,7 +1217,7 @@ export fun runExamples(args: CliArguments): Int {
         for (path in paths) { shown.add(displayPath(path)); }
         sayWarning("No example found under ${shown.join(", ")}.");
     } else if (!json) {
-        sayDone("${counted(outcomes.length, "example check", "example checks")} passed", [elapsedText(millisSince(started))]);
+        sayDone("${counted(outcomes.length - skipped, "example check", "example checks")} passed, ${skipped} skipped", [elapsedText(millisSince(started))]);
     }
     return 0;
 }

@@ -64,8 +64,12 @@ echo hello > "$work/reading/x.txt"
 verdict reading
 printf 'exit 0\n' > "$work/reading.want"
 check fs-read-grants "$work/reading.got" "$work/reading.want"
-(cd "$work/reading" && timeout 300 "$frog" run main.flet > "$work/reading.run" 2>&1)
-printf 'hello\n\n' > "$work/reading.run.want"
+# Compiler notices (including the cycle collector diagnostic) go to stderr. Check the program's
+# exact output and exit status independently, and keep the diagnostics in the test directory.
+(cd "$work/reading" && timeout 300 "$frog" run main.flet > "$work/reading.run" 2> "$work/reading.err")
+status=$?
+printf 'exit %s\n' "$status" >> "$work/reading.run"
+printf 'hello\n\nexit 0\n' > "$work/reading.run.want"
 check fs-read-runs "$work/reading.run" "$work/reading.run.want"
 
 # env needs its own line, at its include; std.http's escape and routes need no grant, so its include is not refused.

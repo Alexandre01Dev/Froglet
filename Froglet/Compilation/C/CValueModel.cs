@@ -657,6 +657,11 @@ internal static partial class CValueModel
     /// <see cref="FletRuntimeTypeCheck"/>; nothing is decided here, which is the point — a second resolver
     /// would eventually accept a value the first one refuses, and natively that is a type hole.
     /// </summary>
+    /// <param name="module">Module containing the type check.</param>
+    /// <param name="contract">Contract to render.</param>
+    /// <param name="useRecord">Records the record types the check needs.</param>
+    /// <param name="rendered">C initializer on success.</param>
+    /// <param name="objects">Available native object layouts.</param>
     /// <param name="recordField">
     /// A record field's contract. A map whose keys or values are held as dynamic values (<c>Map&lt;String, Item&gt;</c>,
     /// laid out <c>flet_map_text_any</c>) is then checked by that layout as a typed map is: a gradual <c>Map</c>, laid

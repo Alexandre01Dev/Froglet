@@ -4,7 +4,7 @@ import Cli.Sha256.{sha256OfTexts};
 import Extensions.PackageCode.{PackageCodeCall};
 import Host.Chars.{codeUnitsOf};
 import Workbench.TextTools.{splitAt};
-import std.env as env;
+include std.env as env;
 
 export fun kernelPins(): String? {
     try { return env.get("FROG_KERNEL_PINS"); }

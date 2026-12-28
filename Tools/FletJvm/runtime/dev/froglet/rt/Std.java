@@ -247,7 +247,7 @@ public final class Std {
             return 1;
         }
         int whole = (int) y;
-        if (whole == y && whole != 0 && Math.abs(whole) <= 512) {
+        if (whole == y && whole != 0 && whole >= -512 && whole <= 512) {
             double power = power(Math.abs(x), Math.abs(whole), whole < 0);
             if (power == power) {
                 return x < 0 && whole % 2 != 0 ? -power : power;

@@ -10,6 +10,8 @@ namespace Froglet.Packages.Native;
 /// conversion, no submodules — and nothing in the repository runs: a fetch and a checkout execute no hook of it.
 /// Checkouts live in a temporary folder until the fetcher is disposed; the same source is checked out once.
 /// </summary>
+/// <param name="git">Path to the Git executable. Defaults to the one on PATH.</param>
+/// <param name="timeout">Time limit per Git command. Defaults to five minutes.</param>
 /// <param name="root">Where the checkouts go (tests); a new temporary folder by default.</param>
 public sealed class FrogGitFetcher(string? git = null, TimeSpan? timeout = null, string? root = null) : IFrogGitFetcher, IDisposable
 {

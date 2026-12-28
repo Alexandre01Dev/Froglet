@@ -68,7 +68,7 @@
        .moss include reports FLET1280 (no provider). -->
   <PropertyGroup>
     <LilyFrameRoot Condition="'$(LilyFrameRoot)' == '' and '$(LILYFRAME_ROOT)' != ''">$(LILYFRAME_ROOT)</LilyFrameRoot>
-    <LilyFrameRoot Condition="'$(LilyFrameRoot)' == '' and Exists('$(MSBuildThisFileDirectory)..\..\..\LillyFrame\src')">$(MSBuildThisFileDirectory)..\..\..\LillyFrame</LilyFrameRoot>
+    <LilyFrameRoot Condition="'$(LilyFrameRoot)' == '' and Exists('$(MSBuildThisFileDirectory)..\..\..\LilyFrame\src')">$(MSBuildThisFileDirectory)..\..\..\LilyFrame</LilyFrameRoot>
     <FrogletMoss Condition="'$(FrogletMoss)' == '' and '$(LilyFrameRoot)' != '' and Exists('$(LilyFrameRoot)\src\LilyFrame.Style\LilyFrame.Style.csproj')">true</FrogletMoss>
     <DefineConstants Condition="'$(FrogletMoss)' == 'true'">$(DefineConstants);FROGLET_MOSS</DefineConstants>
   </PropertyGroup>

@@ -96,6 +96,8 @@ public sealed record FrogProjectChoice(string Value, string Label, string Help);
 /// <param name="Advanced">Shown only under Advanced (wizard: <c>--advanced</c>; window: the Advanced tab).</param>
 /// <param name="OpenChoices">A <see cref="FrogProjectValueKind.Choice"/> that also takes a word outside the list (a license).</param>
 /// <param name="Bare">Written as a name or a number, not a string: <c>files = 4096</c>, <c>allow = [game.world]</c>.</param>
+/// <param name="Extension">Contributing extension, when applicable.</param>
+/// <param name="SectionLabel">Display name of its settings section.</param>
 /// <param name="Pending">Why the setting is not written yet although its word is read (what it waits for), or null.</param>
 public sealed record FrogProjectSetting(
     string Id,
@@ -282,7 +284,7 @@ public static class FrogProjectSchema
     private static Dictionary<string, FrogProjectSetting> _contributedById = new(StringComparer.Ordinal);
 
     /// <summary>
-    /// The settings the enabled extensions contribute (<see cref="FrogExtensions.Settings"/>), after <see cref="All"/>:
+    /// The settings the enabled extensions contribute (<c>FrogExtensions.Settings</c>), after <see cref="All"/>:
     /// set once by frog when it starts, empty without extensions.
     /// </summary>
     public static IReadOnlyList<FrogProjectSetting> Contributed

@@ -19,6 +19,12 @@ public enum FrogAiSkillState
 }
 
 /// <summary>One skill of an installed package, with its state for this project.</summary>
+/// <param name="Package">Installed package name.</param>
+/// <param name="Version">Installed version.</param>
+/// <param name="Integrity">Package integrity value from the lock file.</param>
+/// <param name="Skill">Reviewed skill metadata.</param>
+/// <param name="State">Current review status.</param>
+/// <param name="AcceptedSha">Last accepted digest, if any.</param>
 /// <param name="Tool">Whether the package is one of the project's tools (<c>tools { … }</c>), not a dependency.</param>
 public sealed record FrogAiSkillEntry(
     string Package,
@@ -30,6 +36,11 @@ public sealed record FrogAiSkillEntry(
     bool Tool = false);
 
 /// <summary>The AI section of one installed package: its skills, or why they could not be read.</summary>
+/// <param name="Package">Installed package name.</param>
+/// <param name="Version">Installed version.</param>
+/// <param name="Integrity">Package integrity value from the lock file.</param>
+/// <param name="Skills">Skills in the package.</param>
+/// <param name="Problem">Reason the skills could not be read, if any.</param>
 /// <param name="Tool">
 /// Whether the package is one of the project's tools: its skills are read from <c>.frog/tools/&lt;name&gt;</c> and
 /// accepted in its entry under <c>"tools"</c> in frog.lock. A tool installed only for the user (<c>frog tool

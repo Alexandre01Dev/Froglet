@@ -79,7 +79,7 @@ internal sealed partial class BytecodeCompiler
         if (string.IsNullOrWhiteSpace(library) || library.Contains('\0'))
         {
             Report("FLET1853", $"Extern function '{name}' needs a library name, for example extern \"m\".",
-                function.ExternLibrary.Span);
+                function.ExternLibrary?.Span ?? headerSpan);
             valid = false;
             library = null;
         }
@@ -162,7 +162,7 @@ internal sealed partial class BytecodeCompiler
                       $"{Path.GetFileName(governing.FilePath)} needs the line 'native {library}'."
                     : $"Native library '{library}' is not authorized by {Path.GetFileName(governing.FilePath)}; " +
                       $"add the line 'native {library}' to allow it.",
-                function.ExternLibrary.Span);
+                function.ExternLibrary?.Span ?? headerSpan);
             valid = false;
         }
 

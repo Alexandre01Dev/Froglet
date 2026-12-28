@@ -497,7 +497,8 @@ fun referenceHelp(name: String): List<String>? {
     }
     if (name == "publish") {
         return [
-            "frog publish [--dry-run] [--token <token>] [--no-sign] [--key file]",
+            "Publishing requires the C# client (Tools/FrogCli). This self-hosted frog cannot publish.",
+            "With that client: frog publish [--dry-run] [--no-sign] [--key file]",
             "",
             "  Checks that <name>.flet compiles as its users will compile it — held to the",
             "  manifest's 'capabilities' entry — packs the project and sends it to the registry.",
@@ -511,29 +512,13 @@ fun referenceHelp(name: String): List<String>? {
     }
     if (name == "run") {
         return [
-            "frog run [file.flet] [--vm | --il | --native [--dev] [--tracy]] [--entry <function>] [--port <n>] [--max-instructions <n>]",
+            "frog run [file.flet] [--native [--dev | --release]] [--entry <function>] [--port <n>]",
             "",
-            "  Compiles and runs a Froglet file, inside a project or not.",
-            "  Without a file: the manifest's 'startup' entry, else the project's main.flet.",
-            "  In a project, dependencies are installed first when needed.",
-            "",
-            "  --vm       the virtual machine (default): runs every Froglet program.",
-            "  --il       the IL tier: compiled to IL, then optimized by the .NET JIT.",
-            "  --native   the C backend: built with clang, gcc or cc (--cc, \$FROGLET_CC or \$CC),",
-            "             then cached. It runs the top-level code, then main (or --entry) if",
-            "             declared, and prints that function's result. Built with -O2; --dev",
-            "             builds faster with -O1, for slower code. The C is cut into parts",
-            "             compiled in parallel (\$FROGLET_NATIVE_JOBS, one per core by default),",
-            "             whose objects are cached: after an edit only the changed parts compile.",
-            "  --tracy    the native build instrumented for the Tracy profiler (frog help diagnose):",
-            "             every Froglet function is a zone; a viewer connects to 127.0.0.1.",
-            "             --tracy-wait keeps the program alive at its end until a viewer has",
-            "             read everything (a short program is over before one connects).",
-            "  When a tier refuses a program, frog explains why and offers the VM.",
+            "  Native by default, development profile unless --release is requested.",
+            "  Use Tools/FrogCli for --vm, --il or a VM instruction budget.",
             "",
             "  --entry <function>        calls this function after initialization and prints",
             "                            its result (like 'startup … function').",
-            "  --max-instructions <n>    caps the VM at n instructions; no cap by default.",
             "  --invoke <event> [--arg <value>]…",
             "                            dispatches an event after initialization, with",
             "                            arguments parsed as null, true/false, numbers or text.",
