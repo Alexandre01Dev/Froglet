@@ -1,4 +1,5 @@
 // The runtime makes the record it takes out of a list kept in rows: refused, the list keeps its element.
+include std.memory as memory;
 record Point { x: Int, y: Int }
 fun filled(): List<Point> { List<Point> l = []; for (i in 0..5) { l.add(Point(x: i, y: 10 * i)); }
 return l; }
@@ -18,5 +19,10 @@ return 0; }
         return kept.x;
     } catch (e: Error) { return 0; }
 }
-for (i in 0..2) { last(); middle(); }
+last(); middle();
+memory.collect();
+Int before = memory.bytes();
+last(); middle();
+memory.collect();
+if (memory.bytes() != before) { print("BROKEN bytes lost"); }
 print("done");

@@ -961,6 +961,8 @@ class FullWriter {
     var chainOf: List<Int> = [];
     var filled: List<Int> = [];
     var filledNow: Int = 0;
+    // The cells made for the parts of one that is being made (boxed): on no operand stack, a way out gives them back too.
+    var inner: List<VEntry> = [];
     // Whether a cell made for a parameter can be refused: the way out then goes through parameters not stored yet.
     var takingFails: Bool = false;
     var exitsUsed: List<Bool> = [];
@@ -1509,8 +1511,15 @@ class FullWriter {
     fun boxed(e: VEntry): VEntry {
         List<VEntry> parts = e.parts as List<VEntry>;
         List<VEntry> whole = [];
+        Int before = this.inner.length;
         for (part in parts) {
-            whole.add(if (part.parts == null) part else this.boxed(part));
+            if (part.parts == null) {
+                whole.add(part);
+            } else {
+                VEntry cell = this.boxed(part);
+                whole.add(cell);
+                this.inner.add(cell);
+            }
         }
         for (k in 0..whole.length) {
             this.lend(whole[k], k);
@@ -1518,6 +1527,7 @@ class FullWriter {
         Bool record = e.kind % 32 == 4;
         String number = this.tableRef(if (record) "r" else "e", e.type - 1);
         VEntry made = this.result("call void @fletllvm_box_${if (record) "record" else "enum"}(ptr %mod, i32 ${number}, i64 ${e.tag}, ptr ${this.slotOr(whole.length)}, i32 ${whole.length}, ptr %tmp, ptr %status)", e.kind);
+        this.inner.truncate(before);
         for (k in 0..whole.length) {
             // The parts' own, and the cells just made for them.
             this.releaseEntry(whole[k]);
@@ -2109,6 +2119,9 @@ class FullWriter {
         for (e in this.held(0)) {
             state.add("${e.state}${e.bits}${e.tag}");
         }
+        for (e in this.inner) {
+            state.add("i${e.bits}");
+        }
         for (h in this.tryIps) {
             state.add("h${h}");
         }
@@ -2195,6 +2208,9 @@ class FullWriter {
             if (e.state == 5) {
                 this.releaseApart(e.kind, e.bits, e.tag);
             }
+        }
+        for (e in this.inner) {
+            this.releaseApart(e.kind, e.bits, e.tag);
         }
     }
 

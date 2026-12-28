@@ -1,0 +1,54 @@
+// A record held by its parts goes to a cell with the cells of the records and enum values in it: made first, they are given back
+// when the outer one is refused for lack of memory.
+include std.memory as memory;
+
+record Item { text: String, n: Int }
+record Bundle { one: Item, two: Item }
+record Crate { left: Bundle, item: Item }
+enum Shape { Pair(Item, Item), Nothing }
+
+fun item(i: Int): Item {
+    return Item(text: "a long text on the heap ${i}", n: i);
+}
+fun added(i: Int): Int {
+    try {
+        List<Any> items = [i];
+        items.add(Bundle(one: item(i), two: item(i + 1)));
+        return (items[1] as Bundle).two.n;
+    } catch (e: Error) {
+        return i + 1;
+    }
+}
+fun kept(i: Int): Int {
+    try {
+        Map<String, Any> items = {};
+        items["a"] = Crate(left: Bundle(one: item(i), two: item(i + 1)), item: item(i + 2));
+        return (items["a"] as Crate).left.two.n + (items["a"] as Crate).item.n;
+    } catch (e: Error) {
+        return i * 2 + 3;
+    }
+}
+fun chosen(i: Int): Int {
+    try {
+        Any shape = if (i > 0) Shape.Pair(item(i), item(i + 1)) else Shape.Nothing;
+        return match (shape as Shape) {
+            Pair(one, two) => one.n + two.n,
+            Nothing => 0
+        };
+    } catch (e: Error) {
+        return i * 2 + 1;
+    }
+}
+fun all(): Int {
+    return added(5) + kept(5) + chosen(5);
+}
+all();
+memory.collect();
+Int before = memory.bytes();
+Int result = all();
+memory.collect();
+// The bytes themselves: FROGLET_LEAK_REPORT says nothing of a program that ends by itself.
+if (result != 30 || memory.bytes() != before) {
+    print("BROKEN");
+}
+print("done");

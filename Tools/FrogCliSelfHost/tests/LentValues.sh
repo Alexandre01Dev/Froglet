@@ -2,7 +2,8 @@
 # LentValues.sh <native frog> <scratch folder>
 # A value read out of what holds it keeps a count, or its holder outlives it: a part of a record, the cell made of a small record for
 # an Any, the place of a key. Each program of lent_values/ prints its .txt, as it comes and with no pool, over memory that is
-# scribbled on, and leaves no cell. One with a .refuse is run again with each of its allocations refused: it ends by itself and loses nothing.
+# scribbled on, and leaves no cell. One with a .refuse is run again with each of its allocations refused: it ends by itself and loses nothing,
+# which it measures itself (memory.bytes): FROGLET_LEAK_REPORT speaks when a world is closed, and a program ends without closing its own.
 # That is judged under AddressSanitizer, the code of the program included: a cell given back twice, or a word of the frame that was never written, seldom shows by itself.
 # Exit 1: a program answers wrong or crashes, and only that. 3: the test itself could not be made (a build that fails).
 set -Eeuo pipefail
