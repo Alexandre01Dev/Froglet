@@ -95,10 +95,18 @@ export fun listSyntax(node: SyntaxNode, out: Listing) {
         out.add("AnnotationStatement", span.start, span.end());
         // Its arguments are no nodes; what they hold is.
         String name = annotation.qualifiedName();
-        if (name != "platform" && name != "target") {
+        if (name != "platform" && name != "target" && name != "variant" && name != "role") {
             for (argument in annotation.arguments) { listSyntax(argument.value, out); }
         }
         return;
+    } else if (node is TypeReferenceSyntax type) {
+        out.add("TypeReference", span.start, span.end());
+        SyntaxToken? colon = type.functionColonToken;
+        if (colon != null && isMade(colon)) {
+            // `then: fun(Int)` in a function of the application: the Void is not written.
+            for (argument in type.typeArguments) { listSyntax(argument, out); }
+            return;
+        }
     } else if (node is WhenPlatformArmSyntax arm) {
         out.add("WhenPlatformArm", span.start, span.end());
         // getChildren() gives the arm's result twice.
@@ -201,7 +209,7 @@ export class GrammarLister {
         for (child in node.children) {
             CstNode? below = child.node;
             if (below == null) { continue; }
-            if (below.rule == "ExternBlock") { return below; }
+            if (below.rule == "ExternBlock" || below.rule == "AppBlock") { return below; }
             if (below.rule == "Statement" || below.rule == "ModuleDeclaration" || below.rule == "Extern") { return this.externBlock(below); }
         }
         return null;
@@ -221,7 +229,7 @@ export class GrammarLister {
         } else if (rule == "Extern") {
             // A block is replaced by its members.
             CstNode body = node.children[node.children.length - 1].node as CstNode;
-            if (body.rule == "ExternFunction") { this.out.add("FunctionDeclaration", start, end); }
+            if (body.rule == "ExternFunction" || body.rule == "AppFunction") { this.out.add("FunctionDeclaration", start, end); }
             this.seen.add(body.rule);
             this.walkChildren(body, start);
         } else if (rule == "Export" || rule == "ModuleExport") {
@@ -231,7 +239,7 @@ export class GrammarLister {
             } else {
                 for (child in block.children) {
                     CstNode? member = child.node;
-                    if (member != null && member.rule == "ExternMember" && (member.children[0].node as CstNode).rule != "ExternExport") {
+                    if (member != null && (member.rule == "ExternMember" || member.rule == "AppMember") && !(member.children[0].node as CstNode).rule.endsWith("Export")) {
                         this.out.add("ExportDeclaration", start, member.span.end());
                     }
                 }

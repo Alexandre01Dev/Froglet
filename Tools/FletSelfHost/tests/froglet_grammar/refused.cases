@@ -126,6 +126,14 @@ import a.
 import a.{}
 ==== an extern member of another kind
 extern "m" { var x = 1 }
+==== a callback without what it returns, in a library that is not the application
+extern "m" fun later(then: fun(Int))
+==== the same as what an application's function returns
+extern "app" fun later(): fun(Int)
+==== the same in a function of the program
+fun later(then: fun(Int)) { }
+==== use before a name, where no directive can be
+var a = use b
 ==== an annotation argument without a name
 @a(1)
 fun f() { }

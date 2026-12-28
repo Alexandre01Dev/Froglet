@@ -182,6 +182,32 @@ extern "sqlite" {
     export handle Row close row_close
 }
 export extern "lib" { fun one(); export fun two() }
+==== a function of the application, whose callback says nothing of what it returns
+extern "app" fun later(then: fun(Int), count: Int = 1): Bool
+extern "app" fun both(a: fun(), b: worker fun(String, Int,), c: fun(fun(Int)): Bool, d: List<fun(Int)>)
+extern "app" {
+    fun ask(question: String, answer: fun(String))
+    export fun stop(then: fun()): Int
+}
+extern "app" fun plain(name: String): fun(Int): Bool
+==== use with no name after it on its line is a name
+fun use(item: String) { print(item) }
+var kept = use("b") + use
+use(1)
+use = 2
+a.use.b(use: use)
+use
+(1)
+var use = 3
+use	physics.syntax
+==== selections by variant and by role
+@variant(pro, free)
+fun a() {}
+@role(server) @std.tool
+fun b() {}
+when variant { pro => a(), _ => b() }
+var x = when role { server => 1, _ => 2 }
+print(variant, role)
 ==== variables
 var a = 1
 var b

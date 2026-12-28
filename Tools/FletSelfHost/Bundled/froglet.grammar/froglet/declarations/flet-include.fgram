@@ -3,7 +3,10 @@ needs Name, STRING
 include "flet-library.fgram"
 
 tokens {
-    keywords "include" "exclude" "use" "using" "as" as keyword
+    keywords "include" "exclude" "using" "as" as keyword
+    // `use` is the word of a directive where a name follows it on its line, and a name of the program's own elsewhere:
+    // `use(item)`, `fun use(item: String)`. Lexer.flet says the same (useKind).
+    token USE = "use" before /[ \t]+[\p{L}_]/ as keyword named "'use'"
     // Empty strings are ordinary strings except where an include expects a path.
     words "\"\"" as string
 }
@@ -15,5 +18,5 @@ rules {
     /// Opts this file out of an automatic module inclusion, as in `exclude core`. Explicit imports still work.
     Exclude = "exclude" LibraryPath
     /// Activates an installed syntax feature that the project permits, as in `use physics.syntax`.
-    Use = "use" LibraryPath
+    Use = USE LibraryPath
 }
