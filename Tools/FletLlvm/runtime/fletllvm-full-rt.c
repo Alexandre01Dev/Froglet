@@ -450,7 +450,8 @@ FROGLET_SMALL static char *fletllvm_home_folder(void) {
     ssize_t length = readlink("/proc/self/exe", file, sizeof file - 1);
     file[length > 0 ? length : 0] = '\0';
 #endif
-    char *folder = file[0] == '\0' ? NULL : froglet_grants_folder(file, NULL);
+    /* Linux names so a file made in memory, which is in no folder: it would be given "/". */
+    char *folder = file[0] == '\0' || strncmp(file, "/memfd:", 7) == 0 ? NULL : froglet_grants_folder(file, NULL);
     size_t end = folder == NULL ? 0 : strlen(folder);
     while (end > 0 && folder[end - 1] != '/' && folder[end - 1] != '\\')
         end--;
