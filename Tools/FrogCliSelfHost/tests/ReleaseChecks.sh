@@ -35,7 +35,7 @@ else
 fi
 SH
 chmod +x "$FROG" "$driver/assemble.sh"
-suites=(CountedCalls ListTransfers ListZeroFill PairedProducts RecordTransfers RecordLifetimes
+suites=(CountedCalls ListTransfers ListZeroFill PairedProducts RecordTransfers RecordLifetimes LentValues
         CheckedVectorAdds IntegerLoops DivisionGuards PowerRemainders ByteStreams ByteFiles ReverseBytes
         ScalarFieldBorrows IntegerScans RangeLists ListAppendRows SlicePeriods BoundedIndices CarryRanges
         ListExtrema SlotLookups CaughtPeriods StructCalls EnumReturns ScalarCallStatus BoundedRemainders

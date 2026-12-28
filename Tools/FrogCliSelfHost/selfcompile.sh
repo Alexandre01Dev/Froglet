@@ -132,7 +132,7 @@ if [ "$verify" = 1 ]; then
     work=$(cd "$work" && pwd)
     echo "release checks: $candidate in $work"
     unset FROG_NO_CACHE FROG_RUNTIME_GC_THRESHOLD
-    for suite in CountedCalls ListTransfers ListZeroFill PairedProducts RecordTransfers RecordLifetimes \
+    for suite in CountedCalls ListTransfers ListZeroFill PairedProducts RecordTransfers RecordLifetimes LentValues \
                  CheckedVectorAdds IntegerLoops DivisionGuards PowerRemainders ByteStreams ByteFiles ReverseBytes \
                  ScalarFieldBorrows IntegerScans RangeLists ListAppendRows SlicePeriods BoundedIndices CarryRanges \
                  ListExtrema SlotLookups CaughtPeriods StructCalls EnumReturns ScalarCallStatus BoundedRemainders \

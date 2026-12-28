@@ -1,0 +1,45 @@
+// A cell made where two ways meet goes to a place, and the local that takes the value of that assignment keeps no count of it.
+record Pair { name: String, n: Int }
+record Other { name: String, n: Int, m: Int }
+class Home { var any: Any; init() { this.any = 0; } }
+fun size(v: Any?): Int {
+    if (v is Pair) { return v.name.length + v.n; }
+    if (v is Other) { return v.name.length + v.n + v.m; }
+    return -1;
+}
+fun field(h: Home, a: Any, b: Any, c: Bool): Int {
+    Any v = if (c) a else b;
+    Any k = h.any = v;
+    h.any = 0;
+    String noise = "some noise ${c} in the place of the cell";
+    return size(k) + noise.length;
+}
+fun direct(h: Home, a: Any, b: Any, c: Bool): Int {
+    Any k = (h.any = if (c) a else b);
+    h.any = 0;
+    String noise = "some noise ${c} in the place of the cell";
+    return size(k) + noise.length;
+}
+fun inner(x: Any?, a: Any, b: Any, c: Bool): Int {
+    Any? k = null;
+    x = k = if (c) a else b;
+    x = 0;
+    String noise = "some noise ${c} in the place of the cell";
+    return size(k) + noise.length;
+}
+fun loop(x: Any?, a: Any, b: Any, n: Int): Int {
+    Any? k = null;
+    var total = 0;
+    for (i in 0..n) {
+        x = k = if (i % 2 == 0) a else b;
+        x = i;
+        String noise = "x${i}";
+        total = total * 10 + size(k) + noise.length;
+    }
+    return total;
+}
+for (i in 0..3) {
+    Pair a = Pair(name: "name${i}", n: i);
+    Other b = Other(name: "other${i}", n: 1, m: 2);
+    print(field(Home(), a, b, i > 0), direct(Home(), a, b, i > 0), inner(a, a, b, i > 0), loop(a, a, b, 3));
+}

@@ -9,7 +9,7 @@
 import Bytecode.Module.{Module, Function, Capture, ClassDef, ClassField, ClassConstructor, ClassMethod, Parameter, Constant};
 import Ir.Globals.{settleGlobals};
 import Ir.ObjectFolds.{foldTemporaryObjects};
-import Ir.Kinds.{Kinds, CodeRegion, Facts, analysed, factsFrom, byAddress};
+import Ir.Kinds.{Kinds, canBeBox, CodeRegion, Facts, analysed, factsFrom, byAddress};
 import Ir.StackEffects.{opPops, opPushes};
 
 /// The facts of a whole program: `module`, whose functions' codes end at `ends`, entered by its top-level code, then
@@ -97,6 +97,8 @@ class Frames {
     var made: List<Int> = [];
     var madeAt: Map<Int, Int> = {};
     var plain: List<Bool> = [];
+    /// Whether each local can hold something that has a count (levelHere).
+    var counting: List<Bool> = [];
     var held: List<List<Int>> = [];
     var left: List<Bool> = [];
     var given: List<Bool> = [];
@@ -189,8 +191,16 @@ class Frames {
             Int fact = this.kinds.wholes[ip] % 32;
             return if (this.showsByMethod && fact != 2 && fact != 3 && fact != 10) 0 else 2;
         }
-        if (op == 24 || op == 25) {
+        if (op == 24 || op == 25 || op == 42 || op == 75) {
             return if (this.comparesByMethod) 0 else 2;
+        }
+        if (op == 9 || op == 10 || (op == 43 && this.kinds.lists[ip] < 0)) {
+            // A key is looked for, and shown when it is not there.
+            return if (this.comparesByMethod || this.showsByMethod) 0 else 2;
+        }
+        if (op == 37 || op == 53) {
+            // An error shows its message, a throw what is no Error.
+            return if (this.showsByMethod) 0 else 2;
         }
         if (op == 35) {
             return this.levelOfNative(this.module.nativeNames[a]);
@@ -214,7 +224,7 @@ class Frames {
     }
 
     fun levelOfNative(name: String): Int {
-        if (name == "std.print" || name == "std.str" || name == "std.String") {
+        if (name == "std.print" || name == "std.str" || name == "std.String" || name == "std.cli.eprint") {
             return if (this.showsByMethod) 0 else 2;
         }
         Bool calm = name.startsWith("std.math.") || name.startsWith("nativemath.") || name.startsWith("std.fs.") || name.startsWith("std.cli.") || name.startsWith("std.env.") || name.startsWith("nativeplatform.") || name.startsWith("std.platform.");
@@ -256,7 +266,7 @@ class Frames {
             "toUpper" => 2,
             "toLower" => 2,
             "split" => 2,
-            "join" => 2,
+            "join" => looks,
             "repeat" => 2,
             "padStart" => 2,
             "padEnd" => 2,
@@ -272,7 +282,7 @@ class Frames {
             "get" => looks,
             "floor" => looks,
             "ceiling" => looks,
-            "add" => if (this.comparesByMethod) 0 else 1,
+            "add" => if (this.comparesByMethod || this.showsByMethod) 0 else 1,
             "push" => 1,
             "pushBack" => 1,
             "pushFront" => 1,
@@ -347,6 +357,7 @@ class Frames {
 
     /// The level of instruction `ip` of the function being looked at, a call's being that of what it reaches; 3 for a store
     /// of a plain local, which is 0 when the local keeps a count: what it held may be all that another local's came from.
+    /// What is stored does not matter, a null or a number lets go of what was there as well: what the local can hold does.
     fun levelHere(ip: Int): Int {
         Int op = this.module.ops[ip];
         if (this.kinds.foreign && op != 0 && op != 3) {
@@ -355,7 +366,8 @@ class Frames {
             return 0;
         }
         if (op == 4) {
-            return if (this.plain[this.module.operands[ip]] && this.countedIn(ip)) 3 else 2;
+            Int k = this.module.operands[ip];
+            return if (!this.plain[k]) this.levelOfPlace(this.kinds.regionOf(this.current).cells[k]) else if (this.counting[k]) 3 else 2;
         }
         if (op == 65) {
             return 0;
@@ -724,6 +736,22 @@ class Frames {
     fun countedIn(ip: Int): Bool {
         Int base = this.kinds.wholes[ip] % 32;
         return base > 3 && base != 10 && base != 11;
+    }
+
+    /// Whether each local of the function can hold something that has a count: a parameter by what it is given, and any
+    /// by what is stored in it.
+    fun countingLocals(): List<Bool> {
+        List<Bool> counting = [];
+        Int given = this.kinds.parameterCells[this.current];
+        for (k in 0..this.held.length) {
+            counting.add(k < this.parameters && this.levelOfPlace(given + k) == 0);
+        }
+        for (ip in this.start..this.end) {
+            if (this.module.ops[ip] == 4 && this.kinds.kinds[ip] > 0 && this.countedIn(ip)) {
+                counting[this.module.operands[ip]] = true;
+            }
+        }
+        return counting;
     }
 
     /// Finds what stays, in every function that makes something that could.
@@ -1312,8 +1340,13 @@ class Frames {
             }
             return true;
         }
-        if (op == 13 || op == 80 || op == 71 || op == 49 || op == 51 || op == 52 || op == 65 || op == 66) {
-            // A type's test, a copy, the end of a try: what is on the stack stays.
+        if (op == 71) {
+            // The copy of a record: the runtime makes a cell, which has its own count alone.
+            this.push(this.either(this.pop(), none));
+            return true;
+        }
+        if (op == 13 || op == 80 || op == 49 || op == 51 || op == 52 || op == 65 || op == 66) {
+            // A type's test, the end of a try: what is on the stack stays.
             return true;
         }
         if (op == 0 || op == 1 || op == 61) {
@@ -1449,9 +1482,9 @@ class Frames {
         }
         if (op == 33 || op == 34 || op == 64) {
             if (op == 33) {
-                this.call([a], b);
+                this.call([a], b, true);
             } else if (op == 34) {
-                this.call(this.targetsOf(ip, a, b), b + 1);
+                this.call(this.targetsOf(ip, a, b), b + 1, false);
             } else {
                 this.callValue(b);
             }
@@ -1533,7 +1566,7 @@ class Frames {
     }
 
     /// Gives the `count` values on top to one of the functions `targets`.
-    fun call(targets: List<Int>, count: Int) {
+    fun call(targets: List<Int>, count: Int, direct: Bool) {
         List<List<Int>> arguments = [];
         for (k in 0..count) {
             arguments.add(this.pop());
@@ -1570,6 +1603,9 @@ class Frames {
                 }
                 if (letting.gives[p]) {
                     result = this.either(result, sources);
+                    if (this.changesCell(f, p, direct)) {
+                        result = this.either(result, other);
+                    }
                 }
                 if (letting.writes[p]) {
                     for (s in sources) {
@@ -1590,13 +1626,25 @@ class Frames {
         this.push(result);
     }
 
+    /// Whether parameter `p`, which function `f` gives back, can come back in another cell than the caller's: what `f` holds by its
+    /// parts (FullEmitter.factsOfParts), given so or found to be a record or an enum's value, is put in a new one unless it is
+    /// given by the very same parts, to one who calls `f` directly.
+    fun changesCell(f: Int, p: Int, direct: Bool): Bool {
+        Int back = this.kinds.readCell(this.kinds.resultCells[f]);
+        if (!canBeBox(back)) {
+            return false;
+        }
+        Int given = this.kinds.readCell(this.kinds.parameterCells[f] + p);
+        return !direct || back < 64 || back % 32 == 15 || back % 32 != given % 32 || back / 64 != given / 64;
+    }
+
     fun callValue(count: Int) {
         List<Int> callee = this.stack[this.stack.length - 1 - count];
         List<Int> targets = this.calleesOf(this.at);
         if (targets.length == 0) {
             this.leave(callee);
         }
-        this.call(targets, count);
+        this.call(targets, count, false);
         List<Int> result = this.pop();
         this.pop();
         this.push(result);
@@ -1654,6 +1702,7 @@ class Frames {
             renewed.add(noRenewed);
             lives.add(null);
         }
+        this.counting = this.countingLocals();
         for (ip in this.start..this.end) {
             changes.add(if (this.kinds.kinds[ip] == 0) 2 else this.levelHere(ip));
             firstJump.add(-1);

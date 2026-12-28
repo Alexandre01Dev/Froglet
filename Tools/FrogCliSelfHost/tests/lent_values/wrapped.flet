@@ -1,0 +1,18 @@
+// The callee puts a parameter it has by its parts in a cell and gives it back; the caller takes the result for its own parameter.
+record Pair { name: String, n: Int }
+record Other { name: String, n: Int, m: Int }
+fun wrap(p: Pair, o: Other, c: Bool): Any {
+    if (c) { return p; }
+    return o;
+}
+fun held(p: Pair, o: Other, c: Bool): Int {
+    Any k = wrap(p, o, c);
+    String noise = "some noise ${c} in the place of the cell";
+    if (k is Pair) { return k.name.length + k.n + noise.length; }
+    return (k as Other).name.length + (k as Other).m + noise.length;
+}
+for (i in 0..3) {
+    Pair a = Pair(name: "name${i}", n: i);
+    Other b = Other(name: "other${i}", n: 1, m: 2);
+    print(held(a, b, true), held(a, b, false));
+}

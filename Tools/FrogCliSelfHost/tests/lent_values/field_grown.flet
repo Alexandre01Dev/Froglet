@@ -1,0 +1,15 @@
+// The text of a record that a local holds whole grows in place in that local: the record loses it, and a text is never given back.
+include std.memory as memory;
+record Pair { name: String, n: Int }
+fun grow(all: List<Any>): Int { Any k = 0; if (all.length > 0) { k = all[0]; }
+k = (k as Pair).name + "!"; return (k as String).length; }
+fun churn() { List<String> l = []; for (i in 0..200) { l.add("other text number ${i}, of the heap"); } }
+fun batch(all: List<Any>): Int { var t = 0; for (i in 0..50) { t += grow(all); churn(); }
+return t; }
+List<Any> all = [];
+all.add(Pair(name: "the name number ${all.length}, of the heap", n: 1));
+for (i in 0..3) { print(grow(all)); churn(); }
+print((all[0] as Pair).name);
+batch(all); Int before = memory.bytes(); batch(all);
+// 50 texts of 32 characters are more than this.
+print(memory.bytes() - before < 1000);

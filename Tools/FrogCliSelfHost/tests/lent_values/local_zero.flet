@@ -1,0 +1,22 @@
+// A local lets go of what it held when a number or a null is stored in it: another local that took it from there keeps its own count.
+record Pair { name: String, n: Int }
+fun one(i: Int): List<Any> { List<Any> l = []; l.add(Pair(name: "pair number ${i}, of the heap", n: i)); return l; }
+fun churn() { List<String> l = []; for (i in 0..200) { l.add("other text number ${i}, of the heap"); } }
+fun twice(all: List<Any>): String { Any k = 0; if (all.length > 0) { k = all[0]; }
+all[0] = 0; Any j = k; k = 0; churn(); return (j as Pair).name + "${k}"; }
+fun nulled(all: List<Any>): String { Any? k = null; if (all.length > 0) { k = all[0]; }
+all[0] = 0; Any? j = k; k = null; churn(); return (j as Pair).name + "${k}"; }
+fun parameter(k: Any, all: List<Any>): String { all[0] = 0; Any j = k; k = 1; churn(); return (j as Pair).name + "${k}"; }
+fun looped(all: List<Any>): Int { var t = 0; Any k = 0; for (i in 0..4) { if (all[0] is Pair) { k = all[0]; }
+all[0] = 0; Any j = k; k = false; churn(); if (j is Pair) { t += j.name.length; }
+all[0] = Pair(name: "made in the loop ${i}, of the heap", n: i); }
+return t; }
+fun shared(all: List<Any>): String { Any k = 0; if (all.length > 0) { k = all[0]; }
+all[0] = 0; fun(): Void clear = fun(): Void { k = 0; }; Any j = k; clear(); churn(); return (j as Pair).name + "${k}"; }
+fun sharedHere(all: List<Any>): String { Any k = 0; if (all.length > 0) { k = all[0]; }
+all[0] = 0; fun(): String told = fun(): String { return "${k is Int}"; }; Any j = k; k = 0; churn(); return (j as Pair).name + told(); }
+fun texts(i: Int): String { String? s = "text number ${i}, of the heap"; String? t = s; s = null; churn(); return "${t} ${s}"; }
+for (i in 0..3) {
+    print(twice(one(i)), nulled(one(i))); List<Any> l = one(i); print(parameter(one(i)[0], l), looped(one(i)));
+    print(shared(one(i)), sharedHere(one(i)), texts(i));
+}

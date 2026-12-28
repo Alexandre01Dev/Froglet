@@ -1,0 +1,67 @@
+text number 0, of the heap1
+pair number 0, of the heap1
+text number 0, of the heap1
+pair number 0, of the heap1
+text number 0, of the heap1
+pair number 0, of the heapkey 1
+text number 0, of the heapkey 1
+key 1
+pair number 0, of the heap
+key 1text number 0, of the heapFLET2504
+pair number 0, of the heap1FLET2504
+key 1
+3 FLET2504
+key 1text number 0, of the heap
+2010
+2006
+key 1
+text number 0, of the heap
+pair number 0, of the heapFLET2502
+pair number 0, of the heapkey 1
+key 1
+text number 0, of the heaptext number 0, of the heap
+text number 1, of the heap1
+pair number 1, of the heap1
+text number 1, of the heap1
+pair number 1, of the heap1
+text number 1, of the heap1
+pair number 1, of the heapkey 1
+text number 1, of the heapkey 1
+key 1
+pair number 1, of the heap
+key 1text number 1, of the heapFLET2504
+pair number 1, of the heap1FLET2504
+key 1
+303 FLET2504
+key 1text number 1, of the heap
+102110
+102106
+key 1
+text number 1, of the heap
+pair number 1, of the heapFLET2502
+pair number 1, of the heapkey 1
+key 1
+text number 1, of the heaptext number 1, of the heap
+text number 2, of the heap1
+pair number 2, of the heap1
+text number 2, of the heap1
+pair number 2, of the heap1
+text number 2, of the heap1
+pair number 2, of the heapkey 1
+text number 2, of the heapkey 1
+key 1
+pair number 2, of the heap
+key 1text number 2, of the heapFLET2504
+pair number 2, of the heap1FLET2504
+key 1
+603 FLET2504
+key 1text number 2, of the heap
+202210
+202206
+key 1
+text number 2, of the heap
+pair number 2, of the heapFLET2502
+pair number 2, of the heapkey 1
+key 1
+text number 2, of the heaptext number 2, of the heap
+done

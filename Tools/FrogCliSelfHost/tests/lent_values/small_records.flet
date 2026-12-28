@@ -1,0 +1,10 @@
+// A small record comes by its parts; the cell made of them for an Any is given back while the local still reads it.
+record Pair { name: String, n: Int }
+record Other { name: String, n: Int, m: Int }
+fun chosen(p: Any, q: Any, c: Bool): Int {
+    Any k = if (c) p else q;
+    String noise = "some noise ${c} in the place of the cell";
+    if (k is Pair) { return k.name.length + k.n + noise.length; }
+    return (k as Other).name.length + (k as Other).m + noise.length;
+}
+for (i in 0..3) { Pair a = Pair(name: "name${i}", n: i); Other b = Other(name: "other${i}", n: 1, m: 2); print(chosen(a, b, true), chosen(a, b, false)); }

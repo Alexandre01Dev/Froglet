@@ -1,0 +1,12 @@
+has true 3 true
+gets 7 3 true
+equal 8 3 true
+reads 30 true FLET2502
+set true 3 true
+has true 41 true
+gets 7 41 true
+equal 8 41 true
+reads 30 true FLET2502
+set true 41 true
+true 2 true nine hundred, a text of the heap 3
+second text of the heap 1
