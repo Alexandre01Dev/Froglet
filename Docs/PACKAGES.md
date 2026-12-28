@@ -1513,6 +1513,9 @@ project app {
   to, or of the one above, and `frog build` warns of them. In the root of a disk (`/`, `C:\`) a program has none of the folders
   named from its own: name them whole, `"/data"`. `frog run` and `frog test` have the project's folder, for the program they
   start is the project's. A program kept by `frog run --native-out` is one that was built.
+  A link named `data` beside the program is followed as it starts, so where others can write, `/tmp` or a shared folder, whoever
+  puts one there chooses what the program is granted. And a program of a project does not start, whether it reads files or not,
+  where its folder cannot be told or is never granted: on a network share on Windows, and on Linux without `/proc`.
 * **Variables** are matched by exact name (case included) or by prefix; a name not granted is refused whether or not
   it is set.
 * `forbid net` with a `capability net` statement, or `forbid fs` with `capability fs-read`, contradict: `FLET1526`.
