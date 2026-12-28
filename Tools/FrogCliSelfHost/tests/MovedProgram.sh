@@ -142,7 +142,7 @@ rm -rf "$work/asked/data/one" "$work/asked/data/$name"
 
 # A program whose project.pad has its whole folder, told that it is another file than it is.
 mkdir -p "$work/whole" && cp "$work/asked/main.flet" "$work/whole/main.flet" && printf beside > "$work/whole/note.txt"
-printf 'project whole {\n    include std\n    capability fs\n    capability fs-read "%s", "note", "note/..", "../note", "..", "."\n}\n' "$work/outside" > "$work/whole/project.pad"
+printf 'project whole {\n    include std\n    capability fs\n    capability fs-read "%s", "note", "note/..", "../note", "..", ".", "etc"\n}\n' "$work/outside" > "$work/whole/project.pad"
 "$frog" build --native --dev "$work/whole/main.flet" -o "$work/whole/program" > "$work/whole.txt" 2>&1 || cat "$work/whole.txt"
 warned() { grep -c '^warning: line .* wherever it is moved' "$1"; }
 check "frog build warns of each folder that is the whole one the program is put in, or one above" "4" "$(warned "$work/whole.txt")"
@@ -165,7 +165,8 @@ T
     "${CC:-clang}" -dynamiclib "$work/says.c" -o "$work/says.dylib" || exit 1
     said() { SAYS=$1 DYLD_INSERT_LIBRARIES="$work/says.dylib" "$work/whole/program" "$2" 2>&1 | cut -d' ' -f1 | head -1; }
     check "it reads in the folder it is told it is in" "beside" "$(said "$work/whole/other" note.txt)"
-    check "in the root of the disk, it has none of the folders named from its own" "FLET3006 FLET3006" "$(said /program etc/hosts) $(said /program /etc/hosts)"
+    check "in the root of the disk, it has a folder that it names there" "##" "$(said /program etc/hosts)"
+    check "and never the disk itself, nor what is above it" "FLET3006 FLET3006" "$(said /program usr/share/dict/README) $(said /program /usr/share/dict/README)"
     check "and those that are named whole" "secret" "$(said /program "$work/outside/key.txt")"
     check "a program made in memory, which is in no folder, does not start" "FLET3005:" "$(said "/memfd:program (deleted)" /etc/hosts)"
 fi

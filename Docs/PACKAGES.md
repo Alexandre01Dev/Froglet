@@ -1510,8 +1510,8 @@ project app {
   followed, wherever it was built and wherever it is started from. `capability fs "data"` is then the `data` beside the
   program: deliver the two together. Never the folder it is started in: a double click starts it in `/`, and each place it is
   started from would grant other folders. `capability fs` alone, `"."` and `".."` are then every file of the folder it is moved
-  to, or of the one above, and `frog build` warns of them. In the root of a disk (`/`, `C:\`) a program has none of the folders
-  named from its own: name them whole, `"/data"`. `frog run` and `frog test` have the project's folder, for the program they
+  to, or of the one above, and `frog build` warns of them. In the root of a disk (`/`, `C:\`) a program has the folders that it
+  names, `"data"`, and never the disk itself. `frog run` and `frog test` have the project's folder, for the program they
   start is the project's. A program kept by `frog run --native-out` is one that was built.
   A link named `data` beside the program is followed as it starts, so where others can write, `/tmp` or a shared folder, whoever
   puts one there chooses what the program is granted. And a program of a project does not start, whether it reads files or not,
