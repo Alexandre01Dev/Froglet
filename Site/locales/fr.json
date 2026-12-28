@@ -655,6 +655,8 @@
     "page/ffi/packages-for": "Une bibliothèque pour d’autres langages",
     "page/ffi/swift-kotlin": "Le code de liaison pour Swift et Kotlin",
     "page/ffi/embedding": "Froglet dans votre application",
+    "page/ffi/pages": "Une page ou un script dans votre application",
+    "page/tools/frog/embed": "frog embed",
     "page/platforms/index": "Plateformes",
     "page/platforms/support": "Ce qui marche sur chaque plateforme",
     "page/platforms/when-platform": "when platform",

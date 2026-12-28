@@ -15,6 +15,10 @@ export fun App(): Node {
             can call C, read <Xref page="ffi/c-library">Building a C library from Froglet</Xref>.
         </p>
         <p>
+            For a whole screen, or for rules that change without compiling the application again, there is <code>frog embed</code>:
+            see <Xref page="ffi/pages">A page or a script in your application</Xref>.
+        </p>
+        <p>
             The library runs with the rights of the application. Do not build one from a program that you do not trust.
         </p>
     </Page>;

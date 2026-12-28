@@ -278,6 +278,7 @@ tools/frog/translate	reference	frog translate	Agents, checks, settings
 tools/frog/migrate	reference	frog migrate	Agents, checks, settings
 tools/frog/build-web	reference	frog build --target web	Other builds, the debugger
 tools/frog/build-lib	reference	frog build --lib	Other builds, the debugger
+tools/frog/embed	reference	frog embed	Other builds, the debugger
 tools/frog/dew	reference	frog dew	Other builds, the debugger
 tools/frog/bind	reference	frog bind	Other builds, the debugger
 tools/frog/debug	reference	frog debug	Other builds, the debugger
@@ -362,6 +363,7 @@ ffi/c-abi	advanced	The C ABI of a Froglet library	They call Froglet
 ffi/packages-for	intermediate	A library for other languages	They call Froglet
 ffi/swift-kotlin	advanced	Swift and Kotlin glue	They call Froglet
 ffi/embedding	advanced	Froglet in your application	They call Froglet
+ffi/pages	intermediate	A page or a script in your application	They call Froglet
 platforms/index	intermediate	Platforms	
 platforms/support	reference	Platform support	
 platforms/when-platform	intermediate	when platform	
