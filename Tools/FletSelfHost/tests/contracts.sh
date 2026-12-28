@@ -29,7 +29,7 @@ check() { # check <name> <got file> <expected file>
 }
 # run_all <name> <file.flet in $work/p>: its output and exit status on each backend, in <name>.<backend>.
 run_all() {
-    (cd "$work/p" && timeout 300 "$frog" run "$2" > "$work/$1.llvm" 2>&1; echo "exit $?" >> "$work/$1.llvm")
+    (cd "$work/p" && timeout 300 "$frog" run --gc-warning off "$2" > "$work/$1.llvm" 2>&1; echo "exit $?" >> "$work/$1.llvm")
     if [ -n "$fletvm" ]; then
         (cd "$work/p" && timeout 300 "$frog" build --bytecode "$2" -o "$work/$1.fletbc" > "$work/$1.bclog" 2>&1)
         FLETVM_FILE=$work/$1.fletbc timeout 30 "$fletvm" > "$work/$1.fletvm" 2>&1 < /dev/null
@@ -39,7 +39,7 @@ run_all() {
 }
 
 # 1. The example prints expected.txt on every backend.
-(cd "$example" && timeout 300 "$frog" run main.flet > "$work/example.llvm" 2>&1)
+(cd "$example" && timeout 300 "$frog" run --gc-warning off main.flet > "$work/example.llvm" 2>&1)
 check example-llvm "$work/example.llvm" "$example/expected.txt"
 if [ -n "$fletvm" ]; then
     (cd "$example" && timeout 300 "$frog" build --bytecode main.flet -o "$work/example.fletbc" > "$work/example.bclog" 2>&1)
@@ -190,7 +190,7 @@ check forms-llvm "$work/forms.llvm" "$work/forms.want"
 [ -n "$fletvm" ] && check forms-fletvm "$work/forms.fletvm" "$work/forms.want"
 
 # 4. --no-contracts: the clauses are left out of what runs (and still checked when compiling).
-(cd "$work/p" && timeout 300 "$frog" run --no-contracts ensures.flet > "$work/off.got" 2>&1; echo "exit $?" >> "$work/off.got")
+(cd "$work/p" && timeout 300 "$frog" run --gc-warning off --no-contracts ensures.flet > "$work/off.got" 2>&1; echo "exit $?" >> "$work/off.got")
 printf '9\n-3\nexit 0\n' > "$work/off.want"
 check no-contracts "$work/off.got" "$work/off.want"
 

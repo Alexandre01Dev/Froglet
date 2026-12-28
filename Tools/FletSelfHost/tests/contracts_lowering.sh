@@ -30,7 +30,7 @@ check() { # check <name> <got file> <expected file>
 }
 # run_all <name> <file in $work/p>: its output and exit status natively, on FletVm and on the web.
 run_all() {
-    (cd "$work/p" && timeout 300 "$frog" run "$2" > "$work/$1.llvm" 2>&1; echo "exit $?" >> "$work/$1.llvm")
+    (cd "$work/p" && timeout 300 "$frog" run --gc-warning off "$2" > "$work/$1.llvm" 2>&1; echo "exit $?" >> "$work/$1.llvm")
     sed -i 's/^error FLET/FLET/' "$work/$1.llvm"
     if [ -n "$fletvm" ]; then
         (cd "$work/p" && timeout 300 "$frog" build --bytecode "$2" -o "$work/$1.fletbc" > "$work/$1.bclog" 2>&1)
@@ -126,7 +126,7 @@ fun clamp(x: Int, low: Int, high: Int): Int
 print(clamp(1, 0, 3));
 print(clamp(1, 4, 2));
 FLET
-(cd "$work/p" && timeout 300 "$frog" run uses_requires.flet > "$work/uses-requires.got" 2>&1; echo "exit $?" >> "$work/uses-requires.got")
+(cd "$work/p" && timeout 300 "$frog" run --gc-warning off uses_requires.flet > "$work/uses-requires.got" 2>&1; echo "exit $?" >> "$work/uses-requires.got")
 sed -i 's/^error FLET/FLET/' "$work/uses-requires.got"
 cat > "$work/uses-requires.want" <<'WANT'
 1
@@ -136,7 +136,7 @@ WANT
 check uses-requires "$work/uses-requires.got" "$work/uses-requires.want"
 
 # 2. --no-contracts leaves uses out of what runs.
-(cd "$work/p" && timeout 300 "$frog" run --no-contracts uses.flet > "$work/uses-off.got" 2>&1; echo "exit $?" >> "$work/uses-off.got")
+(cd "$work/p" && timeout 300 "$frog" run --gc-warning off --no-contracts uses.flet > "$work/uses-off.got" 2>&1; echo "exit $?" >> "$work/uses-off.got")
 printf '[4]\n3\n0\n4\nexit 0\n' > "$work/uses-off.want"
 check uses-no-contracts "$work/uses-off.got" "$work/uses-off.want"
 

@@ -30,7 +30,7 @@ check() { # check <name> <got file> <expected file>
 }
 
 # llvm: the native program.
-(cd "$example" && timeout 300 "$frog" run main.flet > "$work/llvm.out" 2>&1)
+(cd "$example" && timeout 300 "$frog" run --gc-warning off main.flet > "$work/llvm.out" 2>&1)
 check llvm "$work/llvm.out" "$example/expected.txt"
 
 # fletvm: the bytecode file on FletVm.
@@ -93,7 +93,7 @@ fixed main.flet:17 FLET1759 shortcuts.bare-condition
 main.flet compiles after 4 repairs.
 WANT
 check fix "$work/fix.got" "$work/fix.want"
-(cd "$work/denied" && timeout 300 "$frog" run main.flet > "$work/fixed-run.out" 2>&1)
+(cd "$work/denied" && timeout 300 "$frog" run --gc-warning off main.flet > "$work/fixed-run.out" 2>&1)
 printf 'negative\nzero\npositive\ndone\n' > "$work/fixed-run.want"
 check fixed-run "$work/fixed-run.out" "$work/fixed-run.want"
 

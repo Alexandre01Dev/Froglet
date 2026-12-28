@@ -9,7 +9,7 @@ mkdir -p "$work"
 mkdir "$work/src" "$work/src/Host"
 work=$(cd "$work" && pwd -P)
 host=${FLETX_HOST:-$root}/Tools
-for folder in Diagnostics Extensions Lexing Parsing Runtime Syntax Text; do
+for folder in Diagnostics Extensions Foreign Hosting Lexing Moss Parsing ProjectSystem Runtime Syntax Text; do
     ln -s "$host/FletSelfHost/$folder" "$work/src/$folder"
 done
 ln -s "$here/../Workbench" "$work/src/Workbench"

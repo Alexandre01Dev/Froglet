@@ -47,7 +47,7 @@ codes() {
 }
 # run <name> <folder> <file>: its output and exit status natively, and on FletVm when given.
 run() {
-    (cd "$2" && timeout 300 "$frog" run "$3" > "$work/$1.llvm" 2>&1; echo "exit $?" >> "$work/$1.llvm")
+    (cd "$2" && timeout 300 "$frog" run --gc-warning off "$3" > "$work/$1.llvm" 2>&1; echo "exit $?" >> "$work/$1.llvm")
     if [ -n "$fletvm" ]; then
         (cd "$2" && timeout 300 "$frog" build --bytecode "$3" -o "$work/$1.fletbc" > "$work/$1.bclog" 2>&1)
         FLETVM_FILE=$work/$1.fletbc timeout 30 "$fletvm" > "$work/$1.fletvm" 2>&1 < /dev/null

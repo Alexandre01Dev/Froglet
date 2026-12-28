@@ -27,7 +27,7 @@ check() { # check <name> <got file> <expected file>
 }
 
 # The forms that work, on each backend.
-(cd "$example" && timeout 300 "$frog" run main.flet > "$work/llvm.out" 2>&1)
+(cd "$example" && timeout 300 "$frog" run --gc-warning off main.flet > "$work/llvm.out" 2>&1)
 check llvm "$work/llvm.out" "$example/expected.txt"
 if [ -n "$fletvm" ]; then
     (cd "$example" && timeout 300 "$frog" build --bytecode main.flet -o "$work/late.fletbc" > "$work/bytecode.log" 2>&1)

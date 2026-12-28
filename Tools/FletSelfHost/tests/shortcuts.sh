@@ -27,7 +27,7 @@ check() { # check <name> <got file> <expected file>
 }
 
 # llvm: the native program.
-(cd "$example" && timeout 300 "$frog" run main.flet > "$work/llvm.out" 2>&1)
+(cd "$example" && timeout 300 "$frog" run --gc-warning off main.flet > "$work/llvm.out" 2>&1)
 check llvm "$work/llvm.out" "$example/expected.txt"
 
 # fletvm: the bytecode file on FletVm.

@@ -200,7 +200,7 @@ FLET
                 echo "$module, targets $targets: exit $? $(grep -o '^[a-z]* FLET138[89]: [A-Za-z]* holds a glsl block\|[A-Za-z]* cannot be made for [^.]*' "$work/sides.log" | tr '\n' ' ')"
             done
         done
-        (cd "$work/sides" && timeout 300 "$frog" run main.flet 2>&1)
+        (cd "$work/sides" && timeout 300 "$frog" run --gc-warning off main.flet 2>&1)
     } | sed 's/ *$//' > "$work/blocks.got"
     check glsl-block-targets "$work/blocks.got" "$here/dew/blocks.want"
 
@@ -217,7 +217,7 @@ fun show(program: Program) {
 }
 show(Placed(1.0).program());
 FLET
-    (cd "$work/engine" && timeout 300 "$frog" run main.flet) > "$work/engine.got" 2>&1
+    (cd "$work/engine" && timeout 300 "$frog" run --gc-warning off main.flet) > "$work/engine.got" 2>&1
     timeout 60 "$frog" dew "$work/engine/functions.dew" Placed --target vulkan --engine rules.frog -o "$work/engine/out" > "$work/engine-out.log" 2>&1
     grep -o 'binding = [0-9]*\|location = [0-9]*) in vec[23] dewV.*\|dewColor = .*' "$work/engine/out/Placed.vert" "$work/engine/out/Placed.frag" | sed 's/.*://' >> "$work/engine.got"
     timeout 60 "$frog" dew "$work/engine/functions.dew" Placed --engine rules.toad 2>&1 | grep -o "has no 'engine toad" >> "$work/engine.got"
@@ -238,23 +238,23 @@ FLET
 
     # 6. What a program sees: typed classes, the places of the values, and a shader run as an ordinary function. The
     #    numbers of expected.txt were computed outside of DEW, from the formulas and the std140 rules.
-    (cd "$examples" && timeout 300 "$frog" run main.flet > "$work/example.got" 2>&1)
+    (cd "$examples" && timeout 300 "$frog" run --gc-warning off main.flet > "$work/example.got" 2>&1)
     check froglet-example "$work/example.got" "$examples/expected.txt"
     mkdir -p "$work/functions"; cp "$here/dew/functions.dew" "$here/dew/calls.flet" "$examples/project.pad" "$work/functions/"
-    (cd "$work/functions" && timeout 300 "$frog" run calls.flet > "$work/functions.got" 2>&1)
+    (cd "$work/functions" && timeout 300 "$frog" run --gc-warning off calls.flet > "$work/functions.got" 2>&1)
     check froglet-functions "$work/functions.got" "$here/dew/functions.want"
     #    Small numbers, defaults, arrays and structs of every kind. The numbers of numbers.want were computed outside of
     #    DEW too.
     mkdir -p "$work/numbers"; cp "$here/dew/numbers.dew" "$here/dew/exchange.flet" "$examples/project.pad" "$work/numbers/"
-    (cd "$work/numbers" && timeout 300 "$frog" run exchange.flet > "$work/numbers.got" 2>&1)
+    (cd "$work/numbers" && timeout 300 "$frog" run --gc-warning off exchange.flet > "$work/numbers.got" 2>&1)
     check froglet-numbers "$work/numbers.got" "$here/dew/numbers.want"
     #    A struct of one file that another uses is one class.
     mkdir -p "$work/together"; cp "$here/dew/lantern.dew" "$here/dew/street.dew" "$here/dew/together.flet" "$examples/project.pad" "$work/together/"
-    (cd "$work/together" && timeout 300 "$frog" run together.flet > "$work/together.got" 2>&1)
+    (cd "$work/together" && timeout 300 "$frog" run --gc-warning off together.flet > "$work/together.got" 2>&1)
     check froglet-together "$work/together.got" "$here/dew/together.want"
     # A struct of one file is one class for all: its values go from the shaders of a file to those of another.
     mkdir -p "$work/shared"; cp "$here"/dew/shared/*.dew "$here/dew/shared/main.flet" "$examples/project.pad" "$work/shared/"
-    (cd "$work/shared" && timeout 300 "$frog" run main.flet > "$work/shared.got" 2>&1)
+    (cd "$work/shared" && timeout 300 "$frog" run --gc-warning off main.flet > "$work/shared.got" 2>&1)
     check struct-of-two-files "$work/shared.got" "$here/dew/shared.want"
     if [ -n "$fletvm" ]; then
         (cd "$work/shared" && timeout 300 "$frog" build --bytecode main.flet -o "$work/shared/main.fletbc" > "$work/shared-build.log" 2>&1)
@@ -336,7 +336,7 @@ fun show() {
 }
 show();
 FLET
-    (cd "$work/carried" && timeout 300 "$frog" run main.flet > "$work/carried.got" 2>&1)
+    (cd "$work/carried" && timeout 300 "$frog" run --gc-warning off main.flet > "$work/carried.got" 2>&1)
     cat "$work/World-vulkan/World.vert.spv" "$work/World-vulkan/World.frag.spv" | od -An -v -t u4 | tr -s ' ' '\n' | grep . > "$work/carried.want"
     check spirv-carried "$work/carried.got" "$work/carried.want"
 

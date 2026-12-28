@@ -6,7 +6,7 @@ tools=$(cd "$here/../.." && pwd)
 work=${1:-$(mktemp -d)}
 mkdir -p "$work"
 # Only the workbench's dependencies, with the pure Froglet host used by the CLI.
-for dir in Diagnostics Extensions Host Hosting Lexing Runtime Syntax Text Workbench; do
+for dir in Diagnostics Extensions Foreign Host Hosting Lexing Moss ProjectSystem Runtime Syntax Text Workbench; do
     cp -R "$tools/FletSelfHost/$dir" "$work/"
 done
 cp "$tools/Ccmel/src/Host/Numbers.flet" "$tools"/FrogCliSelfHost/src/Host/*.flet "$work/Host/"
