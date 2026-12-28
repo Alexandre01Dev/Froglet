@@ -66,7 +66,7 @@ def test(frog, folder):
         # A quiet build must save the warning too. Check the cached
         # artifact itself to distinguish a hit from a second compilation.
         mode = "native" if cmd == "build" else "run"
-        key, = folder.glob(f".frog/cache/**/builds/test-{mode}-*/key")
+        key, = folder.glob(f".frog/cache/**/builds/v2-test-{mode}-*/key")
         assert b"Item in make" in key.read_bytes().split(b"\n")[0]
         stamp = key.stat().st_mtime_ns
         invoke(cmd, warn=True, reused=True)
