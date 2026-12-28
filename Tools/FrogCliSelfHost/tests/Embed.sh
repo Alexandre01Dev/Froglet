@@ -77,6 +77,11 @@ mkdir long; { echo 'use graphic.nowhere;'; } > long/directive.flet
 check "a function of the application named use, in a long file" long.txt json long/.lily/embed/long.json '[f["name"] for f in d["application"]] == ["use"] and [f["name"] for f in d["functions"]] == ["twice"]'
 "$frog" check --no-fix long/directive.flet > short.txt 2>&1; "$frog" check --no-fix long/wrong.flet > long.txt 2>&1
 check "and the directive is still one there" long.txt eval 'grep -q "^error" short.txt && [ "$(grep "^error FLET" short.txt)" = "$(grep "^error FLET" long.txt)" ]'
+mkdir roles; printf 'project {\n    include std\n    import std.platforms\n    role client\n    role server\n}\n' > roles/project.pad
+echo 'export fun who(): String { return when role { client => "for the client", _ => "for the server" }; }' > roles/who.flet
+"$frog" embed roles/who.flet --role client > roles.txt 2>&1; cp roles/.lily/froglet/who_embed.fletbc client.fletbc
+"$frog" embed roles/who.flet --role server >> roles.txt 2>&1
+check "--role chooses, and a run for another role is another run" roles.txt eval '! grep -q "nothing changed" roles.txt && [ "$(grep -c "^Embedded" roles.txt)" = 2 ] && ! cmp -s client.fletbc roles/.lily/froglet/who_embed.fletbc'
 "$frog" embed pages/names.fletx --release > names.txt 2>&1
 check "a page whose names are the bridge's too, with a start of its own" names.txt eval '[ "$(wc -l < names.txt)" -eq 1 ] && grep -q "^Embedded" names.txt'
 check "nothing is left of the writing" pages eval '[ -z "$(find pages -name ".new-*" -o -name "*.tmp")" ]'
