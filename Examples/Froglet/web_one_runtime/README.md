@@ -6,6 +6,9 @@
   `<button id="add">` of `cart.html`;
 - the page of a **screen**: `screen.fletx` declares `export fun App(): Node`, written in markup.
 
+Since 27 December 2026 a page's module is JavaScript alone and brings no runtime; what follows is about the other form, which
+`--no-direct-js` asks for (`Docs/froglet/web.md`).
+
 **Both pages load the same `froglet-vm.js`**, byte for byte: the module (`main.js`, `screen.js`) holds the compiled
 bytecode, and `froglet-vm.js` runs it in the browser. Int and Float stay apart in it, as in the native and C# engines:
 two clicks show `half: 2.5`, where the earlier runtime of programs (`Cli/WebRuntime.flet`, no longer used) showed
@@ -29,8 +32,8 @@ copied to `frog`). It finds the C runtime of `frog run` through `FROG_REPO_ROOT`
 export FROG_REPO_ROOT=<repository root>
 frog check main.flet
 frog check screen.fletx
-frog build --target web main.flet -o out
-frog build --target web screen.fletx -o out-screen
+frog build --target web main.flet -o out --no-direct-js
+frog build --target web screen.fletx -o out-screen --no-direct-js
 cmp out/froglet-vm.js out-screen/froglet-vm.js && echo "same froglet-vm.js"
 frog run values.flet
 frog run main.flet

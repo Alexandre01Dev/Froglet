@@ -1,0 +1,87 @@
+// The helpers that a page written without its machine needs besides those of the runtime: each is taken when something names it,
+// and named again in one or two letters. They answer, refuse and say what web/froglet-vm.js does for the same instruction.
+//
+// _k*: a check of a type (CheckType), by the type asked   _p*: a parameter's   _rc: a result's   _co: a cast   _fk: a field's
+// _of, _sf, _st, _rv: a field of an object or of a record that may be another one's
+// _g*, _s*, _l*, _m*: a place of a collection read or set, by what is known of it   _i*: a loop through one, turn by turn
+// _z*: the same loop when nothing changes what it goes through: Shorten.flet makes `for (... of ...)` of them
+// _on, _tm, _run: a listener and a timer whose functions are known: a failure is told on the console, and the page goes on
+import Cli.Direct.Pieces.{Piece};
+
+fun add(all: Map<String, Piece>, name: String, text: String) { all[name] = Piece(name, text, if (name == "_n") "let" else "const"); }
+
+export fun ownHelpers(): Map<String, Piece> {
+    Map<String, Piece> all = {};
+    add(all, "_kx", "(v,t)=>$E(\"FLET2005\",`Expected a value of type '\${$dn(t)}', found '\${$ty(v)}'\${v instanceof $R?\" (record type identity does not match)\":\"\"}.`)");
+    add(all, "_ck", "(v,t)=>!$is(v,t)&&!(v===null&&t==\"Any\")?_kx(v,t):$fa(v,t)");
+    add(all, "_kS", "v=>typeof v==\"string\"?v:_kx(v,\"String\")");
+    add(all, "_kI", "v=>$I(v)?v:_kx(v,\"Int\")");
+    add(all, "_kB", "v=>typeof v==\"boolean\"?v:_kx(v,\"Bool\")");
+    add(all, "_kF", "v=>v instanceof $F?v:$I(v)?new $F(Number(v)):_kx(v,\"Float\")");
+    add(all, "_kn", "(v,t)=>v==null?_kx(v,t):v");
+    add(all, "_kf", "(v,t)=>typeof v==\"function\"?v:_kx(v,t)");
+    add(all, "_kl", "(v,t)=>Array.isArray(v)?v:_kx(v,t)");
+    add(all, "_co", "(v,t)=>{if(!$is(v,t)){const n=$ty(v);$E(\"FLET2012\",v===null?`Cannot cast null to '\${$dn(t)}'.`:`Cannot cast \${\"AEIOU\".includes(n[0])?\"an\":\"a\"} '\${n}' to '\${$dn(t)}'.`)}return v}");
+    add(all, "_px", "(v,t,w)=>$E(\"FLET2005\",`\${w} expects '\${$dn(t)}', but received '\${$ty(v)}'.`)");
+    add(all, "_pa", "(v,t,w)=>$is(v,t)?$fa(v,t):_px(v,t,w)");
+    add(all, "_pS", "(v,w)=>typeof v==\"string\"?v:_px(v,\"String\",w)");
+    add(all, "_pI", "(v,w)=>$I(v)?v:_px(v,\"Int\",w)");
+    add(all, "_of", "(r,n)=>r instanceof $O?r.c.n==n||r.c.a.includes(n)?r.f:$E(\"FLET2401\",`Invalid field access for class '\${r.c.n}'.`):$E(\"FLET2401\",\"Field access requires a Froglet object.\")");
+    add(all, "_sf", "(r,n,i,v)=>_of(r,n)[i]=v");
+    add(all, "_st", "(r,n,i,v,t,w)=>_of(r,n)[i]=_fk(v,t,w)");
+    add(all, "_fk", "(v,t,w)=>$is(v,t)?$fa(v,t):$E(\"FLET2403\",`Field '\${w}' expects '\${$dn(t)}', but received '\${$ty(v)}'.`)");
+    add(all, "_rv", "(r,d)=>r instanceof $R&&r.d===d?r:$E(\"FLET2005\",`Expected record '\${d.n}'.`)");
+    add(all, "_wk", "(f,v,a)=>{!f.r&&(typeof v==\"function\"||a==2&&Array.isArray(v))&&(f.c=v);return f}");
+    add(all, "_rc", "(v,t,n)=>$is(v,t)?$fa(v,t):$E(\"FLET2006\",`Function '\${n}' expects return type '\${$dn(t)}', but returned '\${$ty(v)}'.`)");
+    add(all, "_th", "v=>new $Thr(v&&(v.e===1||v instanceof $O)?v:$er(\"FLET4000\",$S(v)))");
+    add(all, "_cm", "(o,n,...a)=>o.c.m[n](o,...a)");
+    add(all, "_gi", "(c,i)=>c instanceof $Q?QF.g(c,i):c instanceof Map?$my(c,i):typeof c==\"string\"?_gs(c,i):$gi(c,i)");
+    add(all, "_gs", "(c,i)=>(i=$ix(c.length,i))<0?$E(\"FLET2501\",\"String index must be an Int within bounds.\"):c[i]");
+    add(all, "_si", "(c,i,v)=>c instanceof $Q?QF.w(c,i,v):c instanceof Map&&$ko(i)?$mz(c,\"set\",i,v):$si(c,i,v)");
+    add(all, "_lg", "(c,i)=>(i=$ix(c.length,i))<0?$E(\"FLET2501\",\"List index must be an Int within bounds.\"):c[i]");
+    add(all, "_mu", "(c,k,x)=>{c.set(k,x);$V(c);return x}");
+    add(all, "_mi", "(c,k)=>c.has(k)?c.get(k):$E(\"FLET2502\",`Map does not contain key '\${k}'.`)");
+    add(all, "_mt", "(c,k)=>c.has(k)?c.get(k):$E(\"FLET2502\",`Map does not contain key '\${_ss(k)}'.`)");
+    add(all, "_ls", "(c,i,v)=>(i=$ix(c.length,i))<0?$E(\"FLET2501\",\"List index must be an Int within bounds.\"):(c[i]=v,$V(c),v)");
+    add(all, "_lv", "c=>c.v|0");
+    add(all, "_lc", "(c,v)=>(c.v|0)!==v?$E(\"FLET2504\",\"A collection cannot be modified while it is being iterated.\"):c.length");
+    add(all, "_li", "(c,i,v)=>(_lc(c,v),c[i])");
+    add(all, "_zv", "c=>0");
+    add(all, "_zl", "(c,v)=>c.length");
+    add(all, "_zm", "(c,v)=>c.size");
+    add(all, "_zi", "(c,i,v)=>c[i]");
+    add(all, "_zk", "(c,i,v)=>[...c.keys()][i]");
+    add(all, "_zw", "(c,i,v)=>[...c.values()][i]");
+    add(all, "_l0", "(c,i,v)=>(i=$ix(c.length,i))<0?$E(\"FLET2501\",\"List index must be an Int within bounds.\"):c[i]=v");
+    add(all, "_hp", "(e,f)=>{e.parentNode||$E(\"FLET3304\",\"The element has no parent.\");f}");
+    add(all, "_rw", "(e,n)=>{e.parentNode||$E(\"FLET3304\",\"The element has no parent.\");e.replaceWith(n)}");
+    add(all, "_bf", "(e,n)=>(e.parentNode||$E(\"FLET3304\",\"The element has no parent.\")).insertBefore(n,e)");
+    add(all, "_tx", "(e,v)=>{let c=e.childNodes;c.length===1&&c[0].nodeType===3&&c[0].data===v||(e.textContent=v)}");
+    add(all, "_tg", "(e,n,f)=>{let r=e.toggleAttribute(n,f);n==\"checked\"&&\"checked\"in e&&e.checked!==r&&(e.checked=r);return r}");
+    add(all, "_run", "(f,e)=>{try{f(e)}catch(x){console.error(x&&x.code?x.message:String(x))}}");
+    add(all, "_on", "(t,y,f)=>{let w=$fl_W.get(f);w||$fl_W.set(f,w=e=>_run(f,e));t.addEventListener(y,w)}");
+    add(all, "_onn", "(t,y,f)=>t.addEventListener(y,e=>_run(f,e))");
+    add(all, "_n", "0");
+    add(all, "_tm", "(f,d,r)=>{_n>4095&&$E(\"FLET3306\",\"More than 4096 timers at once.\");_n++;return(r?setInterval:setTimeout)(()=>{r||_n--;_run(f)},d)}");
+    add(all, "_il", "function*(c){let v=c.v|0;for(let i=0;i<_lc(c,v);)yield c[i++]}");
+    add(all, "_it", "function*(c){let v=$iv(c);for(let i=0;i<$ic(c,v);)yield $ii(c,i++,v)}");
+    add(all, "_ia", "function*(c){let v=_iv(c);for(let i=0;i<_ic(c,v);)yield _ii(c,i++,v)}");
+    add(all, "_iv", "c=>c instanceof $Q?c.v:$iv(c)");
+    add(all, "_ic", "(c,v)=>c instanceof $Q?c.v!==v?$ic(c,v):QF.n(c):$ic(c,v)");
+    add(all, "_ii", "(c,i,v)=>c instanceof $Q?c.v!==v?$ic(c,v):QF.s(c)[i]:$ii(c,i,v)");
+    add(all, "_iw", "(c,i,v)=>c instanceof $Q&&(c.q==\"SortedMap\"||c.q==\"PersistentMap\")?c.v!==v?$ic(c,v):c.q==\"SortedMap\"?c.x[i]:$pe(c)[i][1]:c instanceof Map?$iw(c,i,v):$E(\"FLET2503\",`Type '\${$ty(c)}' has no values to iterate: for (key, value in …) takes a Map, SortedMap or PersistentMap.`)");
+    add(all, "_mm", "(...l)=>{const m=new Map;for(let i=0;i<l.length;i+=2)m.set($kc(l[i]),l[i+1]);return m}");
+    add(all, "_ms", "(...l)=>{const m=new Map;for(let i=0;i<l.length;i+=2)m.set(l[i],l[i+1]);return m}");
+    add(all, "_qz", "(k,s)=>{const c=$qz(k);if(s!==undefined){if(s instanceof $Q&&s.q==c.q)return s;if(k==3)c.l=Array.isArray(s)?s.slice():s instanceof $Q&&(s.q==\"Set\"||s.q==\"Deque\")?$qs(s).slice():$E(\"FLET2503\",`A PersistentList cannot be built from a value of type '\${$tq(s)}'.`);else if(s instanceof Map)for(const[k,x]of s)c.k.set($hk(k),[k,x]);else $E(\"FLET2503\",`A PersistentMap cannot be built from a value of type '\${$tq(s)}'.`)}return c}");
+    add(all, "_cf", "(f,r)=>{if(!(f instanceof $W))$E(\"FLET9040\",\"COMPLETE_FUTURE expects a Future.\");if(f.a!=4){if(f.r)$E(\"FLET2031\",\"This Future is already complete; its completer can complete it only once.\");if(!(r instanceof $N)||r.d.n!=\"Result\"||r.v.length!=1)$E(\"FLET2033\",`A Future is completed with a Result, but received \${$tq(r)}.`);$wc(f,r)}}");
+    add(all, "_wa", "(f,g,k)=>{typeof g!=\"function\"&&$E(\"FLET2028\",\"The continuation is not a function belonging to this runtime.\");$wa(f,g,k)}");
+    add(all, "_cd", "(v,a)=>{if(a==1&&!$is(v,\"Error\"))$E(\"FLET2033\",`Future.failed needs an Error, but received \${$tq(v)}.`);const f=new $W;f.r=$wd(a!=1,v);if(a==1)$wu(f);return f}");
+    add(all, "_ev", "(v,d,k)=>v instanceof $N&&v.d===d&&v.k===k");
+    add(all, "_ne", "v=>v instanceof $Y?new $Y(-v.f,v.u):$N0(v)");
+    add(all, "_cr", "r=>new $R(r.d,r.v.slice())");
+    add(all, "_ss", "v=>v.length<16371?v:v.slice(0,/[\\ud800-\\udbff]/.test(v[16369])?16369:16370)+\"<output-limit>\"");
+    add(all, "_pr", "(...a)=>{console.log(a.map($Sh).join(\" \"));return null}");
+    add(all, "_fail", "x=>{const e=$te(x);console.error(\"froglet: \"+(e instanceof $O?$S($mem(e,\"code\",[],true))+\": \"+$S($mem(e,\"message\",[],true)):$msg(e)));throw x}");
+    add(all, "_ca", "(v,t)=>t==\"Any\"||t==\"Any?\"||(t==\"Error\"?v.e===1||v instanceof $O&&$is(v,\"Error\"):$is(v,t))");
+    return all;
+}

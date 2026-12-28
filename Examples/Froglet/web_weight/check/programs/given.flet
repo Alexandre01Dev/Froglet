@@ -1,0 +1,35 @@
+// What functions are given and give back: a parameter that is always the same, one nobody reads, a result that is always the
+// same or that nobody wants, a function that gives back what it was given. The order in which things happen stays.
+fun say(label: String, work: fun(): Any?) {
+    try { print("${label}: ${work()}"); } catch (e: Error) { print("${label}: ${e.code} ${e.message}"); }
+}
+fun loud(n: Int): Int { print("loud", n); return n; }
+fun always(n: Int): Bool { print("always", n); return true; }
+fun never(n: Int): Bool { print("never", n); return false; }
+fun nothing(n: Int): Int? { print("nothing", n); return null; }
+if (always(1)) { print("yes"); } else { print("no"); }
+if (never(2)) { print("yes"); } else { print("no"); }
+print(always(3) && never(4), never(5) || always(6), !always(7), nothing(8) ?? loud(9), if (always(10)) loud(11) else loud(12));
+fun unread(a: Int, b: Int, c: Int): Int { return b; }
+print(unread(loud(1), loud(2), loud(3)), unread(4, 5, 6));
+fun sameMode(mode: String, n: Int): String { if (mode == "a") { return "a${n}"; }; return "other"; }
+print(sameMode("a", 1), sameMode("a", 2));
+fun starts(name: String): String { if (name.startsWith("data-") || name.startsWith("aria-")) { return "said"; }; return "set"; }
+print(starts("hidden"), starts("disabled")); fun starts2(name: String): String { return if (name.endsWith("x") && name.contains("y")) "both" else "not"; }; print(starts2("yx"), starts2("x"));
+fun put(l: List<Int>, n: Int): List<Int> { print("put", n); l.add(n); return l; }
+print(put(put(put([], loud(1)), loud(2)), loud(3)), put([], 4).length);
+List<Int> base = []; List<Int> same = put(put(base, 5), 6); print(same == base, base); put(base, 7); print(base);
+fun chosen(a: List<Int>, b: List<Int>, first: Bool): List<Int> { return if (first) a else b; }; print(chosen([1], [2], true), chosen([1], [2], false));
+var state = 1; fun change(n: Int): Int { state = n; return n; }; print(state + change(5) + state, change(state + 1) + state); fun reads(a: Int, b: Int): String { return "${a} ${b} ${state}"; }; print(reads(state, change(20)), reads(change(30), state));
+fun shadow(l: List<Int>): List<Int> { var mine = l; mine = put(mine, 1); return mine; }; print(shadow([])); fun moved(l: List<Int>): List<Int> { var at = l; at.add(1); at = [9]; return at; }; print(moved([]));
+const make = fun(n: Int): fun(): Int { const held = n; return fun(): Int { return held + 1; }; }; print(make(1)(), make(2)());
+fun counted(): fun(): Int { var n = 0; const step = 2; const tell = fun(): Int { n += step; return n; }; tell(); return tell; }; const c = counted(); print(c(), c());
+fun lateConstant(): Int { var x = 1; const read = fun(): Int => x; const before = read(); x = 5; return before * 10 + read(); }; print(lateConstant());
+fun early(n: Int) { if (n > 2) { print("early", n); return; }; print("through", n); if (n == 2) { return; }; print("to the end", n); }; early(1); early(2); early(3); const e = early(1); print("${e}");
+fun ends(n: Int): Int { for (i in 0..10) { if (i == n) { return i; }; }; return -1; }; print(ends(3), ends(30)); fun recursive(n: Int): Int { if (n == 0) { return 0; }; recursive(n - 1); print("back", n); return 0; }; print(recursive(2));
+class Tree { var kids: List<Tree> = []; var name: String; init(name: String) { this.name = name; }; fun with(kid: Tree): Tree { this.kids.add(kid); return this; }; fun show(): String { return this.name + this.kids.map(k -> k.show()).collect().join(""); } }
+print(Tree("a").with(Tree("b").with(Tree("c"))).with(Tree("d")).show());
+print("one", 2, true, "three ${4}", 5.0, [6]); print("only"); print(); print("a", "b"); print(1, "x"); print(true, 2);
+say("a failure in an argument", fun(): Any? => put([], loud(1) / loud(0)));
+fun reset(l: List<Int>, n: Int): List<Int> { if (n > 1) { l = [n]; }; l.add(0); return l; }; List<Int> old = [1]; print(reset(old, 1), reset(old, 2), old); fun named(l: List<Int>): List<Int> { const f = fun() { l = [7]; }; f(); return l; }; print(named(old), old);
+fun onlyInts(n: Int): Int { return n; }; Any seven = "seven"; say("an argument of another type", fun(): Any? => onlyInts(seven));

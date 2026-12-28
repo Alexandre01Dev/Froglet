@@ -1,0 +1,23 @@
+5 -5 10 0
+4611686018427387904
+doubled once too often: FLET2003 Integer arithmetic overflow.
+2305843009213693951
+9007199254740992
+9007199254740993
+9007199254740990
+2147483648 4294967296 4611686018427387904 4294967296
+-2147483649 4611686022722355201
+one past the end: FLET2003 Integer arithmetic overflow.
+one before the start: FLET2003 Integer arithmetic overflow.
+1 -1 1 0 0 3 -3 0 0
+1 0 0 0 0
+the rest of nothing: FLET2002 Division by zero.
+a part of nothing: FLET2002 Division by zero.
+15 0 3 -3 -3
+2 4 -2 3 -2 6 6
+15 1500000115500000735
+a total that grows too much: FLET2003 Integer arithmetic overflow.
+3 9007199254740992 0 9223372036854775807
+next past the end: FLET2003 Integer arithmetic overflow.
+2 true 1.5 5.5
+-6 0 -2 0 -2 0 true

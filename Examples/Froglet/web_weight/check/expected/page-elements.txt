@@ -1,0 +1,79 @@
+append 0: FLET3305 A div element cannot be put in the page.
+append into 0: 2
+a text into 0: datatext
+the text of 0: set
+instead of 0: true
+before 0: FLET2012 Cannot cast null to 'Element'.
+append 1: 7
+append into 1: 2
+a text into 1: btext
+the text of 1: set
+instead of 1: true
+before 1: FLET2012 Cannot cast null to 'Element'.
+append 2: FLET3305 A style element cannot be put in the page.
+append into 2: FLET3305 A style element cannot take children.
+a text into 2: FLET3305 A style element cannot take children.
+the text of 2: FLET3305 The text of a style element cannot be set.
+instead of 2: true
+before 2: FLET2012 Cannot cast null to 'Element'.
+append 3: 8
+append into 3: 1
+a text into 3: text
+the text of 3: set
+instead of 3: FLET3304 The element has no parent.
+before 3: FLET3304 The element has no parent.
+append 4: 9
+append into 4: 3
+a text into 4: itext
+the text of 4: set
+instead of 4: true
+before 4: Q
+instead of one that is nowhere: FLET3304 The element has no parent.
+before one that is nowhere: FLET3304 The element has no parent.
+once
+instead of it again: FLET3304 The element has no parent.
+a parent into its child: FLET3000 HierarchyRequestError
+false i 1 2
+ib b
+disabled true false true
+checked true false true
+hidden true false true
+a handler's name: FLET3305 The attribute onclick is refused (event handler attributes and srcdoc).
+a frame's text: FLET3305 The attribute srcdoc is refused (event handler attributes and srcdoc).
+! FLET2501: List index must be an Int within bounds.
+! [object Object]
+heard 1
+mine click
+heard 2
+taken away
+4096 FLET3306 More than 4096 timers at once.
+! FLET2501: List index must be an Int within bounds.
+4096 FLET3306 More than 4096 timers at once.
+! FLET2501: List index must be an Int within bounds.
+dump:
+<html data-form-factor="desktop" data-platform="web" lang="en">
+  <head>
+    <meta charset="utf-8">
+    <title>
+      "Elements"
+  <body>
+    <main id="main">
+      <s>
+      <s>
+      <p id="p"> {style 1 = color: red}
+        "p"
+      <button id="twice" type="button">
+        "twice"
+      <button id="many" type="button">
+        "many"
+      <input checked="" disabled="" hidden="" id="field" value="v">
+      <s>
+      <em>
+      <section>
+        <i>
+          "i"
+    <template id="good">
+      #content
+        <section>
+          <i>
+            "i"

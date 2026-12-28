@@ -1,0 +1,30 @@
+// `frog build --target web --direct-js`: the module of a page written without its machine (DirectPage.flet) when every step
+// knows all that the module does, or why it keeps bytecode and froglet-vm.js.
+import Hosting.FletHost.{FletHost};
+import Bytecode.BytecodeModule.{BytecodeModule};
+import Bytecode.FletFunction.{FletFunction};
+import Cli.PageRuntime.{pageRuntimeScript};
+import Cli.PageShake.{PageUsage};
+import Cli.PageWriter.{moduleJson, templatesOfModule, isFloatType};
+import Cli.Direct.DirectPage.{writeDirectPage, PageExport};
+
+export class DirectModule {
+    var text: String? = null;
+    var reason: String = "";        // why there is none
+}
+
+/// `asked` gets the functions of the library that the module calls, for the build to say those a page does not have.
+export fun directModuleOf(mod: BytecodeModule, host: FletHost, showsScreen: Bool, asked: PageUsage): DirectModule {
+    DirectModule out = DirectModule();
+    List<PageExport> exports = [];
+    if (!showsScreen) {
+        for (id in mod.pageExports) {
+            FletFunction f = mod.functions[id];
+            if (f.name != "call") { exports.add(PageExport(f.name, isFloatType(f.runtimeReturnTypeName ?? f.returnTypeName))); }
+        }
+    }
+    // Nothing is written yet: whatever a step meets that it does not know leaves the page as it would be without the option.
+    try { out.text = writeDirectPage(moduleJson(mod, host, showsScreen, asked), pageRuntimeScript(), templatesOfModule(mod), exports); }
+    catch (error: Error) { out.reason = if (error.code == "DIRECT") error.message else "a step of its JavaScript failed (${error.code} ${error.message})"; }
+    return out;
+}

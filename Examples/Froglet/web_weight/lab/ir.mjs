@@ -5,7 +5,8 @@ export const size = (s) => { const b = Buffer.from(s); return [b.length, gzipSyn
 export const CONST_A = new Set(["LoadConstant", "CheckType", "TypeIs", "CastType", "CallObjectMethod", "CallNativeMethod", "GetNativeProperty", "CreateNativePropertyReference"]);
 export const JUMPS = new Set(["Jump", "JumpIfFalse", "EnterTry"]);
 export function read(file) {
-  const text = readFileSync(file, "utf8"), a = text.indexOf("run(") + 4, b = text.lastIndexOf(");"), M = JSON.parse(text.slice(a, b));
+  const text = readFileSync(file, "utf8"), a = text.indexOf("run(") + 4, b = text.lastIndexOf("]});") + 2, M = JSON.parse(text.slice(a, b));
+  for (const c of M.classes) c[3] = Object.assign(Object.create(null), c[3]); // its methods alone: no toString that every object has
   const n = M.code.length / 3, order = M.funcs.map((f, i) => [f[1], i]).sort((x, y) => x[0] - y[0]);
   const spanOf = new Map(order.map(([e, i], k) => [i, [e, k + 1 < order.length ? order[k + 1][0] : n]]));
   const body = (s, e) => { const out = []; for (let i = s; i < e; i++) { const o = M.ops[M.code[i * 3]]; let x = M.code[i * 3 + 1], y = M.code[i * 3 + 2]; if (JUMPS.has(o)) x -= s; out.push({ o, a: x, b: y }); } return out; };

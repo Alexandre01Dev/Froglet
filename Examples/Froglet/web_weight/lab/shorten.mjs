@@ -1,7 +1,9 @@
 // shorten.mjs: the statements of tree.mjs in their short forms: blocks without labels, `for` with its test and its step,
 // conditions as expressions, a value used once put where it is used, and where each variable is declared.
-import { NIL, bin, isBool, lit, not, read, set, under } from "./tree.mjs";
+import { NIL, bin, isBool, js, lit, not, read, set, under } from "./tree.mjs";
 
+/** `v = v + 1`, as the machine adds ($a) or as small numbers do. */
+const byOne = (e) => (e.e.k === "call" && e.e.f === "$a" && e.e.a[0].k === "var" && e.e.a[0].v === e.v && e.e.a[1].v === 1) || (e.e.k === "bin" && e.e.o === "+" && e.e.l.k === "var" && e.e.l.v === e.v && e.e.r.v === 1);
 const EXIT = new Set(["ret", "throw", "rethrow", "leave", "next", "exit"]);
 const ends = (list) => { const x = list[list.length - 1]; return !!x && (EXIT.has(x.s) || (x.s === "if" && ends(x.a) && ends(x.b)) || (x.s === "try" && ends(x.body) && ends(x.handler)) || (x.s === "loop" && !uses(x.body, "exit", x.l) && !x.q)); };
 const lists = (x) => (x.s === "if" ? [x.a, x.b] : x.s === "block" || x.s === "loop" || x.s === "of" ? [x.body] : x.s === "try" ? [x.body, x.handler] : []);
@@ -105,7 +107,7 @@ function short(e) {
     for (const [o, i] of under(e)) o[i] = short(o[i]);
     // (x ?? null) ?? y   ->   x ?? y;   (x ?? null) == null   ->   x == null
     if (e.k === "bin" && (e.o === "??" || ((e.o === "==" || e.o === "!=") && isNull(e.r))) && e.l.k === "bin" && e.l.o === "??" && isNull(e.l.r)) return short({ ...e, l: e.l.l });
-    if (e.k === "bin" && ["<", "<=", ">", ">="].includes(e.o) && e.l.k === "lit" && e.r.k === "lit" && typeof e.l.v === "number" && typeof e.r.v === "number") return lit({ "<": e.l.v < e.r.v, "<=": e.l.v <= e.r.v, ">": e.l.v > e.r.v, ">=": e.l.v >= e.r.v }[e.o]);
+    if (e.k === "bin" && ["<", "<=", ">", ">="].includes(e.o) && e.l.k === "lit" && e.r.k === "lit" && Number.isInteger(e.l.v) && Number.isInteger(e.r.v)) return lit({ "<": e.l.v < e.r.v, "<=": e.l.v <= e.r.v, ">": e.l.v > e.r.v, ">=": e.l.v >= e.r.v }[e.o]);
     if (e.k === "cond") {
         if (e.q.k === "un" && e.q.o === "!") return short({ ...e, q: e.q.e, a: e.b, b: e.a });
         if (e.q.k === "lit") return e.q.v ? e.a : e.b;
@@ -127,7 +129,17 @@ function short(e) {
         if (q.o === "!=" || q.o === "!==") return { ...e, q: not(q), a: b, b: a };
         if (same(a, b)) return q.c < 3 ? a : { k: "seq", a: [q, a], c: 3 };
     }
+    // What a part does before it gives its value is done before the whole, when nothing of the whole comes first.
+    if (e.k !== "seq" && e.k !== "lit" && e.k !== "var") { const first = under(e).next().value; if (first && first[0][first[1]].k === "seq") { const s = first[0][first[1]]; first[0][first[1]] = s.a[s.a.length - 1]; return { k: "seq", a: [...s.a.slice(0, -1), short(e)], c: 3 }; } }
+    if (e.k === "seq" && e.a.some((x, i) => x.c < 3 && i < e.a.length - 1)) { const a = e.a.filter((x, i) => x.c === 3 || i === e.a.length - 1); if (a.length === 1) return a[0]; e = { ...e, a }; }
+    if (e.k === "seq" && e.a.some((x) => x.k === "seq")) e = { ...e, a: e.a.flatMap((x) => (x.k === "seq" ? x.a : [x])) };
+    // (v = x, v)   ->   v = x
+    if (e.k === "seq") for (let i = e.a.length - 1; i > 0; i--) if (e.a[i].k === "var" && e.a[i - 1].k === "set" && e.a[i - 1].v === e.a[i].v && i === e.a.length - 1) { const a = e.a.slice(0, i); return a.length === 1 ? a[0] : { ...e, a }; }
     if (e.k === "un" && e.o === "!" && isBool(e.e)) { const n = not(e.e); if (n.k !== "un") return n; if (e.e.k === "un" && e.e.o === "!" && isBool(e.e.e)) return e.e.e; }
+    // (() => x)()   ->   x
+    if (e.k === "call" && typeof e.f !== "string" && e.f.k === "fn" && !e.a.length && !e.f.F.params && e.f.F.body.length === 1 && e.f.F.body[0].s === "ret" && !e.f.F.temps?.length) return e.f.F.body[0].e;
+    // a + (b + c)   ->   a + b + c, of texts
+    if (e.k === "bin" && e.o === "+" && e.text && e.r.k === "bin" && e.r.o === "+" && e.r.text) return short({ ...e, l: short({ ...e.r, l: e.l, r: e.r.l, text: true }), r: e.r.r });
     // Texts next to each other.
     if (e.k === "bin" && e.o === "+" && e.text && e.r.k === "lit" && typeof e.r.v === "string") {
         if (e.l.k === "lit" && typeof e.l.v === "string") return lit(e.l.v + e.r.v);
@@ -145,6 +157,19 @@ function fold(list, n, f) {
         for (const l of lists(x)) if (fold(l, n, f)) changed = true;
         for (const [o, k] of heads(x)) { const e = short(o[k]); if (e !== o[k]) { o[k] = e; changed = true; } }
         if (x.s === "do" && x.e.k === "seq") { const a = x.e.a.filter((e) => e.c === 3); list.splice(i--, 1, ...a.map((e) => ({ s: "do", e }))); changed = true; continue; }
+        // l = [a]; l.push(b)   ->   l = [a, b]
+        if (x.s === "do" && x.e.k === "set" && x.e.e.k === "arr" && list[i + 1]?.s === "do") {
+            const p = list[i + 1].e; if (p.k === "js" && p.t.length === 4 && p.t[1] === ".push(" && p.t[0][0]?.k && p.t[0][0].k === "var" && p.t[0][0].v === x.e.v && !readsVar(p.t[2][0], x.e.v) && !p.t[2][0].spread) { x.e.e.a.push(p.t[2][0]); x.e.e.c = Math.max(1, ...x.e.e.a.map((y) => y.c)); n.get(x.e.v).reads--; list.splice(i + 1, 1); i--; changed = true; continue; }
+        }
+        // A constant that closures read, set once and before any of them is made.
+        if (x.s === "do" && x.e.k === "set" && x.e.v.shared && list === f.body && x.e.v.of === f && !x.e.v.param && !x.e.v.fresh && !x.e.v.is && n.get(x.e.v)?.sets === 1 && list.slice(0, i).every((y) => !mentions(y, x.e.v))) {
+            const c = n.get(x.e.v), e = x.e.e, once = e.k === "fn" && c.reads === 1 && e.F.params === 0 && e.F.body.length === 1 && e.F.body[0].s === "ret" && !e.F.temps?.length && called1(f.body, x.e.v);
+            if ((e.k === "lit" && (e.t.length < 8 || c.reads === 1)) || once) { x.e.v.is = e; list.splice(i--, 1); c.sets--; changed = true; continue; }
+        }
+        // b = a, where neither is set again: a stands for both, in the closures too
+        if (x.s === "do" && x.e.k === "set" && x.e.e.k === "var" && list === f.body && x.e.v.of === f && !x.e.v.param && !x.e.v.fresh && !x.e.e.v.fresh && x.e.e.v.of === f && !x.e.e.v.global && x.e.v.shared && !x.e.v.is && n.get(x.e.v)?.sets === 1 && (n.get(x.e.e.v)?.sets ?? 0) === (x.e.e.v.param ? 0 : 1)) {
+            const a = x.e.e.v, b = x.e.v; a.shared = true; b.is = x.e.e; n.get(a).reads += n.get(b).reads - 1; list.splice(i--, 1); changed = true; continue;
+        }
         if (x.s === "do" && x.e.k === "set") {
             const v = x.e.v, c = n.get(v);
             const mine = v.of === f && !v.param && !v.shared;
@@ -164,7 +189,12 @@ function fold(list, n, f) {
             // A constant, or another variable that never changes, instead of this one.
             if (mine && c.sets === 1 && !v.fresh && ((x.e.e.k === "lit" && (x.e.e.t.length < 8 || c.reads === 1)) || (x.e.e.k === "var" && !x.e.e.v.shared && x.e.e.v.of === f && (n.get(x.e.e.v)?.sets ?? 0) + (x.e.e.v.param ? 1 : 0) === 1))) { v.is = x.e.e; if (x.e.e.k === "var") n.get(x.e.e.v).reads += c.reads - 1; list.splice(i--, 1); c.sets--; changed = true; continue; }
         }
+        if ((x.s === "do" || x.s === "ret" || x.s === "throw" || x.s === "if") && !x.top) {
+            const h = x.s === "if" ? "q" : "e", at = x.s === "do" && x.e.k === "set" ? x.e : x, k = at === x ? h : "e";
+            if (at[k].k === "seq") { const s = at[k].a; at[k] = s[s.length - 1]; list.splice(i, 1, ...s.slice(0, -1).filter((e) => e.c === 3).map((e) => ({ s: "do", e })), x); i--; changed = true; continue; }
+        }
         if (x.s === "do" && x.e.c < 3) { list.splice(i--, 1); changed = true; continue; }
+        if (x.s === "do" && x.e.k === "set" && list[i + 1]?.s === "ret" && list[i + 1].e.k === "var" && list[i + 1].e.v === x.e.v) { list[i + 1].e = x.e; list.splice(i--, 1); changed = true; continue; }
         if (x.s === "if") {
             const { a, b, q } = x;
             if (q.k === "lit") { list.splice(i, 1, ...(q.v ? a : b)); i--; changed = true; continue; }
@@ -193,6 +223,10 @@ function fold(list, n, f) {
     }
     return changed;
 }
+/** Whether a statement has a variable, itself or in a closure. */
+const mentions = (x, v) => { let r = false; const e = (y) => { if ((y.k === "var" || y.k === "set") && y.v === v) r = true; if (y.k === "fn") { y.F.body.forEach(s); return; } for (const [o, i] of under(y)) e(o[i]); }, s = (y) => { if (y.s === "fresh" && y.v === v) r = true; for (const [o, k] of heads(y)) e(o[k]); if (y.s === "let") e(y.e); lists(y).forEach((l) => l.forEach(s)); }; s(x); return r; };
+/** Whether the one place that reads a variable calls it. */
+const called1 = (list, v) => { let r = false; const e = (y) => { if (y.k === "call" && typeof y.f !== "string" && y.f.k === "var" && y.f.v === v) r = true; if (y.k === "fn") { y.F.body.forEach(s); return; } for (const [o, i] of under(y)) e(o[i]); }, s = (y) => { for (const [o, k] of heads(y)) e(o[k]); lists(y).forEach((l) => l.forEach(s)); }; list.forEach(s); return r; };
 /** Variables that stand for another expression, replaced where they are read. */
 function replace(f) {
     const expr = (o, k) => { for (let n = 0; o[k].k === "var" && o[k].v.is; n++) { if (n > 99) throw new Error("variables that stand for each other"); o[k] = o[k].v.is; } const e = o[k]; if (e.k === "fn") { all(e.F.body); return; } for (const [p, i] of under(e)) expr(p, i); };
@@ -219,16 +253,16 @@ function lists_(list, f, X) {
     for (const x of list) for (const l of lists(x)) lists_(l, f, X);
     const n = () => count(f), called = (e, names) => e?.k === "call" && names.includes(e.f);
     for (let i = 0; i < list.length; i++) {
-        const x = list[i]; if (x.s !== "loop" || !x.q || x.u?.length !== 1 || x.q.k !== "bin" || x.q.o !== "<" || x.q.l.k !== "var" || !called(x.q.r, ["$ic", "_ic", "_lc"])) continue;
+        const x = list[i]; if (x.s !== "loop" || !x.q || x.u?.length !== 1 || x.q.k !== "bin" || x.q.o !== "<" || x.q.l.k !== "var" || !called(x.q.r, ["$ic", "_ic", "_lc", "_zl", "_zm"])) continue;
         const at = x.q.l.v, [c, ver] = x.q.r.a, step = x.u[0], body = x.body;
-        if (c.k !== "var" || ver.k !== "var" || step.k !== "set" || step.v !== at || !called(step.e, ["$a"]) || step.e.a[0].v !== at || step.e.a[1].v !== 1) continue;
+        if (c.k !== "var" || ver.k !== "var" || step.k !== "set" || step.v !== at || !byOne(step)) continue;
         // The item is the first thing the turn reads.
-        let first = null; const seek = (o, k) => { if (first !== null) return; const e = o[k]; if (called(e, ["$ii", "_ii", "_li"])) { first = e.a[0].v === c.v && e.a[1].v === at && e.a[2].v === ver.v ? [o, k] : false; return; } if (e.k !== "var" && e.k !== "lit" && e.k !== "fn") { for (const [p, j] of under(e)) seek(p, j); if (first === null && e.c >= 2) first = false; } };
+        let first = null; const seek = (o, k) => { if (first !== null) return; const e = o[k]; if (called(e, ["$ii", "_ii", "_li", "_zi", "_zk"])) { first = e.a[0].v === c.v && e.a[1].v === at && e.a[2].v === ver.v ? [o, k] : false; return; } if (e.k !== "var" && e.k !== "lit" && e.k !== "fn") { for (const [p, j] of under(e)) seek(p, j); if (first === null && e.c >= 2) first = false; } };
         for (const y of body) { if (y.s === "fresh" && y === body[0]) continue; const h = heads(y); if (h[0]) seek(h[0][0], h[0][1]); if (first !== null || y.s !== "do") break; }
         if (!first) continue;
         // Set just before: at = 0 and ver = the version of c.
         const back = []; let k = i - 1; for (; k >= 0 && list[k].s === "do" && list[k].e.k === "set"; k--) back.push(k);
-        const iv = back.find((j) => list[j].e.v === ver.v && called(list[j].e.e, ["$iv", "_iv", "_lv"]) && list[j].e.e.a[0].v === c.v), i0 = back.find((j) => list[j].e.v === at && list[j].e.e.k === "lit" && list[j].e.e.v === 0);
+        const iv = back.find((j) => list[j].e.v === ver.v && called(list[j].e.e, ["$iv", "_iv", "_lv", "_zv"]) && list[j].e.e.a[0].v === c.v), i0 = back.find((j) => list[j].e.v === at && list[j].e.e.k === "lit" && list[j].e.e.v === 0);
         if (iv === undefined || i0 === undefined || at.shared || ver.v.shared) continue;
         const all = n(), a1 = all.get(at), a2 = all.get(ver.v); if (a1.reads !== 3 || a1.sets !== 2 || a2.reads !== 2 || a2.sets !== 1) continue;
         // `x = item` alone is the loop's own variable; otherwise a new one.
@@ -236,7 +270,7 @@ function lists_(list, f, X) {
         const v = own ?? { of: f, temp: true, n: f.temps.push(null) - 1 }; if (!own) f.temps[v.n] = v;
         v.turn = true;
         if (own) { body.splice(0, body[0] === y1 ? 1 : 2); v.fresh = false; } else first[0][first[1]] = read(v);
-        list[i] = { s: "of", l: x.l, body, v, q: X.run({ $ic: "_it", _ic: "_ia", _lc: "_il" }[x.q.r.f], [c]) };
+        list[i] = { s: "of", l: x.l, body, v, q: x.q.r.f === "_zl" ? c : x.q.r.f === "_zm" ? js(18, 2, [c, 18], ".keys()") : X.run({ $ic: "_it", _ic: "_ia", _lc: "_il" }[x.q.r.f], [c]) };
         for (const j of [iv, i0].sort((p, q) => q - p)) { list.splice(j, 1); i--; }
     }
 }

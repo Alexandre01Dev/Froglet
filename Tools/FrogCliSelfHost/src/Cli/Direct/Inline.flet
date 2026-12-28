@@ -1,0 +1,399 @@
+// A function put where it is called, when that is shorter: it is called once, or it says less than its call. Then what nobody
+// reads any more. The port of Examples/Froglet/web_weight/lab/inline.mjs.
+import Cli.Direct.PageIr.{PageFunction};
+import Cli.Direct.Code.{Ex, St, Var, Body, setTo, nil, most, copyEx, likeEx, doing, splice, addStatements, headsOf, listsOf};
+import Cli.Direct.Shorten.{put, DONE, count, counted, refold, bodyOf, varOf};
+
+/// Every expression of a list of statements that is its own, not of the closures in it.
+export fun each(list: List<St>, see: fun(Ex): Void) {
+    for (x in list) {
+        for (i in 0..headsOf(x)) { eachIn(x.x[i], see); }
+        for (l in listsOf(x)) { each(l, see); }
+    }
+}
+fun eachIn(e: Ex, see: fun(Ex): Void) {
+    see(e);
+    if (e.k == "fn") { return; }
+    for (x in e.a) { eachIn(x, see); }
+}
+
+export fun addBodies(to: List<Body>, more: List<Body>) { for (f in more) { to.add(f); } }
+
+/// The functions, and the closures written in each.
+export fun everyBody(some: List<Body>): List<Body> {
+    List<Body> out = [];
+    for (f in some) { addBody(f, out); }
+    return out;
+}
+fun addBody(f: Body, out: List<Body>) {
+    out.add(f);
+    each(f.body, fun(e: Ex): Void { if (e.k == "fn") { addBody(bodyOf(e), out); } });
+}
+
+fun weigh(e: Ex): Int {
+    if (e.k == "lit") { return if (e.t.length < 12) e.t.length else 12; }
+    if (e.k == "var") { return 1; }
+    if (e.k == "fn") { return 99; }
+    if (e.k == "set") { return 2 + weigh(e.a[0]); }
+    var n = if (e.k == "call") 3 else if (e.k == "js") 0 else 2;
+    for (p in e.parts) { n += p.length; }
+    for (x in e.a) { n += weigh(x) + 1; }
+    return n;
+}
+
+fun isFunction(e: Ex): Bool { return e.isLit("function"); }
+
+fun hasRet(list: List<St>): Bool {
+    for (x in list) {
+        if (x.s == "ret") { return true; }
+        for (l in listsOf(x)) { if (hasRet(l)) { return true; } }
+    }
+    return false;
+}
+
+/// Statements whose only end is the last one.
+fun isStraight(list: List<St>): Bool {
+    for (i in 0..list.length) {
+        St x = list[i];
+        if (x.s == "rethrow" || (x.s == "ret" && i < list.length - 1)) { return false; }
+        for (l in listsOf(x)) { if (hasRet(l)) { return false; } }
+    }
+    return true;
+}
+
+fun swap(all: List<Ex>, at: Int, v: Var, e: Ex) {
+    Ex x = all[at];
+    if (x.k == "var" && x.v == v) {
+        all[at] = copyEx(e);
+        return;
+    }
+    for (i in 0..x.a.length) { swap(x.a, i, v, e); }
+}
+
+export class Inline {
+    var top: Body;
+    var written: List<Body>;
+    var bodies: List<Body>;             // by function, the top code first
+    var keep: Map<Int, Bool>;           // the functions something else calls: they stay
+    var every: List<Body> = [];
+    var some: Bool = false;
+    var changed: List<Body> = [];
+
+    init(top: Body, written: List<Body>, bodies: List<Body>, keep: Map<Int, Bool>) {
+        this.top = top;
+        this.written = written;
+        this.bodies = bodies;
+        this.keep = keep;
+        for (round in 0..6) {
+            this.census();
+            this.some = false;
+            this.changed = List<Body>();
+            for (f in written) { this.look(f); }
+            for (g in this.every) {
+                if (g.gone) { continue; } // its statements are another's by now
+                InlineRun run = InlineRun(this, g);
+                run.expressions(g.body);
+                run.statements(g.body, false);
+            }
+            for (g in this.changed) { refold(g); }
+            this.sweep();
+            if (!this.some) { break; }
+        }
+    }
+
+    fun roots(): List<Body> {
+        List<Body> out = [this.top];
+        addBodies(out, this.written);
+        return out;
+    }
+
+    fun census() {
+        this.every = everyBody(this.roots());
+        for (f in this.written) {
+            f.calls = 0;
+            f.asValue = if (this.keep.containsKey(f.f.index)) 1 else 0;
+        }
+        for (g in this.every) { each(g.body, fun(e: Ex): Void { this.mark(e); }); }
+    }
+
+    fun mark(e: Ex) {
+        Body? to = e.to;
+        if (e.k == "call" && to != null) { to.calls += 1; }
+        if (isFunction(e)) { this.bodies[e.n + 1].asValue += 1; }
+    }
+
+    /// One expression, whose parameters are read once each at most.
+    fun look(f: Body) {
+        f.simple = this.soleOf(f);
+        f.many = f.calls;
+        f.weight = 0;
+        Ex? e = f.simple;
+        if (e == null) { return; }
+        f.weight = weigh(e);
+        count(f);
+        f.readsOf = List<Int>();
+        for (p in 0..f.f.params) { f.readsOf.add(if (counted(f.local(p))) f.local(p).reads else 0); }
+    }
+
+    fun soleOf(f: Body): Ex? {
+        if (f.body.length != 1 || (f.body[0].s != "ret" && f.body[0].s != "do") || f.hasShared()) { return null; }
+        List<Bool> bad = [false];
+        each(f.body, fun(x: Ex): Void { if (x.k == "fn" || (x.k == "set" && varOf(x).of == f) || (x.k == "call" && x.to == f)) { bad[0] = true; } });
+        return if (bad[0]) null else f.body[0].x[0];
+    }
+
+    /// What `g` was made of may name a function that has just gone into it: it is looked at again before anyone copies it.
+    fun note(g: Body) {
+        this.some = true;
+        if (!this.changed.contains(g)) { this.changed.add(g); }
+        if (g.simple == null) { return; }
+        Int many = g.many;
+        this.look(g);
+        g.many = many;
+    }
+
+    /// Without the functions that nobody calls any more.
+    fun sweep() {
+        var again = true;
+        while (again) {
+            again = false;
+            this.census();
+            for (f in this.written) {
+                if (f.gone || f.calls > 0 || f.asValue > 0) { continue; }
+                f.gone = true;
+                again = true;
+            }
+            var i = this.written.length - 1;
+            while (i >= 0) {
+                if (this.written[i].gone) { this.written.removeAt(i); }
+                i -= 1;
+            }
+        }
+    }
+}
+
+class InlineRun {
+    var all: Inline;
+    var g: Body;
+    var known: Bool = false;            // taking a function in never changes how often `g` sets a variable: counted once
+
+    init(all: Inline, g: Body) {
+        this.all = all;
+        this.g = g;
+    }
+
+    // ---- Expressions, from the inside out
+
+    fun expressions(list: List<St>) {
+        for (x in list) {
+            for (i in 0..headsOf(x)) { this.go(x.x, i); }
+            for (l in listsOf(x)) { this.expressions(l); }
+        }
+    }
+
+    fun go(all: List<Ex>, at: Int) {
+        Ex e = all[at];
+        if (e.k == "fn") { return; }
+        for (i in 0..e.a.length) { this.go(e.a, i); }
+        Body? to = e.to;
+        if (e.k != "call" || to == null) { return; }
+        Body f = to;
+        Ex? simple = f.simple;
+        if (simple == null || f == this.g) { return; }
+        Int params = f.f.params;
+        var args = 0;
+        for (x in e.a) { args += weigh(x); }
+        // What one more copy costs; all of them save the function itself.
+        Int more = f.weight - params - (4 + args + e.a.length) + args;
+        if (!(f.calls == 1 && f.asValue == 0) && more > 0 && (f.asValue > 0 || more * f.many > f.weight + 6)) { return; }
+        if (e.a.length != params) { return; } // an error the machine tells
+        List<Ex> box = [copyEx(simple)];
+        var p = params - 1;
+        while (p >= 0) {
+            Var v = f.local(p);
+            Ex a = e.a[p];
+            Int reads = f.readsOf[p];
+            if (reads == 0) { if (a.c == 3) { return; } }
+            else if (a.k == "lit" || (a.k == "var" && this.isSteady(varOf(a)))) { swap(box, 0, v, a); }
+            else if (reads != 1 || put(box, 0, v, a) != DONE) { return; }
+            p -= 1;
+        }
+        all[at] = if (f.body[0].s == "do") Ex("seq", 3, [box[0], nil()]) else box[0];
+        f.calls -= 1;
+        // What the copy calls is called once more.
+        eachIn(simple, fun(x: Ex): Void { this.all.mark(x); });
+        this.changes();
+    }
+
+    /// A variable that is set once, or a parameter that never is: the same wherever it is read.
+    fun isSteady(v: Var): Bool {
+        if (v.shared || v.global() || v.fresh || v.of != this.g) { return false; }
+        if (!this.known) {
+            count(this.g);
+            this.known = true;
+        }
+        return !counted(v) || v.sets == (if (v.param) 0 else 1);
+    }
+
+    // ---- Statements: a function called once, whose only end is its last one
+
+    fun statements(list: List<St>, loop: Bool) {
+        var i = 0;
+        while (i < list.length) {
+            St x = list[i];
+            for (l in listsOf(x)) { this.statements(l, loop || x.s == "loop" || x.s == "of"); }
+            if ((x.s != "do" && x.s != "ret") || !this.takesIn(list, i, loop)) { i += 1; }
+        }
+    }
+
+    fun takesIn(list: List<St>, i: Int, loop: Bool): Bool {
+        St x = list[i];
+        Ex? to = if (x.x[0].k == "set") x.x[0] else null;
+        Ex c = if (to == null) x.x[0] else to.a[0];
+        if (c.k == "seq" && c.a.length == 2 && c.a[1].isNothing() && x.s == "do" && to == null) { c = c.a[0]; }
+        Body? called = c.to;
+        if (c.k != "call" || called == null) { return false; }
+        Body f = called;
+        Body g = this.g;
+        if (f == g || f.calls != 1 || f.asValue > 0 || !isStraight(f.body) || (loop && f.hasShared())) { return false; }
+        List<Bool> itself = [false];
+        each(f.body, fun(e: Ex): Void { if (e.k == "call" && e.to == f) { itself[0] = true; } });
+        if (itself[0]) { return false; }
+        List<St> body = f.body;
+        Ex value = nil();
+        if (body.length > 0 && body.last.s == "ret" && !body.last.top) { value = body.pop().x[0]; }
+        if (body.length > 0 && body.last.top) { body.pop(); }
+        List<St> out = [];
+        for (p in 0..c.a.length) { out.add(doing(setTo(f.local(p), c.a[p]))); }
+        addStatements(out, body);
+        for (v in f.vars()) {
+            v.of = g;
+            v.param = false;
+            v.temp = true;
+            v.n = g.temps.length;
+            g.temps.add(v);
+        }
+        if (x.s != "do" || to != null || value.c == 3) {
+            St end = St(x.s, [if (to == null) value else likeEx(to, [value])]);
+            end.top = to == null && x.s == "ret" && g.void;
+            out.add(end);
+        }
+        splice(list, i, 1, out);
+        f.calls = 0;
+        f.gone = true;
+        this.changes();
+        return true;
+    }
+
+    fun changes() {
+        this.all.note(this.g);
+        this.known = false; // another count may have come after its own
+    }
+}
+
+// ---- After the functions have been put in each other
+
+fun freshIn(list: List<St>, out: List<Var>) {
+    for (x in list) {
+        Var? v = x.v;
+        if (x.s == "fresh" && v != null) { out.add(v); }
+        for (l in listsOf(x)) { freshIn(l, out); }
+    }
+}
+
+fun isPlain(e: Ex): Bool {
+    if (e.k == "arr") { for (x in e.a) { if (!isPlain(x)) { return false; } } }
+    return e.k == "lit" || e.k == "arr" || (e.k == "js" && e.parts.length == 1 && e.parts[0] == "new Map");
+}
+
+/// Variables that nobody reads, parameters that nobody reads, and what the variables of the module start as, said where they are
+/// declared.
+export fun tidyUp(top: Body, written: List<Body>, keep: Map<Int, Bool>) {
+    List<Body> roots = [top];
+    addBodies(roots, written);
+    List<Body> every = everyBody(roots);
+    // A variable of the module that is only ever set.
+    Map<Int, Bool> read = {};
+    List<Var> renewed = [];
+    for (f in every) {
+        each(f.body, fun(e: Ex): Void { if (e.k == "var" && varOf(e).global()) { read[varOf(e).slot] = true; } });
+        freshIn(f.body, renewed);
+    }
+    List<Bool> gone = [false];
+    for (f in every) { withoutUnread(f.body, read, renewed, gone); }
+    if (gone[0]) {
+        for (f in roots) { refold(f); }
+        every = everyBody(roots);
+    }
+    // A parameter that nobody reads, where every caller is known.
+    Map<Int, List<Ex>> calls = {};
+    Map<Int, Bool> kept = {};
+    for (i in keep) { kept[i] = true; }
+    for (f in every) {
+        each(f.body, fun(e: Ex): Void {
+            Body? to = e.to;
+            if (e.k == "call" && to != null) {
+                if (!calls.containsKey(to.f.index)) { calls[to.f.index] = List<Ex>(); }
+                calls[to.f.index].add(e);
+            }
+            if (isFunction(e)) { kept[e.n] = true; }
+        });
+    }
+    List<Ex> none = [];
+    for (f in written) {
+        if (kept.containsKey(f.f.index) || f.f.made > 0) { continue; }
+        count(f);
+        List<Ex> all = calls.get(f.f.index) ?? none;
+        for (p in 0..f.f.params) {
+            Var v = f.local(p);
+            if (v.shared || (counted(v) && (v.reads > 0 || v.sets > 0 || v.renewed))) { continue; }
+            var idle = true;
+            for (e in all) { if (p >= e.a.length || e.a[p].c == 3) { idle = false; } }
+            if (idle) { f.skip[p] = true; }
+        }
+    }
+    // What was given to such a parameter may itself be what kept a variable.
+    for (i in calls) { for (e in calls[i]) { skipArguments(e); } }
+    // The first statements of the program: a variable of the module given a value that asks for nothing.
+    List<St> body = top.body;
+    while (body.length > 0 && body[0].s == "do" && body[0].x[0].k == "set") {
+        Ex e = body[0].x[0];
+        Var v = varOf(e);
+        if (!v.global() || v.starts != null || renewed.contains(v) || !isPlain(e.a[0])) { break; }
+        v.starts = e.a[0];
+        body.removeAt(0);
+    }
+}
+
+fun skipArguments(e: Ex) {
+    Body? to = e.to;
+    if (to == null) { return; }
+    for (p in to.skip) { e.a[p] = nil(); }
+}
+
+fun withoutUnread(list: List<St>, read: Map<Int, Bool>, renewed: List<Var>, gone: List<Bool>) {
+    for (x in list) {
+        for (i in 0..headsOf(x)) { withoutUnreadIn(x.x, i, read, renewed, gone); }
+        for (l in listsOf(x)) { withoutUnread(l, read, renewed, gone); }
+    }
+}
+fun withoutUnreadIn(all: List<Ex>, at: Int, read: Map<Int, Bool>, renewed: List<Var>, gone: List<Bool>) {
+    Ex e = all[at];
+    if (e.k == "set" && varOf(e).global() && !read.containsKey(varOf(e).slot) && !renewed.contains(varOf(e))) {
+        varOf(e).gone = true;
+        gone[0] = true;
+        all[at] = e.a[0];
+        e = all[at];
+    }
+    if (e.k == "fn") { return; }
+    for (i in 0..e.a.length) { withoutUnreadIn(e.a, i, read, renewed, gone); }
+}
+
+/// Whether every function given to a listener is written there, and so is a new one each time.
+export fun listensFresh(top: Body, written: List<Body>): Bool {
+    List<Body> roots = [top];
+    addBodies(roots, written);
+    List<Bool> ok = [true];
+    for (f in everyBody(roots)) { each(f.body, fun(e: Ex): Void { if (e.k == "call" && e.o == "_on" && e.a[2].k != "fn") { ok[0] = false; } }); }
+    return ok[0];
+}

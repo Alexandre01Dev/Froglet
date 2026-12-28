@@ -1,0 +1,7 @@
+before null null null null
+the length of what is not there: FLET3004 Type 'Null' has no property 'length'.
+one more than what is not there: FLET2001 Operator '+' requires numeric operands, found Null and Int.
+between late [a, b] null null 2
+after late [a, b] true 5 6
+1
+5

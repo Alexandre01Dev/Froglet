@@ -18,7 +18,7 @@ const operation = (n, by) => [new RegExp(`\\ncase ${n}:.*`), `\ncase ${n}:${by}`
 const LOSSES = [
     ["nothing", /^/, ""],
     ["CheckType checks nothing", ...operation(13, "break;")],
-    ["a parameter's type is not checked", /if\(!t\.ok\(L\[i\]\)\)\$E\("FLET2005",`[^`]*`\);/, ""],
+    ["a parameter's type is not checked", "if(!t.ok(L[i]))$E(", "if(0)$E("],
     ["a result's type is not checked", /if\(!t\.ok\(v\)\)\$E\("FLET2006",`[^`]*`\);/, ""],
     ["a Float parameter keeps an Int", 'if(t.f)L[i]=$fa(L[i],"Float")', ""],
     ["a Float result keeps an Int", 'return t.f?$fa(v,"Float"):v}', "return v}"],
@@ -43,7 +43,7 @@ const LOSSES = [
     ["call answers null for undefined", "return i<0?undefined", "return i<0?null"],
     ["a listener is not removed", /removeEventListener\(/g, "addEventListener&&(()=>0)("],
     ["a timer cleared still rings", "clearTimeout(Number(id));clearInterval(Number(id))", ""],
-    ["a slept Future cancelled still ends", "clearTimeout(o.t);SLEEPS--;o.t=0;return true", "return true"],
+    ["a slept Future cancelled still ends", "clearTimeout(f.t);f.t=-1;", "f.t=-1;"],
     ["trim leaves the end", 'case"trim":return ', 'case"trim":return o.trimStart?o.replace(/^\\s+/,""):'],
     ["a List resized keeps its version", "while(o.length<n)o.push(v);$V(o)", "while(o.length<n)o.push(v)"],
     ["texts are not made of texts", "createTextNode(", "createComment("],

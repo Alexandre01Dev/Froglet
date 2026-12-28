@@ -7,7 +7,7 @@
 //   <name>=<folder>:<input>   a program that lives elsewhere: its folder is copied into the work folder, and built there with
 //                         `frog build --target web <input>`
 //   --only a,b            only these programs
-//   --keep-all            builds with frog's --keep-all
+//   --keep-all, --no-direct-js   builds with that option of frog: nothing cut, or bytecode with its machine
 //   --page-compiler       adds the compiler that a page of the site holds (Site/design/page-compiler/assemble.sh HEAD)
 //   --against <file>      a weights.json of an earlier run: each total is set beside that one's
 //   --weigh-only          weighs what the work folder already holds
@@ -33,18 +33,18 @@ export const SET = {
     "include-html": [path.join(examples, "web_one_runtime"), "main.flet"],
 };
 
-const options = { only: null, keepAll: false, pageCompiler: false, against: null, weighOnly: false }, words = [];
+const options = { only: null, form: [], pageCompiler: false, against: null, weighOnly: false }, words = [];
 for (let args = process.argv.slice(2); args.length;) {
     const word = args.shift();
     if (word === "--only") options.only = args.shift().split(",");
     else if (word === "--against") options.against = args.shift();
-    else if (word === "--keep-all") options.keepAll = true;
+    else if (word === "--keep-all" || word === "--no-direct-js") options.form.push(word);
     else if (word === "--page-compiler") options.pageCompiler = true;
     else if (word === "--weigh-only") options.weighOnly = true;
     else words.push(word);
 }
 const [given, workGiven, ...elsewhere] = words;
-if (!workGiven) { console.error("usage: node bench.mjs <frog> <work folder> [<name>=<project folder>:<input>]... [--only a,b] [--against weights.json] [--keep-all] [--page-compiler] [--weigh-only]"); process.exit(1); }
+if (!workGiven) { console.error("usage: node bench.mjs <frog> <work folder> [<name>=<project folder>:<input>]... [--only a,b] [--against weights.json] [--keep-all | --no-direct-js] [--page-compiler] [--weigh-only]"); process.exit(1); }
 const work = path.resolve(workGiven);
 mkdirSync(path.join(work, "out"), { recursive: true });
 rememberSizes(path.join(work, "sizes.json"));
@@ -71,7 +71,7 @@ for (const [name, [folder, input]] of set) {
     let said = "";
     if (frog) {
         rmSync(out, { recursive: true, force: true });
-        const { code, text, ms } = await frog.run(["build", "--target", "web", input, "-o", out, ...(options.keepAll ? ["--keep-all"] : [])], { cwd: folder });
+        const { code, text, ms } = await frog.run(["build", "--target", "web", input, "-o", out, ...options.form], { cwd: folder });
         writeFileSync(out + ".log", text);
         said = `built in ${(ms / 1000).toFixed(1)} s, load ${os.loadavg()[0].toFixed(0)}`;
         if (code !== 0) { failed.push(name); console.log(`\n${name}: frog build exited ${code}\n${text.trim().split("\n").slice(0, 8).map((l) => "  " + l).join("\n")}`); continue; }

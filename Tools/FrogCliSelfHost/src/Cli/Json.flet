@@ -150,7 +150,7 @@ class JsonReader {
                 else if (e == "b" || e == "f") { parts.add(" "); }
                 else if (e == "u") {
                     var code = this.hex4();
-                    if (code >= 55296 && code < 56320 && this.text.substring(this.pos).startsWith("\\u")) {
+                    if (code >= 55296 && code < 56320 && this.pos + 2 <= this.text.length && this.text.substring(this.pos, 2) == "\\u") {
                         this.pos += 2;
                         Int low = this.hex4();
                         code = 65536 + (code - 55296) * 1024 + (low - 56320);
@@ -213,7 +213,8 @@ class JsonReader {
             v.text = this.stringBody();
             return v;
         }
-        String rest = this.text.substring(this.pos);
+        Int left = this.text.length - this.pos;
+        String rest = this.text.substring(this.pos, if (left < 5) left else 5); // the longest word looked for: the text may be long
         if (rest.startsWith("true") || rest.startsWith("false")) {
             v.kind = 1;
             v.text = if (rest.startsWith("true")) "true" else "false";

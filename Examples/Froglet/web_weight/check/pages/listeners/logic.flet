@@ -1,0 +1,11 @@
+// Listeners, where none is ever taken away: the browser hears one given twice only once, a new one each time it is made.
+include std.dom;
+
+var n = 0;
+fun named() { n += 1; print("named", n); }
+fun give(id: String, f: fun(): Void) { document.getElementById(id)?.addEventListener("click", f); }
+fun fresh(step: Int): fun(): Void { return fun() { n += step; print("fresh", n); }; }
+give("a", named); give("a", named); give("b", named);
+const held = fresh(10); give("b", held); give("b", held);
+for (i in 1..3) { give("c", fresh(i * 100)); }
+document.getElementById("c")?.addEventListener("click", fun() { print("written there"); });

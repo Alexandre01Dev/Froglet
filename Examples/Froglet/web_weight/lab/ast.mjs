@@ -132,7 +132,7 @@ export function squeeze(n) {
         if (x.type === "IfStatement") {
             const a = asExpr(x.consequent), b = x.alternate && asExpr(x.alternate), ra = asRet(x.consequent), rb = x.alternate && asRet(x.alternate);
             if (a && !x.alternate) return st(x.test.type === "UnaryExpression" && x.test.operator === "!" ? { type: "LogicalExpression", operator: "||", left: x.test.argument, right: a } : { type: "LogicalExpression", operator: "&&", left: x.test, right: a });
-            if (a && b) return st({ type: "ConditionalExpression", test: x.test, consequent: a, alternate: b });
+            if (a && b) return st(x.test.type === "UnaryExpression" && x.test.operator === "!" ? { type: "ConditionalExpression", test: x.test.argument, consequent: b, alternate: a } : { type: "ConditionalExpression", test: x.test, consequent: a, alternate: b });
             if (ra?.argument && rb?.argument) return { type: "ReturnStatement", argument: { type: "ConditionalExpression", test: x.test, consequent: ra.argument, alternate: rb.argument } };
         }
         if (x.type === "BlockStatement" || x.type === "Program" || x.type === "SwitchCase") {
@@ -198,7 +198,7 @@ export function print(ast) {
     const cls = (n) => `class${n.id ? " " + n.id.name : ""}${n.superClass ? ` extends ${e(n.superClass, 18)}` : ""}{${n.body.body.map((m) => (m.type === "PropertyDefinition" ? `${m.static ? "static " : ""}${key(m)}${m.value ? "=" + e(m.value, 2) : ""};` : `${m.static ? "static " : ""}${m.kind === "get" || m.kind === "set" ? m.kind + " " : ""}${key(m)}(${m.value.params.map(pat).join(",")})${fnBody(m.value.body)}`)).join("")}}`;
     const decl = (n) => `${n.kind} ${n.declarations.map((d) => (d.init ? `${pat(d.id)}=${e(d.init, 2)}` : pat(d.id))).join(",")}`;
     const list = (l) => l.map(s).join("").replace(/;$/, "");
-    const dangling = (n) => (n.type === "IfStatement" ? !n.alternate || dangling(n.alternate) : ["ForStatement", "ForOfStatement", "ForInStatement", "WhileStatement", "LabeledStatement"].includes(n.type) ? dangling(n.body) : false);
+    const dangling = (n) => (n.type === "BlockStatement" ? n.body.length === 1 && dangling(n.body[0]) : n.type === "IfStatement" ? !n.alternate || dangling(n.alternate) : ["ForStatement", "ForOfStatement", "ForInStatement", "WhileStatement", "LabeledStatement"].includes(n.type) ? dangling(n.body) : false);
     const one = (n) => (n.type === "BlockStatement" && n.body.length === 1 && !["VariableDeclaration", "ClassDeclaration", "FunctionDeclaration"].includes(n.body[0].type) ? s(n.body[0]) : s(n));
     const s = (n) => {
         switch (n.type) {
@@ -220,7 +220,7 @@ export function print(ast) {
             case "EmptyStatement": return ";";
             case "SwitchStatement": return `switch(${e(n.discriminant)}){${n.cases.map((c) => (c.test ? `case${((t) => (word.test(t[0]) ? " " : "") + t)(e(c.test))}:` : "default:") + c.consequent.map(s).join("")).join("").replace(/;$/, "")}}`;
             case "TryStatement": return `try{${list(n.block.body)}}${n.handler ? `catch${n.handler.param ? `(${pat(n.handler.param)})` : ""}{${list(n.handler.body.body)}}` : ""}${n.finalizer ? `finally{${list(n.finalizer.body)}}` : ""}`;
-            case "ExportNamedDeclaration": return n.declaration ? `export ${s(n.declaration)}` : `export{${n.specifiers.map((y) => (y.local.name === y.exported.name ? y.local.name : `${y.local.name} as ${y.exported.name}`)).join(",")}}${n.source ? `from${n.source.raw}` : ""};`;
+            case "ExportNamedDeclaration": return n.declaration ? `export ${s(n.declaration)}` : `export{${n.specifiers.map((y) => { const as = y.exported.type === "Literal" ? (/^[A-Za-z_$][\w$]*$/.test(y.exported.value) ? y.exported.value : y.exported.raw) : y.exported.name; return y.local.name === as ? as : `${y.local.name} as ${as}`; }).join(",")}}${n.source ? `from${n.source.raw}` : ""};`;
             case "ImportDeclaration": return `import{${n.specifiers.map((y) => (y.local.name === y.imported.name ? y.local.name : `${y.imported.name} as ${y.local.name}`)).join(",")}}from${n.source.raw};`;
             default: throw new Error("print " + n.type);
         }

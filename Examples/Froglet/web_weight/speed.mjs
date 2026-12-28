@@ -118,7 +118,8 @@ async function compare(words) {
     const counts = process.platform === "darwin" && existsSync("/usr/bin/time");
     const one = (folder, name) => {
         // Without the option, Node reads a .js file that has no import and no export twice, to guess what it is.
-        const child = [process.execPath, "--experimental-default-type=module", "--no-warnings", fileURLToPath(import.meta.url), "--one", folder, name];
+        const typed = process.allowedNodeEnvironmentFlags.has("--experimental-default-type") ? ["--experimental-default-type=module"] : []; // Node 26 tells a module by its text
+        const child = [process.execPath, ...typed, "--no-warnings", fileURLToPath(import.meta.url), "--one", folder, name];
         const { stdout, stderr, status } = counts ? spawnSync("/usr/bin/time", ["-l", ...child], { encoding: "utf8", maxBuffer: 1 << 26 }) : spawnSync(child[0], child.slice(1), { encoding: "utf8", maxBuffer: 1 << 26 });
         if (status !== 0) { console.error(`${name} in ${folder} stopped:\n${stderr}`); process.exit(1); }
         const { times, said } = JSON.parse(stdout.trim().split("\n").at(-1));
@@ -156,6 +157,7 @@ async function compare(words) {
         console.log(`| ${parts.join(", ")} | ${unit === "instructions" ? "M instructions" : unit === "cpu" ? "cpu ms" : "ms"} |${values.map((v) => ` ${shown(median(v))} |`).join("")}${ratios.map((r) => ` ${r.toFixed(2)} |`).join("")}`);
     }
     console.log(`\n${rounds} rounds by turns; load ${Math.min(...loads).toFixed(0)} to ${Math.max(...loads).toFixed(0)}; a process that loads no page: ${shown(none)} M instructions, taken off.`);
+    mkdirSync(work, { recursive: true });
     writeFileSync(path.join(work, "speed.json"), JSON.stringify({ labels, rounds, loads, table }, null, 1));
     process.exit(wrong ? 1 : 0);
 }

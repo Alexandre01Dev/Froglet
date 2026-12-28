@@ -1,0 +1,90 @@
+// What the two forms of a page once did not say alike (forms.mjs found each of these).
+
+// An Optional that holds nothing is null, and no value of its type.
+Optional<String> nothing = Optional<String>();
+Optional<fun(Int): Int> some = Optional<fun(Int): Int>();
+print(nothing.hasValue, some.hasValue);
+try { print("a text: " + nothing.value); } catch (error: Error) { print(error.code, error.message); }
+fun told(x: Any?): String { return if (x is Float) "a number" else if (x is String) "a text" else "other"; }
+print(told(3), told(2.5), told("a"), told(null));
+fun halved(x: Any): Any { return if (x is Float) x / 2 else 0; }
+print(halved(5), halved(5.0));
+
+// An Int past 2^53 shows its digits, and is given where a Float is wanted.
+Int top = 9223372036854775807;
+print("top", top, 9223372036854775807);
+print(1, 9223372036854775807, "last");
+Float near = 9223372036854775807;
+Float far = top;
+print(near, far, 1.5 + Float(top), far < top, 0.5 < top);
+
+// One list that a loop goes by eight at a time, then one at a time; the other is asked at each step.
+fun row(n: Int, by: Float): List<Float> {
+    List<Float> out = [];
+    for (i in 0..n) { out.add(Float(i) * by); }
+    return out;
+}
+for (n in [3, 8, 21]) {
+    const a = row(n, 0.5);
+    const b = row(n, 2.0).take(17).toList();
+    print(n, a.zip(b).map((x, y) -> x * y).sum(), a.filter(x -> x > 1.0).sum());
+}
+
+// A member asked of a map as soon as it is made.
+fun called(name: String): String? { return if (name == "") null else name; }
+fun fresh(name: String): Int {
+    const f = called(name);
+    const m: Map<String, String> = {};
+    m.set("a", f);
+    return m.length;
+}
+print(fresh("x"), fresh(""));
+
+// A function that JavaScript is given says null when it says nothing.
+var hops = 0;
+export fun hopper(by: Int): fun(): Void { return fun(): Void { hops += by; }; }
+hopper(2)();
+print(hops);
+
+// Functions that go into each other, one of which is empty once it has.
+class Cell { var v: Int = 0; var seen: List<fun(): Void> = []; }
+fun nobody() { }
+fun wake(c: Cell) {
+    for (f in c.seen) { f(); }
+    nobody();
+}
+fun cell(v: Int): Cell { const c = Cell(); c.v = v; nobody(); return c; }
+fun put(c: Cell, v: Int) { c.v = v; wake(c); }
+fun watch(c: Cell, f: fun(): Void) { c.seen.add(f); f(); }
+const one = cell(1);
+const two = cell(2);
+watch(one, fun(): Void { print("one is", one.v); });
+watch(two, fun(): Void { print("two is", two.v); });
+put(one, 3);
+put(two, 4);
+
+// An `else` after a loop whose one statement is an `if` belongs to the `if` around them: this one never ended.
+fun first(c: List<Int>): String {
+    var at = 0;
+    var mark = 0;
+    while (true) {
+        if (at >= c.length) { mark = -1; break; }
+        mark = c[at];
+        if (mark == 0) { at += 1; continue; }
+        if (mark != 1 || at + 1 >= c.length) { break; }
+        var next = c[at + 1];
+        if (next == 1) {
+            at += 2;
+            while (at < c.length) {
+                next = c[at];
+                if (next == 9 || next == 8) { break; }
+                at += 1;
+            }
+            continue;
+        }
+        if (next != 2) { break; }
+        at += 2;
+    }
+    return "${at}:${mark}";
+}
+print(first([0, 0, 5]), first([1, 5, 1]), first([1, 1, 4, 9, 0, 1, 2, 7]), first([1, 1, 4]));

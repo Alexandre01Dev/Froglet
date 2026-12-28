@@ -1,0 +1,21 @@
+// The languages an editor finds in a page: those of the project it was given, in .froglet/languages. None is installed.
+import Host.FileSystem.{combine, combineAll, isDirectory};
+import Host.Files.{listDir};
+import Hosting.FletHost.{LanguageFinder};
+import Workbench.Catalog.{WorkbenchLanguageEntry, findLanguages};
+
+fun foldersIn(folder: String): List<String> {
+    List<String> found = [];
+    List<String> none = [];
+    for (name in listDir(folder) ?? none) { if (isDirectory(combine(folder, name))) { found.add(combine(folder, name)); } }
+    found.sort();
+    return found;
+}
+
+export class InstalledLanguages extends LanguageFinder {
+    fun languagesSeenFrom(projectRoot: String?): List<WorkbenchLanguageEntry> {
+        List<String> folders = [];
+        if (projectRoot != null) { folders.add(combineAll([projectRoot as String, ".froglet", "languages"])); }
+        return findLanguages(folders, fun(folder: String): List<String> => foldersIn(folder));
+    }
+}

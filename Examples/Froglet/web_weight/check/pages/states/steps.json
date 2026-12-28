@@ -1,0 +1,21 @@
+[
+  {"dump": true},
+  {"click": "#a"},
+  {"click": "#both"},
+  {"click": "#same"},
+  {"dump": true},
+  {"click": "#shown"},
+  {"click": "#both"},
+  {"click": "#shown"},
+  {"click": "#a"},
+  {"click": "#a"},
+  {"text": "#a"},
+  {"click": "#now"},
+  {"dump": true},
+  {"click": "#fails"},
+  {"text": "#p"},
+  {"click": "#loops"},
+  {"click": "#a"},
+  {"text": "#lines"},
+  {"dump": true}
+]

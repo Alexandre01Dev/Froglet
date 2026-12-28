@@ -1,0 +1,45 @@
+// What may go in the page and where: an element that holds a script, one that takes no children, one that has no parent, where the
+// element comes from the page, from a template, from createElement or from a function that may give any of them. Then listeners given
+// twice, taken away and failing, and more timers than a page may have.
+include std.dom;
+
+fun say(label: String, work: fun(): Any?) {
+    try { print("${label}: ${work()}"); } catch (e: Error) { print("${label}: ${e.code} ${e.message}"); }
+}
+fun by(id: String): Element { return document.getElementById(id) as Element; }
+fun one(kind: Int): Element {
+    if (kind == 0) { return by("holder"); }
+    if (kind == 1) { return by("plain"); }
+    if (kind == 2) { return by("sheet"); }
+    if (kind == 3) { return document.createElement("em"); }
+    return (by("good").content.cloneNode(true)).firstElementChild as Element;
+}
+Element main = by("main");
+for (kind in 0..5) {
+    say("append ${kind}", fun(): Any? { main.append(one(kind)); return main.childElementCount; });
+    say("append into ${kind}", fun(): Any? { const at = one(kind); at.append(document.createElement("u")); return at.childElementCount; });
+    say("a text into ${kind}", fun(): Any? { const at = one(kind); at.append("text"); return at.textContent; });
+    say("the text of ${kind}", fun(): Any? { const at = one(kind); at.textContent = "set"; return at.textContent; });
+    say("instead of ${kind}", fun(): Any? { const at = one(kind); at.replaceWith(document.createElement("s")); return at.parentElement == null; });
+    say("before ${kind}", fun(): Any? { const at = one(kind); at.before(document.createElement("q")); return at.previousElementSibling?.tagName; });
+}
+Element alone = document.createElement("div");
+say("instead of one that is nowhere", fun(): Any? { alone.replaceWith(document.createTextNode("x")); return "done"; });
+say("before one that is nowhere", fun(): Any? { alone.before(document.createTextNode("x")); return "done"; });
+Element parent = document.createElement("div"); parent.append(alone); alone.replaceWith(document.createTextNode("once")); print(parent.textContent);
+say("instead of it again", fun(): Any? { alone.replaceWith(document.createTextNode("twice")); return parent.textContent; });
+say("a parent into its child", fun(): Any? { const a = document.createElement("div"); const b = document.createElement("div"); a.append(b); b.append(a); return "done"; });
+Element first = one(4); Element second = one(4); print(first == second, first.querySelector("i")?.textContent ?? "-", first.querySelectorAll("[data-fx]").length, first.children.length);
+Text words = document.createTextNode("a"); first.append(words); words.data = "b"; print(first.textContent, words.data);
+for (name in ["disabled", "checked", "hidden"]) { print(name, by("field").toggleAttribute(name, true), by("field").toggleAttribute(name, false), by("field").toggleAttribute(name)); }
+say("a handler's name", fun(): Any? => by("field").toggleAttribute("onclick", true)); say("a frame's text", fun(): Any? => by("field").toggleAttribute("srcdoc", true));
+
+var heard = 0;
+fun hear() { heard += 1; print("heard", heard); }
+by("twice").addEventListener("click", hear); by("twice").addEventListener("click", hear); by("twice").addEventListener("dblclick", hear);
+fun mine(): fun(Event): Void { return fun(e: Event) { print("mine", e.type); }; }
+const held = mine(); by("twice").addEventListener("click", held); by("twice").addEventListener("click", held); by("twice").addEventListener("click", mine());
+by("twice").addEventListener("dblclick", fun(e: Event) { by("twice").removeEventListener("click", hear); by("twice").removeEventListener("click", held); print("taken away"); });
+by("many").addEventListener("click", fun() { var n = 0; try { while (n < 5000) { setTimeout(fun() { heard += 1; }, 10); n += 1; }; } catch (e: Error) { print(n, e.code, e.message); } });
+by("many").addEventListener("click", fun() { List<Int> l = []; print(l[0]); });
+setTimeout(fun() { List<Int> l = []; print(l[0]); }, 1); setTimeout(fun() { throw Error("MINE", "a timer's"); }, 2);

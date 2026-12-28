@@ -17,6 +17,15 @@ export function dead(P) {
   }
   return P;
 }
+/** CopyValue copies a struct: a program without one has nothing to copy. A new cell for a turn of a loop is needed in a loop. */
+export function copies(P) {
+  const structs = P.M.classes.some((c) => c[4]);
+  for (const f of all(P)) {
+    const last = new Int32Array(f.code.length + 1).fill(-1); f.code.forEach((x, i) => { if (JUMPS.has(x.o) && x.a <= i) for (let k = x.a; k <= i; k++) last[k] = i; });
+    const keep = f.code.map((x, i) => (x.o === "CopyValue" ? structs : x.o === "FreshLocalCell" || x.o === "FreshGlobalCell" ? last[i] >= 0 : true)); if (keep.some((k) => !k)) drop(f, keep);
+  }
+  return P;
+}
 /** Checks that cannot fail: of a constant, of what another check, a typed function or a constructor has just made. */
 export function checks(P) {
   const { M } = P, K = M.consts, types = M.types ?? [], base = (t) => t.replace(/\?$/, "");

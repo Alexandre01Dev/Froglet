@@ -59,18 +59,21 @@ for program in "$programs"/*.flet; do
     mkdir -p "$out"
     printf 'project page {\n    include std\n    capability system "a test"\n    capability process "a test"\n}\n' > "$out/project.pad"
     cp "$program" "$out/$name.flet"
-    if (cd "$out" && "$frog" build --target web "$name.flet" -o web) > "$out/build.log" 2>&1; then
-        said=$(cd "$out" && node "$here/page_values.mjs" web/page.js 2>&1; echo "[exit $?]")
-    else
-        said=$(cat "$out/build.log")
-    fi
-    check "$name" "$(cat "$programs/$name.expected")" "$said"
+    # The module as JavaScript, then as bytecode with its machine.
+    for form in "" --no-direct-js; do
+        if (cd "$out" && "$frog" build --target web "$name.flet" -o "web$form" $form) > "$out/build.log" 2>&1; then
+            said=$(cd "$out" && node "$here/page_values.mjs" "web$form/page.js" 2>&1; echo "[exit $?]")
+        else
+            said=$(cat "$out/build.log")
+        fi
+        check "$name $form" "$(cat "$programs/$name.expected")" "$said"
+    done
 done
 
 bash "$root/Tools/FrogCliSelfHost/web/generate.sh" --check
 check "Cli/PageRuntime.flet is what web/generate.sh writes" 0 $?
 printf 'print(1 + 1);\n' > "$work/small.flet"
-"$frog" build --target web "$work/small.flet" -o "$work/small" > "$work/small.log" 2>&1
+"$frog" build --target web "$work/small.flet" -o "$work/small" --no-direct-js > "$work/small.log" 2>&1
 check "a page is not given what it does not call" 0 "$(grep -c 'nativemath\|std\.trace\|utf8Length' "$work/small/froglet-vm.js")"
 check "a synchronous page omits Future callbacks and cancellation" 0 "$(grep -Ec 'case"then":|case"cancel":|const \$(wa|wt|wy)=|let (\$wz|SLEEPS)=' "$work/small/froglet-vm.js")"
 check "the synchronous page runs after trimming" $'2\n[exit 0]' "$(cd "$work/small" && node "$here/page_values.mjs" small.js 2>&1; echo "[exit $?]")"

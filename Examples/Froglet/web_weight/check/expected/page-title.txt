@@ -1,0 +1,17 @@
+#said: off
+! FLET3305: A svg element cannot be put in the page.
+#said: on
+#drawing: 0
+dump:
+<html data-form-factor="desktop" data-platform="web">
+  <head>
+    <meta charset="utf-8">
+    <meta content="width=device-width, initial-scale=1" name="viewport">
+    <title>
+      "app"
+  <body>
+    <main>
+      <button id="draw" type="button">
+        "draw"
+      <p id="said">
+        "on"

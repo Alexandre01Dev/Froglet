@@ -1,0 +1,2 @@
+frog: warning: a page has no std.Worker: the program stops with FLET3301 if it gets to a call of it.
+no other thread here

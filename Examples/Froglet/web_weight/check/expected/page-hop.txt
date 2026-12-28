@@ -1,0 +1,16 @@
+dump:
+<html data-form-factor="desktop" data-platform="web">
+  <head>
+    <meta charset="utf-8">
+    <meta content="width=device-width, initial-scale=1" name="viewport">
+    <title>
+      "app"
+  <body>
+    <main>
+      <p>
+        "Lily is"
+        "0 meters"
+        "from the bank."
+      <button>
+        "Jump"
+p: Lily is 4 meters from the bank.

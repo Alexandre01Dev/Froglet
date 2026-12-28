@@ -1,0 +1,90 @@
+// A collection changed while a loop goes through it, by every way that leads to it: another name, a function, a closure, a
+// method, a field, a comparator, what the loop's own body calls. The loop stops with FLET2504, and never when what changes is
+// another collection, or the same variable that holds a new one.
+fun say(label: String, work: fun(): Any?) {
+    try { print("${label}: ${work()}"); } catch (e: Error) { print("${label}: ${e.code} ${e.message}"); }
+}
+fun grow(l: List<Int>) { l.add(9); }
+fun growTwice(l: List<Int>) { grow(l); grow(l); }
+class Shelf { var items: List<Int>; init() { this.items = [1, 2]; }; fun put(n: Int) { this.items.add(n); }; fun all(): List<Int> { return this.items; } }
+
+say("by another name", fun(): Any? { List<Int> a = [1, 2]; const b = a; for (x in a) { b.add(x); }; return a; });
+say("by a function", fun(): Any? { List<Int> a = [1, 2]; for (x in a) { grow(a); }; return a; });
+say("by a function of a function", fun(): Any? { List<Int> a = [1, 2]; for (x in a) { growTwice(a); }; return a; });
+say("by a closure", fun(): Any? { List<Int> a = [1, 2]; const more = fun() { a.add(3); }; for (x in a) { more(); }; return a; });
+say("by a method", fun(): Any? { Shelf s = Shelf(); for (x in s.items) { s.put(x); }; return s.items; });
+say("by a list in a list", fun(): Any? { List<Int> a = [1, 2]; List<List<Int>> all = [a]; for (x in a) { all[0].add(x); }; return a; });
+say("by a map's value", fun(): Any? { List<Int> a = [1, 2]; Map<String, List<Int>> m = {"k": a}; for (x in a) { m["k"].add(x); }; return a; });
+say("by its place", fun(): Any? { List<Int> a = [1, 2]; for (x in a) { a[0] = x + 1; }; return a; });
+say("by a reference", fun(): Any? { List<Int> a = [1, 2]; for (x in a) { a[1] += 1; }; return a; });
+say("by a sort", fun(): Any? { List<Int> a = [2, 1]; for (x in a) { a.sort(); }; return a; });
+say("in the last turn", fun(): Any? { List<Int> a = [1, 2]; for (x in a) { if (x == 2) { a.add(3); }; }; return a; });
+say("then left", fun(): Any? { List<Int> a = [1, 2]; for (x in a) { a.add(3); break; }; return a; });
+say("a key set again", fun(): Any? { Map<String, Int> m = {"a": 1, "b": 2}; for (k in m) { m[k] = 5; }; return m; });
+say("a key taken away", fun(): Any? { Map<String, Int> m = {"a": 1, "b": 2}; for (k, v in m) { m.remove(k); }; return m; });
+say("a key that was not there", fun(): Any? { Map<String, Int> m = {"a": 1, "b": 2}; for (k in m) { m.remove("z"); }; return m; });
+say("by what a comparator does", fun(): Any? { List<Int> a = [3, 1, 2]; a.sort(fun(x: Int, y: Int): Int { a.add(1); return x - y; }); return a; });
+say("another list", fun(): Any? { List<Int> a = [1, 2]; List<Int> b = []; for (x in a) { b.add(x * 2); grow(b); }; return b; });
+say("a list of the same kind", fun(): Any? { List<List<Int>> all = [[1, 2], [3]]; var n = 0; for (l in all) { for (x in l) { n += x; all[1].add(0); if (all[1].length > 6) { return n; }; }; }; return n; });
+say("a nested loop over itself", fun(): Any? { List<Int> a = [1, 2, 3]; var n = 0; for (x in a) { for (y in a) { n += x * y; }; }; return n; });
+
+// A queue taken out of its variable, which gets a new one: what is added meanwhile waits for the next round.
+var queue: List<Int> = [1, 2, 3];
+fun later(n: Int) { queue.add(n); }
+fun drain(): List<Int> {
+    List<Int> done = [];
+    while (queue.length > 0) {
+        const batch = queue;
+        List<Int> next = [];
+        queue = next;
+        for (n in batch) { done.add(n); if (n < 5) { later(n + 2); }; }
+    }
+    return done;
+}
+print(drain(), queue);
+// The same, but something else still holds the old one.
+var line: List<Int> = [1, 2];
+var kept: List<List<Int>> = [];
+fun addKept() { if (kept.length > 0) { kept[0].add(9); } }
+say("a queue that another list holds", fun(): Any? {
+    const batch = line;
+    kept.add(batch);
+    List<Int> next = [];
+    line = next;
+    for (n in batch) { addKept(); }
+    return batch;
+});
+// A queue put back: the variable holds the old one again.
+var row: List<Int> = [1, 2];
+fun push(n: Int) { row.add(n); }
+say("a queue put back", fun(): Any? {
+    const batch = row;
+    row = List<Int>();
+    row = batch;
+    for (n in batch) { push(n); }
+    return batch;
+});
+// Held since before, and put back by the loop itself.
+var third: List<Int> = [1, 2];
+var older: List<List<Int>> = [third];
+fun addOlder() { older[0].add(9); }
+say("a queue held since before", fun(): Any? {
+    const batch = third;
+    List<Int> next = [];
+    third = next;
+    for (n in batch) { addOlder(); }
+    return batch;
+});
+var fourth: List<Int> = [1, 2];
+fun pushFourth(n: Int) { fourth.add(n); }
+say("a queue put back by the loop", fun(): Any? {
+    const batch = fourth;
+    List<Int> next = [];
+    fourth = next;
+    for (n in batch) { fourth = batch; pushFourth(n); }
+    return batch.length;
+});
+class Node2 { var next: Node2? = null; var seen: List<Int>; init() { this.seen = [1]; }; fun visit(): Int { var n = 0; for (x in this.seen) { n += x; if (this.next != null) { n += (this.next as Node2).visit(); }; }; return n; }; fun mark() { this.seen.add(2); } }
+Node2 p = Node2(); Node2 q = Node2(); p.next = q; print(p.visit()); q.mark(); print(p.visit());
+Map<String, List<Int>> groups = {}; for (x in [1, 2, 3, 4]) { const k = if (x % 2 == 0) "even" else "odd"; if (!groups.containsKey(k)) { groups[k] = List<Int>(); }; groups[k].add(x); }; for (k, v in groups) { print(k, v); }
+var closures: List<fun(): Int> = []; for (x in [1, 2, 3]) { closures.add(fun(): Int => x * x); }; for (f in closures) { print(f()); }

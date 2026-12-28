@@ -1,0 +1,31 @@
+by another name: FLET2504 A collection cannot be modified while it is being iterated.
+by a function: FLET2504 A collection cannot be modified while it is being iterated.
+by a function of a function: FLET2504 A collection cannot be modified while it is being iterated.
+by a closure: FLET2504 A collection cannot be modified while it is being iterated.
+by a method: FLET2504 A collection cannot be modified while it is being iterated.
+by a list in a list: FLET2504 A collection cannot be modified while it is being iterated.
+by a map's value: FLET2504 A collection cannot be modified while it is being iterated.
+by its place: FLET2504 A collection cannot be modified while it is being iterated.
+by a reference: FLET2504 A collection cannot be modified while it is being iterated.
+by a sort: FLET2504 A collection cannot be modified while it is being iterated.
+in the last turn: FLET2504 A collection cannot be modified while it is being iterated.
+then left: [1, 2, 3]
+a key set again: FLET2504 A collection cannot be modified while it is being iterated.
+a key taken away: FLET2504 A collection cannot be modified while it is being iterated.
+a key that was not there: {a: 1, b: 2}
+by what a comparator does: FLET2504 The List changed while sort was ordering it.
+another list: [2, 9, 4, 9]
+a list of the same kind: FLET2504 A collection cannot be modified while it is being iterated.
+a nested loop over itself: 36
+[1, 2, 3, 3, 4, 5, 5, 6] []
+a queue that another list holds: FLET2504 A collection cannot be modified while it is being iterated.
+a queue put back: FLET2504 A collection cannot be modified while it is being iterated.
+a queue held since before: FLET2504 A collection cannot be modified while it is being iterated.
+a queue put back by the loop: FLET2504 A collection cannot be modified while it is being iterated.
+2
+4
+odd [1, 3]
+even [2, 4]
+1
+4
+9

@@ -1,0 +1,9 @@
+// An error of the program's own class that nobody catches: its code and its message are told.
+class Lost extends Error {
+    init(name: String) {
+        this.code = "LOST";
+        this.message = "no trace of ${name}";
+    }
+}
+print("before");
+throw Lost("Moss");

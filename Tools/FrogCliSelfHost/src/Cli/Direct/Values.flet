@@ -1,0 +1,1757 @@
+// Which values can arrive where, followed through a whole page's module (the port of
+// Examples/Froglet/web_weight/lab/flow.mjs, which it must answer the same as).
+//
+// No declared type is trusted: a value is a set of what the program itself makes ("Int", the list made at one place, the
+// function written at another, an object of one class), and a list holds what is ever put in it. What leaves for code that
+// cannot be followed (a native that keeps it, a member of an unknown value) may be changed there: from then on its inside is
+// not known. So `List<Int> a` whose alias takes a String is a list of Int and String here, whatever its type says.
+//
+// The kinds of an atom: Null, Bool (`x` true or false), Int (a constant, "p", "s" or "" for any), Float, String (any), S (one
+// text), L, M, Q (a List, a Map, another collection, by the place that makes it), L*, M*, Q*, F* (one that cannot be followed),
+// F (a function), O (an object of a class), R (a record), N (an enum value), H (what the browser made), W (a Future), Y, Error.
+// An Int is a constant, "p" (a number from 0 up that a page cannot bring to 2^53: a length, or what starts small and goes by
+// one), "s" (the same, below 0 too), or any Int: a number or a BigInt.
+import Cli.Direct.PageIr.{PageModule, PageFunction, PageOp, PageConstant, PageClass, PageField, PageRecord, PageEnum, findMakers};
+import Cli.Direct.Types.{TypeRules, collectionNames, bareType, isNullable, namesType, optionalOf, memberType, nativeType};
+import Cli.Direct.Templates.{TemplateFacts};
+
+export class Atom {
+    var k: String;
+    var x: String;
+    var n: Int = 0;
+    var i: Int = 0;
+
+    init(k: String, x: String) {
+        this.k = k;
+        this.x = x;
+    }
+
+    fun isConstantInt(): Bool { return this.k == "Int" && this.x != "" && this.x != "p" && this.x != "s"; }
+}
+
+/// A set of atoms, each set made once (`n` its number), anything (`top`), or a place kept on the stack (`refers`).
+export class Values {
+    var top: Bool = false;
+    var ids: List<Int>;
+    var n: Int;
+    // A reference: to a local of the function that runs ("local", `slot`), to places of the program ("places", "field"), to a
+    // member by its name ("member"), to a place of a collection ("index").
+    var refers: String = "";
+    var slot: Int;
+    var places: List<String> = [];
+    var a: Int;
+    var b: Int;
+    var name: String = "";
+    var whose: Values? = null;
+    var key: Values? = null;
+
+    init(ids: List<Int>, n: Int) {
+        this.slot = -1;
+        this.a = -1;
+        this.b = -1;
+        this.ids = ids;
+        this.n = n;
+    }
+}
+
+/// A try around an instruction: where its catch is, the stack it finds and what it catches.
+export class Guard {
+    var at: Int;
+    var base: List<Values?>;
+    var caught: Values;
+
+    init(at: Int, base: List<Values?>, caught: Values) {
+        this.at = at;
+        this.base = base;
+        this.caught = caught;
+    }
+}
+
+/// What is known in front of an instruction: the locals, the stack, and the tries it stands in.
+export class Known {
+    var l: List<Values?>;
+    var s: List<Values?>;
+    var t: List<Guard>;
+    var given: Bool = false;
+
+    init(l: List<Values?>, s: List<Values?>, t: List<Guard>) {
+        this.l = l;
+        this.s = s;
+        this.t = t;
+    }
+
+    fun again(): Known { return Known(this.l[:], this.s[:], this.t[:]); }
+
+    /// The value `d` places under the top of the stack.
+    fun under(d: Int): Values? {
+        Int at = this.s.length - 1 - d;
+        return if (at < 0) null else this.s[at];
+    }
+}
+
+/// The instructions that leave the locals and the stack as they are.
+const STILL: List<String> = ["CopyValue", "CopyRecord", "Jump", "EnterTry", "LeaveTry", "LeaveCatch", "CheckRangeStep", "FreshLocalCell", "FreshGlobalCell", "Halt"];
+const SMALLEST: Int = 2147483648;
+const COLLECTIONS: List<String> = collectionNames();
+
+fun isMapKind(x: String): Bool { return x.startsWith("SortedMap") || x.startsWith("PersistentMap"); }
+
+fun lastPart(id: String): String {
+    var at = id.length - 1;
+    while (at >= 0 && id.substring(at, 1) != ".") { at -= 1; }
+    return id.substring(at + 1);
+}
+
+fun intOf(text: String): Int {
+    var out = 0;
+    Bool below = text.startsWith("-");
+    for (i in (if (below) 1 else 0)..text.length) { out = out * 10 + "0123456789".indexOf(text.substring(i, 1)); }
+    return if (below) -out else out;
+}
+
+fun functionType(params: Int): String {
+    List<String> any = [];
+    any.resize(params, "Any");
+    return "fun(" + any.join(", ") + ")";
+}
+
+/// An element that holds no script, frame or the like, and is none: "Element!" (made by createElement, or from a template the
+/// compiler wrote); "Element!^": the first element of such a template. A Text is only ever made by createTextNode.
+export fun bareHost(x: String): String {
+    Int at = x.indexOf("!");
+    return if (at < 0) x else x.substring(0, at);
+}
+
+export class Flow {
+    var p: PageModule;
+    var rules: TypeRules;
+    var templates: Map<String, TemplateFacts>;
+    var atoms: List<Atom> = [];
+    var atomIds: Map<String, Int> = {};
+    var sets: Map<String, Values> = {};
+    var pairs: Map<String, Values> = {};
+    var top: Values;
+    var facts: Map<String, Values> = {};
+    var readers: Map<String, List<Int>> = {};
+    var opened: Map<String, Bool> = {};
+    var gone: Map<Int, Bool> = {};
+    var used: Map<Int, Bool> = {};
+    var least: Map<String, Int> = {};
+    var early: Map<Int, Bool> = {};
+    var queue: List<Int> = [];
+    var queued: Map<Int, Bool> = {};
+    var now: Int;
+    var byType: Map<String, Values> = {};
+    var names: Map<Int, String> = {};
+    var methods: Map<String, List<List<Int>>> = {};     // a name -> [class, function]...
+    var known: List<List<Known?>> = [];                 // by function, the top code first: in front of each instruction
+    var always: List<Atom?> = [];                       // by function, the same: the one constant it gives, when it gives one
+
+    init(p: PageModule, exported: List<Int>, templates: Map<String, TemplateFacts>) {
+        this.now = -1;
+        this.p = p;
+        this.templates = templates;
+        this.rules = TypeRules(p);
+        List<Int> none = [];
+        this.top = Values(none, -1);
+        this.top.top = true;
+        findMakers(p);
+        // In this order: a set keeps its atoms by their numbers.
+        for (first in ["Null:", "Int:", "Int:p", "Int:s", "String:", "Bool:true", "Bool:false", "Float:", "Error:"]) {
+            Int at = first.indexOf(":");
+            this.one(first.substring(0, at), first.substring(at + 1));
+        }
+        for (f in p.functions()) {
+            List<Known?> nothing = [];
+            this.known.add(nothing);
+            this.queue.add(f.index);
+            this.queued[f.index] = true;
+        }
+        this.start(exported);
+        var turns = 0;
+        var at = 0;
+        while (at < this.queue.length) {
+            Int f = this.queue[at];
+            at += 1;
+            this.queued.remove(f);
+            this.now = f;
+            FlowRun run = FlowRun(this, p.functionAt(f));
+            this.known[f + 1] = run.known;
+            turns += 1;
+            if (turns > 400000) { throw Error("DIRECT", "the analysis does not end"); }
+        }
+        for (f in p.functions()) { this.settle(f); }
+    }
+
+    /// What is known once nothing moves: the constant a function gives, the conditions that always say the same.
+    fun settle(f: PageFunction) {
+        List<Known?> all = this.known[f.index + 1];
+        Values? given = null;
+        var one = true;
+        for (i in 0..f.code.length) {
+            Known? here = if (i < all.length) all[i] else null;
+            if (here == null) { continue; }
+            PageOp x = f.code[i];
+            if (x.o == "JumpIfFalse") { x.known = this.truth(here.under(0)); }
+            if (x.o != "Return") { continue; }
+            Values? v = here.under(0);
+            if (v == null || v.refers != "" || (given != null && given.n != v.n)) { one = false; }
+            given = v;
+        }
+        this.always.add(if (one) this.constantOf(given) else null);
+    }
+
+    // ---- Values
+
+    fun atom(k: String, x: String): Int {
+        String key = k + ":" + x;
+        const known = this.atomIds.get(key);
+        if (known != null) { return known; }
+        Atom a = Atom(k, x);
+        a.i = this.atoms.length;
+        if (k == "F" || k == "O" || k == "R" || k == "N" || a.isConstantInt()) { a.n = intOf(x); }
+        this.atoms.add(a);
+        this.atomIds[key] = a.i;
+        return a.i;
+    }
+
+    fun make(ids: List<Int>): Values {
+        List<String> texts = [];
+        for (i in ids) { texts.add(str(i)); }
+        String key = texts.join(",");
+        Values? known = this.sets.get(key);
+        if (known != null) { return known; }
+        Values v = Values(ids, this.sets.length);
+        this.sets[key] = v;
+        return v;
+    }
+
+    fun one(k: String, x: String): Values { return this.make([this.atom(k, x)]); }
+    fun nth(k: String, n: Int): Values { return this.one(k, str(n)); }
+    fun nothing(): Values {
+        List<Int> none = [];
+        return this.make(none);
+    }
+    fun nil(): Values { return this.one("Null", ""); }
+    fun anyInt(): Values { return this.one("Int", ""); }
+    fun natural(): Values { return this.one("Int", "p"); }
+    fun small(): Values { return this.one("Int", "s"); }
+    fun anyText(): Values { return this.one("String", ""); }
+    fun anyFloat(): Values { return this.one("Float", ""); }
+    fun flag(b: Bool): Values { return this.one("Bool", if (b) "true" else "false"); }
+    fun anyBool(): Values { return this.make([this.atom("Bool", "true"), this.atom("Bool", "false")]); }
+
+    /// The Ints of a set, as few as say enough.
+    fun intsOf(ids: List<Int>): List<Int> {
+        List<Int> own = [];
+        for (i in ids) { if (this.atoms[i].k == "Int") { own.add(i); } }
+        if (own.length < 2) { return ids; }
+        var constants = true;
+        var any = false;
+        var above = true;
+        for (i in own) {
+            Atom a = this.atoms[i];
+            Bool constant = a.isConstantInt();
+            if (!constant) { constants = false; }
+            if (a.x == "" || (constant && (a.n > SMALLEST || a.n < -SMALLEST))) { any = true; }
+            if (!(a.x == "p" || (constant && a.n >= 0))) { above = false; }
+        }
+        if (constants && own.length <= 8) { return ids; }
+        List<Int> out = [];
+        for (i in ids) { if (this.atoms[i].k != "Int") { out.add(i); } }
+        out.add(this.atom("Int", if (any) "" else if (above) "p" else "s"));
+        return out;
+    }
+
+    /// How big the Ints of a value may be: 0 from 0 up and small, 1 small, 2 any.
+    fun sizeOf(v: Values?): Int {
+        if (v == null || v.top) { return 2; }
+        var size = 0;
+        for (i in v.ids) {
+            Atom a = this.atoms[i];
+            if (a.k != "Int") { continue; }
+            Int own = if (a.x == "p") 0 else if (a.x == "s") 1 else if (a.x == "" || a.n > SMALLEST || a.n < -SMALLEST) 2 else if (a.n < 0) 1 else 0;
+            if (own > size) { size = own; }
+        }
+        return size;
+    }
+
+    fun sized(size: Int): Values { return if (size == 0) this.natural() else if (size == 1) this.small() else this.anyInt(); }
+
+    /// Whether a condition takes a value as true: 1, 0, or -1 when it cannot be told.
+    fun truth(v: Values?): Int {
+        if (v == null || v.top || v.refers != "" || v.ids.length == 0) { return -1; }
+        var yes = false;
+        var no = false;
+        for (i in v.ids) {
+            Atom a = this.atoms[i];
+            var holds = true;
+            if (a.k == "Null") { holds = false; }
+            else if (a.k == "Bool") { holds = a.x == "true"; }
+            else if (a.isConstantInt()) { holds = a.n != 0; }
+            else if (a.k == "S") { holds = a.x != ""; }
+            else if (!["F", "F*", "O", "R", "N", "H", "W", "Error"].contains(a.k)) { return -1; }
+            if (holds) { yes = true; } else { no = true; }
+        }
+        return if (yes == no) -1 else if (yes) 1 else 0;
+    }
+
+    fun flagOf(truth: Int): Values { return if (truth < 0) this.anyBool() else this.flag(truth == 1); }
+
+    /// The one constant a value is, or null.
+    fun constantOf(v: Values?): Atom? {
+        if (v == null || v.top || v.refers != "" || v.ids.length != 1) { return null; }
+        Atom a = this.atoms[v.ids[0]];
+        return if (a.k == "Null" || a.k == "Bool" || a.k == "S" || a.isConstantInt()) a else null;
+    }
+
+    /// Whether two values are equal: 1, 0, or -1.
+    fun equal(a: Values?, b: Values?): Int {
+        if (a == null || b == null) { return -1; }
+        if (a.top || b.top || a.refers != "" || b.refers != "" || a.ids.length == 0 || b.ids.length == 0) { return -1; }
+        Atom? p = this.constantOf(a);
+        Atom? q = this.constantOf(b);
+        if (p != null && q != null) { return if (p.k == q.k && p.x == q.x) 1 else 0; }
+        Int n = this.nulls(a);
+        Int m = this.nulls(b);
+        return if ((n == a.ids.length && m == 0) || (m == b.ids.length && n == 0)) 0 else -1;
+    }
+
+    fun nulls(v: Values): Int {
+        var n = 0;
+        for (i in v.ids) { if (this.atoms[i].k == "Null") { n += 1; } }
+        return n;
+    }
+
+    fun merge(a: Values?, b: Values?): Values? {
+        if (b == null) { return a; }
+        if (a == null) { return b; }
+        if (a.refers == "" && b.refers == "" && a.n == b.n) { return a; }
+        if (a.top || b.top) { return this.top; }
+        String key = if (a.n < b.n) str(a.n) + "_" + str(b.n) else str(b.n) + "_" + str(a.n);
+        Values? known = this.pairs.get(key);
+        if (known != null) { return known; }
+        List<Int> ids = a.ids[:];
+        for (i in b.ids) { if (!ids.contains(i)) { ids.add(i); } }
+        // Some texts are known by their letters ("S"): a few of them, or any text.
+        var texts = 0;
+        var anyText = false;
+        for (i in ids) {
+            if (this.atoms[i].k == "S") { texts += 1; }
+            if (this.atoms[i].k == "String") { anyText = true; }
+        }
+        if (texts > 24 || (texts > 0 && anyText)) {
+            List<Int> kept = [];
+            for (i in ids) { if (this.atoms[i].k != "S" && this.atoms[i].k != "String") { kept.add(i); } }
+            kept.add(this.atom("String", ""));
+            ids = kept;
+        }
+        List<Int> sorted = this.intsOf(ids)[:];
+        sorted.sort();
+        Values out = this.make(sorted);
+        this.pairs[key] = out;
+        return out;
+    }
+
+    fun mergeOf(a: Values?, b: Values): Values {
+        Values? out = this.merge(a, b);
+        return if (out == null) b else out;
+    }
+
+    fun mayBe(v: Values?, k: String): Bool {
+        if (v == null || v.top) { return true; }
+        for (i in v.ids) { if (this.atoms[i].k == k || (k == "String" && this.atoms[i].k == "S")) { return true; } }
+        return false;
+    }
+
+    /// A value without its atoms of these kinds.
+    fun without(v: Values, kinds: List<String>): Values {
+        if (v.top) { return v; }
+        List<Int> ids = [];
+        for (i in v.ids) { if (!kinds.contains(this.atoms[i].k)) { ids.add(i); } }
+        return this.make(ids);
+    }
+
+    /// The texts a value may be when they are all known, or null.
+    fun textsOf(v: Values?): List<String>? {
+        if (v == null || v.top || v.refers != "" || v.ids.length == 0) { return null; }
+        List<String> out = [];
+        for (i in v.ids) {
+            if (this.atoms[i].k != "S") { return null; }
+            out.add(this.atoms[i].x);
+        }
+        return out;
+    }
+
+    /// The atoms of a value that can be followed, or null.
+    fun atomsOf(v: Values?): List<Atom>? {
+        if (v == null || v.top || v.refers != "") { return null; }
+        List<Atom> out = [];
+        for (i in v.ids) { out.add(this.atoms[i]); }
+        return out;
+    }
+
+    // ---- Facts: what each place of the program can hold
+
+    fun fact(place: String): Values? {
+        const r = this.readers.get(place);
+        if (r == null) { this.readers[place] = [this.now]; } else if (!r.contains(this.now)) { r.add(this.now); }
+        return this.facts.get(place);
+    }
+
+    fun learn(place: String, v: Values?) {
+        if (v == null) { return; }
+        Values? was = this.facts.get(place);
+        Values now = this.mergeOf(was, v);
+        if (was != null && now.n == was.n) {
+            if (was.top) { this.escape(v); } // unknown code reads this place too
+            return;
+        }
+        this.facts[place] = now;
+        const r = this.readers.get(place);
+        if (r != null) {
+            for (f in r) {
+                if (this.queued.containsKey(f)) { continue; }
+                this.queued[f] = true;
+                this.queue.add(f);
+            }
+        }
+        if (now.top && was != null) { this.escape(was); }
+        if (now.top && !v.top) { this.escape(v); }
+        if (this.opened.containsKey(place)) { this.escape(v); }
+    }
+
+    /// What unknown code holds: it may put anything in a list, call a function with anything, read an object's fields.
+    fun lose(place: String) {
+        if (this.opened.containsKey(place)) { return; }
+        this.opened[place] = true;
+        this.escape(this.facts.get(place));
+    }
+
+    fun escape(v: Values?) {
+        if (v == null || v.top) { return; }
+        for (i in v.ids) {
+            Atom a = this.atoms[i];
+            if (this.gone.containsKey(i) || !["L", "M", "F", "O", "R", "N", "Q"].contains(a.k)) { continue; }
+            this.gone[i] = true;
+            if (a.k == "L") { this.learn("L" + a.x, this.top); }
+            else if (a.k == "M") {
+                this.learn("K" + a.x, this.top);
+                this.learn("V" + a.x, this.top);
+            } else if (a.k == "Q") {
+                this.learn("A" + a.x, this.top);
+                this.learn("B" + a.x, this.top);
+            } else if (a.k == "F") {
+                this.used[a.n] = true;
+                for (p in 0..this.p.funcs[a.n].params) { this.learn("p${a.n}.${p}", this.top); }
+                this.lose("r${a.n}");
+            }
+            else if (a.k == "O") { for (j in 0..this.p.classes[a.n].fields.length) { this.lose("c${a.n}.${j}"); } }
+            else if (a.k == "R") { for (j in 0..this.p.records[a.n].fields.length) { this.lose("d${a.n}.${j}"); } }
+            else {
+                List<Int> counts = this.p.enums[a.n].counts;
+                for (k in 0..counts.length) { for (j in 0..counts[k]) { this.lose("n${a.n}.${k}.${j}"); } }
+            }
+        }
+    }
+
+    // ---- Types
+
+    /// Any value of a type, its inside unknown.
+    fun ofType(t: String): Values {
+        Values? known = this.byType.get(t);
+        if (known != null) { return known; }
+        Values v = this.typed(t);
+        this.byType[t] = v;
+        return v;
+    }
+
+    fun typed(t: String): Values {
+        if (isNullable(t) && t != "Any?") {
+            Values x = this.ofType(t.substring(0, t.length - 1));
+            return if (x.top) this.top else this.mergeOf(x, this.nil());
+        }
+        if (optionalOf(t) != "") {
+            Values x = this.ofType(optionalOf(t));
+            return if (x.top) this.top else this.mergeOf(x, this.nil());
+        }
+        if (t == "Bool") { return this.anyBool(); }
+        if (t == "Int" || t == "String" || t == "Float") { return this.one(t, ""); }
+        if (t == "Void" || t == "Null") { return this.nil(); }
+        if (namesType(t, "List")) { return this.one("L*", ""); }
+        if (namesType(t, "Map")) { return this.one("M*", ""); }
+        if (t.startsWith("fun(") || t == "Function") { return this.one("F*", ""); }
+        if (namesType(t, "Future")) { return this.one("W", ""); }
+        List<Int> below = this.rules.below(t);
+        if (below.length == 0) { for (k in COLLECTIONS) { if (namesType(t, k)) { return this.one("Q*", k); } } }
+        if (t.startsWith(this.rules.mark)) {
+            Int at = t.indexOf(this.rules.stop);
+            if (at >= 0) { for (i in 0..this.p.records.length) { if (this.p.records[i].key == t.substring(0, at)) { return this.nth("R", i); } } }
+            return this.top;
+        }
+        if (t == "Error") {
+            Values v = this.one("Error", "");
+            for (i in below) { v = this.mergeOf(v, this.nth("O", i)); }
+            return v;
+        }
+        if (below.length > 0) {
+            Values v = this.nth("O", below[0]);
+            for (i in below) { v = this.mergeOf(v, this.nth("O", i)); }
+            return v;
+        }
+        for (i in 0..this.p.enums.length) { if (this.p.enums[i].name == t) { return this.nth("N", i); } }
+        return if (this.rules.isHost(t)) this.one("H", t) else this.top;
+    }
+
+    /// The type an atom has, by its name.
+    fun nameOf(a: Atom): String {
+        if (a.k == "L" || a.k == "L*") { return "List"; }
+        if (a.k == "M" || a.k == "M*") { return "Map"; }
+        if (a.k == "Q") { return a.x.substring(0, a.x.indexOf("@")); }
+        if (a.k == "Q*") { return a.x; }
+        if (a.k == "F*") { return "Function"; }
+        if (a.k == "F") { return functionType(this.p.funcs[a.n].params); }
+        if (a.k == "W") { return "Future"; }
+        if (a.k == "O") { return this.p.classes[a.n].name; }
+        if (a.k == "R") { return this.p.records[a.n].key + this.rules.stop; }
+        if (a.k == "N") { return this.p.enums[a.n].name; }
+        if (a.k == "H") { return bareHost(a.x); }
+        return if (a.k == "S") "String" else a.k;
+    }
+
+    /// The name of the type that every value there has, or null.
+    fun typeName(v: Values?): String? {
+        if (v == null || v.top || v.refers != "" || v.ids.length == 0) { return null; }
+        const known = this.names.get(v.n);
+        if (known != null) { return if (known == "") null else known; }
+        List<Atom> some = [];
+        for (i in v.ids) { if (this.atoms[i].k != "Null") { some.add(this.atoms[i]); } }
+        String t = if (some.length == 0) "Null" else this.common(some);
+        Bool nullToo = some.length > 0 && some.length < v.ids.length;
+        String out = if (t == "" || !nullToo) t else if (t.startsWith("fun(")) "(" + t + ")?" else t + "?";
+        this.names[v.n] = out;
+        return if (out == "") null else out;
+    }
+
+    fun every(some: List<Atom>, kinds: List<String>): Bool {
+        for (a in some) { if (!kinds.contains(a.k)) { return false; } }
+        return true;
+    }
+
+    fun common(some: List<Atom>): String {
+        if (this.every(some, ["F", "F*"])) {
+            var params = -1;
+            for (a in some) {
+                if (a.k == "F*") { return "Function"; }
+                Int n = this.p.funcs[a.n].params;
+                if (params >= 0 && params != n) { return "Function"; }
+                params = n;
+            }
+            return functionType(params);
+        }
+        if (this.every(some, ["R"])) { return if (some.length == 1) this.p.records[some[0].n].key else ""; }
+        String first = this.nameOf(some[0]);
+        var same = true;
+        for (a in some) { if (this.nameOf(a) != first) { same = false; } }
+        if (same) { return first; }
+        if (this.every(some, ["O"])) {
+            // What they all extend or implement: the one with the fewest classes below it.
+            List<String> up = [this.p.classes[some[0].n].name];
+            for (n in this.p.classes[some[0].n].above) { up.add(n); }
+            var best = "";
+            var fewest = 0;
+            for (c in up) {
+                var shared = true;
+                for (a in some) { if (this.p.classes[a.n].name != c && !this.p.classes[a.n].above.contains(c)) { shared = false; } }
+                Int n = this.rules.below(c).length;
+                if (shared && (best == "" || n < fewest)) {
+                    best = c;
+                    fewest = n;
+                }
+            }
+            return best;
+        }
+        if (this.every(some, ["O", "Error"])) {
+            for (a in some) { if (a.k == "O" && !this.p.classes[a.n].above.contains("Error")) { return ""; } }
+            return "Error";
+        }
+        if (this.every(some, ["H"])) {
+            for (a in some) { if (!["Element", "Text", "Node", "DocumentFragment", "Document"].contains(bareHost(a.x))) { return ""; } }
+            return "Node";
+        }
+        return "";
+    }
+
+    fun isResult(a: Atom, t: String): Bool { return a.k == "N" && this.p.enums[a.n].name == "Result" && namesType(t, "Result"); }
+
+    /// Whether a value passes the test of a type, as the machine's `$is` tells it (web/froglet-vm.js, the same order): 2 as it is,
+    /// 1 where it depends on the value or where the check gives another one (an Int that becomes a Float), 0 never.
+    fun passing(a: Atom, t: String): Int {
+        if (t.startsWith("fun(") || (t.startsWith("(") && !t.endsWith("?")) || (t == "Function" && !this.rules.names.containsKey(t))) {
+            return if (a.k == "F" || a.k == "F*") 2 else 0;
+        }
+        if (t.endsWith("?")) { return if (a.k == "Null") 2 else this.passing(a, t.substring(0, t.length - 1)); }
+        if (optionalOf(t) != "") { return if (a.k == "Null") 2 else this.passing(a, optionalOf(t)); }
+        if (t == "Any") { return if (a.k == "Null") 1 else 2; }     // null passes a check of Any, and is none of `is Any`
+        if (t == "Null" || t == "Void") { return if (a.k == "Null") 2 else 0; }
+        if (a.k == "R") { return if (t.startsWith(this.p.records[a.n].key + this.rules.stop)) 2 else 0; }
+        if (a.k == "O") { return if (this.p.classes[a.n].name == t || this.p.classes[a.n].above.contains(t)) 2 else 0; }
+        if (a.k == "Q" || a.k == "Q*") { return if (namesType(t, this.nameOf(a))) 2 else 0; }
+        if (a.k == "W") { return if (namesType(t, "Future")) 2 else 0; }
+        if (a.k == "Y") { return if (t == "Length" || t == "LengthUnit") 1 else 0; }
+        if (a.k == "N") { return if (this.isResult(a, t)) 1 else if (this.p.enums[a.n].name == t) 2 else 0; }
+        if (a.k == "H") {
+            String x = bareHost(a.x);
+            if (x == t || (t == "Node" && ["Element", "Text", "Document", "DocumentFragment"].contains(x) && !this.rules.hasNode)) { return 2; }
+            return if (this.rules.isHost(x) && this.rules.isHost(t) && (x == "Json") == (t == "Json")) 1 else if (this.rules.isUnknown(t)) 2 else 0;
+        }
+        if (this.rules.isUnknown(t)) { return 2; }
+        if (a.k == "Int") {
+            if (t == "Int" || t == "Int64") { return 2; }
+            return if (t.startsWith("Int") || t.startsWith("UInt") || t.startsWith("Float") || t == "Byte" || t == "Number") 1 else 0;
+        }
+        if (a.k == "Float") { return if (t == "Float" || t == "Float64" || t == "Number" || t == "Duration" || t == "Angle") 2 else if (t == "Float32") 1 else 0; }
+        if (a.k == "String" || a.k == "S") { return if (t == "String") 2 else if (t == "Style" || t == "__ui.Style") 1 else 0; }
+        if (a.k == "Bool" || a.k == "Error") { return if (a.k == t) 2 else 0; }
+        if (a.k == "L" || a.k == "L*") { return if (namesType(t, "List") || namesType(t, "ReadList")) 2 else 0; }
+        if (a.k == "M" || a.k == "M*") { return if (namesType(t, "Map") || namesType(t, "ReadMap")) 2 else 0; }
+        return if (a.k == "Null") 0 else 1;
+    }
+
+    /// What of `v` passes the test of `t`, the values as they are.
+    fun those(v: Values?, t: String): Values? {
+        if (v == null || t == "Any?") { return v; }
+        if (v.top) { return if (t.startsWith("Float") || t == "Number") this.mergeOf(this.ofType(t), this.anyInt()) else this.ofType(t); }
+        String b = if (optionalOf(bareType(t)) != "") optionalOf(bareType(t)) else bareType(t);
+        List<Int> ids = [];
+        var node = false;
+        for (i in v.ids) {
+            Atom a = this.atoms[i];
+            if (a.k == "H" && a.x == "Node") { node = true; }
+            if (this.passing(a, t) > 0) { ids.add(i); }
+        }
+        Values out = this.make(ids);
+        return if (node && this.rules.isHost(b) && b != "Node") this.mergeOf(this.without(out, ["H"]), this.one("H", b)) else out;
+    }
+
+    /// What of `v` passes the check of `t`: an Int becomes a Float there.
+    fun narrow(v: Values?, t: String): Values? {
+        if (v == null || t == "Any?") { return v; }
+        if (v.top) { return this.ofType(t); }
+        Values? out = this.those(v, t);
+        return if (out != null && t.startsWith("Float") && this.mayBe(v, "Int")) this.mergeOf(this.without(out, ["Int"]), this.anyFloat()) else out;
+    }
+
+    /// Whether the check of `t` may fail on a value, or change it.
+    fun canFail(v: Values?, t: String): Bool {
+        if (v == null) { return false; }
+        if (v.top) { return t != "Any?"; }
+        for (i in v.ids) {
+            Atom a = this.atoms[i];
+            if (this.isResult(a, bareType(t))) {
+                List<String> two = this.rules.twoOf(bareType(t));
+                for (k in 0..2) { if (this.canFail(this.facts.get("n${a.n}.${k}.0"), two[k])) { return true; } }
+            } else if (this.passing(a, t) < 2) { return true; }
+        }
+        return false;
+    }
+
+    // ---- What the page starts with
+
+    /// Where a captured variable lives: "function:local" or a global.
+    fun origin(f: PageFunction, up: Int): String {
+        PageFunction g = f;
+        var u = up;
+        while (true) {
+            PageFunction? parent = g.parent;
+            if (parent == null) { return "?"; }
+            List<Int> cap = g.caps[u];
+            if (cap[0] == 0) { return "${parent.index}:${cap[1]}"; }
+            if (cap[0] != 1) { return "g${cap[1]}"; }
+            g = parent;
+            u = cap[1];
+        }
+        return "?";
+    }
+
+    fun ofConstant(c: PageConstant): Values {
+        if (c.kind == "null") { return this.nil(); }
+        if (c.kind == "string") { return this.one("S", c.text); }
+        if (c.kind == "bool") { return this.flag(c.text == "true"); }
+        if (c.kind == "int") { return this.one("Int", c.text); }
+        if (c.kind == "big") { return this.anyInt(); }
+        return if (c.kind == "float") this.anyFloat() else this.one("Y", "");
+    }
+
+    fun start(exported: List<Int>) {
+        for (x in 0..this.p.classes.length) {
+            for (i in 0..this.p.classes[x].fields.length) {
+                const d = this.p.classes[x].fields[i];
+                String s = "c${x}.${i}";
+                if (d.empty == 1) {
+                    this.learn(s, this.one("L", s));
+                    this.learn("L" + s, this.nothing());
+                }
+                else if (d.empty == 2) { this.learn(s, this.one("M", s)); }
+                else { this.learn(s, if (d.empty > 0) this.one("Q", COLLECTIONS[d.empty - 3] + "@" + s) else this.ofConstant(d.value)); }
+            }
+        }
+        for (x in 0..this.p.classes.length) {
+            const own = this.p.classes[x].methods;
+            for (n in own) {
+                if (!this.methods.containsKey(n)) {
+                    List<List<Int>> none = [];
+                    this.methods[n] = none;
+                }
+                this.methods[n].add([x, own[n]]);
+            }
+        }
+        // What the runtime itself may call: how an object shows, what it is equal to, its key.
+        for (n in ["toString", "equals", "hashCode"]) {
+            for (m in this.methodsOf(n)) {
+                this.used[m[1]] = true;
+                this.learn("p${m[1]}.0", this.nth("O", m[0]));
+                for (p in 1..this.p.funcs[m[1]].params) { this.learn("p${m[1]}.${p}", this.top); }
+            }
+        }
+        for (i in exported) {
+            this.used[i] = true;
+            for (p in 0..this.p.funcs[i].params) { this.learn("p${i}.${p}", this.top); }
+            this.lose("r${i}");
+        }
+        if (this.p.app >= 0) { this.used[this.p.app] = true; }
+        for (i in this.p.errors) { this.learn("p${i}.0", this.ofType("Error")); }
+        this.startOfGlobals();
+    }
+
+    fun methodsOf(name: String): List<List<Int>> {
+        const found = this.methods.get(name);
+        if (found != null) { return found; }
+        List<List<Int>> none = [];
+        return none;
+    }
+
+    /// A variable of the module is null until the top code gets to its declaration: where something may read it before, it may be
+    /// null; so may one whose declaration a jump may pass over.
+    fun startOfGlobals() {
+        List<PageOp> c = this.p.top.code;
+        Map<Int, Bool> seen = {};
+        Map<Int, Bool> reads = {};
+        Map<Int, Bool> stored = {};
+        List<Int> first = [];
+        for (i in 0..c.length) {
+            PageOp x = c[i];
+            if (x.o == "StoreGlobal" && !stored.containsKey(x.a)) {
+                if (reads.containsKey(x.a)) { this.mayBeNull(x.a); }
+                stored[x.a] = true;
+                first.add(i);
+            } else if (x.o != "StoreGlobal") { this.readsOf([x], seen, reads); }
+        }
+        for (i in first) {
+            Int g = c[i].a;
+            if (this.early.containsKey(g)) { continue; }
+            var over = false;
+            for (k in 0..i) { if (c[k].jumps() && c[k].a > i) { over = true; } }
+            if (over) { this.mayBeNull(g); }
+        }
+        for (g in reads) { if (!stored.containsKey(g)) { this.mayBeNull(g); } }
+    }
+
+    fun mayBeNull(g: Int) {
+        this.early[g] = true;
+        this.learn("g${g}", this.nil());
+    }
+
+    fun readsOf(code: List<PageOp>, seen: Map<Int, Bool>, reads: Map<Int, Bool>) {
+        for (x in code) {
+            List<Int> to = [];
+            if (x.o == "LoadGlobal" || x.o == "CreateGlobalReference") { reads[x.a] = true; }
+            if (x.o == "MakeClosure") { for (cap in this.p.funcs[x.a].caps) { if (cap[0] == 2) { reads[cap[1]] = true; } } }
+            if (x.o == "CallFlet" || x.o == "MakeClosure") { to.add(x.a); }
+            if (x.calls() || x.o == "GetNativeProperty") { for (m in this.methodsOf(this.p.textOf(x.a))) { to.add(m[1]); } }
+            for (i in to) {
+                if (seen.containsKey(i)) { continue; }
+                seen[i] = true;
+                this.readsOf(this.p.funcs[i].code, seen, reads);
+            }
+        }
+    }
+
+    // ---- What the rest asks
+
+    /// What is known in front of an instruction; null where no way leads.
+    fun before(f: PageFunction, i: Int): Known? {
+        List<Known?> all = this.known[f.index + 1];
+        return if (i < 0 || i >= all.length) null else all[i];
+    }
+
+    fun param(f: Int, p: Int): Values? { return this.facts.get("p${f}.${p}"); }
+
+    /// Whether a place other than `but` may hold one of these values.
+    fun held(v: Values, but: String): Bool {
+        for (place in this.facts) {
+            if (place == but) { continue; }
+            Values w = this.facts[place];
+            for (i in v.ids) { if (if (w.top) this.gone.containsKey(i) else w.ids.contains(i)) { return true; } }
+        }
+        return false;
+    }
+
+    /// Whether these are elements that hold no script or the like and are none, or texts.
+    fun own(v: Values?): Bool {
+        List<Atom>? all = this.atomsOf(v);
+        if (all == null || all.length == 0) { return false; }
+        for (a in all) { if (a.k != "H" || !(a.x.contains("!") || a.x == "Text")) { return false; } }
+        return true;
+    }
+
+    /// Whether nothing is ever put in the collections a value may be.
+    fun neverHolds(v: Values?): Bool {
+        List<Atom>? all = this.atomsOf(v);
+        if (all == null || all.length == 0) { return false; }
+        for (a in all) {
+            if (this.gone.containsKey(a.i) || (a.k != "L" && a.k != "M")) { return false; }
+            Values? e = this.facts.get((if (a.k == "L") "L" else "K") + a.x);
+            if (e != null && (e.top || e.ids.length > 0)) { return false; }
+        }
+        return true;
+    }
+
+    /// The type of what is inside every list a value may be, or null.
+    fun insideOf(v: Values?): String? {
+        List<Atom>? all = this.atomsOf(v);
+        if (all == null) { return null; }
+        Values? r = null;
+        for (a in all) {
+            if (a.k == "Null") { continue; }
+            r = this.merge(r, if (a.k == "L") this.facts.get("L" + a.x) else if (a.k == "Q") this.facts.get("A" + a.x) else this.top);
+        }
+        return this.typeName(r);
+    }
+}
+
+/// One function, from its first instruction to its fixed point.
+class FlowRun {
+    var flow: Flow;
+    var f: PageFunction;
+    var known: List<Known?> = [];
+    var cell: List<Int>;
+    var target: Map<Int, Bool> = {};
+
+    init(flow: Flow, f: PageFunction) {
+        this.flow = flow;
+        this.f = f;
+        this.cell = f.cells;
+        List<Values?> locals = [];
+        var called = true;
+        for (i in 0..f.locals) {
+            Values? v = if (i < f.params) this.param(i) else flow.nil();
+            if (v == null) { called = false; }
+            locals.add(v);
+        }
+        // A captured variable starts as null only where something may read it before it is set.
+        for (s in f.cells) {
+            if (s < f.params) { flow.learn(this.cellOf(s), this.param(s)); }
+            else if (!this.setFirst(s)) { flow.learn(this.cellOf(s), flow.nil()); }
+        }
+        if (called) { this.walk(locals); } // else nobody calls it (yet)
+    }
+
+    fun walk(locals: List<Values?>) {
+        List<PageOp> c = this.f.code;
+        for (x in c) { this.known.add(null); }
+        for (x in c) { if (x.jumps()) { this.target[x.a] = true; } }
+        List<Values?> stack = [];
+        List<Guard> tries = [];
+        List<Int> work = [0];
+        this.meet(0, Known(locals, stack, tries));
+        while (work.length > 0) {
+            Int i = work.pop();
+            if (i >= c.length) { continue; }
+            Known? here = this.known[i];
+            if (here == null) { continue; }
+            Values? on_top = here.under(0);
+            Known st = here.again();
+            PageOp x = c[i];
+            if (x.o == "EnterTry") { this.enterTry(x, st); }
+            this.step(x, st, i);
+            if (x.o == "LeaveTry") { st.t.pop(); }
+            if (x.o == "EnterTry" || x.o == "StoreLocal" || st.given) { this.toCatches(st, work); }
+            if (x.ends()) { continue; }
+            Bool test = x.o == "JumpIfFalse";
+            Int holds = if (test) this.flow.truth(on_top) else -1;
+            if (x.jumps() && x.o != "EnterTry" && holds != 1 && this.meet(x.a, if (test) this.learnt(i, st, false) else st)) { work.add(x.a); }
+            if (x.o != "Jump" && holds != 0 && this.meet(i + 1, if (test) this.learnt(i, st, true) else st)) { work.add(i + 1); }
+        }
+    }
+
+    fun enterTry(x: PageOp, st: Known) {
+        const type = this.flow.p.consts[x.b];
+        Values caught = this.flow.top;
+        if (type.text == "Any" || type.text == "Any?") { this.flow.escape(this.flow.fact("T")); }
+        else { caught = this.flow.ofType(if (type.kind == "string") type.text else "Error"); }
+        st.t.add(Guard(x.a, st.s[:], caught));
+    }
+
+    fun toCatches(st: Known, work: List<Int>) {
+        for (guard in st.t[:]) {
+            List<Values?> stack = guard.base[:];
+            stack.add(guard.caught);
+            var outer = 0;
+            while (st.t[outer].at != guard.at) { outer += 1; }
+            if (this.meet(guard.at, Known(st.l, stack, st.t[0:outer]))) { work.add(guard.at); }
+        }
+    }
+
+    fun cellOf(s: Int): String { return "${this.f.index}:${s}"; }
+    fun place(i: Int): String { return "${this.f.index}_${i}"; }
+
+    fun param(i: Int): Values? {
+        Values? v = this.flow.fact("p${this.f.index}.${i}");
+        return if (i < this.f.pt.length && this.f.pt[i] >= 0) this.flow.narrow(v, this.flow.p.types[this.f.pt[i]]) else v;
+    }
+
+    fun setFirst(s: Int): Bool {
+        for (x in this.f.code) {
+            if (x.a == s && (x.o == "LoadLocal" || x.o == "StoreLocal" || x.o == "CreateLocalReference")) { return x.o == "StoreLocal"; }
+            if (x.o == "MakeClosure") { for (cap in this.flow.p.funcs[x.a].caps) { if (cap[0] == 0 && cap[1] == s) { return false; } } }
+        }
+        return false;
+    }
+
+    fun meet(i: Int, st: Known): Bool {
+        if (i >= this.known.length) { return false; }
+        Known? old = this.known[i];
+        if (old == null) {
+            this.known[i] = st.again();
+            return true;
+        }
+        Bool locals = this.meetAll(old.l, st.l);
+        return this.meetAll(old.s, st.s) || locals;
+    }
+
+    fun meetAll(old: List<Values?>, with_: List<Values?>): Bool {
+        var changed = false;
+        for (j in 0..old.length) {
+            Values? a = old[j];
+            Values? b = if (j < with_.length) with_[j] else null;
+            if (b == null || b.refers != "" || (a != null && (a.refers != "" || a.n == b.n))) { continue; }
+            Values t = this.flow.mergeOf(a, b);
+            if (a != null && t.n == a.n) { continue; }
+            if (t.top) {
+                this.flow.escape(a);
+                this.flow.escape(b);
+            }
+            old[j] = t;
+            changed = true;
+        }
+        return changed;
+    }
+
+    // ---- References
+
+    fun local(st: Known, k: Int): Values? { return if (this.cell.contains(k)) this.flow.fact(this.cellOf(k)) else st.l[k]; }
+    fun setLocal(st: Known, k: Int, v: Values?) { if (this.cell.contains(k)) { this.flow.learn(this.cellOf(k), v); } else { st.l[k] = v; } }
+
+    fun ofRef(r: Values, st: Known, i: Int): Values? {
+        if (r.refers == "local") { return this.local(st, r.slot); }
+        if (r.refers == "index") { return this.valueIn(r.whose); }
+        if (r.refers == "member") {
+            List<Values?> none = [];
+            return this.member(i, r.whose, r.name, none, true);
+        }
+        Values? out = null;
+        for (p in r.places) { out = this.flow.merge(out, this.flow.fact(p)); }
+        return out;
+    }
+
+    fun toRef(r: Values, v: Values?, st: Known) {
+        Flow flow = this.flow;
+        if (r.refers == "local") {
+            this.setLocal(st, r.slot, if (this.cell.contains(r.slot)) v else flow.merge(st.l[r.slot], v));
+            st.given = true;
+        }
+        else if (r.refers == "index") { this.storeIn(r.whose, r.key, v); }
+        else if (r.refers == "member") { this.toMember(r, v); }
+        else {
+            Values? w = if (r.refers == "field") this.fieldType(v, r.a, r.b) else v;
+            for (p in r.places) { flow.learn(p, w); }
+        }
+    }
+
+    fun toMember(r: Values, v: Values?) {
+        Flow flow = this.flow;
+        Values? o = r.whose;
+        List<Atom>? all = flow.atomsOf(o);
+        Bool anything = o == null || o.top;
+        var other = anything;
+        if (all != null) { for (a in all) { if (a.k != "O") { other = true; } } }
+        if (other) { flow.escape(v); }
+        for (k in 0..flow.p.classes.length) {
+            var here = anything;
+            if (all != null) { for (a in all) { if (a.k == "O" && a.n == k) { here = true; } } }
+            if (!here) { continue; }
+            const fields = flow.p.classes[k].fields;
+            for (j in 0..fields.length) { if (fields[j].name == r.name) { flow.learn("c${k}.${j}", if (o != null && o.top) flow.top else v); } }
+        }
+    }
+
+    /// A value that is no reference: one that is given away may be written with anything.
+    fun flat(v: Values?, st: Known, i: Int): Values? {
+        if (v == null || v.refers == "") { return v; }
+        this.flow.escape(this.ofRef(v, st, i));
+        this.toRef(v, this.flow.top, st);
+        return this.flow.top;
+    }
+
+    fun take(st: Known, k: Int, i: Int): List<Values?> {
+        List<Values?> out = [];
+        for (j in st.s.length - k..st.s.length) { out.add(st.s[j]); }
+        st.s.truncate(st.s.length - k);
+        for (j in 0..out.length) { out[j] = this.flat(out[j], st, i); }
+        return out;
+    }
+
+    // ---- Calls and collections
+
+    fun escapeAll(args: List<Values?>): Values {
+        for (a in args) { this.flow.escape(a); }
+        return this.flow.top;
+    }
+
+    /// A call of a function that is known: what it is given, what it gives.
+    fun enter(i: Int, args: List<Values?>, dropped: Bool): Values? {
+        PageFunction g = this.flow.p.funcs[i];
+        if (!dropped) { this.flow.used[i] = true; }
+        if (g.params != args.length) { return null; }
+        for (p in 0..args.length) { this.flow.learn("p${i}.${p}", args[p]); }
+        Values? r = this.flow.fact("r${i}");
+        return if (g.rt >= 0 && r != null) this.flow.narrow(r, this.flow.p.types[g.rt]) else r;
+    }
+
+    fun callClosure(g: Values?, args: List<Values?>, dropped: Bool): Values? {
+        if (g == null) { return null; }
+        if (g.top || this.flow.mayBe(g, "F*")) { return this.escapeAll(args); }
+        Values? r = null;
+        for (x in g.ids) { if (this.flow.atoms[x].k == "F") { r = this.flow.merge(r, this.enter(this.flow.atoms[x].n, args, dropped)); } }
+        return r;
+    }
+
+    fun inside(v: Values?): Values? {
+        if (v == null || v.top) { return v; }
+        Flow flow = this.flow;
+        Values? r = null;
+        for (x in v.ids) {
+            Atom a = flow.atoms[x];
+            if (a.k == "Null") { continue; }
+            if (a.k == "L") { r = flow.merge(r, flow.fact("L" + a.x)); }
+            else if (a.k == "M") { r = flow.merge(r, flow.fact("K" + a.x)); }
+            else if (a.k == "Q") {
+                Values? own = flow.fact("A" + a.x);
+                r = flow.merge(r, if (a.x.startsWith("SlotMap")) flow.merge(own, flow.anyInt()) else own);
+            }
+            else { r = flow.merge(r, if (a.k == "String" || a.k == "S") flow.anyText() else flow.top); }
+        }
+        return r;
+    }
+
+    fun valueIn(v: Values?): Values? {
+        if (v == null || v.top) { return v; }
+        Flow flow = this.flow;
+        Values? r = null;
+        for (x in v.ids) {
+            Atom a = flow.atoms[x];
+            if (a.k == "Null") { continue; }
+            if (a.k == "M") { r = flow.merge(r, flow.fact("V" + a.x)); }
+            else if (a.k == "Q") { r = flow.merge(r, flow.fact((if (isMapKind(a.x)) "B" else "A") + a.x)); }
+            else if (a.k == "L") { r = flow.merge(r, flow.fact("L" + a.x)); }
+            else { r = flow.merge(r, if (a.k == "String" || a.k == "S") flow.anyText() else flow.top); }
+        }
+        return r;
+    }
+
+    fun list(i: Int, v: Values?): Values {
+        String s = this.place(i);
+        this.flow.learn("L" + s, v);
+        return this.flow.one("L", s);
+    }
+
+    fun storeIn(r: Values?, k: Values?, v: Values?) {
+        Flow flow = this.flow;
+        if (r == null || r.top) {
+            flow.escape(v);
+            flow.escape(k);
+            return;
+        }
+        for (x in r.ids) {
+            Atom a = flow.atoms[x];
+            if (a.k == "L") { flow.learn("L" + a.x, v); }
+            else if (a.k == "M") {
+                flow.learn("K" + a.x, k);
+                flow.learn("V" + a.x, v);
+            } else if (a.k == "Q" && isMapKind(a.x)) {
+                flow.learn("A" + a.x, k);
+                flow.learn("B" + a.x, v);
+            }
+            else if (a.k == "Q") { flow.learn("A" + a.x, v); }
+            else {
+                flow.escape(v);
+                flow.escape(k);
+            }
+        }
+    }
+
+    fun member(i: Int, r: Values?, name: String, args: List<Values?>, prop: Bool): Values? {
+        if (r == null) { return null; }
+        Flow flow = this.flow;
+        if (r.top) {
+            for (m in flow.methodsOf(name)) { this.enter(m[1], this.after(flow.nth("O", m[0]), args), false); }
+            return this.escapeAll(args);
+        }
+        Values? out = null;
+        for (x in r.ids) {
+            Atom a = flow.atoms[x];
+            if (a.k != "Null") { out = flow.merge(out, this.memberOf(i, a, name, args, prop)); } // of null: an error
+        }
+        if (out != null && out.top) { this.escapeAll(args); }
+        return out;
+    }
+
+    fun after(first: Values?, args: List<Values?>): List<Values?> {
+        List<Values?> all = [first];
+        for (a in args) { all.add(a); }
+        return all;
+    }
+
+    fun arg(args: List<Values?>, k: Int): Values? { return if (k < args.length) args[k] else null; }
+
+    fun memberOf(i: Int, a: Atom, name: String, args: List<Values?>, prop: Bool): Values? {
+        Flow flow = this.flow;
+        if (a.k == "S" && (name == "startsWith" || name == "endsWith" || name == "contains")) {
+            List<String>? asked = flow.textsOf(this.arg(args, 0));
+            if (asked != null) {
+                var yes = 0;
+                for (t in asked) { if (if (name == "contains") a.x.contains(t) else if (name == "startsWith") a.x.startsWith(t) else a.x.endsWith(t)) { yes += 1; } }
+                return flow.flagOf(if (yes == asked.length) 1 else if (yes == 0) 0 else -1);
+            }
+        }
+        if (a.k == "String" || a.k == "S") {
+            if (name == "split" || name == "chars") { return this.list(i, flow.anyText()); }
+            if (name == "length") { return flow.natural(); }
+            if (name == "indexOf" || name == "lastIndexOf") { return flow.small(); }
+            String t = memberType(name);
+            if (t != "") { return flow.ofType(t); }
+            return if (["charAt", "padStart", "padEnd", "trimStart", "trimEnd", "toString", "value"].contains(name)) flow.anyText() else this.escapeAll(args);
+        }
+        if (a.k == "Int" || a.k == "Float") {
+            if (name == "toFixed" || name == "toString") { return flow.anyText(); }
+            if (name == "abs") { return flow.one(a.k, ""); }
+            return if (name == "isNaN") flow.anyBool() else this.escapeAll(args);
+        }
+        if (a.k == "Error") { return if (prop && (name == "code" || name == "message")) flow.anyText() else this.escapeAll(args); }
+        if (a.k == "L") { return this.memberOfList(i, a, name, args); }
+        if (a.k == "M") { return this.memberOfMap(i, a, name, args); }
+        if (a.k == "Q" || a.k == "Q*") { return this.memberOfOther(i, a, name, args); }
+        Values me = flow.make([a.i]);
+        if (a.k == "O") {
+            const cls = flow.p.classes[a.n];
+            if (prop) { for (j in 0..cls.fields.length) { if (cls.fields[j].name == name) { return flow.fact("c${a.n}.${j}"); } } }
+            const m = cls.methods.get(name);
+            if (m != null) { return this.enter(m, this.after(me, args), false); }
+            flow.escape(me);
+            return this.escapeAll(args);
+        }
+        if (a.k == "R") {
+            Int j = flow.p.records[a.n].fields.indexOf(name);
+            return if (j >= 0 && prop) flow.fact("d${a.n}.${j}") else this.escapeAll(args);
+        }
+        if (a.k == "H") { return this.hostCall(i, (if (a.x == "Json") "std.json" else "std.dom") + ".$" + bareHost(a.x) + "." + name, this.after(me, args)); }
+        if (a.k == "W" && name == "then" && args.length > 0) { this.callClosure(args[0], [flow.top], false); }
+        return this.escapeAll(args);
+    }
+
+    fun memberOfList(i: Int, a: Atom, name: String, args: List<Values?>): Values? {
+        Flow flow = this.flow;
+        String at = "L" + a.x;
+        Values? e = flow.fact(at);
+        Values? first = this.arg(args, 0);
+        if (e == null || (!e.top && e.ids.length == 0)) { // a list in which nothing is ever put
+            if (name == "length") { return flow.one("Int", "0"); }
+            if (name == "isEmpty" || name == "contains") { return flow.flag(name == "isEmpty"); }
+        }
+        if (name == "length" || name == "indexOf" || name == "count") {
+            if (name == "count" && first != null) { this.callClosure(first, [e], false); }
+            return if (name == "indexOf") flow.small() else flow.natural();
+        }
+        if (name == "any" || name == "all") {
+            this.callClosure(first, [e], false);
+            return flow.anyBool();
+        }
+        if (name == "isEmpty" || name == "contains" || name == "remove") { return flow.anyBool(); }
+        if (name == "add") {
+            flow.learn(at, first);
+            return flow.nil();
+        }
+        if (name == "insert" || name == "resize") {
+            flow.learn(at, this.arg(args, 1));
+            return flow.nil();
+        }
+        if (name == "addAll") {
+            flow.learn(at, this.inside(first));
+            return flow.nil();
+        }
+        if (name == "first" || name == "last" || name == "pop" || name == "removeAt") { return e; }
+        if (name == "find") {
+            this.callClosure(first, [e], false);
+            return flow.merge(e, flow.nil());
+        }
+        if (name == "clear" || name == "truncate" || name == "reverse") { return flow.nil(); }
+        if (name == "sort" || name == "sorted") {
+            if (first != null) { this.callClosure(first, [e, e], false); }
+            return if (name == "sort") flow.nil() else this.list(i, e);
+        }
+        if (name == "copy" || name == "toList" || name == "reversed" || name == "slice") { return this.list(i, e); }
+        if (name == "filter" || name == "where" || name == "map" || name == "forEach") {
+            Values? r = this.callClosure(first, [e], false);
+            return if (name == "forEach") flow.nil() else this.list(i, if (name == "map") r else e);
+        }
+        if (name == "join") { return flow.anyText(); }
+        flow.escape(flow.make([a.i]));
+        return this.escapeAll(args);
+    }
+
+    fun memberOfMap(i: Int, a: Atom, name: String, args: List<Values?>): Values? {
+        Flow flow = this.flow;
+        Values? v = flow.fact("V" + a.x);
+        Values? k = flow.fact("K" + a.x);
+        if (name == "length") { return flow.natural(); }
+        if (name == "isEmpty" || name == "containsKey" || name == "remove") { return if (k == null) flow.flag(name == "isEmpty") else flow.anyBool(); }
+        if (name == "get") {
+            Values? other = this.arg(args, 1);
+            return flow.merge(v, if (other == null) flow.nil() else other);
+        }
+        if (name == "set") {
+            flow.learn("K" + a.x, this.arg(args, 0));
+            flow.learn("V" + a.x, this.arg(args, 1));
+            return flow.nil();
+        }
+        if (name == "clear") { return flow.nil(); }
+        if (name == "keys" || name == "values") { return this.list(i, if (name == "keys") k else v); }
+        flow.escape(flow.make([a.i]));
+        return this.escapeAll(args);
+    }
+
+    fun memberOfOther(i: Int, a: Atom, name: String, args: List<Values?>): Values? {
+        Flow flow = this.flow;
+        Values me = flow.make([a.i]);
+        String k = flow.nameOf(a);
+        Bool known = a.k == "Q";
+        Bool map = isMapKind(k);
+        Values? within = if (known) flow.fact("A" + a.x) else flow.top;
+        Values? value = if (known) flow.fact("B" + a.x) else flow.top;
+        Values? first = this.arg(args, 0);
+        Values? second = this.arg(args, 1);
+        if (name == "length") { return flow.natural(); }
+        if (name == "isEmpty" || name == "contains" || name == "containsKey") { return flow.anyBool(); }
+        if (name == "clear") { return flow.nil(); }
+        if (name == "handleAt") { return flow.anyInt(); }
+        if (name == "insert" || name == "add" || name == "pushFront" || name == "pushBack" || name == "push") {
+            if (known) { flow.learn("A" + a.x, first); } else { flow.escape(first); }
+            return if (name == "insert") flow.anyInt() else if (name != "add") flow.nil() else if (k == "PersistentList") me else flow.anyBool();
+        }
+        if (name == "remove") { return if (k == "PersistentMap") me else flow.anyBool(); }
+        if (["front", "back", "popFront", "popBack", "pop", "peek", "first", "last"].contains(name)) { return within; }
+        if (name == "set") {
+            if (known) { flow.learn("A" + a.x, if (map) first else second); } else { flow.escape(if (map) first else second); }
+            if (map && known) { flow.learn("B" + a.x, second); } else if (map) { flow.escape(second); }
+            return if (map) (if (k == "SortedMap") second else me) else if (k == "SlotMap") flow.anyBool() else me;
+        }
+        if (name == "removeAt" || name == "removeLast") { return me; }
+        if (name == "get") { return flow.merge(if (map) value else within, if (second == null) flow.nil() else second); }
+        if (name == "floor" || name == "ceiling") { return flow.merge(within, flow.nil()); }
+        if (name == "toList") { return this.list(i, within); }
+        flow.escape(me);
+        return this.escapeAll(args);
+    }
+
+    // ---- The page's calls
+
+    /// Whether a value is only what the browser made, each of a name that starts so ("": each one an own element or fragment).
+    fun isHost(v: Values?, prefix: String): Bool {
+        List<Atom>? all = this.flow.atomsOf(v);
+        if (all == null || all.length == 0) { return false; }
+        for (a in all) { if (a.k != "H" || !(if (prefix == "") a.x.contains("!") else a.x.startsWith(prefix))) { return false; } }
+        return true;
+    }
+
+    /// What follows the first letters of each host value's name: the template it comes from.
+    fun rests(v: Values?, from: Int): List<String> {
+        List<String> out = [];
+        List<Atom>? all = this.flow.atomsOf(v);
+        if (all != null) { for (a in all) { out.add(if (a.x.length > from) a.x.substring(from) else ""); } }
+        return out;
+    }
+
+    fun hosts(rests: List<String>, prefix: String): Values? {
+        Values? r = null;
+        for (t in rests) { r = this.flow.merge(r, this.flow.one("H", prefix + t)); }
+        return r;
+    }
+
+    fun areTemplates(ids: List<String>): Bool {
+        for (id in ids) { if (!this.flow.templates.containsKey(id)) { return false; } }
+        return ids.length > 0;
+    }
+
+    fun isOnly(texts: List<String>, t: String): Bool {
+        for (x in texts) { if (x != t) { return false; } }
+        return true;
+    }
+
+    /// Elements of a template the compiler wrote, or that createElement made: what they are, and what is found in them.
+    fun ofElement(i: Int, id: String, args: List<Values?>): Values? {
+        Flow flow = this.flow;
+        Values made = flow.one("H", "Element!");
+        if (id == "std.dom.$Document.createElement") { return made; }
+        List<String>? asked = flow.textsOf(this.arg(args, 1));
+        if (id == "std.dom.$Document.getElementById" && asked != null && this.areTemplates(asked)) { return flow.merge(this.hosts(asked, "Element!t"), flow.nil()); }
+        Values? from = this.arg(args, 0);
+        if (!this.isHost(from, "")) { return null; }
+        String what = lastPart(id);
+        if (what == "content" && this.isHost(from, "Element!t")) { return this.hosts(this.rests(from, 9), "DocumentFragment!"); }
+        if (what == "cloneNode") { return from; }
+        List<String> parts = this.rests(from, 17);
+        if (what == "querySelectorAll" || what == "children") {
+            var holes = 0;
+            if (asked != null && this.isOnly(asked, "[data-fx]") && this.areTemplates(parts)) {
+                holes = flow.templates[parts[0]].holes;
+                for (t in parts) { if (flow.templates[t].holes < holes) { holes = flow.templates[t].holes; } }
+                var adds = 0;
+                for (x in this.f.code) { if (x.calls() && flow.p.textOf(x.a) == "add") { adds += 1; } }
+                if (this.f.name == "fx_open" && adds == 1) { holes += 1; }
+            }
+            flow.least[this.place(i)] = holes;
+            return this.list(i, made);
+        }
+        if (what == "firstElementChild" && this.areTemplates(parts)) {
+            var rooted = true;
+            for (t in parts) { if (!flow.templates[t].root) { rooted = false; } }
+            if (rooted) { return this.hosts(parts, "Element!^"); }
+        }
+        if (what == "hasAttribute" && asked != null && this.isOnly(asked, "data-fx-svg") && this.isHost(from, "Element!^")) {
+            var svg = 0;
+            List<String> roots = this.rests(from, 9);
+            for (t in roots) { if (flow.templates[t].svg) { svg += 1; } }
+            return flow.flagOf(if (svg == roots.length) 1 else if (svg == 0) 0 else -1);
+        }
+        return if (what == "querySelector" || what == "firstElementChild" || what == "lastElementChild") flow.merge(made, flow.nil()) else null;
+    }
+
+    fun hostCall(i: Int, id: String, args: List<Values?>): Values? {
+        Flow flow = this.flow;
+        String what = lastPart(id);
+        List<Values?> none = [];
+        if (what == "addEventListener" || what == "removeEventListener") {
+            this.callClosure(this.arg(args, 2), [flow.one("H", "Event")], true);
+            return flow.nil();
+        }
+        if (what == "setTimeout" || what == "setInterval") {
+            this.callClosure(this.arg(args, 0), none, true);
+            return flow.anyInt();
+        }
+        if (id == "std.dom.requestAnimationFrame") {
+            this.callClosure(this.arg(args, 0), [flow.anyFloat()], true);
+            return flow.anyInt();
+        }
+        if (id == "std.min" || id == "std.max" || id == "std.clamp") {
+            Values? v = null;
+            if (args.length == 1) { v = this.inside(args[0]); } else { for (a in args) { v = flow.merge(v, a); } }
+            if (v == null) { return null; }
+            var numbers = !v.top;
+            for (x in v.ids) { if (flow.atoms[x].k != "Int" && flow.atoms[x].k != "Float") { numbers = false; } }
+            return if (numbers) v else flow.merge(flow.anyInt(), flow.anyFloat());
+        }
+        if (id.startsWith("nativemath.")) { return flow.anyFloat(); }
+        if (id.startsWith("std.dom.")) {
+            Values? found = this.ofElement(i, id, args);
+            if (found != null) { return found; }
+        }
+        String t = nativeType(id);
+        if (!["std.str", "std.print", "std.len", "std.typeOf", "std.Int", "std.Float", "std.Bool"].contains(id)) { this.escapeAll(args); }
+        if (t.startsWith("List<")) { return this.list(i, flow.ofType(t.substring(5, t.length - 6))); }
+        if (t != "") { return flow.ofType(t); }
+        return if (["setAttribute", "removeAttribute", "appendChild", "remove", "append", "replaceWith", "before", "after", "preventDefault", "stopPropagation",
+            "clearTimeout", "clearInterval", "focus", "blur", "setTextData"].contains(what)) flow.nil() else flow.top;
+    }
+
+    // ---- The instructions
+
+    fun fieldType(v: Values?, a: Int, b: Int): Values? { // a store that is checked
+        const d = this.flow.p.classes[b].fields[a];
+        return if (d.type < 0) v else this.flow.narrow(v, this.flow.p.types[d.type]);
+    }
+
+    fun fieldPlaces(o: Values?, a: Int, b: Int): List<String> {
+        List<String> out = [];
+        List<Atom>? all = this.flow.atomsOf(o);
+        if (all == null) { for (c in this.flow.rules.below(this.flow.p.classes[b].name)) { out.add("c${c}.${a}"); } }
+        else { for (y in all) { if (y.k == "O") { out.add("c${y.n}.${a}"); } } }
+        return out;
+    }
+
+    /// One more, or one less, of what is small stays small: 2^53 steps of a thousand millionth of a second are 104 days.
+    fun total(o: String, a: Values, b: Values): Values {
+        Flow flow = this.flow;
+        Int n = flow.sizeOf(a);
+        Int m = flow.sizeOf(b);
+        if (n > 1 || m > 1) { return flow.anyInt(); }
+        Atom? by = flow.constantOf(b);
+        if (by != null && by.k == "Int" && by.n >= -1 && by.n <= 1) { return if (n == 0 && (by.n == 0 || (by.n == 1) == (o == "Add"))) flow.natural() else flow.small(); }
+        Atom? of = flow.constantOf(a);
+        if (o == "Add" && of != null && of.k == "Int" && of.n >= -1 && of.n <= 1) { return if (m == 0 && of.n >= 0) flow.natural() else flow.small(); }
+        return flow.anyInt();
+    }
+
+    fun isPlain(v: Values): Bool {
+        for (y in v.ids) { if (!["Int", "Float", "String", "S", "Null"].contains(this.flow.atoms[y].k)) { return false; } }
+        return true;
+    }
+
+    fun arithmetic(o: String, a: Values?, b: Values?): Values? {
+        Flow flow = this.flow;
+        if (a == null || b == null) { return null; }
+        if (a.top || b.top || !this.isPlain(a) || !this.isPlain(b)) { return flow.top; }
+        Values? r = null;
+        if (flow.mayBe(a, "Int") && flow.mayBe(b, "Int")) {
+            Int n = flow.sizeOf(a);
+            Int m = flow.sizeOf(b);
+            Bool small = n < 2 && m < 2;
+            r = if (o == "Add" || o == "Subtract") this.total(o, a, b) else if (o == "Remainder" && small) flow.sized(n) else if (o == "Divide" && small) flow.sized(if (n > m) n else m) else flow.anyInt();
+        }
+        if ((flow.mayBe(a, "Float") && (flow.mayBe(b, "Float") || flow.mayBe(b, "Int"))) || (flow.mayBe(b, "Float") && flow.mayBe(a, "Int"))) { r = flow.merge(r, flow.anyFloat()); }
+        if (o == "Add" && flow.mayBe(a, "String") && flow.mayBe(b, "String")) { r = flow.merge(r, flow.anyText()); }
+        return r;
+    }
+
+    fun ref_(kind: String): Values {
+        List<Int> none = [];
+        Values r = Values(none, -2);
+        r.refers = kind;
+        return r;
+    }
+
+    fun placed(place: String): Values {
+        Values r = this.ref_("places");
+        r.places.add(place);
+        return r;
+    }
+
+    fun isDropped(i: Int): Bool { return i + 1 < this.f.code.length && this.f.code[i + 1].o == "Pop"; }
+
+    fun step(x: PageOp, st: Known, i: Int) {
+        Flow flow = this.flow;
+        PageModule p = flow.p;
+        List<Values?> s = st.s;
+        String o = x.o;
+        if (o == "LoadConstant") { s.add(flow.ofConstant(p.consts[x.a])); }
+        else if (o == "LoadLocal") { s.add(this.local(st, x.a)); }
+        else if (o == "StoreLocal") {
+            Values? v = s.pop();
+            if (v != null && v.refers != "" && this.cell.contains(x.a)) {
+                this.flat(v, st, i);
+                flow.learn(this.cellOf(x.a), flow.top);
+            } else { this.setLocal(st, x.a, v); }
+        }
+        else if (o == "LoadGlobal") { s.add(flow.fact("g${x.a}")); }
+        else if (o == "StoreGlobal") { flow.learn("g${x.a}", this.flat(s.pop(), st, i)); }
+        else if (o == "LoadUpvalue") { s.add(flow.fact(flow.origin(this.f, x.a))); }
+        else if (o == "StoreUpvalue") { flow.learn(flow.origin(this.f, x.a), this.flat(s.pop(), st, i)); }
+        else if (o == "CallFlet") {
+            const args = this.take(st, x.b, i);
+            s.add(this.enter(x.a, args, this.isDropped(i)));
+        }
+        else if (o == "CallNative") {
+            const args = this.take(st, x.b, i);
+            s.add(this.hostCall(i, p.natives[x.a], args));
+        }
+        else if (x.calls()) {
+            const args = this.take(st, x.b, i);
+            Values? r = s.pop();
+            s.add(this.member(i, r, p.textOf(x.a), args, false));
+        }
+        else if (o == "GetNativeProperty") {
+            List<Values?> none = [];
+            Values? r = s.pop();
+            s.add(this.member(i, r, p.textOf(x.a), none, true));
+        }
+        else if (o == "CallValue") {
+            const args = this.take(st, x.b, i);
+            Values? g = s.pop();
+            s.add(this.callClosure(g, args, this.isDropped(i)));
+        }
+        else if (o == "CheckType") { s.add(flow.narrow(s.pop(), p.textOf(x.a))); }
+        else if (o == "CastType") { s.add(flow.those(s.pop(), p.textOf(x.a))); }
+        else if (o == "Add" || o == "Subtract" || o == "Multiply" || o == "Divide" || o == "Remainder") {
+            Values? b = s.pop();
+            Values? a = s.pop();
+            s.add(this.arithmetic(o, a, b));
+        }
+        else if (o == "Equal" || o == "NotEqual") {
+            Values? b = s.pop();
+            Int t = flow.equal(s.pop(), b);
+            s.add(flow.flagOf(if (t < 0 || o == "Equal") t else 1 - t));
+        }
+        else if (o == "Less") {
+            Atom? b = flow.constantOf(s.pop());
+            Atom? a = flow.constantOf(s.pop());
+            s.add(if (a != null && b != null && a.k == "Int" && b.k == "Int") flow.flag(a.n < b.n) else flow.anyBool());
+        }
+        else if (o == "LessOrEqual" || o == "Greater" || o == "GreaterOrEqual") {
+            s.truncate(s.length - 2);
+            s.add(flow.anyBool());
+        }
+        else if (o == "Not") {
+            Int t = flow.truth(s.pop());
+            s.add(flow.flagOf(if (t < 0) t else 1 - t));
+        }
+        else if (o == "ToBoolean") { s.add(flow.flagOf(flow.truth(s.pop()))); }
+        else if (o == "TypeIs" || o == "IsEnumVariant") {
+            s.pop();
+            s.add(flow.anyBool());
+        }
+        else if (o == "Duplicate") { s.add(s.last); }
+        else if (o == "Pop" || o == "JumpIfFalse") { s.pop(); }
+        else if (o == "Return") { flow.learn("r${this.f.index}", this.flat(s.pop(), st, i)); }
+        else if (o == "Throw") { if (x.a != 1) { flow.learn("T", s.pop()); } }
+        else if (o == "MakeClosure") { s.add(flow.nth("F", x.a)); }
+        else if (o.contains("Reference")) { this.reference(x, st, i); }
+        else if (o.startsWith("GetIteration") || o == "CreateList" || o == "CreateMap" || o == "GetIndex" || o == "SetIndex" || o == "SliceList" || o == "CreateCollection" || o == "AppendChildren") { this.collection(x, st, i); }
+        else { this.other(x, st, i); }
+    }
+
+    fun reference(x: PageOp, st: Known, i: Int) {
+        Flow flow = this.flow;
+        List<Values?> s = st.s;
+        String o = x.o;
+        if (o == "CreateLocalReference") {
+            Values r = this.ref_("local");
+            r.slot = x.a;
+            s.add(r);
+        }
+        else if (o == "CreateGlobalReference") { s.add(this.placed("g${x.a}")); }
+        else if (o == "CreateUpvalueReference") { s.add(this.placed(flow.origin(this.f, x.a))); }
+        else if (o == "CreateObjectFieldReference") {
+            Values r = this.ref_("field");
+            r.places = this.fieldPlaces(s.pop(), x.a, x.b);
+            r.a = x.a;
+            r.b = x.b;
+            s.add(r);
+        }
+        else if (o == "CreateNativePropertyReference") {
+            Values r = this.ref_("member");
+            r.whose = s.pop();
+            r.name = flow.p.textOf(x.a);
+            s.add(r);
+        }
+        else if (o == "CreateIndexReference") {
+            Values r = this.ref_("index");
+            r.key = s.pop();
+            r.whose = s.pop();
+            s.add(r);
+        }
+        else if (o == "LoadReference") {
+            Values? r = s.pop();
+            s.add(if (r != null && r.refers != "") this.ofRef(r, st, i) else flow.top);
+        }
+        else { // StoreReference, StoreReferenceDiscard
+            Values? v = this.flat(s.pop(), st, i);
+            Values? r = s.pop();
+            if (r != null && r.refers != "") { this.toRef(r, v, st); } else { flow.escape(v); }
+            if (o == "StoreReference") { s.add(v); }
+        }
+    }
+
+    fun collection(x: PageOp, st: Known, i: Int) {
+        Flow flow = this.flow;
+        List<Values?> s = st.s;
+        String o = x.o;
+        if (o == "CreateList") {
+            Values v = flow.nothing();
+            for (y in this.take(st, x.a, i)) { if (y != null) { v = flow.mergeOf(v, y); } }
+            s.add(this.list(i, v));
+        }
+        else if (o == "CreateMap") {
+            const args = this.take(st, 2 * x.a, i);
+            String h = this.place(i);
+            for (j in 0..args.length) { flow.learn((if (j % 2 == 1) "V" else "K") + h, args[j]); }
+            s.add(flow.one("M", h));
+        }
+        else if (o == "GetIndex") {
+            s.pop();
+            s.add(this.valueIn(s.pop()));
+        }
+        else if (o == "SetIndex") {
+            Values? v = this.flat(s.pop(), st, i);
+            Values? k = this.flat(s.pop(), st, i);
+            this.storeIn(s.pop(), k, v);
+            s.add(v);
+        }
+        else if (o == "SliceList") {
+            s.truncate(s.length - 3);
+            Values? r = s.pop();
+            if (r == null || r.top) { s.add(r); }
+            else {
+                var text = r.ids.length > 0;
+                for (y in r.ids) { if (flow.atoms[y].k != "String" && flow.atoms[y].k != "S") { text = false; } }
+                s.add(if (text) flow.anyText() else this.list(i, this.inside(r)));
+            }
+        }
+        else if (o == "GetIterationVersion") {
+            s.pop();
+            s.add(flow.natural());
+        }
+        else if (o == "GetIterationCount") {
+            s.pop();
+            s.add(if (this.neverFilled(s.pop())) flow.one("Int", "0") else flow.natural());
+        }
+        else if (o == "GetIterationItem" || o == "GetIterationValue") {
+            s.truncate(s.length - 2);
+            Values? r = s.pop();
+            s.add(if (o == "GetIterationItem") this.inside(r) else this.valueIn(r));
+        }
+        else if (o == "AppendChildren") {
+            flow.escape(s.pop());
+            this.storeIn(s.pop(), null, flow.top);
+        }
+        else { this.createCollection(x, st, i); }
+    }
+
+    fun neverFilled(r: Values?): Bool {
+        List<Atom>? all = this.flow.atomsOf(r);
+        if (all == null || all.length == 0) { return false; }
+        for (a in all) {
+            if (a.k != "L" && a.k != "M") { return false; }
+            Values? e = this.flow.fact((if (a.k == "L") "L" else "K") + a.x);
+            if (e != null && (e.top || e.ids.length > 0)) { return false; }
+        }
+        return true;
+    }
+
+    fun createCollection(x: PageOp, st: Known, i: Int) {
+        Flow flow = this.flow;
+        String kind = COLLECTIONS[x.a - 17];
+        String h = kind + "@" + this.place(i);
+        Values v = flow.one("Q", h);
+        Values? from = if (x.b == 1) this.flat(st.s.pop(), st, i) else null;
+        if (from != null) {
+            flow.learn("A" + h, this.inside(from));
+            if (isMapKind(h)) { flow.learn("B" + h, this.valueIn(from)); }
+            if (from.top) { v = flow.mergeOf(v, flow.one("Q*", kind)); }
+            // The same one, when it is of that kind already.
+            else { for (y in from.ids) { if ((flow.atoms[y].k == "Q" || flow.atoms[y].k == "Q*") && flow.nameOf(flow.atoms[y]) == kind) { v = flow.mergeOf(v, flow.make([y])); } } }
+        }
+        st.s.add(v);
+    }
+
+    fun other(x: PageOp, st: Known, i: Int) {
+        Flow flow = this.flow;
+        PageModule p = flow.p;
+        List<Values?> s = st.s;
+        String o = x.o;
+        if (o == "Negate") {
+            Values? a = s.pop();
+            if (a == null || a.top) { s.add(a); }
+            else { s.add(flow.merge(flow.without(a, ["Null", "String", "S", "Int"]), if (flow.mayBe(a, "Int")) (if (flow.sizeOf(a) < 2) flow.small() else flow.anyInt()) else null)); }
+        }
+        else if (o == "CreateObject") { s.add(flow.nth("O", x.a)); }
+        else if (o == "CreateError") {
+            s.truncate(s.length - (if (x.a == 2) 2 else 1));
+            s.add(flow.one("Error", ""));
+        }
+        else if (o == "GetObjectField") {
+            Values? r = null;
+            for (place in this.fieldPlaces(s.pop(), x.a, x.b)) { r = flow.merge(r, flow.fact(place)); }
+            s.add(r);
+        }
+        else if (o == "SetObjectField" || o == "InitializeObjectField") {
+            Values? w = this.fieldType(this.flat(s.pop(), st, i), x.a, x.b);
+            for (place in this.fieldPlaces(s.pop(), x.a, x.b)) { flow.learn(place, w); }
+            s.add(w);
+        }
+        else if (o == "GetRecordField") {
+            s.pop();
+            s.add(flow.fact("d${x.b}.${x.a}"));
+        }
+        else if (o == "MakeRecord") {
+            const args = this.take(st, x.b, i);
+            for (j in 0..args.length) { flow.learn("d${x.a}.${j}", if (p.records[x.a].floats.contains(j)) flow.narrow(args[j], "Float?") else args[j]); }
+            s.add(flow.nth("R", x.a));
+        }
+        else if (o == "UpdateRecordField") { flow.learn("d${x.b}.${x.a}", this.flat(s.pop(), st, i)); }
+        else if (o == "MakeEnum") {
+            const args = this.take(st, p.enums[x.a].counts[x.b], i);
+            for (j in 0..args.length) { flow.learn("n${x.a}.${x.b}.${j}", args[j]); }
+            s.add(flow.nth("N", x.a));
+        }
+        else if (o == "GetEnumPayload") {
+            Values? e = s.pop();
+            Values? r = if (e != null && e.top) e else null;
+            List<Atom>? all = flow.atomsOf(e);
+            if (all != null) {
+                for (a in all) {
+                    if (a.k != "N") { continue; }
+                    for (k in 0..p.enums[a.n].counts.length) { if (x.a < p.enums[a.n].counts[k]) { r = flow.merge(r, flow.fact("n${a.n}.${k}.${x.a}")); } }
+                }
+            }
+            s.add(r);
+        }
+        else if (o == "CreateFuture") { s.add(flow.one("W", "")); }
+        else if (o == "CompleteFuture") {
+            flow.escape(s.pop());
+            s.pop();
+        }
+        else if (o == "CompletedFuture") {
+            flow.escape(s.pop());
+            if (x.a > 1) { s.pop(); }
+            s.add(flow.one("W", ""));
+        }
+        else if (o == "FutureThen") {
+            List<Atom>? g = flow.atomsOf(s.pop());
+            s.truncate(s.length - (if (x.a != 0) 2 else 1));
+            if (g != null) { for (a in g) { if (a.k == "F") { for (q in 0..p.funcs[a.n].params) { flow.learn("p${a.n}.${q}", flow.top); } } } }
+        }
+        else if (o == "CallExtern") { throw Error("DIRECT", "a call of a function of a native library (extern)"); }
+        else if (!STILL.contains(o)) { throw Error("DIRECT", "no other form of " + o); }
+    }
+
+    /// What a test says on each side of its jump: `x == null`, `x is T`, and the value kept on the stack by `??`.
+    fun learnt(i: Int, st: Known, holds: Bool): Known {
+        List<PageOp> c = this.f.code;
+        if (i < 2 || this.target.containsKey(i) || this.target.containsKey(i - 1)) { return st; }
+        PageOp q = c[i - 1];
+        Bool nulls = i > 2 && (q.o == "Equal" || q.o == "NotEqual") && c[i - 2].o == "LoadConstant" && this.flow.p.consts[c[i - 2].a].kind == "null" && !this.target.containsKey(i - 2);
+        if (!nulls && !(q.o == "TypeIs" && holds)) { return st; }
+        PageOp from = if (nulls) c[i - 3] else c[i - 2];
+        if (from.o == "LoadLocal" && !this.cell.contains(from.a)) {
+            Known out = Known(st.l[:], st.s, st.t);
+            out.l[from.a] = this.tested(st.l[from.a], q, nulls, holds);
+            return out;
+        }
+        if (from.o == "Duplicate" && st.s.length > 0) {
+            Known out = Known(st.l, st.s[:], st.t);
+            out.s[out.s.length - 1] = this.tested(st.s.last, q, nulls, holds);
+            return out;
+        }
+        return st;
+    }
+
+    fun tested(v: Values?, q: PageOp, nulls: Bool, holds: Bool): Values? {
+        if (v == null || v.refers != "") { return v; }
+        if (!nulls) { return this.flow.those(v, this.flow.p.textOf(q.a)); }
+        if (v.top) { return v; }
+        if ((q.o == "Equal") != holds) { return this.flow.without(v, ["Null"]); }
+        List<Int> ids = [];
+        for (y in v.ids) { if (this.flow.atoms[y].k == "Null") { ids.add(y); } }
+        return this.flow.make(ids);
+    }
+}

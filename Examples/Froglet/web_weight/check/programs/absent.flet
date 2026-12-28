@@ -1,0 +1,9 @@
+// What no page has is said when it is built, and stops the program only if it gets there.
+fun work(n: Int): Int { return n * 2; }
+async fun twice(n: Int) {
+    const other = Worker.spawn(work, n);
+    print(await other.join());
+}
+fun wanted(): Bool { return false; }
+if (wanted()) { twice(21).detach(); }
+print("no other thread here");

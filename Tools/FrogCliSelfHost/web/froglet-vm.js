@@ -105,7 +105,7 @@ const OID=new WeakMap;let oid=0;const $oid=o=>{if(!OID.has(o))OID.set(o,++oid);r
 const $qv=c=>{c.v++;c.s=null};
 // A Map's key: a JavaScript Map tells two objects apart, so a Float, a record or an enum value is kept as the first one
 // seen that is equal to it, for as long as something holds that one.
-const KEYS=new Map,GONE=new FinalizationRegistry(h=>{const r=KEYS.get(h);if(r&&!r.deref())KEYS.delete(h)});
+const KEYS=new Map;const GONE=new FinalizationRegistry(h=>{const r=KEYS.get(h);if(r&&!r.deref())KEYS.delete(h)});
 const $kc=k=>{const h=$hk(k);if(h===k||typeof h!="string")return h;let r=KEYS.get(h)?.deref();if(!r){r=k=$sv(k);KEYS.set(h,new WeakRef(k));GONE.register(k,h)}return r};
 const $ko=k=>k!==null&&typeof k=="object";
 const $mz=(c,n,k,x)=>{k=$kc(k);const h=c.has(k);if(n=="get")return h?c.get(k):x;if(n=="set")c.set(k,x);else if(n=="remove"&&h)c.delete(k);else return h;$V(c);return n=="set"?x:true};
@@ -427,7 +427,7 @@ if(n<o.length)return $lt(o,n);if(n>o.length){while(o.length<n)o.push(v);$V(o)}re
 const $cmp=(a,b)=>a instanceof $Y&&b instanceof $Y?a.u!==b.u?$E("FLET2001","Length comparison requires matching units."):a.f<b.f?-1:a.f>b.f?1:0:typeof a=="string"&&typeof b=="string"?(a<b?-1:a>b?1:0):$C("<",a,b)?-1:$C(">",a,b)?1:$C("==",a,b)?0:NaN;
 // Upper and lower case letter by letter, as the virtual machine: JavaScript makes two letters of some, and I and S of ı and ſ.
 const $vc=(f,g)=>s=>s.replace(/[A-Za-z]+|[^\0-\x7f]/gu,c=>{const u=f(c);return u.length==c.length&&c!="ı"&&c!="ſ"?u:g(c,c.charCodeAt(0))});
-const $vu=$vc(c=>c.toUpperCase(),(c,k)=>k>8063&&k<8112?String.fromCharCode(k|8):k==8115||k==8131||k==8179?String.fromCharCode(k+9):c),$vl=$vc(c=>c.toLowerCase(),c=>c);
+const $vu=$vc(c=>c.toUpperCase(),(c,k)=>k>8063&&k<8112?String.fromCharCode(k|8):k==8115||k==8131||k==8179?String.fromCharCode(k+9):c);const $vl=$vc(c=>c.toLowerCase(),c=>c);
 const $mem=(o,n,a,prop)=>{
 if(typeof o=="string")switch(n){
 case"length":return o.length;case"isEmpty":return o.length===0;case"value":return o;

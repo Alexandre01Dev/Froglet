@@ -1,0 +1,541 @@
+// A page's module written as JavaScript for its size, instead of bytecode and the machine that runs it (`frog build --target web
+// --direct-js`). The port of Examples/Froglet/web_weight/lab: the same steps, in the same order, and the same text at the end.
+//
+//   PageIr      the module as functions whose jumps are places of the same function
+//   Values      which values can arrive where, followed through the whole program
+//   Effects     what each function may change, and the checks that this makes needless
+//   Nest        the instructions as nested statements and expressions, each written by Write
+//   Shorten, Inline     their short forms, and the functions put where they are called
+//   PageText    their text, and the names of their variables
+//   Pieces      the runtime by use        JsTree, JsShort, JsPrint     the whole once more, as one program
+//
+// A module that has something no step knows is refused with an Error of code DIRECT: the page keeps bytecode and its machine.
+import Cli.Direct.JsTree.{jsRead, jsQuote};
+import Cli.Direct.JsShort.{jsReach, jsSqueeze, jsDeclared};
+import Cli.Direct.JsPrint.{jsPrint};
+import Cli.Direct.PageIr.{PageModule, PageFunction, PageOp, PageConstant, PageClass, PageField, PageRecord, PageEnum, readPageModule, withoutDead, withoutNeedless};
+import Cli.Direct.Types.{TypeRules};
+import Cli.Direct.Templates.{TemplateFacts, factsOfTemplates};
+import Cli.Direct.Values.{Flow, Values, Atom, Known};
+import Cli.Direct.Effects.{Effects};
+import Cli.Direct.Pieces.{Pieces, Piece, Links, Script, renamed, isIdentifier};
+import Cli.Direct.Code.{Ex, St, Var, Body, read, setTo, nil, not, litText, doing, listsOf, addStatements};
+import Cli.Direct.Write.{Writer, nameOf, jsNumber};
+import Cli.Direct.Nest.{nest};
+import Cli.Direct.Shorten.{shorten, counters, declare, bodyOf};
+import Cli.Direct.Inline.{Inline, everyBody, each, tidyUp, listensFresh, addBodies};
+import Cli.Direct.PageText.{PageText, Naming, isCell};
+
+/// What a page's module exports by its own name; `float`: a Float, given to JavaScript as a number.
+export class PageExport {
+    var name: String;
+    var float: Bool;
+
+    init(name: String, float: Bool) {
+        this.name = name;
+        this.float = float;
+    }
+}
+
+/// The functions of std.ui, and those the compiler makes: no page calls them by name.
+fun isLibrary(name: String): Bool {
+    return name.startsWith("fx_") || name.startsWith("sg_") || name.startsWith("__") || ["className", "addStyle", "removeStyle", "flush"].contains(name);
+}
+
+/// The module of a page (the JSON that `run` takes), written without its machine. `runtime`: the whole one; `templates`: the
+/// page's, by their id. Any function of the program that the module holds answers `call(name)`, exported or not.
+export fun writeDirectPage(json: String, runtime: String, templates: Map<String, String>, exports: List<PageExport>): String {
+    return DirectPage(readPageModule(json), runtime, templates, exports).write();
+}
+
+const SHOWN: List<String> = ["equals", "hashCode", "toString"];
+const FAIL: String = "x=>{console.error(\"froglet: \"+$msg($te(x)));throw x}";
+const FAIL_PLAIN: String = "x=>{let m=x&&x.message||x,c=x&&x.code;console.error(\"froglet: \"+(x&&x.t||(x instanceof RangeError&&/call stack/.test(m)?\"FLET2027: The page ran out of room for calls: a function calls itself too deep.\":typeof c==\"string\"?(String(x.message).startsWith(c+\": \")?\"\":c+\": \")+x.message:\"FLET3000: \"+m)));throw x}";
+const PLATFORM: String = "if(typeof document!=\"undefined\"){let r=document.documentElement;r.setAttribute(\"data-platform\",\"web\");r.setAttribute(\"data-form-factor\",$pf())}";
+
+/// `return null` in a function that has nothing to say: its end alone, or `return`.
+fun quieted(l: List<St>): List<St> {
+    List<St> out = [];
+    for (x in l) {
+        x.a = quieted(x.a);
+        x.b = quieted(x.b);
+        if (x.s != "ret") {
+            out.add(x);
+            continue;
+        }
+        Ex e = x.x[0];
+        if (e.c > 0) { out.add(doing(if (e.k == "seq" && e.a[1].isNothing()) e.a[0] else e)); }
+        St end = St("ret", [nil()]);
+        end.top = true;
+        out.add(end);
+    }
+    return out;
+}
+
+/// `if (q) return; rest` in a function that gives nothing   ->   if (!q) { rest }
+fun unreturned(l: List<St>): List<St> {
+    for (i in 0..l.length) {
+        St x = l[i];
+        if (x.s != "if" || x.b.length > 0 || x.a.length != 1 || !x.a[0].top) { continue; }
+        List<St> rest = unreturned(l[i + 1:]);
+        if (rest.length > 0 && rest.last.top) { rest.pop(); }
+        List<St> out = l[0:i];
+        if (rest.length > 0) {
+            St s = St("if", [not(x.x[0])]);
+            s.a = rest;
+            out.add(s);
+        } else { out.add(doing(x.x[0])); }
+        return out;
+    }
+    return l;
+}
+
+/// Whether some end of the top code is left: a module has no `return`.
+fun leaves(l: List<St>): Bool {
+    for (x in l) {
+        if (x.s == "ret") { return true; }
+        for (y in listsOf(x)) { if (leaves(y)) { return true; } }
+    }
+    return false;
+}
+
+fun textsOf(m: Map<String, Bool>): List<String> {
+    List<String> out = [];
+    for (k in m) { out.add(k); }
+    return out;
+}
+fun numbersOf(m: Map<Int, Bool>): List<Int> {
+    List<Int> out = [];
+    for (k in m) { out.add(k); }
+    return out;
+}
+fun addTexts(to: List<String>, more: List<String>) { for (x in more) { to.add(x); } }
+
+fun quotedList(l: List<String>): String {
+    List<String> out = [];
+    for (x in l) { out.add(jsQuote(x)); }
+    return "[" + out.join(",") + "]";
+}
+fun keyOf(n: String): String { return if (isIdentifier(n)) n else jsQuote(n); }
+
+class DirectPage {
+    var p: PageModule;
+    var flow: Flow;
+    var pieces: Pieces;
+    var w: Writer;
+    var exports: List<PageExport>;
+    var names: List<String> = [];           // what `call` answers to
+    var loose: Map<Int, Bool> = {};         // the functions called by something that is not followed
+    var written: List<Body> = [];
+
+    init(p: PageModule, runtime: String, templates: Map<String, String>, exports: List<PageExport>) {
+        withoutDead(p);
+        withoutNeedless(p);
+        this.p = p;
+        this.exports = exports;
+        List<String> asked = [];
+        for (x in exports) { asked.add(x.name); }
+        if (p.app >= 0) { asked.add("App"); }
+        for (f in p.funcs) { if (isIdentifier(f.name) && !f.name.contains("$") && f.caps.length == 0 && !isLibrary(f.name)) { asked.add(f.name); } }
+        List<Int> exported = [];
+        for (n in asked) {
+            if (this.names.contains(n) || p.functionNamed(n) < 0) { continue; }
+            this.names.add(n);
+            exported.add(p.functionNamed(n));
+        }
+        this.flow = Flow(p, exported, factsOfTemplates(templates));
+        this.pieces = Pieces(runtime);
+        this.w = Writer(p, this.flow, Effects(this.flow), this.pieces, exported, exports.length > 0);
+        this.w.prepare = fun(f: Body): Void { this.prepare(f); };
+        for (i in exported) { this.loose[i] = true; }
+        for (i in [p.app, p.start]) { this.loose[i] = true; }
+        for (i in p.errors) { this.loose[i] = true; }
+        for (c in p.classes) { for (n in c.methods) { this.loose[c.methods[n]] = true; } }
+        for (f in p.functions()) { for (x in f.code) { if (x.o == "MakeClosure") { this.loose[x.a] = true; } } }
+    }
+
+    // ---- The functions
+
+    /// One that always gives back one of its parameters: which one, or -1.
+    fun givesBack(f: PageFunction, written: Map<String, Bool>): Int {
+        List<PageOp> c = f.code;
+        Map<Int, Bool> target = {};
+        for (x in c) { if (x.jumps()) { target[x.a] = true; } }
+        var p = -1;
+        for (i in 0..c.length) {
+            Known? here = this.flow.before(f, i);
+            if (c[i].o != "Return" || here == null) { continue; }
+            if (i == 0 || c[i - 1].o != "LoadLocal" || target.containsKey(i) || c[i - 1].a >= f.params || (p >= 0 && c[i - 1].a != p)) { return -1; }
+            if (f.rt >= 0 && this.flow.canFail(here.under(0), this.p.types[f.rt])) { return -1; }
+            p = c[i - 1].a;
+        }
+        if (p < 0 || written.containsKey("${f.index}:${p}")) { return -1; }
+        for (x in c) { if ((x.o == "StoreLocal" || x.o == "CreateLocalReference") && x.a == p) { return -1; } }
+        return p;
+    }
+
+    /// What is said of each function before any is written: the one value it gives, or that nobody reads it.
+    fun judge() {
+        Map<String, Bool> stored = {};
+        for (f in this.p.functions()) { for (x in f.code) { if (x.o == "StoreUpvalue" || x.o == "CreateUpvalueReference") { stored[this.flow.origin(f, x.a)] = true; } } }
+        // Each call whose result is read says it again beside the call: not worth it past a few.
+        Map<Int, Int> readCalls = {};
+        for (f in this.p.functions()) {
+            for (i in 0..f.code.length) {
+                PageOp x = f.code[i];
+                if (x.o == "CallFlet" && this.flow.before(f, i) != null && !(i + 1 < f.code.length && f.code[i + 1].o == "Pop")) { readCalls[x.a] = (readCalls.get(x.a) ?? 0) + 1; }
+            }
+        }
+        // A function that something not followed may get, as JavaScript does from one of the module's, says null like any other.
+        Map<Int, Bool> given = {};
+        for (i in this.flow.gone) { if (this.flow.atoms[i].k == "F") { given[this.flow.atoms[i].n] = true; } }
+        for (f in this.p.funcs) {
+            Body b = this.w.body(f.index);
+            Atom? always = this.flow.always[f.index + 1];
+            Bool unused = !this.flow.used.containsKey(f.index);
+            Bool loose = this.loose.containsKey(f.index);
+            if (always != null) { b.always = this.w.ofAtom(always); }
+            else if (!loose && !unused && (readCalls.get(f.index) ?? 0) <= 3) { b.same = this.givesBack(f, stored); }
+            var void = false;
+            if (always != null) { void = always.k == "Null"; }
+            b.quiet = !this.names.contains(f.name) && f.index != this.p.app && !given.containsKey(f.index) && (void || unused || b.same >= 0 || (always != null && !loose));
+            b.void = void && b.quiet;
+        }
+    }
+
+    fun prepare(f: Body) {
+        f.done = true;
+        nest(f, this.w);
+        // A parameter's check, where some caller could give something else.
+        List<St> body = [];
+        for (i in 0..f.f.pt.length) {
+            if (f.f.pt[i] < 0) { continue; }
+            String type = this.p.types[f.f.pt[i]];
+            if (!this.flow.canFail(this.flow.param(f.f.index, i), type)) { continue; }
+            Var v = f.local(i);
+            Ex said = litText(if (i < f.f.names.length) "Parameter '" + f.f.names[i] + "'" else "Argument " + str(i + 1) + " of '" + f.f.name + "'");
+            this.w.asked[type] = true;
+            body.add(doing(setTo(v, if (type == "String" || type == "Int") this.w.run("_p" + type.substring(0, 1), [read(v), said], 3) else this.w.run("_pa", [read(v), litText(type), said], 3))));
+        }
+        addStatements(body, f.body);
+        f.body = if (f.quiet) quieted(body) else body;
+        shorten(f, this.w.used);
+        if (f.quiet) { f.body = unreturned(f.body); }
+    }
+
+    /// The functions something reaches, from the top.
+    fun reach() {
+        Writer w = this.w;
+        this.prepare(w.bodies[0]);
+        for (i in [this.p.app, this.p.start]) { if (i >= 0) { w.funcUsed[i] = true; } }
+        for (i in this.p.errors) { w.funcUsed[i] = true; }
+        for (i in w.exported) { w.funcUsed[i] = true; }
+        Map<Int, Bool> seen = {};
+        var again = true;
+        while (again) {
+            again = false;
+            for (i in numbersOf(w.funcUsed)) {
+                if (seen.containsKey(i)) { continue; }
+                seen[i] = true;
+                again = true;
+                Body f = w.body(i);
+                if (!f.done) { this.prepare(f); }
+                this.written.add(f);
+            }
+            for (c in w.classUsed) {
+                Map<String, Int> methods = this.p.classes[c].methods;
+                for (n in methods) { if (this.isAsked(n)) { w.funcUsed[methods[n]] = true; } }
+            }
+            for (i in w.funcUsed) { if (!seen.containsKey(i)) { again = true; } }
+        }
+    }
+
+    fun isAsked(method: String): Bool { return this.w.dynamic.containsKey(method) || SHOWN.contains(method); }
+
+    // ---- The whole
+
+    fun write(): String {
+        Writer w = this.w;
+        PageModule p = this.p;
+        this.judge();
+        this.reach();
+        Map<Int, Bool> keep = {};
+        for (i in [p.app, p.start]) { keep[i] = true; }
+        for (i in p.errors) { keep[i] = true; }
+        for (i in w.exported) { keep[i] = true; }
+        for (c in p.classes) { for (n in c.methods) { keep[c.methods[n]] = true; } }
+        Body top = w.bodies[0];
+        Inline(top, this.written, w.bodies, keep);
+        tidyUp(top, this.written, keep);
+        // Listeners written where they are given are each their own: no need to know one given twice.
+        if (listensFresh(top, this.written) && !this.stopsListening()) { w.helper("_on", this.ownText("_onn")); }
+        List<Body> roots = [top];
+        addBodies(roots, this.written);
+        List<Body> every = everyBody(roots);
+        for (f in every) {
+            if (f.declared) { continue; }
+            f.declared = true;
+            counters(f);
+            declare(f);
+        }
+        PageText text = PageText(this.sharedTexts(every), w.used);
+        this.nameAll(top, every);
+        return this.whole(top, text);
+    }
+
+    fun ownText(name: String): String {
+        Piece? p = this.w.own.get(name);
+        return if (p == null) "" else p.text;
+    }
+
+    fun stopsListening(): Bool {
+        for (f in this.p.functions()) { for (x in f.code) { if (x.o == "CallNative" && this.p.natives[x.a].endsWith(".removeEventListener")) { return true; } } }
+        return false;
+    }
+
+    /// The long texts and the Floats that come back get a name.
+    fun sharedTexts(every: List<Body>): Map<String, String> {
+        Map<String, Int> uses = {};
+        for (f in every) { sweep(f.body, uses); }
+        Map<String, String> out = {};
+        for (t in uses) { if (uses[t] > 1 && (t.length >= 20 || t.startsWith("new "))) { out[t] = nameOf("k" + str(out.length)); } }
+        return out;
+    }
+
+    fun nameAll(top: Body, every: List<Body>) {
+        for (i in top.locals) { top.locals[i].name = nameOf("t" + str(i)); }
+        for (v in top.temps) { v.name = nameOf("u" + str(v.n)); }
+        for (i in this.w.globals) { this.w.globals[i].name = nameOf("g" + str(i)); }
+        // The functions of the module first, as the closures of the top code come after them.
+        List<Body> late = everyBody([top]);
+        for (f in every) { if (f != top && !late.contains(f)) { Naming(f); } }
+        for (f in late) { if (f != top) { Naming(f); } }
+    }
+
+    fun definitions(text: PageText): List<String> {
+        Writer w = this.w;
+        PageModule p = this.p;
+        List<String> functions = [];
+        for (f in this.written) { functions.add(nameOf("f" + str(f.f.index)) + "=" + text.arrow(f)); }
+        List<String> classes = [];
+        for (i in w.classUsed) { classes.add(nameOf("c" + str(i)) + "=" + this.classText(p.classes[i])); }
+        List<String> out = [];
+        for (i in w.enumUsed) { out.add(nameOf("e" + str(i)) + "={n:" + jsQuote(p.enums[i].name) + ",k:" + quotedList(p.enums[i].variants) + "}"); }
+        for (v in w.variants) {
+            Int at = v.indexOf("_");
+            out.add(nameOf("v" + v) + "=$ne(" + nameOf("e" + v.substring(0, at)) + "," + v.substring(at + 1) + ")");
+        }
+        for (i in w.recordUsed) { out.add(nameOf("r" + str(i)) + "={n:" + jsQuote(p.records[i].name) + ",f:" + (if (w.anyMember) quotedList(p.records[i].fields) else "[]") + ",k:" + jsQuote(p.records[i].key) + "}"); }
+        addTexts(out, functions);
+        addTexts(out, classes);
+        return out;
+    }
+
+    fun classText(c: PageClass): String {
+        List<String> methods = ["__proto__:null"];
+        for (n in c.methods) { if (this.isAsked(n)) { methods.add(keyOf(n) + ":" + nameOf("f" + str(c.methods[n]))); } }
+        List<String> fields = [];
+        List<String> names = [];
+        for (d in c.fields) {
+            fields.add(this.startOf(d));
+            names.add(d.name);
+        }
+        Bool named = this.w.anyMember || c.name == "Error" || c.above.contains("Error"); // an error is told by its code and its message
+        return "{n:" + jsQuote(c.name) + ",a:" + quotedList(c.above) + ",fn:" + (if (named) quotedList(names) else "[]") + ",s:" + (if (c.isStruct) "1" else "0") + ",m:{" + methods.join(",") + "},f:()=>[" + fields.join(",") + "]}";
+    }
+
+    fun startOf(d: PageField): String {
+        if (d.empty == 1) { return "[]"; }
+        if (d.empty == 2) { return "new Map"; }
+        if (d.empty > 2) {
+            this.w.used["$qz"] = true;
+            return "$qz(" + str(d.empty - 3) + ")";
+        }
+        PageConstant v = d.value;
+        if (v.kind == "string") { return jsQuote(v.text); }
+        if (v.kind == "big") { return v.text + "n"; }
+        if (v.kind == "float") {
+            this.w.used["$F"] = true;
+            return "new $F(" + jsNumber(v.text) + ")";
+        }
+        if (v.kind == "length") {
+            this.w.used["$Y"] = true;
+            return "new $Y(" + jsNumber(v.text) + "," + jsQuote(v.unit) + ")";
+        }
+        return v.text;
+    }
+
+    /// The helpers whose text depends on the whole page.
+    fun lateHelpers() {
+        Writer w = this.w;
+        w.used["_fail"] = true;
+        w.used["$pf"] = true;
+        var errors = false;
+        for (c in this.p.classes) { if (c.name == "Error" || c.above.contains("Error")) { errors = true; } }
+        if (w.plainErrors) { w.helper("_fail", FAIL_PLAIN); } else if (!errors) { w.helper("_fail", FAIL); }
+        // Those that runtime.error asked for are told of the error that ends the program, until one fails itself.
+        if (this.p.errors.length > 0) {
+            List<String> told = [];
+            for (i in this.p.errors) { told.add(nameOf("f" + str(i))); }
+            String fail = this.ownText("_fail");
+            Int at = fail.indexOf("{");
+            w.helper("_fail", fail.substring(0, at) + "{try{for(const h of [" + told.join(",") + "])h($te(x))}catch{}" + fail.substring(at + 1));
+        }
+        w.helper("$is", "(v,t)=>_T[t](v)");
+        List<String> tests = [];
+        var floats = false;
+        var any = false;
+        for (t in w.asked) {
+            String test = w.test(t);
+            if (t.startsWith("Float")) { floats = true; }
+            if (test.contains("_isAny")) { any = true; }
+            tests.add(keyOf(t) + ":v=>" + test);
+        }
+        w.helper("_T", "{" + tests.join(",") + "}");
+        if (!floats) { for (n in ["_ck", "_pa", "_rc"]) { w.helper(n, this.ownText(n).replace("$fa(v,t)", "v")); } }
+        if (any) { w.helper("_isAny", w.pieces.textOf("$is").replace("$is(", "_isAny(")); }
+    }
+
+    fun startText(): String {
+        PageModule p = this.p;
+        if (p.start >= 0) { return nameOf("f" + str(p.start)) + "()"; }
+        if (p.app < 0) { return ""; }
+        String app = nameOf("f" + str(p.app)) + "()";
+        Values? gives = this.flow.facts.get("r${p.app}");
+        String type = this.flow.typeName(gives) ?? "?";
+        if (this.flow.own(gives) && !type.endsWith("?") && !type.startsWith("Text")) { return "document.body.append(" + app + ")"; }
+        this.w.used["$fl$append"] = true;
+        return "$fl$append(document.body," + app + ")";
+    }
+
+    /// The functions the page's JavaScript may call by name: what it leaves out is null there, as on the machine.
+    fun byName(n: String): String {
+        Int i = this.p.functionNamed(n);
+        List<String> ps = [];
+        List<String> empty = [];
+        for (k in 0..this.p.funcs[i].params) {
+            String name = if (k < 26) "abcdefghijklmnopqrstuvwxyz".substring(k, 1) else "p" + str(k);
+            ps.add(name);
+            empty.add(name + "=null");
+        }
+        String f = nameOf("f" + str(i));
+        return if (ps.length > 0) "(" + empty.join(",") + ")=>" + f + "(" + ps.join(",") + ")" else f;
+    }
+
+    fun exportText(): String {
+        if (this.names.length == 0) { return "export let call=()=>{};"; }
+        if (this.names.length == 1 && this.exports.length == 0 && this.p.funcs[this.p.functionNamed(this.names[0])].params == 0) { return "export let call=n=>{if(n==" + jsQuote(this.names[0]) + ")return " + this.byName(this.names[0]) + "()};"; }
+        List<String> calls = ["__proto__:null"];
+        for (n in this.names) { calls.add(jsQuote(n) + ":" + this.byName(n)); }
+        String out = "let calls={" + calls.join(",") + "};export let call=(n,...a)=>calls[n]?.(...a);";
+        if (this.exports.length == 0) { return out; }
+        List<String> own = [];
+        List<String> as_ = [];
+        for (k in 0..this.exports.length) {
+            String n = jsQuote(this.exports[k].name);
+            own.add("$$x" + str(k) + "=" + (if (this.exports[k].float) "(...a)=>calls[" + n + "](...a)?.f??null" else "calls[" + n + "]"));
+            as_.add("$$x" + str(k) + " as " + n);
+        }
+        return out + "let " + own.join(",") + ";export{" + as_.join(",") + "};";
+    }
+
+    fun whole(top: Body, text: PageText): String {
+        Writer w = this.w;
+        PageModule p = this.p;
+        List<String> definitions = this.definitions(text);
+        String body = tidyEnd(text.block(top.body, null));
+        if (leaves(top.body)) { body = "(()=>{" + body + "})()"; }
+        this.lateHelpers();
+        String start = this.startText();
+        Links links = Links(this.pieces, textsOf(w.used), w.own);
+        List<String> out = [];
+        var open = false;
+        for (piece in links.order) {
+            if (piece.kind == "class") {
+                if (open) { out.add(";"); }
+                out.add(piece.text);
+                open = false;
+            } else {
+                out.add((if (open) "," else "let ") + piece.name + "=" + piece.text);
+                open = true;
+            }
+        }
+        if (open) { out.add(";"); }
+        // The variables come last: what they start as may name any of the others.
+        List<String> module = [];
+        for (t in text.shared) { module.add(text.shared[t] + "=" + t); }
+        addTexts(module, definitions);
+        for (i in 0..p.globals) {
+            Var? v = w.globals.get(i);
+            if (v != null) { if (!v.gone) { module.add(this.declared(v, text)); } }
+        }
+        for (v in top.declare) { module.add(this.declared(v, text)); }
+        if (module.length > 0) { out.add("let " + module.join(",") + ";"); }
+        for (i in 0..p.enums.length) { if (p.enums[i].name == "Result" && links.takes("RESULT") && w.enumUsed.containsKey(i)) { out.add("RESULT=" + nameOf("e" + str(i)) + ";"); } }
+        if (links.takes("TYPES")) { out.add("TYPES=new Set(" + quotedList(textsOf(w.typeNames)) + ");"); }
+        out.add(PLATFORM);
+        out.add("try{" + body + (if (body != "" && start != "") ";" else "") + start + "}catch(x){_fail(x)}");
+        out.add(this.exportText());
+        const tree = jsSqueeze(jsReach(jsRead(out.join(""))));
+        return shortNames(jsPrint(tree), jsDeclared(tree));
+    }
+
+    fun declared(v: Var, text: PageText): String {
+        if (isCell(v)) { return v.name + "={v:null}"; }
+        Ex? starts = v.starts;
+        if (starts != null) { return v.name + "=" + text.put(starts, 2); }
+        return if (v.global() && this.flow.early.containsKey(v.slot)) v.name + "=null" else v.name;
+    }
+}
+
+fun tidyEnd(t: String): String { return if (t.endsWith(";")) t.substring(0, t.length - 1) else t; }
+
+fun sweep(l: List<St>, uses: Map<String, Int>) {
+    for (x in l) {
+        for (e in x.x) { sweepIn(e, uses); }
+        for (y in listsOf(x)) { sweep(y, uses); }
+    }
+}
+fun sweepIn(e: Ex, uses: Map<String, Int>) {
+    if (e.isLit("string") || e.isLit("float")) { uses[e.t] = (uses.get(e.t) ?? 0) + 1; }
+    for (x in e.a) { sweepIn(x, uses); }
+}
+
+const FIRST: String = "ABCDEFGHIJKLMNOPQRSTUVWXYZ_$";
+const REST: String = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_$";
+
+/// The names of one, two, three letters, one after the other.
+fun shortName(i: Int): String {
+    if (i < 28) { return FIRST.substring(i, 1); }
+    Int two = i - 28;
+    if (two < 28 * 64) { return FIRST.substring(two / 64, 1) + REST.substring(two % 64, 1); }
+    Int three = two - 28 * 64;
+    return FIRST.substring(three / 4096, 1) + REST.substring(three / 64 % 64, 1) + REST.substring(three % 64, 1);
+}
+
+/// Every name of the module and of the runtime in one or two letters, the most used first.
+fun shortNames(text: String, declared: List<String>): String {
+    Map<String, Bool> mine = {};
+    for (n in declared) { mine[n] = true; }
+    Script s = Script(text);
+    List<Int> all = s.identifiers();
+    Map<String, Int> count = {};
+    Map<String, Bool> others = {};
+    for (k in 0..all.length / 2) {
+        String n = s.cut(all[2 * k], all[2 * k + 1]);
+        if (n.startsWith("$$") || mine.containsKey(n)) { count[n] = (count.get(n) ?? 0) + 1; } else { others[n] = true; }
+    }
+    List<String> names = [];
+    for (n in count) { names.add(n); }
+    Map<String, Int> place = {};
+    for (i in 0..names.length) { place[names[i]] = i; }
+    names.sort(fun(x: String, y: String): Int { return if (count[x] != count[y]) count[y] - count[x] else place[x] - place[y]; });
+    Map<String, String> to = {};
+    var next = 0;
+    for (n in names) {
+        while (others.containsKey(shortName(next))) { next += 1; }
+        to[n] = shortName(next);
+        next += 1;
+    }
+    return renamed(text, to);
+}

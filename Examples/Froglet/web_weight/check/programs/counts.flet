@@ -1,0 +1,26 @@
+// Ints that stay small and those that do not: what goes by one, what doubles, sums and differences past 2^53 and at the ends of
+// the 64 bits, remainders and quotients of either sign, an Int that is a Float's -0 when it is not looked after.
+fun say(label: String, work: fun(): Any?) {
+    try { print("${label}: ${work()}"); } catch (e: Error) { print("${label}: ${e.code} ${e.message}"); }
+}
+var up = 0; for (i in 0..5) { up += 1; }; var down = 0; for (i in 0..5) { down -= 1; }; print(up, down, up - down, up + down);
+var twice = 1; for (i in 0..62) { twice = twice + twice; }; print(twice);
+say("doubled once too often", fun(): Any? { twice = twice + twice; return twice; });
+var sum = 1; for (i in 0..60) { sum += sum; sum += 1; }; print(sum);
+var fast = 9007199254740991; fast += 1; print(fast); fast += 1; print(fast); fast -= 3; print(fast);
+var big = 2147483647; big += 1; print(big, big * 2, big * big, big + big); var low = -2147483648; low -= 1; print(low, low * low);
+say("one past the end", fun(): Any? { var end = 9223372036854775807; end += 1; return end; });
+say("one before the start", fun(): Any? { var start = -9223372036854775807; start -= 1; start -= 1; return start; });
+fun left(a: Int, b: Int): Int { return a % b; }
+fun part(a: Int, b: Int): Int { return a / b; }
+print(left(7, 3), left(-7, 3), left(7, -3), left(-6, 3), left(0, 5), part(7, 2), part(-7, 2), part(-1, 2), part(0, 5));
+print(1.0 / Float(left(-6, 3) + 1), Float(left(-6, 3)), Float(part(-1, 2)), Float(0 * -5), "${left(-6, 3)}");
+say("the rest of nothing", fun(): Any? => left(1, 0)); say("a part of nothing", fun(): Any? => part(1, 0));
+var steps = 0; while (steps * steps < 200) { steps += 1; }; print(steps, steps % 5, steps / 4, -steps % 4, -steps / 4);
+List<Int> list = [4, 5, 6]; print(list.length - 1, list.length + 1, list.length - 5, list.indexOf(6) + 1, list.indexOf(7) - 1, list[list.length - 1], list[0 - 1]);
+var total = 0; for (n in list) { total += n; }; print(total, total * 100000007 * 1000000007);
+say("a total that grows too much", fun(): Any? { var t = total; for (i in 0..10) { t = t * 1000; }; return t; });
+fun next(n: Int): Int { return n + 1; }
+print(next(next(next(0))), next(9007199254740991), next(-1), next(9223372036854775806)); say("next past the end", fun(): Any? => next(9223372036854775807));
+Float mixed = 1; mixed += 1; print(mixed, mixed == 2, 1 + 0.5, up + 0.5);
+var minus = 0; for (i in 0..6) { minus -= 1; }; print(minus, Float(minus % 3), Float(minus % 4), Float(minus / 10), Float(minus / 3), "${minus % 2}", minus % 3 == 0);

@@ -56,7 +56,12 @@ export class FletBuildSettings {
             this.readTargets(entry);
         } else if (keyword == "blackbox") {
             this.readBlackbox(entry);
-        } else {
+        } else if (keyword == "optimize" || keyword == "join-sheets" || keyword == "direct-js") {
+            // How a page is made lighter: the command reads them (Cli/ProjectManifest.flet, weight), as it does the next two.
+            if (entry.words.length != 2 || (entry.words[1].text != "on" && entry.words[1].text != "off")) {
+                this.report("FLET1501", "'${keyword}' is \"on\" or \"off\" (${keyword} = \"off\").", if (entry.fromBlock) entry.words[0].span else entry.span);
+            }
+        } else if (keyword != "budget" && keyword != "trust") {
             return false;
         }
         return true;

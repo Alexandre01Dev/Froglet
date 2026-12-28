@@ -1,0 +1,41 @@
+// The order and the number of what follows a state: effects in effects, derived values read late or never, a state written by
+// an effect, two states written together, an effect that writes what it reads, flush() called by the program, and a listener that fails
+// after it wrote a state.
+include std.dom;
+include std.ui;
+include "app.moss" as s;
+
+const limit = 3;
+var runs = 0;
+fun note(what: String, n: Int): Int { runs += 1; print(runs, what, n); return n; }
+
+fun Line(n: Int, last: fun(): Int): Node {
+    effect { if (last() == n) { note("last line", n); } }
+    return <li data-n={n}>{n} of {last()}</li>;
+}
+
+export fun App(): Node {
+    state a = 0;
+    state b = 10;
+    state shown = true;
+    state words: String? = null;
+    derived twice = note("twice", a * 2);
+    derived never = note("never", b);
+    derived far = twice + b;
+    effect { note("a", a); }
+    effect { note("a and b", a + b); }
+    effect { if (shown) { effect { note("inner", b); } } }
+    effect { if (a > limit) { a = limit; } }
+    effect { note("far", far); }
+    return <section class={s.row}>
+        <button id="a" type="button" onClick={fun() { a += 1; }}>a {a}</button>
+        <button id="both" type="button" onClick={fun() { a += 1; b -= 1; }} hidden={b < 9}>both</button>
+        <button id="same" type="button" onClick={fun() { a = a; b = b; }}>same</button>
+        <button id="shown" type="button" onClick={fun() { shown = !shown; }} title={words}>{if (shown) "hide" else "show"}</button>
+        <button id="now" type="button" onClick={fun() { a = 1; note("before", a); flush(); note("after", a); words = "said"; }}>now</button>
+        <button id="fails" type="button" onClick={fun() { b = 100; throw Error("MINE", "after a write"); }}>fails</button>
+        <button id="loops" type="button" onClick={fun() { state x = 0; effect { x += 1; } }}>loops</button>
+        {if (shown) <ul id="lines">{for (i in 0..a) <Line n={i + 1} last={fun(): Int { return a; }}/>}</ul>}
+        <p id="p" style={{"color": if (a > 1) "red" else "blue"}} aria-hidden={a == 0}>{words} {b / 4} {a * 0.5}</p>
+    </section>;
+}
