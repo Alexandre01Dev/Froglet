@@ -463,6 +463,9 @@ void fletllvm_program_grants(const char *text, int64_t length, FrogletStatus *st
         false, NULL, folders, 0, read_only, 0, false, variables, 0, "project.pad", NULL
     };
     fletllvm_net_grants.held = true;
+    /* A library comes here each time it starts. */
+    fletllvm_net_grants.granted = false;
+    fletllvm_net_grants.count = 0;
     froglet_os_programs_held = true;
     fletllvm_net_grants.endpoints = lists + 3 * fields;
     for (const char *field = text; field < text + length; field += strlen(field) + 1) {
