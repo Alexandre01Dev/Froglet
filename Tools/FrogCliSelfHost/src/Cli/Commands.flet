@@ -37,6 +37,7 @@ import Cli.NativeNames.{missingFromRuntime};
 import Cli.Places.{placesOf, instructionPlace};
 import Cli.NativeToolchain.{ToolchainPaths, resolveToolchain, workFolder, buildNativeFromModule, isWindowsHost, hostIsWindowsX64, runtimeShipped, toolchainCacheDir, nativeCacheKey, usesWorkers, factsChecked};
 import Cli.NativeModule.{nativeModuleOf, entryRefusal};
+import Cli.RuntimeGrants.{wholeFolderWarnings};
 import Llvm.Bytecode.Module.{Module, readModule};
 import Llvm.Ir.UnitShares.{UnitShare, ShareReader, shareOf};
 import Llvm.Ir.FullEmitter.{FullUnits, emitFullModule};
@@ -1284,6 +1285,7 @@ fun cmdBuild(args: CliArguments): Int {
     ProjectManifest? proj = target.project;
     String baseName = if (proj != null && proj.name.length > 0) proj.name else getFileNameWithoutExtension(target.entryPath);
     String defaultOutDir = combine(getDirectoryName(target.entryPath) ?? currentDirectory(), "build");
+    if (!wantBytecode && !wantWeb) { warnOfWholeFolders(args, target.entryPath); }
 
     var started = now();
     // A build whose inputs are all unchanged gives what the last one wrote, compiling nothing (Cli/BuildCache.flet).
@@ -1546,6 +1548,14 @@ fun nativeModuleOrNull(module: BytecodeModule, host: FletHost, moves: Bool): Mod
     }
 }
 
+/// Said of a build that is reused too.
+fun warnOfWholeFolders(args: CliArguments, entryPath: String) {
+    if (args.hasFlag("quiet")) { return; }
+    for (warning in wholeFolderWarnings(entryPath)) {
+        cli.eprint("warning: ${warning}");
+    }
+}
+
 /// A possible cycle on the ordinary path is a build warning, never a runtime measurement.
 fun warnOfCycles(note: String, args: CliArguments, project: ProjectManifest?) {
     if (note == "") { return; }
@@ -1721,6 +1731,7 @@ fun cmdRun(args: CliArguments): Int {
         return jvmProgram(args, target, true);
     }
     String baseName = getFileNameWithoutExtension(target.entryPath);
+    if (args.getValue("native-out") != null) { warnOfWholeFolders(args, target.entryPath); }
     String ext = if (isWindowsHost()) ".exe" else "";
     Bool dev = !args.hasFlag("release");
     BuildCache cache = BuildCache();

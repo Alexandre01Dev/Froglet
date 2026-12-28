@@ -1496,7 +1496,8 @@ project app {
   refusals below suggest the form of the file the program came from.
 * **Safe by default.** `frog run` and `frog test` grant only what these lines write: no line, no network, no file,
   no variable. A file run outside any project gets nothing. `capability net` without words grants every endpoint,
-  `capability fs` and `fs-read` without words the manifest's folder, `capability env` without words every variable.
+  `capability fs` and `fs-read` without words the manifest's folder (in what `frog build` makes, the folder the program is
+  in), `capability env` without words every variable.
 * **Refused at run time** with `FLET3006`, saying what to add: `listen refused: 127.0.0.1:9000 is not among the
   endpoints granted (localhost:8080): add it to the 'capability net' line of project.pad.` A port that
   `frog run --port` imposes is the host's choice: only the address is checked then.
@@ -1508,8 +1509,13 @@ project app {
 * **What `frog build` makes can be moved**: a native program, or a C library, has the files of the folder it is in, its links
   followed, wherever it was built and wherever it is started from. `capability fs "data"` is then the `data` beside the
   program: deliver the two together. Never the folder it is started in: a double click starts it in `/`, and each place it is
-  started from would grant other folders. `frog run` and `frog test` have the project's folder, for the program they start is
-  the project's. A program kept by `frog run --native-out` is one that was built.
+  started from would grant other folders. `capability fs` alone, `"."` and `".."` are then every file of the folder it is moved
+  to, or of the one above, and `frog build` warns of them. In the root of a disk (`/`, `C:\`) a program has the folders that it
+  names, `"data"`, and never the disk itself. `frog run` and `frog test` have the project's folder, for the program they
+  start is the project's. A program kept by `frog run --native-out` is one that was built.
+  A link named `data` beside the program is followed as it starts, so where others can write, `/tmp` or a shared folder, whoever
+  puts one there chooses what the program is granted. And a program of a project does not start, whether it reads files or not,
+  where its folder cannot be told or is never granted: on a network share on Windows, and on Linux without `/proc`.
 * **Variables** are matched by exact name (case included) or by prefix; a name not granted is refused whether or not
   it is set.
 * `forbid net` with a `capability net` statement, or `forbid fs` with `capability fs-read`, contradict: `FLET1526`.

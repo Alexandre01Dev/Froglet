@@ -114,6 +114,63 @@ T
     check "a library has the files of its own folder" "library" "$(cd "$work/else" && LD_LIBRARY_PATH="$work/library" "$work/host/host" 2>&1)"
 fi
 
+# A program that reads the files it is asked for.
+mkdir -p "$work/asked/data" "$work/outside" && printf secret > "$work/outside/key.txt"
+printf 'project asked {\n    include std\n    capability fs "data"\n}\n' > "$work/asked/project.pad"
+cat > "$work/asked/main.flet" <<'T'
+include std.fs as fs;
+include std.cli as cli;
+for (path in cli.args()) {
+    try { print(fs.readText(path)); } catch (e: Error) { print("${e.code} ${e.message}"); }
+}
+T
+"$frog" build --native --dev "$work/asked/main.flet" -o "$work/asked/program" > "$work/asked.txt" 2>&1 || cat "$work/asked.txt"
+
+check "a file that is not beside it: it says in which folder it looked" \
+    "FLET3005 File cannot be read. It is 'data/none.txt' in $work/asked, the folder this program is in." "$(from "$work/else" "$work/asked/program" data/none.txt)"
+check "and not of a path that says it" "FLET3005 File cannot be read." "$(from "$work/else" "$work/asked/program" "$work/asked/data/none.txt")"
+check "nor in its project, which frog run gives it" "FLET3005 File cannot be read." "$(from "$work/else" "$frog" run "$work/asked/main.flet" -- data/none.txt)"
+
+# Two links, each to folders half as long as the system takes a path: what they lead to, whole, is too long to look at,
+# while the system opens the short path that goes through them.
+longest=$(getconf PATH_MAX /) half= name=$(printf 'f%.0s' $(seq 200))
+for i in $(seq $((longest / 402 + 1))); do half=$half$name/; done
+(cd "$work/asked/data" && mkdir -p "$half" && ln -s "$half" one && cd "$half" && mkdir -p "$half" && ln -s "$half" two && cd "$half" && ln -s "$work/outside" out)
+check "the system opens a link out of the folder past the longest path" "secret" "$(cat "$work/asked/data/one/two/out/key.txt")"
+check "and the program is refused it" "FLET3006" "$(from "$work/else" "$work/asked/program" data/one/two/out/key.txt | cut -d' ' -f1)"
+rm -rf "$work/asked/data/one" "$work/asked/data/$name"
+
+# A program whose project.pad has its whole folder, told that it is another file than it is.
+mkdir -p "$work/whole" && cp "$work/asked/main.flet" "$work/whole/main.flet" && printf beside > "$work/whole/note.txt"
+printf 'project whole {\n    include std\n    capability fs\n    capability fs-read "%s", "note", "note/..", "../note", "..", ".", "etc"\n}\n' "$work/outside" > "$work/whole/project.pad"
+"$frog" build --native --dev "$work/whole/main.flet" -o "$work/whole/program" > "$work/whole.txt" 2>&1 || cat "$work/whole.txt"
+warned() { grep -c '^warning: line .* wherever it is moved' "$1"; }
+check "frog build warns of each folder that is the whole one the program is put in, or one above" "4" "$(warned "$work/whole.txt")"
+check "it says which line and what it lets" "warning: line 3 of project.pad lets what is built here read and write every file of the folder it is in" \
+    "$(grep '^warning: line 3' "$work/whole.txt" | cut -d, -f1)"
+"$frog" build --native --dev "$work/whole/main.flet" -o "$work/whole/program" > "$work/whole.txt" 2>&1
+check "it says so of a build that it reuses" "4 1" "$(warned "$work/whole.txt") $(grep -c '(reused)' "$work/whole.txt")"
+check "and nothing of a folder that is named" "0" "$(warned "$work/asked.txt")"
+"$frog" run "$work/whole/main.flet" > "$work/whole.txt" 2>&1
+check "nor of a program that stays in its project" "0" "$(warned "$work/whole.txt")"
+check "a program with its whole folder reads there" "beside" "$(from "$work/else" "$work/whole/program" note.txt)"
+if [ "$(uname)" = Darwin ]; then
+    cat > "$work/says.c" <<'T'
+#include <mach-o/dyld.h>
+#include <stdlib.h>
+#include <string.h>
+static int says(char *path, uint32_t *size) { (void)size; strcpy(path, getenv("SAYS")); return 0; }
+__attribute__((used, section("__DATA,__interpose"))) static const void *pair[] = { (const void *)says, (const void *)_NSGetExecutablePath };
+T
+    "${CC:-clang}" -dynamiclib "$work/says.c" -o "$work/says.dylib" || exit 1
+    said() { SAYS=$1 DYLD_INSERT_LIBRARIES="$work/says.dylib" "$work/whole/program" "$2" 2>&1 | cut -d' ' -f1 | head -1; }
+    check "it reads in the folder it is told it is in" "beside" "$(said "$work/whole/other" note.txt)"
+    check "in the root of the disk, it has a folder that it names there" "##" "$(said /program etc/hosts)"
+    check "and never the disk itself, nor what is above it" "FLET3006 FLET3006" "$(said /program usr/share/dict/README) $(said /program /usr/share/dict/README)"
+    check "and those that are named whole" "secret" "$(said /program "$work/outside/key.txt")"
+    check "a program made in memory, which is in no folder, does not start" "FLET3005:" "$(said "/memfd:program (deleted)" /etc/hosts)"
+fi
+
 # The folder it is started in, for whom it was so.
 mkdir -p "$work/tool" "$work/else/data" && printf else > "$work/else/data/note.txt"
 sed 's/capability fs "data"/&, "."\n    capability froglet-native/; /fs-read/d; /sources/d; s#src/main#main#' "$work/project/project.pad" > "$work/tool/project.pad"

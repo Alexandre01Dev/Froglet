@@ -18,10 +18,11 @@
 //
 // Not ported: Unrestricted, None and Create, which a host's embedder uses.
 import Diagnostics.Diagnostic.{Diagnostic};
+import Diagnostics.FixTable.{splitOn};
 import ProjectSystem.FletProjectManifest.{FletProjectManifest, FletCapabilityRequest};
 import ProjectSystem.FletProjectManifestLoader.{FletProjectManifestLoader, FletProjectManifestResult};
 import ProjectSystem.FletNetGrants.{isVariablePattern, readEndpoint};
-import Host.FileSystem.{getFullPath, getDirectoryName, getFileName, separator};
+import Host.FileSystem.{getFullPath, getDirectoryName, getFileName, isPathRooted, separator};
 
 /// What the program whose entry is the file at `entryPath` may reach, for Module.grants (FletLlvm's emitter); null for
 /// everything. `moves`: it leaves this project, and has the files of the folder it is in. Throws when a line cannot be
@@ -48,6 +49,53 @@ export fun programGrants(entryPath: String, moves: Bool): String? {
             "Fix them: 'capability net \"host:port\"', 'capability fs \"<folder>\"', 'capability fs-read \"<folder>\"', 'capability env NAME'.");
     }
     return grants.text(moves);
+}
+
+/// What whoever builds a program or a library that leaves its project is told of the `capability` lines that give it the whole
+/// folder it will be put in, or one above: in the project they said a folder that its author knew.
+export fun wholeFolderWarnings(entryPath: String): List<String> {
+    List<String> warnings = [];
+    FletProjectManifest? manifest = FletProjectManifestLoader.discover(entryPath).manifest;
+    if (manifest == null) {
+        return warnings;
+    }
+    for (request in manifest.capabilityRequests) {
+        if (request.name == "froglet-native") {
+            return List<String>();
+        }
+        if (request.name != "fs" && request.name != "fs-read") {
+            continue;
+        }
+        List<String> named = if (request.words.length == 0) ["."] else request.words;
+        for (word in named) {
+            String? where = wholeFolder(word);
+            if (where != null) {
+                warnings.add("line ${request.line} of ${getFileName(manifest.filePath)} lets what is built here ${if (request.name == "fs") "read and write" else "read"} " +
+                    "every file of ${where}, wherever it is moved: name a folder beside it, as in 'capability ${request.name} \"data\"'.");
+            }
+        }
+    }
+    return warnings;
+}
+
+/// Which whole folder `word` names from the program's own, or null when it names one in particular.
+fun wholeFolder(word: String): String? {
+    if (isPathRooted(word)) {
+        return null;
+    }
+    var above = 0;
+    var below = 0;
+    for (part in splitOn(word.replace("\\", "/"), "/")) {
+        if (part == "..") {
+            if (below > 0) { below -= 1; } else { above += 1; }
+        } else if (part != "" && part != ".") {
+            below += 1;
+        }
+    }
+    if (below > 0) {
+        return null;
+    }
+    return if (above > 0) "a folder above the one it is in ('${word}')" else "the folder it is in";
 }
 
 class FletRuntimeGrants {
