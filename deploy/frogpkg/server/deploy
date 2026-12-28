@@ -1,0 +1,14 @@
+#!/usr/bin/env bash
+# Upload only the deployment files, into a new release beside the persistent state.
+set -euo pipefail
+cd "$(dirname "$0")"
+target="${1:?Usage: ./deploy SSH_ALIAS DNS_NAME}"
+domain="${2:?Example: pkg.example.org}"
+[[ "$target" =~ ^[A-Za-z0-9_][A-Za-z0-9_.@-]*$ && $domain =~ ^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$ ]] ||
+    { echo "Use an SSH host alias and a DNS name" >&2; exit 64; }
+release="apps/frogpkg/release-$(date -u +%Y%m%d-%H%M%S)"
+echo "Destination: $target:$release"
+ssh -T "$target" "set -eu; test \$(id -u) != 0; command -v flock; command -v curl; command -v tar; python3 -c 'import sys,sqlite3; sys.exit(sys.version_info < (3,9))'; docker info >/dev/null; docker compose version; mkdir -p apps/frogpkg; mkdir '$release'"
+COPYFILE_DISABLE=1 tar -czf - server licenses Caddyfile compose.yaml frogpkg check.py snapshot.py versions.json release.json archive.py controls.py monitor.py migration.py MIGRATION.md compose.shared.yaml shared-entry.sh |
+    ssh -T "$target" "set -eu; cd '$release'; tar -xzf -; chmod +x frogpkg; ./frogpkg up '$domain'"
+printf 'Manage this release with\nssh -t %s "cd %s && ./frogpkg status"\n' "$target" "$release"

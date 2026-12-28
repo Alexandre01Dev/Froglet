@@ -1,0 +1,100 @@
+name: frogpkg
+x-common: &common
+  restart: unless-stopped
+  logging:
+    driver: local
+    options:
+      max-size: "10m"
+      max-file: "3"
+  security_opt:
+    - no-new-privileges:true
+
+services:
+  registry:
+    <<: *common
+    image: mcr.microsoft.com/dotnet/aspnet:10.0.16-noble@sha256:482bca7e7729e4a3231f67968b91a9ae167943e8d9f1c9b3e8f4ec0216c3afeb
+    working_dir: /app
+    command: ["/bin/bash", "-ec", "umask 077 && exec dotnet /app/frogpkg.dll serve"]
+    user: "${RUN_AS:?use the frogpkg launcher}"
+    cap_drop: [ALL]
+    read_only: true
+    tmpfs:
+      - /tmp:rw,nosuid,nodev,size=128m
+    environment:
+      ASPNETCORE_ENVIRONMENT: Production
+      ASPNETCORE_HTTP_PORTS: ""
+      DOTNET_EnableDiagnostics: "0"
+      HOME: /tmp
+      FROGPKG_HOST: 0.0.0.0
+      FROGPKG_ALLOW_REMOTE: "1"
+      FROGPKG_PORT: "8790"
+      FROGPKG_PUBLIC_URL: "https://${DOMAIN:?set a domain}/"
+      FROGPKG_TRUSTED_PROXY: 172.30.94.2
+      FROGPKG_PRIVATE: "0"
+      FROGPKG_OPEN_REGISTRATION: "0"
+      FROGPKG_NO_MIRROR: "1"
+      FROGPKG_DB: sqlite:/data/registry.db
+      FROGPKG_BLOBS: file:/data/blobs
+    volumes:
+      - ./server:/app:ro
+      - ${STATE:?state directory}/data:/data
+    healthcheck:
+      test: ["CMD", "/bin/bash", "/app/ready.sh"]
+      interval: 15s
+      timeout: 5s
+      retries: 4
+      start_period: 30s
+    stop_grace_period: 45s
+    networks:
+      backend:
+        ipv4_address: 172.30.94.3
+  proxy:
+    <<: *common
+    image: caddy:2-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
+    environment:
+      DOMAIN: "${DOMAIN}"
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - tls:/data
+      - config:/config
+    depends_on:
+      registry:
+        condition: service_healthy
+    networks:
+      backend:
+        ipv4_address: 172.30.94.2
+  backup:
+    <<: *common
+    image: python:3.13-slim@sha256:8ecf205d1da0963036b80808e1d91b2a92c6eb305ecf9e663b5b4934e33d0f1f
+    user: "${RUN_AS}"
+    read_only: true
+    cap_drop: [ALL]
+    network_mode: none
+    command: ["python3", "-IBu", "/snapshot.py", "daily"]
+    tmpfs:
+      - /tmp:rw,nosuid,nodev,size=64m
+    volumes:
+      - ./snapshot.py:/snapshot.py:ro
+      - ${STATE}/data:/data:ro
+      - ${STATE}/daily:/backups
+    depends_on:
+      registry:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python3", "-Ic", "import time,pathlib,sys; sys.exit(0 if any(p.stat().st_mtime > time.time()-93600 for p in pathlib.Path('/backups').glob('*/SHA256SUMS')) else 1)"]
+      interval: 1m
+      start_period: 2m
+      retries: 2
+      timeout: 10s
+
+networks:
+  backend:
+    ipam:
+      config:
+        - subnet: 172.30.94.0/28
+volumes:
+  tls:
+  config:

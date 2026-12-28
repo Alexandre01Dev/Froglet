@@ -1,0 +1,47 @@
+# One instance per Linux host, behind an external HTTPS load balancer.
+# Supply the four shared store settings via the operator's process environment.
+name: frogpkg-shared
+services:
+  registry:
+    image: mcr.microsoft.com/dotnet/aspnet:10.0.16-noble@sha256:482bca7e7729e4a3231f67968b91a9ae167943e8d9f1c9b3e8f4ec0216c3afeb
+    working_dir: /app
+    command: ["/bin/bash", "/shared-entry.sh"]
+    user: "${RUN_AS:?set UID and GID}"
+    restart: unless-stopped
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    tmpfs:
+      - /tmp:rw,nosuid,nodev,size=128m
+    volumes:
+      - ./server:/app:ro
+      - ./shared-entry.sh:/shared-entry.sh:ro
+    ports:
+      - "${NODE_IP:?set private IPv4 address}:8790:8790"
+    environment:
+      ASPNETCORE_ENVIRONMENT: Production
+      ASPNETCORE_HTTP_PORTS: ""
+      DOTNET_EnableDiagnostics: "0"
+      HOME: /tmp
+      FROGPKG_HOST: 0.0.0.0
+      FROGPKG_ALLOW_REMOTE: "1"
+      FROGPKG_PORT: "8790"
+      FROGPKG_PUBLIC_URL: "https://${DOMAIN:?set public name}/"
+      FROGPKG_TRUSTED_PROXY: "${PROXY_IP:?set the load balancer source IP}"
+      FROGPKG_OPEN_REGISTRATION: "0"
+      FROGPKG_PRIVATE: "0"
+      FROGPKG_NO_MIRROR: "1"
+      FROGPKG_DB:
+      FROGPKG_BLOBS:
+      FROGPKG_S3_ACCESS_KEY_ID:
+      FROGPKG_S3_SECRET_ACCESS_KEY:
+    healthcheck:
+      test: ["CMD", "/bin/bash", "/app/ready.sh"]
+      interval: 15s
+      timeout: 5s
+      retries: 4
+      start_period: 30s
+    stop_grace_period: 45s
+    logging:
+      driver: local
+      options: {max-size: "10m", max-file: "3"}

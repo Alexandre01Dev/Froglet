@@ -1,0 +1,99 @@
+#!/usr/bin/env bash
+# Linux, Docker Compose v2+, Python 3.9+. Run from a stable release directory.
+set -euo pipefail
+umask 077
+ROOT=$(cd "$(dirname "$0")" && pwd -P)
+STATE="$(dirname "$ROOT")/frogpkg-state"
+RUN_AS="$(id -u):$(id -g)"
+export STATE RUN_AS PYTHONDONTWRITEBYTECODE=1
+fail() { printf '%s\n' "$*" >&2; exit 1; }
+usage() {
+  printf '%s\n' 'frogpkg up DOMAIN  |  status  |  check  |  invite NAME  |  logs' \
+    'frogpkg backup  |  verify SNAPSHOT  |  restore-new SNAPSHOT NEW_PATH  |  stop' \
+    'frogpkg local  |  config DOMAIN  |  preflight DOMAIN  |  report' \
+    'frogpkg archive-encrypted  |  recover-encrypted ID NEW_PATH'
+}
+case "${1:-}" in
+  local) exec python3 "$ROOT/check.py" local ;;
+  verify) exec python3 "$ROOT/snapshot.py" verify "${2:?snapshot directory}" ;;
+  restore-new) exec python3 "$ROOT/snapshot.py" restore "${2:?snapshot directory}" "${3:?new destination}" ;;
+  archive-encrypted) exec python3 "$ROOT/archive.py" backup "$STATE" ;;
+  recover-encrypted) exec python3 "$ROOT/archive.py" restore "${2:?snapshot ID}" "${3:?new destination}" ;;
+  backup) exec python3 "$ROOT/snapshot.py" backup "$STATE/data" "$STATE/manual" ;;
+  help|--help|-h|'') usage; exit 0 ;;
+  status|check|logs|up|config|invite|stop|preflight|report) ;;
+  *) usage; exit 64 ;;
+esac
+if [[ $1 == config || $1 == up || $1 == preflight ]]; then
+  DOMAIN="${2:?Provide the DNS hostname, e.g. pkg.example.org}"
+else
+  [[ -f "$STATE/domain" ]] || fail "No configuration found in $STATE"
+  DOMAIN=$(cat "$STATE/domain")
+fi
+export DOMAIN
+cd "$ROOT"
+[[ "$DOMAIN" =~ ^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$ && ${#DOMAIN} -le 253 ]] ||
+    fail 'Expected a hostname, without scheme, path or port'
+# Preserve the old Compose project for installations with an existing v2 state.
+project=frogpkg-server
+if [[ -f "$STATE/compose-project" ]]; then
+  project=$(cat "$STATE/compose-project")
+  [[ "$project" == frogpkg-server || "$project" == frogpkg-ovh ]] || fail 'Unknown Compose project'
+elif [[ -f "$STATE/domain" ]]; then
+  project=frogpkg-ovh
+fi
+stack() { docker compose --env-file /dev/null -p "$project" -f "$ROOT/compose.yaml" "$@"; }
+probe() { python3 check.py "https://$DOMAIN"; }
+case "$1" in
+  config) stack config --quiet ;;
+  preflight) stack config --format json | python3 controls.py ;;
+  report) stack config --format json | python3 controls.py backup ;;
+  check) probe ;;
+  status) stack ps -a ;;
+  logs) stack logs --tail 80 ;;
+  stop) stack stop ;;
+  invite)
+    [[ ${2:-} =~ ^[a-z][a-z0-9_]{0,31}$ ]] || fail 'Expected a lowercase registry account'
+    [[ -s "$STATE/data/registry.db" ]] || fail 'Missing registry database'
+    [[ -t 1 ]] || fail 'Run invite in a private, interactive terminal'
+    stack exec -T registry dotnet /app/frogpkg.dll admin user add "$2"
+    ;;
+  up)
+    [[ $(id -u) != 0 ]] || fail 'Run as the non-root deployment user with Docker access'
+    [[ -f server/frogpkg.dll && -f server/ui/site.fletx && -f server/ready.sh ]] || fail 'Incomplete release'
+    command -v python3 >/dev/null || fail 'Install Python 3 first'
+    stack config --format json | python3 controls.py
+    docker info >/dev/null || fail 'Docker is not running or the current user lacks access'
+    mkdir -p "$STATE"
+    chmod 700 "$STATE"
+    exec 9>"$STATE/deploy.lock"
+    flock -n 9 || fail 'Another deployment is in progress'
+    if [[ -e "$STATE/domain" ]]; then
+      [[ $(cat "$STATE/domain") == "$DOMAIN" ]] || fail 'A different domain is already configured'
+    fi
+    if [[ -e "$STATE/initialized" && ! -s "$STATE/data/registry.db" ]]; then
+      fail 'Missing database. Restore it before starting.'
+    fi
+    if [[ -s "$STATE/data/registry.db" ]]; then
+      [[ -d "$STATE/data/blobs" ]] || fail 'Missing blob directory'
+      python3 snapshot.py backup "$STATE/data" "$STATE/manual"
+    fi
+    mkdir -p "$STATE/data/blobs" "$STATE/daily"
+    chmod 700 "$STATE/data" "$STATE/data/blobs" "$STATE/daily"
+    printf '%s\n' "$DOMAIN" > "$STATE/domain"
+    printf '%s\n' "$project" > "$STATE/compose-project"
+    stack up -d --force-recreate --wait --wait-timeout 240
+    [[ -s "$STATE/data/registry.db" ]] || fail 'Database was not initialized'
+    touch "$STATE/initialized"
+    echo "Waiting for https://$DOMAIN and its certificate"
+    for attempt in {1..30}; do
+      if curl -fsS --connect-timeout 3 --max-time 5 "https://$DOMAIN/readyz" 2>/dev/null | grep -q '^ok schema '; then
+        probe
+        exit 0
+      fi
+      sleep 3
+    done
+    stack ps -a
+    fail 'HTTPS check failed. Check DNS, ports 80/443 and ./frogpkg logs before inviting users.'
+    ;;
+esac

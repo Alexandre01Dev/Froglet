@@ -1,0 +1,6 @@
+<Project>
+  <!-- Imported by build.py only when the upstream pin is 18.1.1. -->
+  <ItemGroup Condition="'$(MSBuildProjectName)' == 'Froglet'">
+    <PackageReference Update="YamlDotNet" Version="18.1.2" />
+  </ItemGroup>
+</Project>

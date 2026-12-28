@@ -1,8 +1,21 @@
-# Deploying frogpkg — examples, not a deployment
+# Deploying frogpkg
 
-Two commented configurations of [frogpkg](../../Docs/FROGPKG.md). Nothing here runs by itself and nothing is
-deployed by this repository: where and under which domain the registry lives is the user's decision
-(`QUESTIONS.md`, Q4).
+Build the portable server kit from the repository root with the .NET 10 SDK, Python 3.9+ and a LilyFrame checkout.
+Set `LILYFRAME_ROOT` to that checkout and choose an output directory outside this repository.
+
+```sh
+python3 deploy/frogpkg/server/build.py "$PWD" "$LILYFRAME_ROOT" ../frogpkg-server
+cd ../frogpkg-server
+./frogpkg preflight pkg.example.org
+python3 -B tests_ops.py
+python3 -B -m unittest test_monitor test_migration
+```
+
+[Server guide](server/SERVEUR.md) · [Storage migration and scaling](server/MIGRATION.md).
+The first profile runs on one Linux server with persistent storage. The shared profile requires an external
+load balancer, PostgreSQL and S3-compatible storage, and must be qualified on the destination infrastructure.
+
+## Other examples
 
 | File | Profile |
 |---|---|
