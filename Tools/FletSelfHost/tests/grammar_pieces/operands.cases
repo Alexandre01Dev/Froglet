@@ -1,0 +1,826 @@
+An expression that an operation puts beside an operator, a member or a call keeps its own value: parentheses, and only
+there (Workbench/Operands.flet).
+%%% case an expression beside an operator, a member, a call
+%%% file grammar.fgram
+language held { start = File }
+tokens {
+    skip SPACE = /[ \t\r\n]+/
+    keywords "do" "with"
+    token OPEN = "[" push froglet.expression until "]"
+    token CLOSE = "]"
+}
+rules {
+    File = lines:Line+ EOF
+    Line = "do" OPEN a:froglet.expression CLOSE "with" OPEN b:froglet.expression CLOSE
+}
+lower {
+    File = core.module(lines)
+    Line = core.statements(core.evaluate(core.multiply(a, b)), core.evaluate(core.subtract(b, a)), core.evaluate(core.negate(a)), core.evaluate(core.not(b)), core.evaluate(core.member(a, "x")), core.evaluate(core.memberOrNull(b, "x")), core.evaluate(core.index(a, b)), core.evaluate(core.callMethod(b, "go", a)), core.evaluate(core.call(b, a)), core.evaluate(core.asType(b, core.Int)), core.evaluate(core.isType(a, core.Int)), core.evaluate(core.orElse(a, b)), core.evaluate(core.propagate(b)), core.evaluate(core.await(b)))
+}
+%%% input
+do [1 + 2] with [p ?? q]
+%%% lowered
+((1 + 2) * (p ?? q));
+((p ?? q) - (1 + 2));
+(-(1 + 2));
+(!(p ?? q));
+(1 + 2).x;
+(p ?? q)?.x;
+(1 + 2)[p ?? q];
+(p ?? q).go(1 + 2);
+(p ?? q)(1 + 2);
+((p ?? q) as Int);
+((1 + 2) is Int);
+((1 + 2) ?? (p ?? q));
+(p ?? q)?;
+(await (p ?? q));
+%%% case an expression that stands alone has no parentheses
+%%% file grammar.fgram
+language held { start = File }
+tokens {
+    skip SPACE = /[ \t\r\n]+/
+    keywords "do" "with"
+    token OPEN = "[" push froglet.expression until "]"
+    token CLOSE = "]"
+}
+rules {
+    File = lines:Line+ EOF
+    Line = "do" OPEN a:froglet.expression CLOSE "with" OPEN b:froglet.expression CLOSE
+}
+lower {
+    File = core.module(lines)
+    Line = core.statements(core.print(a), core.variable("v", value: b), core.evaluate(core.list(a, b)), core.evaluate(core.textOf(b)), core.return(b))
+}
+%%% input
+do [1 + 2] with [p ?? q]
+%%% lowered
+print(1 + 2);
+var v = p ?? q;
+[1 + 2, p ?? q];
+str(p ?? q);
+return p ?? q;
+%%% case what holds together has none
+%%% file grammar.fgram
+language held { start = File }
+tokens {
+    skip SPACE = /[ \t\r\n]+/
+    keywords "do" "with"
+    token OPEN = "[" push froglet.expression until "]"
+    token CLOSE = "]"
+}
+rules {
+    File = lines:Line+ EOF
+    Line = "do" OPEN a:froglet.expression CLOSE "with" OPEN b:froglet.expression CLOSE
+}
+lower {
+    File = core.module(lines)
+    Line = core.evaluate(core.multiply(a, core.member(b, "x")))
+}
+%%% input
+do [f(1 + 2)[0].y] with ["a } + ${1 + 2} b"]
+do [(1 + 2)] with [[1, 2]]
+%%% lowered
+(f(1 + 2)[0].y * "a } + ${1 + 2} b".x);
+((1 + 2) * [1, 2].x);
+%%% case a negative number
+%%% file grammar.fgram
+language held { start = File }
+tokens {
+    skip SPACE = /[ \t\r\n]+/
+    keywords "do" "with"
+    token OPEN = "[" push froglet.expression until "]"
+    token CLOSE = "]"
+}
+rules {
+    File = lines:Line+ EOF
+    Line = "do" OPEN a:froglet.expression CLOSE "with" OPEN b:froglet.expression CLOSE
+}
+lower {
+    File = core.module(lines)
+    Line = core.evaluate(core.subtract(a, core.member(b, "x")))
+}
+%%% input
+do [-5] with [-3]
+%%% lowered
+(-5 - (-3).x);
+%%% case the text of an operation that a grammar declares is its author's
+%%% file grammar.fgram
+language held { start = File }
+tokens {
+    skip SPACE = /[ \t\r\n]+/
+    keywords "do" "with"
+    token OPEN = "[" push froglet.expression until "]"
+    token CLOSE = "]"
+}
+rules {
+    File = lines:Line+ EOF
+    Line = "do" OPEN a:froglet.expression CLOSE "with" OPEN b:froglet.expression CLOSE
+}
+operations own {
+    half(value: Expression): Expression = "({value} / 2)"
+}
+lower {
+    File = core.module(lines)
+    Line = core.evaluate(own.half(own.half(a)))
+}
+%%% input
+do [1 + 2] with [p ?? q]
+%%% lowered
+((1 + 2 / 2) / 2);
+%%% case each of a list
+%%% file grammar.fgram
+language held { start = File }
+tokens {
+    skip SPACE = /[ \t\r\n]+/
+    keywords "do" "with"
+    token OPEN = "[" push froglet.expression until "]"
+    token CLOSE = "]"
+}
+rules {
+    File = lines:Line+ EOF
+    Line = "do" OPEN a:froglet.expression CLOSE "with" OPEN b:froglet.expression CLOSE
+}
+lower {
+    File = core.module(lines)
+    Line = core.evaluate(core.join(a, b))
+}
+%%% input
+do [1 + 2] with [p ?? q]
+%%% lowered
+("" + (1 + 2) + (p ?? q));
+%%% case a path that names several things, that names one here, given to one parameter
+%%% file grammar.fgram
+language many { start = File }
+tokens {
+    skip SPACE = /[ \t\r\n]+/
+    keywords "link" "to"
+    token COMMA = ","
+    token NAME = /[a-z]+/ as variable
+}
+rules {
+    File = links:Link+ EOF
+    Link = "link" source:NAME "to" ends:End+
+    End = "," name:NAME
+}
+lower {
+    File = core.module(links)
+    Link = core.assign(core.member(source, "next"), ends.name)
+}
+%%% input
+link a to , b
+%%% lowered
+a.next = b;
+%%% case a path that names several things, in a quoted template, is as it was
+%%% file grammar.fgram
+language many { start = File }
+tokens {
+    skip SPACE = /[ \t\r\n]+/
+    keywords "link" "to"
+    token COMMA = ","
+    token NAME = /[a-z]+/ as variable
+}
+rules {
+    File = links:Link+ EOF
+    Link = "link" source:NAME "to" ends:End+
+    End = "," name:NAME
+}
+lower {
+    File = core.module(links)
+    Link = "{source}({ends.name});"
+}
+%%% input
+link a to , b , c
+%%% lowered
+a(b);
+%%% case a path that names several things, given to a list
+%%% file grammar.fgram
+language many { start = File }
+tokens {
+    skip SPACE = /[ \t\r\n]+/
+    keywords "link" "to"
+    token COMMA = ","
+    token NAME = /[a-z]+/ as variable
+}
+rules {
+    File = links:Link+ EOF
+    Link = "link" source:NAME "to" ends:End+
+    End = "," name:NAME
+}
+lower {
+    File = core.module(links)
+    Link = core.evaluate(core.call(source, ends.name))
+}
+%%% input
+link a to , b , c
+%%% lowered
+a(b, c);
+%%% case a member that its author completes with the hole
+%%% file grammar.fgram
+language t { start = File }
+tokens {
+    skip SPACE = /[ \t\r\n]+/
+    keywords "do" "with"
+    token OPEN = "[" push froglet.expression until "]"
+    token CLOSE = "]"
+}
+rules {
+    File = lines:Line+ EOF
+    Line = "do" OPEN a:froglet.expression CLOSE "with" OPEN b:froglet.expression CLOSE
+}
+operations own {
+    on(object: Expression, action: Expression): Statements = "{object}.{action};"
+}
+lower {
+    File = core.module(lines)
+    Line = own.on(a, b)
+}
+%%% input
+do [p] with [x = 3]
+%%% lowered
+p.x = 3;
+%%% case a quoted text around the hole
+%%% file grammar.fgram
+language t { start = File }
+tokens {
+    skip SPACE = /[ \t\r\n]+/
+    keywords "do" "with"
+    token OPEN = "[" push froglet.expression until "]"
+    token CLOSE = "]"
+}
+rules {
+    File = lines:Line+ EOF
+    Line = "do" OPEN a:froglet.expression CLOSE "with" OPEN b:froglet.expression CLOSE
+}
+operations own {
+    item(value: Expression): Statements = "print(\"- {value}\");"
+}
+lower {
+    File = core.module(lines)
+    Line = own.item(a)
+}
+%%% input
+do [1 + 2] with [0]
+%%% lowered
+print("- 1 + 2");
+%%% case a word that takes what follows it
+%%% file grammar.fgram
+language t { start = File }
+tokens {
+    skip SPACE = /[ \t\r\n]+/
+    keywords "do" "with"
+    token OPEN = "[" push froglet.expression until "]"
+    token CLOSE = "]"
+}
+rules {
+    File = lines:Line+ EOF
+    Line = "do" OPEN a:froglet.expression CLOSE "with" OPEN b:froglet.expression CLOSE
+}
+lower {
+    File = core.module(lines)
+    Line = core.print(core.multiply(a, b))
+}
+%%% input
+do [if(true)(1)else(2)] with [10]
+%%% lowered
+print(((if(true)(1)else(2)) * 10));
+%%% case await with its parentheses
+%%% file grammar.fgram
+language t { start = File }
+tokens {
+    skip SPACE = /[ \t\r\n]+/
+    keywords "do" "with"
+    token OPEN = "[" push froglet.expression until "]"
+    token CLOSE = "]"
+}
+rules {
+    File = lines:Line+ EOF
+    Line = "do" OPEN a:froglet.expression CLOSE "with" OPEN b:froglet.expression CLOSE
+}
+lower {
+    File = core.module(lines)
+    Line = core.print(core.member(a, "length"))
+}
+%%% input
+do [await(f())] with [10]
+%%% lowered
+print((await(f())).length);
+%%% case the first of several that are all written
+%%% file grammar.fgram
+language t { start = File }
+tokens {
+    skip SPACE = /[ \t\r\n]+/
+    keywords "machine" "state"
+    token NAME = /[a-z]+/ as variable
+    token NUMBER = /[0-9]+/ as number
+}
+rules {
+    File = m:Machine EOF
+    Machine = "machine" name:NAME states:State+
+    State = "state" name:NAME
+}
+lower {
+    File = core.module(m)
+    Machine = core.statements(core.enum("S", states), core.variable("now", value: core.makeVariant("S", states.name)), core.print("now"))
+    State = core.variant(name)
+}
+%%% input
+machine m state a state b
+%%% lowered
+enum S {
+a,
+b
+}
+var now = S.a;
+print(now);
+%%% case the first of several, read from another rule
+%%% file grammar.fgram
+language t { start = File }
+tokens {
+    skip SPACE = /[ \t\r\n]+/
+    keywords "machine" "state"
+    token NAME = /[a-z]+/ as variable
+    token NUMBER = /[0-9]+/ as number
+}
+rules {
+    File = m:Machine EOF
+    Machine = "machine" name:NAME states:State+
+    State = "state" name:NAME
+}
+lower {
+    File = core.module(m)
+    Machine = core.module(states)
+    State = core.print(core.join(core.text(name), core.text(Machine.states.name)))
+}
+%%% input
+machine m state a state b
+%%% lowered
+print(("" + "a" + "a"));
+print(("" + "b" + "a"));
+%%% case a chain of methods there
+%%% file grammar.fgram
+language t { start = File  }
+tokens {
+    skip SPACE = /[ \t\r\n]+/
+    keywords "show" ";"
+    token DOT = "."
+    token OPEN = "("
+    token CLOSE = ")"
+    token IN = "["
+    token OUT = "]"
+    token PLUS = "+"
+    token STAR = "*"
+    token COMMA = ","
+    token STRING = /"[^"]*"/ as string
+    token NAME = /[a-zA-Z]+/ as variable
+    token NUMBER = /[0-9]+/ as number
+}
+rules {
+    File = es:E+ EOF
+    E = "show" x:X ";"
+    Atom = NAME / NUMBER / STRING
+}
+operators X over Atom { left "+" = core.add(left, right) left "*" = core.multiply(left, right) suffix "." n:NAME = core.member(value, n) / "(" (as:X % ",")? ")" = core.call(value, as) / "[" i:X "]" = core.index(value, i) }
+lower {
+    File = core.module("class P { var v: Int = 5; var q: P? = null; fun f(n: Int): Int { return this.v + n; } fun me(): P { return this; } static fun s(n: Int): Int { return n; } }\nenum S { a, b }\nvar p = P();\nvar xs = [[1, 2], [3]];\n", es)
+    E = core.print(x)
+}
+%%% input
+show p.me().me().f(3);
+%%% lowered
+class P { var v: Int = 5; var q: P? = null; fun f(n: Int): Int { return this.v + n; } fun me(): P { return this; } static fun s(n: Int): Int { return n; } }
+enum S { a, b }
+var p = P();
+var xs = [[1, 2], [3]];
+
+print(p.me().me().f(3));
+%%% case a variant alone there
+%%% file grammar.fgram
+language t { start = File  }
+tokens {
+    skip SPACE = /[ \t\r\n]+/
+    keywords "show" ";"
+    token DOT = "."
+    token OPEN = "("
+    token CLOSE = ")"
+    token IN = "["
+    token OUT = "]"
+    token PLUS = "+"
+    token STAR = "*"
+    token COMMA = ","
+    token STRING = /"[^"]*"/ as string
+    token NAME = /[a-zA-Z]+/ as variable
+    token NUMBER = /[0-9]+/ as number
+}
+rules {
+    File = es:E+ EOF
+    E = "show" x:X ";"
+    Atom = NAME / NUMBER / STRING
+}
+operators X over Atom { left "+" = core.add(left, right) left "*" = core.multiply(left, right) suffix "." n:NAME = core.member(value, n) / "(" (as:X % ",")? ")" = core.call(value, as) / "[" i:X "]" = core.index(value, i) }
+lower {
+    File = core.module("enum S { a(Int), b }\n", es)
+    E = core.print(x)
+}
+%%% input
+show S.a(3);
+%%% lowered
+enum S { a(Int), b }
+
+print(S.a(3));
+%%% case indexes there
+%%% file grammar.fgram
+language t { start = File  }
+tokens {
+    skip SPACE = /[ \t\r\n]+/
+    keywords "show" ";"
+    token DOT = "."
+    token OPEN = "("
+    token CLOSE = ")"
+    token IN = "["
+    token OUT = "]"
+    token PLUS = "+"
+    token STAR = "*"
+    token COMMA = ","
+    token STRING = /"[^"]*"/ as string
+    token NAME = /[a-zA-Z]+/ as variable
+    token NUMBER = /[0-9]+/ as number
+}
+rules {
+    File = es:E+ EOF
+    E = "show" x:X ";"
+    Atom = NAME / NUMBER / STRING
+}
+operators X over Atom { left "+" = core.add(left, right) left "*" = core.multiply(left, right) suffix "." n:NAME = core.member(value, n) / "(" (as:X % ",")? ")" = core.call(value, as) / "[" i:X "]" = core.index(value, i) }
+lower {
+    File = core.module("class P { var v: Int = 5; var q: P? = null; fun f(n: Int): Int { return this.v + n; } fun me(): P { return this; } static fun s(n: Int): Int { return n; } }\nenum S { a, b }\nvar p = P();\nvar xs = [[1, 2], [3]];\n", es)
+    E = core.print(x)
+}
+%%% input
+show xs[0][1];
+%%% lowered
+class P { var v: Int = 5; var q: P? = null; fun f(n: Int): Int { return this.v + n; } fun me(): P { return this; } static fun s(n: Int): Int { return n; } }
+enum S { a, b }
+var p = P();
+var xs = [[1, 2], [3]];
+
+print(xs[0][1]);
+%%% case members in a sum there
+%%% file grammar.fgram
+language t { start = File  }
+tokens {
+    skip SPACE = /[ \t\r\n]+/
+    keywords "show" ";"
+    token DOT = "."
+    token OPEN = "("
+    token CLOSE = ")"
+    token IN = "["
+    token OUT = "]"
+    token PLUS = "+"
+    token STAR = "*"
+    token COMMA = ","
+    token STRING = /"[^"]*"/ as string
+    token NAME = /[a-zA-Z]+/ as variable
+    token NUMBER = /[0-9]+/ as number
+}
+rules {
+    File = es:E+ EOF
+    E = "show" x:X ";"
+    Atom = NAME / NUMBER / STRING
+}
+operators X over Atom { left "+" = core.add(left, right) left "*" = core.multiply(left, right) suffix "." n:NAME = core.member(value, n) / "(" (as:X % ",")? ")" = core.call(value, as) / "[" i:X "]" = core.index(value, i) }
+lower {
+    File = core.module("class P { var v: Int = 5; var q: P? = null; fun f(n: Int): Int { return this.v + n; } fun me(): P { return this; } static fun s(n: Int): Int { return n; } }\nenum S { a, b }\nvar p = P();\nvar xs = [[1, 2], [3]];\n", es)
+    E = core.print(x)
+}
+%%% input
+show p.v + p.me().v * 2;
+%%% lowered
+class P { var v: Int = 5; var q: P? = null; fun f(n: Int): Int { return this.v + n; } fun me(): P { return this; } static fun s(n: Int): Int { return n; } }
+enum S { a, b }
+var p = P();
+var xs = [[1, 2], [3]];
+
+print((p.v + (p.me().v * 2)));
+%%% case a method called through a table of operators
+%%% file grammar.fgram
+language t { start = File  }
+tokens {
+    skip SPACE = /[ \t\r\n]+/
+    keywords "show" ";"
+    token DOT = "."
+    token OPEN = "("
+    token CLOSE = ")"
+    token IN = "["
+    token OUT = "]"
+    token PLUS = "+"
+    token STAR = "*"
+    token COMMA = ","
+    token STRING = /"[^"]*"/ as string
+    token NAME = /[a-zA-Z]+/ as variable
+    token NUMBER = /[0-9]+/ as number
+}
+rules {
+    File = es:E+ EOF
+    E = "show" x:X ";"
+    Atom = NAME / NUMBER / STRING
+}
+operators X over Atom { left "+" = core.add(left, right) left "*" = core.multiply(left, right) suffix "." n:NAME = core.member(value, n) / "(" (as:X % ",")? ")" = core.call(value, as) / "[" i:X "]" = core.index(value, i) }
+lower {
+    File = core.module("class P { var v: Int = 5; var q: P? = null; fun f(n: Int): Int { return this.v + n; } fun me(): P { return this; } static fun s(n: Int): Int { return n; } }\nenum S { a, b }\nvar p = P();\nvar xs = [[1, 2], [3]];\n", es)
+    E = core.print(x)
+}
+%%% input
+show p.f(3);
+%%% lowered
+class P { var v: Int = 5; var q: P? = null; fun f(n: Int): Int { return this.v + n; } fun me(): P { return this; } static fun s(n: Int): Int { return n; } }
+enum S { a, b }
+var p = P();
+var xs = [[1, 2], [3]];
+
+print(p.f(3));
+%%% case a function of a module there
+%%% file grammar.fgram
+language t { start = File  }
+tokens {
+    skip SPACE = /[ \t\r\n]+/
+    keywords "show" ";"
+    token DOT = "."
+    token OPEN = "("
+    token CLOSE = ")"
+    token IN = "["
+    token OUT = "]"
+    token PLUS = "+"
+    token STAR = "*"
+    token COMMA = ","
+    token STRING = /"[^"]*"/ as string
+    token NAME = /[a-zA-Z]+/ as variable
+    token NUMBER = /[0-9]+/ as number
+}
+rules {
+    File = es:E+ EOF
+    E = "show" x:X ";"
+    Atom = NAME / NUMBER / STRING
+}
+operators X over Atom { left "+" = core.add(left, right) left "*" = core.multiply(left, right) suffix "." n:NAME = core.member(value, n) / "(" (as:X % ",")? ")" = core.call(value, as) / "[" i:X "]" = core.index(value, i) }
+lower {
+    File = core.module("include std.math as math;\n", es)
+    E = core.print(x)
+}
+%%% input
+show math.floor(2);
+%%% lowered
+include std.math as math;
+
+print(math.floor(2));
+%%% case a static method there
+%%% file grammar.fgram
+language t { start = File  }
+tokens {
+    skip SPACE = /[ \t\r\n]+/
+    keywords "show" ";"
+    token DOT = "."
+    token OPEN = "("
+    token CLOSE = ")"
+    token IN = "["
+    token OUT = "]"
+    token PLUS = "+"
+    token STAR = "*"
+    token COMMA = ","
+    token STRING = /"[^"]*"/ as string
+    token NAME = /[a-zA-Z]+/ as variable
+    token NUMBER = /[0-9]+/ as number
+}
+rules {
+    File = es:E+ EOF
+    E = "show" x:X ";"
+    Atom = NAME / NUMBER / STRING
+}
+operators X over Atom { left "+" = core.add(left, right) left "*" = core.multiply(left, right) suffix "." n:NAME = core.member(value, n) / "(" (as:X % ",")? ")" = core.call(value, as) / "[" i:X "]" = core.index(value, i) }
+lower {
+    File = core.module("class P { var v: Int = 5; var q: P? = null; fun f(n: Int): Int { return this.v + n; } fun me(): P { return this; } static fun s(n: Int): Int { return n; } }\nenum S { a, b }\nvar p = P();\nvar xs = [[1, 2], [3]];\n", es)
+    E = core.print(x)
+}
+%%% input
+show P.s(4);
+%%% lowered
+class P { var v: Int = 5; var q: P? = null; fun f(n: Int): Int { return this.v + n; } fun me(): P { return this; } static fun s(n: Int): Int { return n; } }
+enum S { a, b }
+var p = P();
+var xs = [[1, 2], [3]];
+
+print(P.s(4));
+%%% case a method of a text there
+%%% file grammar.fgram
+language t { start = File  }
+tokens {
+    skip SPACE = /[ \t\r\n]+/
+    keywords "show" ";"
+    token DOT = "."
+    token OPEN = "("
+    token CLOSE = ")"
+    token IN = "["
+    token OUT = "]"
+    token PLUS = "+"
+    token STAR = "*"
+    token COMMA = ","
+    token STRING = /"[^"]*"/ as string
+    token NAME = /[a-zA-Z]+/ as variable
+    token NUMBER = /[0-9]+/ as number
+}
+rules {
+    File = es:E+ EOF
+    E = "show" x:X ";"
+    Atom = NAME / NUMBER / STRING
+}
+operators X over Atom { left "+" = core.add(left, right) left "*" = core.multiply(left, right) suffix "." n:NAME = core.member(value, n) / "(" (as:X % ",")? ")" = core.call(value, as) / "[" i:X "]" = core.index(value, i) }
+lower {
+    File = core.module("class P { var v: Int = 5; var q: P? = null; fun f(n: Int): Int { return this.v + n; } fun me(): P { return this; } static fun s(n: Int): Int { return n; } }\nenum S { a, b }\nvar p = P();\nvar xs = [[1, 2], [3]];\n", es)
+    E = core.print(x)
+}
+%%% input
+show "ab".toUpper().length;
+%%% lowered
+class P { var v: Int = 5; var q: P? = null; fun f(n: Int): Int { return this.v + n; } fun me(): P { return this; } static fun s(n: Int): Int { return n; } }
+enum S { a, b }
+var p = P();
+var xs = [[1, 2], [3]];
+
+print("ab".toUpper().length);
+%%% case a variant there
+%%% file grammar.fgram
+language t { start = File  }
+tokens {
+    skip SPACE = /[ \t\r\n]+/
+    keywords "show" ";"
+    token DOT = "."
+    token OPEN = "("
+    token CLOSE = ")"
+    token IN = "["
+    token OUT = "]"
+    token PLUS = "+"
+    token STAR = "*"
+    token COMMA = ","
+    token STRING = /"[^"]*"/ as string
+    token NAME = /[a-zA-Z]+/ as variable
+    token NUMBER = /[0-9]+/ as number
+}
+rules {
+    File = es:E+ EOF
+    E = "show" x:X ";"
+    Atom = NAME / NUMBER / STRING
+}
+operators X over Atom { left "+" = core.add(left, right) left "*" = core.multiply(left, right) suffix "." n:NAME = core.member(value, n) / "(" (as:X % ",")? ")" = core.call(value, as) / "[" i:X "]" = core.index(value, i) }
+lower {
+    File = core.module("class P { var v: Int = 5; var q: P? = null; fun f(n: Int): Int { return this.v + n; } fun me(): P { return this; } static fun s(n: Int): Int { return n; } }\nenum S { a, b }\nvar p = P();\nvar xs = [[1, 2], [3]];\n", es)
+    E = core.print(x)
+}
+%%% input
+show S.a;
+%%% lowered
+class P { var v: Int = 5; var q: P? = null; fun f(n: Int): Int { return this.v + n; } fun me(): P { return this; } static fun s(n: Int): Int { return n; } }
+enum S { a, b }
+var p = P();
+var xs = [[1, 2], [3]];
+
+print(S.a);
+%%% case lines, comments and types before a call
+%%% file grammar.fgram
+language t { start = File }
+tokens {
+    skip SPACE = /[ \t\r\n]+/
+    keywords "do" "with"
+    token OPEN = "[" push froglet.expression until "]"
+    token CLOSE = "]"
+}
+rules {
+    File = lines:Line+ EOF
+    Line = "do" OPEN a:froglet.expression CLOSE "with" OPEN b:froglet.expression CLOSE
+}
+lower {
+    File = core.module(lines)
+    Line = core.evaluate(core.call(a, b))
+}
+%%% input
+do [p // here
+    .f] with [1]
+do [p /* ) */ .f] with [2]
+do [p.g<Int>(3).f] with [4]
+do [p.
+  f] with [5]
+do [x => x] with [6]
+do [a < b] with [c > d]
+%%% lowered
+p // here
+    .f(1);
+p /* ) */ .f(2);
+p.g<Int>(3).f(4);
+p.
+  f(5);
+(x => x)(6);
+(a < b)(c > d);
+%%% case names that are also words, and types
+%%% file grammar.fgram
+language names { start = File }
+tokens {
+    skip SPACE = /[ \t\r\n]+/
+    keywords "do" "with"
+    token OPEN = "[" push froglet.expression until "]"
+    token CLOSE = "]"
+}
+rules {
+    File = lines:Line+ EOF
+    Line = "do" OPEN a:froglet.expression CLOSE "with" OPEN b:froglet.expression CLOSE
+}
+lower {
+    File = core.module(lines)
+    Line = core.evaluate(core.call(a, b))
+}
+%%% input
+do [match.f] with [1]
+do [move.floor] with [2]
+do [Box<Int>.make] with [3]
+do [match(1){1=>g,_=>h}] with [4]
+do [match (1) {1=>g,_=>h}] with [5]
+do [await.f] with [6]
+do [List<fun(Int): Int>] with [7]
+do [List< Int >] with [8]
+do [two<Int, /* > */ String>] with [9]
+do [two<Int,
+    Map<String, List<Int?>>>(1).f] with [10]
+do [a<b] with [11]
+do [a<b && c>(d)] with [12]
+do [await(f)] with [13]
+do [await?.f] with [14]
+do [List<Int> ().contains] with [15]
+do [await // here
+    .f] with [16]
+do [same <Int>] with [17]
+do [Été<Int>] with [18]
+do [funé] with [19]
+do [r with { x: 1 }.f] with [20]
+do [match (k) { 1 => a, _ => b }.f] with [21]
+do [r()? .f] with [23]
+do [r()?] with [24]
+do [Column() { Text("a"); }.f] with [25]
+do [r with { x: 1 }] with [26]
+do [a ?? b] with [27]
+do [a..b] with [28]
+do [a ?.f] with [29]
+%%% lowered
+match.f(1);
+move.floor(2);
+Box<Int>.make(3);
+(match(1){1=>g,_=>h})(4);
+(match (1) {1=>g,_=>h})(5);
+await.f(6);
+List<fun(Int): Int>(7);
+List< Int >(8);
+two<Int, /* > */ String>(9);
+two<Int,
+    Map<String, List<Int?>>>(1).f(10);
+(a<b)(11);
+(a<b && c>(d))(12);
+(await(f))(13);
+await?.f(14);
+List<Int> ().contains(15);
+await // here
+    .f(16);
+same <Int>(17);
+Été<Int>(18);
+funé(19);
+r with { x: 1 }.f(20);
+match (k) { 1 => a, _ => b }.f(21);
+r()? .f(23);
+r()?(24);
+Column() { Text("a"); }.f(25);
+(r with { x: 1 })(26);
+(a ?? b)(27);
+(a..b)(28);
+a ?.f(29);
+%%% case an index that may be null
+%%% file grammar.fgram
+language indexes { start = File }
+tokens {
+    skip SPACE = /[ \t\r\n]+/
+    keywords "do" "with"
+    token OPEN = "[" push froglet.expression until ";"
+    token CLOSE = ";"
+}
+rules {
+    File = lines:Line+ EOF
+    Line = "do" OPEN a:froglet.expression CLOSE "with" OPEN b:froglet.expression CLOSE
+}
+lower {
+    File = core.module(lines)
+    Line = core.evaluate(core.call(a, b))
+}
+%%% input
+do [p ?[0].f; with [1;
+do [x?[0]?.g; with [2;
+do [r() ? [0]; with [3;
+do [a + b[0]; with [4;
+%%% lowered
+p ?[0].f(1);
+x?[0]?.g(2);
+r() ? [0](3);
+(a + b[0])(4);

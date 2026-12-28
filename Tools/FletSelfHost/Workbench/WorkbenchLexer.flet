@@ -421,7 +421,8 @@ export class WorkbenchLexer {
                 closed = true;
                 break;
             }
-            if (kind == SyntaxKind.OpenParenthesisToken || kind == SyntaxKind.OpenBraceToken || kind == SyntaxKind.OpenBracketToken) {
+            if (kind == SyntaxKind.OpenParenthesisToken || kind == SyntaxKind.OpenBraceToken || kind == SyntaxKind.OpenBracketToken ||
+                kind == SyntaxKind.QuestionOpenBracketToken) {
                 depth += 1;
             } else if (kind == SyntaxKind.CloseParenthesisToken || kind == SyntaxKind.CloseBraceToken || kind == SyntaxKind.CloseBracketToken) {
                 depth -= 1;

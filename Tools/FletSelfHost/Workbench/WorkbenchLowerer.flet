@@ -4,6 +4,7 @@
 import Workbench.Declaration.{LanguageDeclaration, TokenDeclaration, Template, TemplatePart, TextPart, SplicePart, EachPart, JoinPart, ModulePart, OperatorDeclaration, OperatorFixity};
 import Workbench.WorkbenchLexer.{LexedDocument, WorkbenchToken, WorkbenchTokenKind, WorkbenchDiagnostic, WorkbenchCodes};
 import Workbench.WorkbenchParser.{CstElement, CstNode};
+import Workbench.Operands.{holdsTogether, shapeOf};
 import Workbench.TextTools.{isAsciiLetter, isNameCode, isPlainName, relativeInclude};
 import Extensions.FletFreshNames.{FletFreshNames};
 import Text.TextSpan.{TextSpan};
@@ -56,6 +57,7 @@ export class WorkbenchLowerer {
     var checkedNames: Set<Int>;
     /// The names found good, by text.
     var goodNames: Set<String>;
+    var wholeRules: Map<String, Bool> = {};
     var output: StringBuilder;
     var segments: List<FletSourceMapSegment> = [];
     /// The nodes being lowered, by number.
@@ -192,7 +194,51 @@ export class WorkbenchLowerer {
         }
         CstNode? left = node.children[0].node;
         Template? template = this.language.lowerings.get(node.rule);
-        return if (left == null || !this.language.operators.containsKey(left.rule) || (template != null && WorkbenchLowerer.leftPart(template) < 0)) null else left;
+        if (left == null || !this.language.operators.containsKey(left.rule) || (template != null && WorkbenchLowerer.leftPart(template) < 0)) {
+            return null;
+        }
+        return left;
+    }
+
+    /// Whether the left operand of `node`, an operator too, is written between parentheses. In a chain that is told from its
+    /// template: reading its text again at each link would take the square of the length. Where a template does not say, a space
+    /// on each side asks for them; before a call they stay out, for `(p.f)(3)` is not `p.f(3)`.
+    fun leftNeedsParentheses(node: CstNode, template: Template): Bool {
+        CstNode? left = node.children[0].node;
+        TemplatePart part = template.parts[WorkbenchLowerer.leftPart(template)];
+        if (part is SplicePart splice) {
+            if (left == null || splice.operand <= 0 || this.writesWhole(left.rule)) { return false; }
+            Template? inner = this.language.lowerings.get(left.rule);
+            return splice.operand == 1 || (inner != null && !holdsTogether(shapeOf(inner.parts, "x"), 2));
+        }
+        return false;
+    }
+
+    /// Whether the template of a rule gives an expression that holds together, whatever it splices.
+    fun writesWhole(rule: String): Bool {
+        Bool? known = this.wholeRules.get(rule);
+        if (known != null) { return known; }
+        Template? template = this.language.lowerings.get(rule);
+        Bool whole = template != null && holdsTogether(shapeOf(template.parts), 2);
+        this.wholeRules[rule] = whole;
+        return whole;
+    }
+
+    /// An expression beside an operator, between parentheses when it could be cut there.
+    fun writeOperand(element: CstElement, node: CstNode, operand: Int) {
+        CstNode? inner = element.node;
+        if (inner != null && this.writesWhole(inner.rule)) {
+            this.lowerSpliced(element, node);
+            return;
+        }
+        this.writeWhole(this.captureElement(element, node), this.spanOfElement(element), operand);
+    }
+
+    fun writeWhole(captured: LoweredText, anchor: TextSpan, operand: Int) {
+        Bool whole = holdsTogether(captured.text, operand);
+        if (!whole) { this.writeGlue("(", anchor); }
+        this.writeCaptured(captured);
+        if (!whole) { this.writeGlue(")", anchor); }
     }
 
     /// The place of `{left}`, or of a suffix's `{value}`, when it is written once and as it is; else -1.
@@ -238,6 +284,7 @@ export class WorkbenchLowerer {
             Template? template = this.language.lowerings.get(chain[index].rule);
             if (template != null) {
                 this.renderParts(template, chain[index], null, 0, WorkbenchLowerer.leftPart(template));
+                if (this.leftNeedsParentheses(chain[index], template)) { this.writeGlue("(", this.spanOfElement(chain[index].children[0])); }
             }
         }
         this.lowerNode(chain[last]);
@@ -248,6 +295,7 @@ export class WorkbenchLowerer {
                 if (this.keepsLayout) {
                     this.endSpliced(above.children[0]);
                 }
+                if (this.leftNeedsParentheses(above, template)) { this.writeGlue(")", this.spanOfElement(above.children[0])); }
                 this.renderParts(template, above, null, WorkbenchLowerer.leftPart(template) + 1, template.parts.length);
             } else if (this.keepsLayout) {
                 this.lowerInPlace(above, 1, this.spanOfElement(above.children[0]).end());
@@ -526,7 +574,11 @@ export class WorkbenchLowerer {
             this.writeGlue(")", childSpan);
             return;
         }
-        this.lowerSpliced(element, node);
+        if (splice.operand > 0) {
+            this.writeOperand(element, node, splice.operand);
+        } else {
+            this.lowerSpliced(element, node);
+        }
     }
 
     fun renderEach(each: EachPart, node: CstNode, template: Template) {
@@ -539,7 +591,11 @@ export class WorkbenchLowerer {
             if (any) {
                 this.writeGlue(each.separator, this.spanOfElement(element), template.literalLocation());
             }
-            this.writeCaptured(captured);
+            if (each.operand > 0) {
+                this.writeWhole(captured, this.spanOfElement(element), each.operand);
+            } else {
+                this.writeCaptured(captured);
+            }
             any = true;
         }
         String? empty = each.empty;

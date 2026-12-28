@@ -1,0 +1,230 @@
+// Where an operation of the lowering (`core.multiply(left, right)`) puts an expression that it was given. `({left} * {right})`
+// given `1 + 2` must not write `(1 + 2 * 2)`, which Froglet reads another way without a word. What an operation writes holds
+// together; what a label names, a Froglet hole or a token, may not. It gets parentheses, and only where something beside it could
+// cut it: `print({value});` stays as it was. A text that the grammar writes, quoted or in an operation of its own, is its
+// author's: nothing is added to it.
+import Workbench.Declaration.{TemplatePart, TextPart, SplicePart, EachPart, JoinPart};
+import Host.Chars.{codeUnitsOf};
+import Workbench.TextTools.{isNameCode};
+
+/// Whether the end of `text` takes the expression that follows: an operator, `.`, `await`. Not `(`, `=`, `return`, nor markup.
+fun bindsNext(text: String): Bool {
+    String left = text.trim();
+    if (left == "") { return false; }
+    String last = left.substring(left.length - 1, 1);
+    String two = if (left.length < 2) "" else left.substring(left.length - 2, 2);
+    if (["*/", "//", "=>", "->"].contains(two)) { return false; }
+    if (["==", "!=", "<=", ">="].contains(two)) { return true; }
+    if (last == "<" || last == ">") { return text.endsWith(" ") && left.length > 1 && left.substring(left.length - 2, 1) == " "; }
+    return ".!~*/%+-&|^?".contains(last) || left == "await" || left.endsWith(" await") || left.endsWith("(await");
+}
+
+/// Whether the start of `text` takes the expression before it: an operator, a member, a call, an index, `is`, `as`, `with`.
+fun bindsBefore(text: String): Bool {
+    String right = text.trim();
+    if (right == "") { return false; }
+    String first = right.substring(0, 1);
+    if (text.substring(0, text.indexOf(right)).contains("\n")) { return first == "."; }
+    String second = if (right.length < 2) "" else right.substring(1, 1);
+    if (".[(?".contains(first)) { return true; }
+    if (first == "=" || first == "!") { return second == "="; }
+    if (first == "<" || first == ">") { return second == " " || second == "="; }
+    if ("*/%+-&|^".contains(first)) { return second != "=" && !(first == "/" && (second == "/" || second == "*")); }
+    for (word in ["is", "as", "as?", "with"]) {
+        if (right == word || right.startsWith(word + " ")) { return text.startsWith(" "); }
+    }
+    return false;
+}
+
+/// How an expression stands between the texts `left` and `right` (SplicePart.operand).
+export fun besideOf(left: String, right: String): Int {
+    Bool before = bindsNext(left);
+    Bool after = bindsBefore(right);
+    if (!before && !after) { return 0; }
+    return if ((!before || left.endsWith(" ")) && (!after || right.startsWith(" "))) 1 else 2;
+}
+
+/// The text of a part that its neighbour touches: its end, or its start. A splice gives a letter, which binds nothing.
+export fun textAt(part: TemplatePart, end: Bool): String {
+    if (part is TextPart text) { return text.text; }
+    if (part is JoinPart join) {
+        String edge = if (end) join.after else join.before;
+        if (edge != "") { return edge; }
+    }
+    return "x";
+}
+
+/// The text of some parts, a letter where an argument that holds together stands, `unknown` where one may not.
+export fun shapeOf(parts: List<TemplatePart>, unknown: String = "+"): String {
+    var shape = "";
+    for (part in parts) {
+        if (part is TextPart text) {
+            shape = shape + text.text;
+        } else if (part is SplicePart splice) {
+            shape = shape + (if (splice.operand != 0 || splice.type != null) "x" else unknown);
+        } else if (part is EachPart) {
+            shape = shape + unknown;
+        } else if (part is JoinPart join) {
+            shape = shape + (if (join.type != null) "x" else join.before + unknown + join.after);
+        } else {
+            shape = shape + "x";
+        }
+    }
+    return shape;
+}
+
+/// Whether what Froglet's parser takes after an expression starts at `at` (Parser.parsePostfixOperators): `.x`, `?.x`, `?`, and, when
+/// `call`, `(`, `[` and `?[`. The end of the text is one; `..`, `??` and `?:` are not.
+fun goesOn(codes: List<Int>, at: Int, call: Bool): Bool {
+    if (at >= codes.length) { return true; }
+    Int next = if (at + 1 < codes.length) codes[at + 1] else 0;
+    if (codes[at] == 46) { return next != 46; }
+    if (codes[at] == 63) { return next == 46 || (call && next != 63 && next != 58 && goesOn(codes, afterSpace(codes, at + 1), true)); }
+    return call && (codes[at] == 40 || codes[at] == 91);
+}
+
+/// A letter of a name; those beyond ASCII too.
+fun isLetter(code: Int): Bool { return isNameCode(code) || code > 127; }
+
+/// Whether `word` starts at `at` and ends there.
+fun isWord(codes: List<Int>, at: Int, word: String): Bool {
+    List<Int> units = codeUnitsOf(word);
+    var same = 0;
+    while (same < units.length && at + same < codes.length && codes[at + same] == units[same]) { same += 1; }
+    return same == units.length && (at + same == codes.length || !isLetter(codes[at + same]));
+}
+
+/// Whether a word that takes what follows it starts at `at`.
+fun opensThere(codes: List<Int>, at: Int): Bool {
+    for (word in ["if", "else", "await", "throw", "try", "fun", "return"]) {
+        // Alone, or before a member, it is the name of a variable: `await.f`, `await?.f`.
+        if (isWord(codes, at, word) && !goesOn(codes, afterSpace(codes, at + word.length), false)) { return true; }
+    }
+    return false;
+}
+
+/// Whether an expression stays whole whatever is written beside it: a name, a number or a text, what stands between brackets, and
+/// members, calls and indexes of these; and a negative number with a space on each side. Of the others, `false` only costs
+/// parentheses.
+export fun holdsTogether(text: String, operand: Int): Bool {
+    List<Int> codes = codeUnitsOf(text.trim());
+    var depth = 0;
+    var at = 0;
+    // After a block, `match (a) { … }`, `r with { … }`, `Column() { … }`: only a member, a call or an index makes it whole again.
+    var block = false;
+    if (codes.length == 0) { return true; }
+    // `-5 - 3`, but `(-5).abs()`.
+    if (operand == 1 && codes.length > 1 && codes[0] == 45 && codes[1] >= 48 && codes[1] <= 57) { at = 1; }
+    while (at < codes.length) {
+        Int code = codes[at];
+        Int next = if (at + 1 < codes.length) codes[at + 1] else 0;
+        if (code == 34) { // "
+            at = afterText(codes, at);
+            if (at < 0) { return false; }
+            continue;
+        }
+        if (isSpace(code) || (code == 47 && (next == 47 || next == 42))) {
+            // Spaces, lines and comments part nothing before what goes on with the expression, nor after the `.` of a member.
+            Int before = if (at > 0) codes[at - 1] else 0;
+            at = afterSpace(codes, at);
+            if (depth > 0 || before == 46 || goesOn(codes, at, true) || codes[at] == 60 || codes[at] == 123) { continue; }
+            if (isWord(codes, at, "with")) { at += 4; continue; }
+            return false;
+        }
+        if (code == 60 && depth == 0) {
+            // `f<Int>(3)`, `Box<Int>.make`; any other `<` compares.
+            at = afterTypes(codes, at);
+            if (at < 0) { return false; }
+            continue;
+        }
+        if (depth == 0) {
+            if (block && code != 123 && !goesOn(codes, at, true)) { return false; }
+            block = code == 123 && at > 0;
+        }
+        if (code == 40 || code == 91 || code == 123) {
+            depth += 1;
+        } else if (code == 41 || code == 93 || code == 125) {
+            depth -= 1;
+            if (depth < 0) { return false; }
+        } else if (depth == 0) {
+            // A `.` that is not a range, `?.` and the `?` after an expression, not `??`.
+            Bool joins = isLetter(code) || (code == 46 && next != 46) || (code == 63 && at > 0 && codes[at - 1] != 63 && goesOn(codes, at, true));
+            if (!joins) { return false; }
+            // `if(a)(b)else(c)`, `await(f)`: what comes next would be part of them.
+            if (isLetter(code) && (at == 0 || !(isLetter(codes[at - 1]) || codes[at - 1] == 46)) && opensThere(codes, at)) { return false; }
+        }
+        at += 1;
+    }
+    return depth == 0 && !block;
+}
+
+fun isSpace(code: Int): Bool { return code == 32 || (code >= 9 && code <= 13); }
+
+/// The place after the spaces and the comments that start at `at`.
+fun afterSpace(codes: List<Int>, at: Int): Int {
+    var place = at;
+    while (place < codes.length) {
+        if (isSpace(codes[place])) { place += 1; continue; }
+        Int next = if (place + 1 < codes.length) codes[place + 1] else 0;
+        if (codes[place] != 47 || (next != 47 && next != 42)) { break; }
+        place += 2;
+        while (place < codes.length && (if (next == 47) codes[place] != 10 else !(codes[place] == 47 && codes[place - 1] == 42))) { place += 1; }
+        place += 1;
+    }
+    return if (place > codes.length) codes.length else place;
+}
+
+/// The place after the types that a `<` opens, with only what a type is made of up to its `>`, and then the end, a call
+/// or a member; else -1. `List< fun(Int): Int >()`, `Box<Int>.make`; not `a < b`, nor `a<b && c>(d)`.
+fun afterTypes(codes: List<Int>, at: Int): Int {
+    if (at == 0) { return -1; }
+    var depth = 0;
+    var place = at;
+    while (place < codes.length) {
+        Int code = codes[place];
+        if (isSpace(code) || code == 47) {
+            Int after = afterSpace(codes, place);
+            if (after == place) { return -1; }
+            place = after;
+            continue;
+        }
+        place += 1;
+        if (code == 60) {
+            depth += 1;
+        } else if (code == 62) {
+            depth -= 1;
+            if (depth > 0) { continue; }
+            return if (goesOn(codes, afterSpace(codes, place), true)) place else -1;
+        } else if (!(isLetter(code) || code == 46 || code == 63 || code == 44 || code == 58 || code == 40 || code == 41)) {
+            return -1;
+        }
+    }
+    return -1;
+}
+
+/// The place after a text that starts at `at`, what `${ }` holds included; -1 when it does not end.
+fun afterText(codes: List<Int>, at: Int): Int {
+    Int size = if (at + 2 < codes.length && codes[at + 1] == 34 && codes[at + 2] == 34) 3 else 1;
+    var place = at + size;
+    while (place < codes.length) {
+        Int code = codes[place];
+        if (code == 92) { place += 2; continue; }
+        if (code == 34 && (size == 1 || (place + 2 < codes.length && codes[place + 1] == 34 && codes[place + 2] == 34))) { return place + size; }
+        if (code == 36 && place + 1 < codes.length && codes[place + 1] == 123) {
+            var depth = 1;
+            place += 2;
+            while (place < codes.length && depth > 0) {
+                if (codes[place] == 34) {
+                    place = afterText(codes, place);
+                    if (place < 0) { return -1; }
+                    continue;
+                }
+                depth += if (codes[place] == 123) 1 else if (codes[place] == 125) -1 else 0;
+                place += 1;
+            }
+            continue;
+        }
+        place += 1;
+    }
+    return -1;
+}

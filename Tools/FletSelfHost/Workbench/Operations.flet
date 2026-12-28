@@ -1,5 +1,6 @@
 // The operations that a template cites in place of Froglet text, `While = core.loop(test, steps)`: where they are looked
 // for, the checks of a call, and the template it stands for. Not a port of a C# file.
+import Workbench.Operands.{besideOf, textAt};
 import Workbench.Declaration.{GrammarExpression, SequenceExpression, ChoiceExpression, RepeatExpression, CutExpression, LabeledExpression, Template, TemplatePart, TextPart, SplicePart, EachPart, JoinPart, OperationCall, OperationArgument, OperationParameter, OperationDeclaration};
 import Workbench.FgramSource.{FgramSource};
 import Workbench.WorkbenchBinder.{WorkbenchBinder};
@@ -385,19 +386,29 @@ export class Operations {
 
     /// The parts of a body, its parameters replaced by what they are given; `mark` ends the names it makes with `{local.x}`.
     fun written(operation: OperationDeclaration?, parts: List<TemplatePart>, parameters: Map<String, OperationParameter>, given: Map<String, List<GivenArgument>>, mark: String, place: CallPlace, call: OperationCall?): List<TemplatePart> {
+        return this.writtenBetween("", "", operation, parts, parameters, given, mark, place, call);
+    }
+
+    /// The same, between the texts `before` and `after`.
+    fun writtenBetween(before: String, after: String, operation: OperationDeclaration?, parts: List<TemplatePart>, parameters: Map<String, OperationParameter>, given: Map<String, List<GivenArgument>>, mark: String, place: CallPlace, call: OperationCall?): List<TemplatePart> {
         List<TemplatePart> made = [];
-        for (part in parts) {
+        Bool kernels = call != null && call.library == "core";
+        for (number in 0..parts.length) {
+            TemplatePart part = parts[number];
+            Int open = besideOf(if (number == 0) before else textAt(parts[number - 1], true), if (number + 1 == parts.length) after else textAt(parts[number + 1], false));
             List<TemplatePart> own = [part];
             if (part is SplicePart splice) {
                 OperationParameter? parameter = parameters.get(splice.path[0]);
                 if (parameter != null) {
                     List<GivenArgument> values = given[parameter.name];
+                    // Who writes a text of their own puts the parentheses in it.
+                    Int operand = if (kernels && parameter.kind == "Expression") open else if (parameter.kind == "Name") -1 else 0;
                     if (splice.transforms.length > 0) {
                         own = this.transformed(values, splice.transforms, parameter, operation, place, call);
                     } else if (splice.type == null) {
-                        own = Operations.joined(values, if (parameter.isList()) parameter.separator() else "", null);
+                        own = Operations.joined(values, if (parameter.isList()) parameter.separator() else "", null, operand);
                     } else {
-                        JoinPart checked = JoinPart([Operations.joined(values, "", null)], "", "", "", null);
+                        JoinPart checked = JoinPart([Operations.joined(values, "", null, 0)], "", "", "", null);
                         checked.type = splice.type;
                         own = Operations.only(checked);
                     }
@@ -405,13 +416,18 @@ export class Operations {
                     own = Operations.only(SplicePart(["local", splice.path[1] + mark], splice.transforms, splice.type));
                 }
             } else if (part is EachPart each) {
-                if (parameters.containsKey(each.path[0])) {
-                    own = Operations.joined(given[each.path[0]], each.separator, each.empty);
+                OperationParameter? parameter = parameters.get(each.path[0]);
+                if (parameter != null) {
+                    // Between two of them stands the separator.
+                    Int between = besideOf(each.separator, each.separator);
+                    own = Operations.joined(given[each.path[0]], each.separator, each.empty, if (!kernels || parameter.kind != "Expression") 0 else if (between > open) between else open);
                 }
             } else if (part is JoinPart join) {
                 List<List<TemplatePart>> groups = [];
                 for (group in join.groups) {
-                    groups.add(this.written(operation, group, parameters, given, mark, place, call));
+                    // With one group nothing separates; with more, each stands beside the separator or an end.
+                    List<TemplatePart> filledGroup = this.writtenBetween(join.before, join.after, operation, group, parameters, given, mark, place, call);
+                    groups.add(filledGroup);
                 }
                 own = Operations.only(JoinPart(groups, join.separator, join.before, join.after, join.empty));
             }
@@ -426,13 +442,18 @@ export class Operations {
         return [part];
     }
 
-    static fun joined(values: List<GivenArgument>, separator: String, empty: String?): List<TemplatePart> {
+    static fun joined(values: List<GivenArgument>, separator: String, empty: String?, operand: Int = 0): List<TemplatePart> {
         if (values.length == 0) {
             return if (empty == null || empty == "") List<TemplatePart>() else Operations.only(TextPart(empty));
         }
         List<String>? path = values[0].path;
         if (values.length == 1 && path != null) {
-            return if (separator == "" && empty == null) Operations.only(SplicePart(path, List<String>(), null)) else Operations.only(EachPart(path, separator, empty));
+            if (separator == "" && empty == null) {
+                SplicePart one = SplicePart(path, List<String>(), null);
+                one.operand = operand;
+                return Operations.only(one);
+            }
+            return Operations.only(Operations.eachOf(path, separator, empty, operand));
         }
         if (values.length == 1 && empty == null) {
             return values[0].parts;
@@ -440,9 +461,15 @@ export class Operations {
         List<List<TemplatePart>> groups = [];
         for (value in values) {
             List<String>? own = value.path;
-            groups.add(if (own == null) value.parts else Operations.only(EachPart(own, separator, null)));
+            groups.add(if (own == null) value.parts else Operations.only(Operations.eachOf(own, separator, null, operand)));
         }
         return Operations.only(JoinPart(groups, separator, "", "", empty));
+    }
+
+    static fun eachOf(path: List<String>, separator: String, empty: String?, operand: Int): EachPart {
+        EachPart each = EachPart(path, separator, empty);
+        each.operand = operand;
+        return each;
     }
 
     /// `{escape(value)}` in a body: of a path, when it is lowered; of a quoted text, now.
