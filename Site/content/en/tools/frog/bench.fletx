@@ -1,0 +1,51 @@
+include std.dom;
+import site.{Page, Example, Code, Note, Xref};
+
+export fun App(): Node {
+    return <Page needs={["tools/frog/build"]}>
+        <p>
+            Is the new version faster? <code>frog bench</code> builds both, runs them in turn, checks that they say the same thing, and gives
+            the time of each.
+        </p>
+        <Example id="tools/frog/bench/pond"/>
+        <Code text={"$ frog bench main.flet after.flet\nLanguage\tBuild (us)\tMedian (us)\tTime / first\tProgram\nFroglet\t500662\t387001\t1.000\tmain.flet\nFroglet\t296114\t6620\t0.017\tafter.flet\n7 runs after 1 warm-ups per program. Lower is faster. All outputs matched."}/>
+        <p>
+            The first program is the reference. Here the second takes 0.017 times as long: a <code>Set</code> finds a frog without
+            reading all the others.
+        </p>
+
+        <h2>Synopsis</h2>
+        <Code text={"frog bench <file> [--vs file]… [--exe path]… [--entry fn] [--runs N] [--warmup N]\n           [--memory] [--json] [--gc policy]… [-- args…]"}/>
+        <table>
+            <thead><tr><th>Option</th><th>What it does</th><th>Without it</th></tr></thead>
+            <tbody>
+                <tr><td><code>--vs file</code></td><td>another source to compare: <code>.flet</code>, <code>.c</code>, <code>.cpp</code>, <code>.rs</code> or <code>.go</code>, built with the tool of its language</td><td></td></tr>
+                <tr><td><code>--exe path</code></td><td>a program that is built already, the last version for example</td><td></td></tr>
+                <tr><td><code>--runs N</code>, <code>--warmup N</code></td><td>how many runs are timed, and how many come before without counting</td><td>7 and 1</td></tr>
+                <tr><td><code>--memory</code></td><td>one more run, for the memory each one held at its highest</td><td>no memory</td></tr>
+                <tr><td><code>--json</code></td><td>the same in JSON, with the time of every run</td><td>a table</td></tr>
+                <tr><td><code>--entry fn</code></td><td>the function where the Froglet sources start</td><td>the top of the file</td></tr>
+                <tr><td><code>--gc policy</code></td><td>builds each Froglet source with <code>reference</code>, <code>auto</code> or <code>static</code>, to compare how they give memory back</td><td><code>auto</code></td></tr>
+                <tr><td><code>-- args…</code></td><td>the words given to every program</td><td>none</td></tr>
+            </tbody>
+        </table>
+
+        <h2>Compare with the last version</h2>
+        <p>Keep the program that you delivered, then:</p>
+        <Code text={"frog bench main.flet --exe ./last-version --memory"}/>
+
+        <h2>Read the numbers well</h2>
+        <ul>
+            <li>The time holds the start of the program. Give it enough work for the start not to count.</li>
+            <li>The programs run one after the other, and the first one changes at each round: a computer that is busy for a moment
+                slows them all.</li>
+            <li>If a program prints something else, the comparison stops without a ranking. A fast wrong answer is not
+                faster.</li>
+            <li>The memory is that of the whole program, its code included.</li>
+        </ul>
+        <Note>On Windows, build the programs first and give them with <code>--exe</code>. Nothing is sent anywhere: it all stays on your computer.</Note>
+        <p>
+            To see where the time goes inside one program, use <Xref page="perf/profiling">a profile</Xref>.
+        </p>
+    </Page>;
+}

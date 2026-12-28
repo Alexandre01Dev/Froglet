@@ -258,19 +258,23 @@ tools/frog/overview	toolchain-cli.argument-syntax toolchain-cli.frog-one-cli too
 tools/frog/new	toolchain-cli.frog-new-templates toolchain-cli.frog-new-wizard toolchain-cli.init toolchain-cli.new toolchain-cli.new-language toolchain-cli.new-templates tools.frog-new-language toolchain-cli.new.today toolchain-cli.new.starters	toolchain-cli.project-creator
 tools/frog/run	backends.run-tiers toolchain-cli.frog-run toolchain-cli.run toolchain-cli.run-events toolchain-cli.run-serving toolchain-cli.run-tiers toolchain-cli.run.native	backends.native-c backends.native-c~d toolchain-cli.capability-flag toolchain-cli.run-native-build toolchain-cli.startup-args std.cli toolchain-cli.options-that-do-nothing toolchain-cli.run.compare toolchain-cli.exit-codes.today backends.native.llvm backends.needs backends.vm.fletvm
 tools/frog/build	toolchain-cli.build-native-files toolchain-cli.frog-build toolchain-cli.target-option toolchain-cli.target-platform-and-print-native-files toolchain-cli.build.native	manifest.platforms-line toolchain-cli.build-malloc toolchain-cli.options-that-do-nothing toolchain-cli.build-bytecode-templates manifest.site perf.memory.allocator backends.native.llvm internals.bytecode.today
+tools/frog/deliver	-	-
 tools/frog/check	toolchain-cli.check toolchain-cli.frog-check-test toolchain-cli.check.repairs toolchain-cli.check.watch toolchain-cli.check.dew	toolchain-cli.fix perf.compile-times.today
 tools/frog/fix	toolchain-cli.fix toolchain-cli.fix.table toolchain-cli.fix.hook toolchain-cli.fix.library-forms	toolchain-cli.check.repairs manifest.keys-since-december
 tools/frog/test	testing.frog-test-conventions toolchain-cli.test toolchain-cli.test.today	toolchain-cli.frog-check-test std.contracts.words std.contracts.settings canon.test
+tools/frog/bench	-	-
 tools/frog/explain	toolchain-cli.explain toolchain-cli.frog-explain toolchain-cli.explain.today	toolchain-cli.diagnostics.1380 toolchain-cli.brief-example-doc
 tools/frog/fmt	toolchain-cli.fmt tools.tadpole.lossless-fmt	-
 tools/for-ai-agents	installers.zero-config	installers.npm toolchain-cli.new.today toolchain-cli.check.repairs toolchain-cli.fix.hook toolchain-cli.mcp.today toolchain-cli.brief-example-doc toolchain-cli.audit packages.ai-skills.project perf.ai-writing
 tools/frog/mcp	toolchain-cli.ai-skills toolchain-cli.frog-mcp-ai toolchain-cli.mcp tools.frog-mcp-server toolchain-cli.mcp.today	docs-tooling.frog-docs.froglet-audience-guides internals.tools.mcp-server packages.ai-skills packages.ai-skills.project security.untrusted-folders.tools internals.tooling.today
 tools/frog/lookup	toolchain-cli.brief-example-doc	toolchain-cli.explain.today
 tools/frog/audit	toolchain-cli.audit toolchain-cli.audit-lock toolchain-cli.audit-limits	-
+tools/frog/examples	-	-
 tools/frog/env	toolchain-cli.env-vars toolchain-cli.env.today	perf-memory.frog-memory.config std.cpu-count toolchain-cli.build-lib-compact perf.memory.quota
 tools/frog/files	toolchain-cli.files-and-folders toolchain-cli.user-config toolchain-cli.files.today	packages.registry-selection toolchain-cli.audit-lock
 tools/frog/exit-codes	toolchain-cli.exit-codes toolchain-cli.exit-codes.today	toolchain-cli.dew.exit toolchain-cli.debug.froglet
 tools/frog/lower	toolchain-cli.lower toolchain-cli.lower.today	workbench.frog-lang-commands workbench.frog-lower
+tools/frog/translate	-	-
 tools/frog/migrate	toolchain-cli.frog-migrate toolchain-cli.migrate toolchain-cli.migrate.editions	language.editions
 tools/frog/build-web	toolchain-cli.build-web toolchain-cli.fletx.frog-build	manifest.site web.inputs web.build.output web.build.keep-all
 tools/frog/build-lib	toolchain-cli.build-lib toolchain-cli.frog-build-lib toolchain-cli.build-lib.llvm toolchain-cli.build-lib-compact	backends.native-c backends.native-c~d ffi.c-abi-library toolchain-cli.fletx.frog-build ui.fletx.templates-in-pages

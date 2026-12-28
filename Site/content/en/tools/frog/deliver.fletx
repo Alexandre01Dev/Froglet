@@ -1,0 +1,83 @@
+include std.dom;
+import site.{Page, Code, Warning, Xref};
+
+export fun App(): Node {
+    return <Page needs={["tools/frog/build"]}>
+        <p>
+            Who will receive your program, and what do they already have? The answer gives the command. All of them start from the same
+            sources, and nobody has to install Froglet.
+        </p>
+        <table>
+            <thead><tr><th>You give it to</th><th>Command</th><th>What you send</th></tr></thead>
+            <tbody>
+                <tr><td>somebody with the same system as you</td><td><code>frog build</code></td><td><code>build/jars</code>, one file</td></tr>
+                <tr><td>a visitor, in a browser</td><td><code>frog build --target web</code></td><td>the folder <code>build/web</code>, on any web host</td></tr>
+                <tr><td>people who have Java, on any system</td><td><code>frog build --target jvm</code></td><td><code>build/main.jar</code></td></tr>
+                <tr><td>people who type <code>pip install</code></td><td><code>frog build --for python</code></td><td>the folder <code>build/python</code></td></tr>
+                <tr><td>people who type <code>npm install</code></td><td><code>frog build --for javascript</code></td><td>the folder <code>build/javascript/jars</code></td></tr>
+                <tr><td>a program in Python, C#, Rust…, which calls your functions</td><td><code>frog build --lib --for python jars.flet</code></td><td>a library, with functions that look like that language</td></tr>
+                <tr><td>a program in C, or in any language that calls C</td><td><code>frog build --lib jars.flet</code></td><td>the library and its header, <code>jars.h</code></td></tr>
+                <tr><td>a program that runs scripts</td><td><code>frog build --bytecode</code></td><td>one <code>.fletbc</code> file</td></tr>
+                <tr><td>other people who write Froglet</td><td><code>frog publish</code></td><td>a package, see <Xref page="tools/frog/publish">frog publish</Xref></td></tr>
+            </tbody>
+        </table>
+        <p>
+            <code>jars</code> is the name of the project, in <code>project.pad</code>. An application with a window is a page
+            that LilyFrame shows: its documentation has the ways to deliver one.
+        </p>
+
+        <h2>One program, one file</h2>
+        <Code text={"$ frog build\nBuilt native executable: build/jars\n$ ./build/jars\n12 litres fill 16 jars"}/>
+        <p>
+            This one weighs 105 KB on a Mac with an Apple chip (28 December 2026). It is for the system and the kind of processor that built
+            it: for Windows, build it on Windows. A <code>.jar</code> and a web page are the same for everybody.
+        </p>
+
+        <h2>With files of its own</h2>
+        <p>
+            A built program looks for its files beside itself, wherever it is moved. Send the two together, and name the folder in the
+            permission:
+        </p>
+        <Code text={"capability fs-read \"pictures\""}/>
+        <Code text={"jars/\n  jars          the program\n  pictures/     what it reads"}/>
+        <Warning>
+            <code>capability fs</code> alone would give it every file of the folder where somebody puts it, their downloads for example.
+            frog warns you of it.
+        </Warning>
+
+        <h2>For the people of another language</h2>
+        <p>
+            <code>--for python</code> makes a folder that <code>pip install build/python</code> accepts, and <code>make_wheel.py</code> in it
+            makes the file to publish. <code>--for javascript</code> does the same for npm. The command that people get has the
+            name of your project.
+        </p>
+        <p>
+            With <code>--lib</code>, it is your functions that they call, in their own way:
+        </p>
+        <Code text={"$ PYTHONPATH=build/python python3 -c \"import jars; print(jars.jars(12.0, 0.75))\"\n16"}/>
+        <p>
+            <code>--for</code> knows <code>cpp</code>, <code>csharp</code>, <code>dart</code>, <code>go</code>, <code>java</code>, <code>javascript</code>, <code>lua</code>, <code>nim</code>, <code>php</code>, <code>python</code>, <code>ruby</code>, <code>rust</code>, <code>swift</code> and <code>zig</code>. The
+            word <code>all</code> makes them all at once. The details are in <Xref page="tools/frog/build-lib">frog build --lib</Xref>.
+        </p>
+
+        <h2>Several programs from one project</h2>
+        <p>
+            A page and its server, or an edition to try and one to publish, are chosen in the same command:
+        </p>
+        <Code text={"frog build --role server --variant prod -o deliver/server\nfrog build --role client --variant prod --platform web -o deliver/web"}/>
+        <p>
+            See <Xref page="platforms/roles">roles</Xref> and <Xref page="platforms/variants">variants</Xref>.
+        </p>
+
+        <h2>Before you send it</h2>
+        <ol>
+            <li><code>frog test</code>, then <code>frog check</code> once for each role and each variant.</li>
+            <li><code>frog audit</code> says what the program trusts, and what it asks of the computer. Ask for the least.</li>
+            <li>Move the result to another folder, or to another computer, and start it there.</li>
+            <li>Write the version in <code>project.pad</code>: <code>version = "1.0.0"</code>. pip and npm take it from there.</li>
+        </ol>
+        <p>
+            To know what became faster since the last version, see <Xref page="tools/frog/bench">frog bench</Xref>.
+        </p>
+    </Page>;
+}

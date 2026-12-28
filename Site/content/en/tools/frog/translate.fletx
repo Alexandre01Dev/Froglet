@@ -1,0 +1,34 @@
+include std.dom;
+import site.{Page, Code, Diag, Xref};
+
+export fun App(): Node {
+    return <Page needs={["workbench/grammars"]}>
+        <p>
+            Two languages of your own that say the same things can be turned into one another. <code>frog translate</code> writes a file of the first
+            in the words of the second, and gives it only if both mean the same.
+        </p>
+        <Code text={"$ cat example.sums\nshow 2 + 5 * 8\n$ frog translate example.sums --to words.fgram\nanswer is 2 plus begin 5 times 8 end"}/>
+        <p>
+            In the second language, the addition comes before the multiplication. frog has put <code>begin</code> and <code>end</code> around <code>5 times 8</code>, so
+            that the answer is still 42.
+        </p>
+
+        <h2>Synopsis</h2>
+        <Code text={"frog translate <file> --to <target.fgram> [--map]\nfrog translate <page.md> --from <froglet | source.fgram> --to <froglet | target.fgram>"}/>
+        <ul>
+            <li>The language of the file is found by its ending, in the table <code>languages</code> of <code>project.pad</code>.</li>
+            <li><code>--to</code> names the grammar of the other language.</li>
+            <li>With a Markdown page, each example gets a tab in the second language, and keeps its first one.</li>
+            <li><code>--map</code> prints which text comes from which, in place of the result.</li>
+        </ul>
+        <p>
+            Before it prints, frog reads its own result again, and checks that it gives the same Froglet program. If it cannot say the same
+            thing in the other language, it prints nothing and says why. A grammar that runs code of its own is
+            refused, <Diag code="FLET1750"/>.
+        </p>
+        <p>
+            The example is in <code>Examples/modular/translate</code>. To write a language, see <Xref page="workbench/grammars">grammars</Xref>;
+            to see the Froglet that a file becomes, <Xref page="tools/frog/lower">frog lower</Xref>.
+        </p>
+    </Page>;
+}

@@ -1,0 +1,35 @@
+// from: 1f961d49
+include std.dom;
+import site.{Page, Code, Diag, Xref};
+
+export fun App(): Node {
+    return <Page needs={["workbench/grammars"]}>
+        <p>
+            Deux langages à vous qui disent les mêmes choses peuvent passer de l’un à l’autre. <code>frog translate</code> écrit un fichier du premier
+            avec les mots du second, et ne le donne que si les deux veulent dire la même chose.
+        </p>
+        <Code text={"$ cat example.sums\nshow 2 + 5 * 8\n$ frog translate example.sums --to words.fgram\nanswer is 2 plus begin 5 times 8 end"}/>
+        <p>
+            Dans le second langage, l’addition passe avant la multiplication. frog a mis <code>begin</code> et <code>end</code> autour de <code>5 times 8</code>, pour
+            que la réponse reste 42.
+        </p>
+
+        <h2>Syntaxe</h2>
+        <Code text={"frog translate <file> --to <target.fgram> [--map]\nfrog translate <page.md> --from <froglet | source.fgram> --to <froglet | target.fgram>"}/>
+        <ul>
+            <li>Le langage du fichier se trouve par sa terminaison, dans la table <code>languages</code> de <code>project.pad</code>.</li>
+            <li><code>--to</code> nomme la grammaire de l’autre langage.</li>
+            <li>Avec une page en Markdown, chaque exemple reçoit un onglet dans le second langage, et garde le premier.</li>
+            <li><code>--map</code> affiche quel texte vient duquel, à la place du résultat.</li>
+        </ul>
+        <p>
+            Avant d’afficher, frog relit son propre résultat et vérifie qu’il donne le même programme Froglet. S’il ne peut pas dire la même
+            chose dans l’autre langage, il n’affiche rien et dit pourquoi. Une grammaire qui exécute du code à elle est
+            refusée, <Diag code="FLET1750"/>.
+        </p>
+        <p>
+            L’exemple est dans <code>Examples/modular/translate</code>. Pour écrire un langage, voyez <Xref page="workbench/grammars">les grammaires</Xref> ;
+            pour voir le Froglet que devient un fichier, <Xref page="tools/frog/lower">frog lower</Xref>.
+        </p>
+    </Page>;
+}

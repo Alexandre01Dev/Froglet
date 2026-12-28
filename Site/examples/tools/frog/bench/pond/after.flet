@@ -1,0 +1,8 @@
+// The same question to a Set, which finds a frog without reading the others.
+Set<Int> seen = Set<Int>();
+var count = 0;
+for (i in 0..20000) {
+    const frog = (i * 7919) % 6000;
+    if (!seen.contains(frog)) { seen.add(frog); count += 1; }
+}
+print(count, "frogs");
