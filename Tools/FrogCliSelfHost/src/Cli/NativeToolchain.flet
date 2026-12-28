@@ -1782,10 +1782,12 @@ fun quotedWords(line: String): List<String> {
     return words;
 }
 
-/// The private graph and library adapters use fields and release rules from these exact sources.
+/// The private graph and library adapters use fields and release rules from these exact sources. After any change of one of
+/// them they are left out without a word: read the change against the adapters, then write its length and mark here
+/// (tests/GraphSources.py gives both).
 export fun auditedMemorySource(name: String, text: String): Bool {
-    if (name == "froglet-rt.c") { return text.utf8Length == 375078 && textTag(text) == "12df35337c6200a0"; }
-    if (name == "froglet-rt.h") { return text.utf8Length == 276761 && textTag(text) == "372df84c3cee4255"; }
+    if (name == "froglet-rt.c") { return text.utf8Length == 377884 && textTag(text) == "11d17873300720c3"; }
+    if (name == "froglet-rt.h") { return text.utf8Length == 277286 && textTag(text) == "71ffd76019fdc82a"; }
     if (name == "froglet-rt-mem.h") { return text.utf8Length == 16657 && textTag(text) == "6309122b6c3605b4"; }
     return false;
 }

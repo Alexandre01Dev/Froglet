@@ -3,6 +3,7 @@
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 unset PYTHONOPTIMIZE
+python3 -B "$here/GraphSources.py"
 python3 -B "$here/GraphCoverage.py"
 python3 -B "$here/GraphHosts.py"
 python3 -B "$here/GraphStates.py"

@@ -163,7 +163,7 @@ work(4);
                                ("remote", "import imported.{Broken};\n" + decoy)):
         source = folder / (name + ".flet")
         source.write_text(declarations + caller, encoding="utf-8")
-        p = subprocess.run([frog, "run", "--vm", "--quiet", source], cwd=folder, env=env,
+        p = subprocess.run([frog, "run", "--quiet", "--gc-warning", "off", source], cwd=folder, env=env,
                            capture_output=True, text=True, timeout=60)
         if (p.returncode, p.stdout, p.stderr) != (0, expected, ""):
             raise AssertionError((name, "implicit Error", p))

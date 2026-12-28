@@ -29,8 +29,8 @@ def check(frog, d):
     native = ROOT / "Froglet/Native"
     # Re-audit the private fields, world setup and trimming before updating this stamp.
     layouts = {
-        "froglet-rt.c": "85d80b35feb6c709cddb4879b4ca593e4afeb6f1b0a85cb313217d7d584b809c",
-        "froglet-rt.h": "515bc27b0dce318395ff6e1f516da766c62120e6582dbe8febaaf30272f111a8",
+        "froglet-rt.c": "915fbc1919a61a451be3a552539aae13dbf2dd6485d5728c90c10af9c3c66f28",
+        "froglet-rt.h": "f4586973dca60b21b6030ce49f2a4902d4b6a591879ae21e32e1940d33457373",
         "froglet-rt-mem.h": "837cb7305f9e8003aadf39ac29ab7adc77f7a964cd7a8ac4f4dbd9d53849cca6",
     }
     for name, expected in layouts.items():
