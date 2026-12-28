@@ -124,7 +124,7 @@ def surface(rows, overlay):
             raise ValueError(f"unreviewed host row: {kind}")
     check(not flat and not selectors, "unpaired flat function or missing memberName")
     check(all(aliases.get(key) == key for key in functions.values()), "missing canonical functionName")
-    check((len(functions), len(members), writes) == ((42, 267, 0) if overlay else (252, 284, 13)),
+    check((len(functions), len(members), writes) == ((42, 272, 0) if overlay else (252, 284, 13)),
           "native operation count changed")
 
 
@@ -208,7 +208,7 @@ def audit():
         except ValueError:
             continue
         raise AssertionError(f"undetected host mutation {i}")
-    print(f"ok   hosts: 858 opaque operations, embedded CLI matches, {len(faults)} rejected mutations")
+    print(f"ok   hosts: 863 opaque operations, embedded CLI matches, {len(faults)} rejected mutations")
 
 
 if __name__ == "__main__":

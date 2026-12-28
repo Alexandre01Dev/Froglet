@@ -52,8 +52,48 @@ native type HttpRequest {
     native property query: Map;
 }
 
+/// An answer that stays open: what the server tells one visitor when it happens (text/event-stream, which EventSource
+/// reads in a browser). The program keeps it after its handler, and sends from any other. Native programs only.
+///
+/// ```froglet
+/// List<HttpEvents> followers = [];
+/// server.get("/changes", fun(request: HttpRequest, response: HttpResponse) { followers.add(response.events()); });
+/// server.post("/say", fun(request: HttpRequest, response: HttpResponse) {
+///     for (follower in followers) { follower.send(request.body); }
+///     followers = followers.filter(fun(follower: HttpEvents): Bool => follower.open);
+///     response.status(204);
+/// });
+/// ```
+native type HttpEvents {
+
+    /// Ends the answer once what was sent has gone out. Letting go of the last reference to it does the same.
+    /// Real-time: unsafe. Allocation: possible.
+    native fun close(): Void;
+
+    /// Whether the visitor is still there, as far as the server knows.
+    /// Real-time: unsafe. Allocation: possible.
+    /// Writable: no.
+    native property open: Bool;
+
+    /// Sends one event, without waiting for the visitor to take it; false when the visitor is gone, or too far behind.
+    /// @param data What the page reads in event.data; it may have several lines.
+    /// @param event Its name for addEventListener: "message" unless given.
+    /// Real-time: unsafe. Allocation: possible.
+    native fun send(data: String, event?: String): Bool;
+}
+
 /// The response to a request; valid only inside its handler.
 native type HttpResponse {
+
+    /// Sends bytes as they are, such as a picture or a file that is compressed already. Native programs only.
+    /// @param body The bytes.
+    /// @param type Their type, such as image/png.
+    /// Real-time: unsafe. Allocation: possible.
+    native fun bytes(body: List<UInt8>, type: String): Void;
+
+    /// Keeps this answer open and gives what sends events on it, after the handler too. Native programs only.
+    /// Real-time: unsafe. Allocation: possible.
+    native fun events(): HttpEvents;
 
     /// Sets a response header and returns this response. Framing headers belong to the server.
     /// @param name Header name such as Cache-Control.

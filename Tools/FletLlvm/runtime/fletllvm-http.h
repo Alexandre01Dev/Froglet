@@ -3,8 +3,9 @@
  *
  * Everything runs on the program's own thread. `listen` binds at once, so that whoever connects while the program still
  * runs its first statements waits in the system's queue. When those are over, and what they left running with them, `main`
- * calls fletllvm_http_serve: one loop that polls every socket, none of which ever blocks, and between two polls answers
- * one request, its handler and all that handler left running included. A program that makes no HttpServer never gets here.
+ * calls fletllvm_http_serve: one loop that polls every socket, none of which ever blocks, and between two polls answers the
+ * requests that are whole, one after the other, each handler and all that it left running included. A program that makes no HttpServer never gets here.
+ * An answer that stays open for events is one more socket of that loop: a handler adds to what waits for it and goes on.
  *
  * What a client sends is counted before it is kept: a head, its fields, a body and the time each may take have the bounds
  * of HttpServerLimits.Default. A request whose end could be read in two ways is refused. */
@@ -23,6 +24,7 @@ typedef WSAPOLLFD FletLlvmHttpPoll;
 #include <netinet/in.h>
 #include <netinet/tcp.h>
 #include <poll.h>
+#include <sys/resource.h>
 #include <sys/socket.h>
 typedef int FletLlvmHttpSocket;
 typedef struct pollfd FletLlvmHttpPoll;
@@ -38,6 +40,11 @@ typedef struct pollfd FletLlvmHttpPoll;
 #define FLETLLVM_HTTP_MAX_REQUESTS 1000
 #define FLETLLVM_HTTP_BACKLOG 512
 #define FLETLLVM_HTTP_MAX_DISCARDED (1024u * 1024u)
+/* Answers open for events, for one server: they are not among its connections, which those of everybody else are. */
+#define FLETLLVM_HTTP_MAX_STREAMS 1024
+#define FLETLLVM_HTTP_MAX_EVENT (1024u * 1024u)
+/* What may wait for a visitor who takes nothing, besides the event being taken. */
+#define FLETLLVM_HTTP_MAX_WAITING (256u * 1024u)
 /* Milliseconds. */
 #define FLETLLVM_HTTP_HEAD_TIME 10000u
 #define FLETLLVM_HTTP_IDLE_TIME 5000u
@@ -46,6 +53,11 @@ typedef struct pollfd FletLlvmHttpPoll;
 #define FLETLLVM_HTTP_WRITE_TIME 30000u
 #define FLETLLVM_HTTP_REFUSAL_TIME 5000u
 #define FLETLLVM_HTTP_LINGER_TIME 2000u
+/* An open answer on which nothing was sent for so long gets a comment, which tells the ways between that it is alive, and
+ * this side when it is not. */
+#define FLETLLVM_HTTP_PULSE_TIME 15000u
+/* Nanoseconds: what the handlers of one turn of the loop may take, but for the one that passes it. */
+#define FLETLLVM_HTTP_TURN 5000000u
 
 #define FLETLLVM_HTTP_INVALID "FLET3002"
 #define FLETLLVM_HTTP_REFUSED "FLET3006"
@@ -383,8 +395,9 @@ typedef struct FletLlvmHttpServer {
     struct FletLlvmHttpServer *next;
     FletLlvmHttpSocket socket;
     int32_t port;
-    /* The connections it accepted since it listens. */
+    /* The connections it accepted since it listens, and those of them that became open answers, counted apart. */
     int32_t connections;
+    int32_t streams;
     /* When to accept again, after the system had no room for one more. */
     uint64_t resumes;
     char address[80];
@@ -400,6 +413,7 @@ typedef struct FletLlvmHttpField {
 /* The call of one handler. */
 typedef struct FletLlvmHttpExchange {
     const FletLlvmHttpRequest *request;
+    struct FletLlvmHttpConnection *connection;
     /* The path of the route, as the server keeps it; null for the handler of what no route matches. */
     FrogletValue route;
     int status;
@@ -412,6 +426,8 @@ typedef struct FletLlvmHttpExchange {
     FrogletValue headers;
     FrogletValue params;
     FrogletValue form;
+    /* What response.events() gave: nothing else is said of this response after it. */
+    FrogletValue events;
 } FletLlvmHttpExchange;
 
 /* An HttpRequest or an HttpResponse: `exchange` is NULL once the request is answered. */
@@ -420,6 +436,13 @@ typedef struct FletLlvmHttpHandle {
     FletLlvmHttpExchange *exchange;
     int64_t identity;
 } FletLlvmHttpHandle;
+
+/* An HttpEvents, laid out as a handle: `connection` is NULL once nothing can be sent on it. */
+typedef struct FletLlvmHttpEvents {
+    FrogletObject header;
+    struct FletLlvmHttpConnection *connection;
+    int64_t identity;
+} FletLlvmHttpEvents;
 
 /* How many servers and calls were numbered; the servers that listen, the last one first. */
 static FROGLET_RT_TLS int64_t fletllvm_http_made = 0;
@@ -449,6 +472,10 @@ static const FrogletClassDef fletllvm_http_request_class = {
 static const FrogletClassDef fletllvm_http_response_class = {
     "HttpResponse", (uint16_t)sizeof(FletLlvmHttpHandle), 0, false, NULL,
     NULL, NULL, fletllvm_http_display, 0, 0, NULL, NULL, 0, FROGLET_CLASS_OF_HOST, FROGLET_NUMBERED(HTTP_RESPONSE)
+};
+static const FrogletClassDef fletllvm_http_events_class = {
+    "HttpEvents", (uint16_t)sizeof(FletLlvmHttpEvents), 0, false, NULL,
+    NULL, NULL, fletllvm_http_display, 0, 0, NULL, NULL, 0, FROGLET_CLASS_OF_HOST, FROGLET_NUMBERED(HTTP_EVENTS)
 };
 
 static bool fletllvm_http_invalid(FrogletStatus *status, const char *what) {
@@ -738,6 +765,17 @@ static void fletllvm_http_set_field(FletLlvmHttpExchange *exchange, FletLlvmHttp
     exchange->field_count = kept + 1;
 }
 
+/* Whether a String can be a header's value, which `to` gets: no line break gets into a header, so that a value never starts a
+ * header, or a response, of its own. */
+static bool fletllvm_http_is_visible(FrogletValue value, FletLlvmHttpSlice *to) {
+    bool safe = value.kind == FROGLET_STRING && !froglet_as_text(value)->wide;
+    if (safe)
+        *to = fletllvm_http_units(value);
+    for (size_t i = 0; safe && i < to->length; i++)
+        safe = to->at[i] == '\t' || (to->at[i] >= 0x20 && to->at[i] <= 0x7E);
+    return safe;
+}
+
 /* response.header, its arguments not checked yet. */
 static void fletllvm_http_set_header(FletLlvmHttpExchange *exchange, FrogletValue name, FrogletValue value, FrogletStatus *status) {
     static const char *const framing[] = { "content-length", "transfer-encoding", "connection", "keep-alive", "upgrade", "te", "trailer" };
@@ -745,12 +783,8 @@ static void fletllvm_http_set_header(FletLlvmHttpExchange *exchange, FrogletValu
         fletllvm_http_invalid(status, "header name must be an HTTP token such as Cache-Control.");
         return;
     }
-    /* No line break gets into a header, so that a value never starts a header, or a response, of its own. */
-    bool safe = value.kind == FROGLET_STRING && !froglet_as_text(value)->wide;
-    FletLlvmHttpSlice of = fletllvm_http_units(name), to = safe ? fletllvm_http_units(value) : of;
-    for (size_t i = 0; safe && i < to.length; i++)
-        safe = to.at[i] == '\t' || (to.at[i] >= 0x20 && to.at[i] <= 0x7E);
-    if (!safe) {
+    FletLlvmHttpSlice of = fletllvm_http_units(name), to;
+    if (!fletllvm_http_is_visible(value, &to)) {
         fletllvm_http_invalid(status, "header value must be a String of visible ASCII characters, without line breaks.");
         return;
     }
@@ -792,12 +826,47 @@ static void fletllvm_http_set_body(FletLlvmHttpExchange *exchange, FrogletValue 
     fletllvm_fory_bytes_end(&made);
 }
 
+/* response.bytes: the body as it is, under the type it is given. */
+static void fletllvm_http_set_bytes(FletLlvmHttpExchange *exchange, FrogletValue value, FrogletValue type, FrogletStatus *status) {
+    FletLlvmFory call = { fletllvm_active_mod, status, FLETLLVM_FORY_FINE, { NULL, 0 } };
+    FletLlvmHttpSlice named = { NULL, 0 };
+    if (value.kind != FROGLET_LIST) {
+        fletllvm_http_invalid(status, "The response's bytes must be a List<UInt8>.");
+        return;
+    }
+    if (!fletllvm_http_is_visible(type, &named) || named.length == 0) {
+        fletllvm_http_invalid(status, "The type of the response's bytes must be visible ASCII characters, such as image/png.");
+        return;
+    }
+    const FrogletList *list = froglet_as_list(value);
+    bool packed = list->definition->element_kind == FROGLET_SLOT_UINT8;
+    for (int64_t i = 0; !packed && i < list->count; i++) {
+        FrogletValue one = froglet_element_boxed(list->definition, (const char *)list->items + (size_t)i * list->definition->element_size);
+        if (one.kind != FROGLET_INTEGER || froglet_as_i64(one) < 0 || froglet_as_i64(one) > 255) {
+            fletllvm_http_invalid(status, "The response's bytes must be from 0 to 255.");
+            return;
+        }
+    }
+    fletllvm_http_set_field(exchange, (FletLlvmHttpSlice){ (const uint8_t *)"Content-Type", 12 }, named, status);
+    exchange->body.length = 0;
+    uint8_t *to = froglet_failed(status) ? NULL : fletllvm_fory_room(&call, &exchange->body, (size_t)list->count);
+    if (to == NULL)
+        return;
+    if (packed && list->count > 0)
+        memcpy(to, list->items, (size_t)list->count);
+    for (int64_t i = 0; !packed && i < list->count; i++)
+        to[i] = (uint8_t)froglet_as_i64(froglet_element_boxed(list->definition,
+            (const char *)list->items + (size_t)i * list->definition->element_size));
+    exchange->body.length = (size_t)list->count;
+}
+
 enum {
     FLETLLVM_HTTP_GET, FLETLLVM_HTTP_POST, FLETLLVM_HTTP_ROUTE, FLETLLVM_HTTP_NOT_FOUND, FLETLLVM_HTTP_LISTEN, FLETLLVM_HTTP_STOP,
     FLETLLVM_HTTP_PORT, FLETLLVM_HTTP_URL, FLETLLVM_HTTP_LISTENING,
     FLETLLVM_HTTP_METHOD, FLETLLVM_HTTP_PATH, FLETLLVM_HTTP_QUERY, FLETLLVM_HTTP_HEADERS, FLETLLVM_HTTP_PARAMS, FLETLLVM_HTTP_BODY,
     FLETLLVM_HTTP_FORM, FLETLLVM_HTTP_HEADER,
-    FLETLLVM_HTTP_STATUS, FLETLLVM_HTTP_SET_HEADER, FLETLLVM_HTTP_TEXT, FLETLLVM_HTTP_HTML, FLETLLVM_HTTP_JSON
+    FLETLLVM_HTTP_STATUS, FLETLLVM_HTTP_SET_HEADER, FLETLLVM_HTTP_TEXT, FLETLLVM_HTTP_HTML, FLETLLVM_HTTP_JSON,
+    FLETLLVM_HTTP_BYTES, FLETLLVM_HTTP_EVENTS, FLETLLVM_HTTP_SEND, FLETLLVM_HTTP_CLOSE_EVENTS, FLETLLVM_HTTP_OPEN
 };
 
 /* A property of a request that is a Map, always the same one. */
@@ -859,6 +928,8 @@ static FrogletValue fletllvm_http_request_member(FletLlvmHttpExchange *exchange,
 
 /* Whether the call gives the response back. */
 static bool fletllvm_http_response_member(FletLlvmHttpExchange *exchange, int member, const FrogletValue *args, FrogletStatus *status) {
+    if (exchange->events.kind != FROGLET_NULL)
+        return fletllvm_http_invalid(status, "This response is open for events: its status and its headers have gone, and it has no other body.");
     switch (member) {
         case FLETLLVM_HTTP_STATUS:
             if (args[0].kind != FROGLET_INTEGER || froglet_as_i64(args[0]) < 200 || froglet_as_i64(args[0]) > 599)
@@ -868,6 +939,9 @@ static bool fletllvm_http_response_member(FletLlvmHttpExchange *exchange, int me
         case FLETLLVM_HTTP_SET_HEADER:
             fletllvm_http_set_header(exchange, args[0], args[1], status);
             return !froglet_failed(status);
+        case FLETLLVM_HTTP_BYTES:
+            fletllvm_http_set_bytes(exchange, args[0], args[1], status);
+            return false;
         default:
             fletllvm_http_set_body(exchange, args[0], member == FLETLLVM_HTTP_TEXT ? "text/plain; charset=utf-8"
                 : member == FLETLLVM_HTTP_HTML ? "text/html; charset=utf-8" : NULL, status);
@@ -1263,6 +1337,7 @@ static void fletllvm_http_listen(FrogletValue self, FrogletValue port, FrogletVa
                 froglet_retain(self);
                 server->listening = true;
                 server->connections = 0;
+                server->streams = 0;
                 server->resumes = 0;
                 server->next = fletllvm_http_listening;
                 fletllvm_http_listening = server;
@@ -1282,6 +1357,7 @@ enum {
     FLETLLVM_HTTP_AT_BODY,
     FLETLLVM_HTTP_AT_HANDLER,   /* a whole request waits for the program's thread */
     FLETLLVM_HTTP_AT_ANSWER,    /* something is written, and `after` it comes AT_HEAD, AT_BODY or AT_END */
+    FLETLLVM_HTTP_AT_EVENTS,    /* an answer that stays open: what waits is written, and more may come */
     FLETLLVM_HTTP_AT_END,       /* all is said: what the client still sends is read and dropped until it closes too */
     FLETLLVM_HTTP_CLOSED
 };
@@ -1307,6 +1383,9 @@ typedef struct FletLlvmHttpConnection {
     FletLlvmForyBytes output;
     size_t sent;
     size_t dropped;
+    /* It is counted among its server's streams, and the HttpEvents it holds while events can be sent on it. */
+    bool streams;
+    FrogletValue events;
 } FletLlvmHttpConnection;
 
 /* Every connection, in the order they were accepted, and those that wait for the program's thread. */
@@ -1322,6 +1401,15 @@ static FrogletValue fletllvm_http_value(FletLlvmHttpServer *server) {
     return value;
 }
 
+/* No event can be sent on it any more: the program's HttpEvents says so. */
+static void fletllvm_http_leave_events(FletLlvmHttpConnection *connection) {
+    FrogletValue events = connection->events;
+    connection->events = froglet_null();
+    if (events.kind == FROGLET_OBJECT)
+        ((FletLlvmHttpEvents *)events.payload.reference)->connection = NULL;
+    froglet_release(&events);
+}
+
 /* Its cell goes with the next turn of the loop. */
 static void fletllvm_http_close(FletLlvmHttpConnection *connection) {
     if (connection->at == FLETLLVM_HTTP_CLOSED)
@@ -1329,7 +1417,8 @@ static void fletllvm_http_close(FletLlvmHttpConnection *connection) {
     FLETLLVM_HTTP_CLOSE(connection->socket);
     connection->at = FLETLLVM_HTTP_CLOSED;
     if (!connection->stopped)
-        connection->server->connections--;
+        (*(connection->streams ? &connection->server->streams : &connection->server->connections))--;
+    fletllvm_http_leave_events(connection);
 }
 
 static void fletllvm_http_connection_free(FletLlvmHttpConnection *connection) {
@@ -1344,8 +1433,10 @@ static void fletllvm_http_connection_free(FletLlvmHttpConnection *connection) {
 
 static void fletllvm_http_accept(FletLlvmHttpServer *server);
 static void fletllvm_http_receive(FletLlvmHttpConnection *connection);
+static void fletllvm_http_end_events(FletLlvmHttpConnection *connection);
 
-/* Accepts no more. Its connections close once they are answered, and those that wait for a request at once. */
+/* Accepts no more. Its connections close once they are answered, and those that wait for a request at once; an answer that is
+ * open ends once what waits has gone out. */
 static void fletllvm_http_stop(FletLlvmHttpServer *server) {
     if (!server->listening)
         return;
@@ -1362,8 +1453,11 @@ static void fletllvm_http_stop(FletLlvmHttpServer *server) {
             break;
         }
     }
-    for (FletLlvmHttpConnection *connection = fletllvm_http_connections; connection != NULL; connection = connection->next)
+    for (FletLlvmHttpConnection *connection = fletllvm_http_connections; connection != NULL; connection = connection->next) {
         connection->stopped |= connection->server == server;
+        if (connection->stopped)
+            fletllvm_http_end_events(connection);
+    }
     FrogletValue held = fletllvm_http_value(server);
     froglet_release(&held);
 }
@@ -1400,6 +1494,9 @@ static void fletllvm_http_send(FletLlvmHttpConnection *connection) {
             left > 1u << 20 ? 1u << 20 : left, FLETLLVM_HTTP_SEND_FLAGS);
         if (sent > 0) {
             connection->sent += (size_t)sent;
+            /* An answer that never ends has its time from the last bytes that were taken. */
+            if (connection->at == FLETLLVM_HTTP_AT_EVENTS)
+                connection->deadline = fletllvm_http_now() + FLETLLVM_HTTP_WRITE_TIME;
             continue;
         }
         int error = fletllvm_http_error();
@@ -1411,7 +1508,10 @@ static void fletllvm_http_send(FletLlvmHttpConnection *connection) {
     }
     fletllvm_fory_bytes_end(&connection->output);
     fletllvm_fory_bytes_start(&connection->output);
-    if (connection->after == FLETLLVM_HTTP_AT_END) {
+    connection->sent = 0;
+    if (connection->at == FLETLLVM_HTTP_AT_EVENTS) {
+        connection->deadline = fletllvm_http_now() + FLETLLVM_HTTP_PULSE_TIME;
+    } else if (connection->after == FLETLLVM_HTTP_AT_END) {
         fletllvm_http_end(connection);
     } else if (connection->after == FLETLLVM_HTTP_AT_BODY) {
         connection->at = FLETLLVM_HTTP_AT_BODY;
@@ -1470,6 +1570,8 @@ typedef struct FletLlvmHttpAnswer {
     const FletLlvmHttpField *fields;
     const uint8_t *body;
     size_t length;
+    /* Its end is not known: the connection's end is its own (RFC 9112, 6.3). */
+    bool open;
 } FletLlvmHttpAnswer;
 
 /* Writes an answer and starts to send it: the connection stays open after it when `stays`. */
@@ -1506,7 +1608,7 @@ static void fletllvm_http_answer(FletLlvmHttpConnection *connection, const FletL
     if (fine && !given[2])
         fine = FLETLLVM_HTTP_PUT("X-Content-Type-Options: nosniff\r\n");
     bool has_body = answer->status != 204 && answer->status != 304;
-    if (fine && has_body)
+    if (fine && has_body && !answer->open)
         fine = FLETLLVM_HTTP_PUT("Content-Length: %llu\r\n", (unsigned long long)answer->length);
     fine = fine && FLETLLVM_HTTP_PUT("Connection: %s\r\n\r\n", stays ? "keep-alive" : "close");
 #undef FLETLLVM_HTTP_PUT
@@ -1516,7 +1618,7 @@ static void fletllvm_http_answer(FletLlvmHttpConnection *connection, const FletL
         fletllvm_http_close(connection);
         return;
     }
-    connection->at = FLETLLVM_HTTP_AT_ANSWER;
+    connection->at = answer->open && with_body ? FLETLLVM_HTTP_AT_EVENTS : FLETLLVM_HTTP_AT_ANSWER;
     connection->after = stays ? FLETLLVM_HTTP_AT_HEAD : FLETLLVM_HTTP_AT_END;
     connection->sent = 0;
     connection->deadline = fletllvm_http_now() + limit;
@@ -1526,7 +1628,7 @@ static void fletllvm_http_answer(FletLlvmHttpConnection *connection, const FletL
 static const FletLlvmHttpField fletllvm_http_plain = { "Content-Type: text/plain; charset=utf-8\r\n", 12, 41 };
 
 static FletLlvmHttpAnswer fletllvm_http_says(int status, const char *text) {
-    return (FletLlvmHttpAnswer){ status, 1, &fletllvm_http_plain, (const uint8_t *)text, strlen(text) };
+    return (FletLlvmHttpAnswer){ status, 1, &fletllvm_http_plain, (const uint8_t *)text, strlen(text), false };
 }
 
 /* What the server answers by itself to a request it does not hand to the program; the connection ends. */
@@ -1538,6 +1640,153 @@ static void fletllvm_http_refuse(FletLlvmHttpConnection *connection, int status,
             : status == 505 ? "HTTP version not supported.\n" : "Bad request.\n";
     FletLlvmHttpAnswer answer = fletllvm_http_says(status, text);
     fletllvm_http_answer(connection, &answer, false, true, FLETLLVM_HTTP_REFUSAL_TIME);
+}
+
+/* ── Answers that stay open for events ───────────────────────────────────────────────────────────────────── */
+
+/* How many of them a server may have: each is an open file of the system's, whose bound for one program is 256 in a macOS
+ * terminal. It is raised as far as they need when the first one is asked for, and they never take the files of the others. */
+static int32_t fletllvm_http_streams_allowed(void) {
+    static int32_t allowed = 0;
+    if (allowed == 0) {
+        allowed = FLETLLVM_HTTP_MAX_STREAMS;
+#if !defined(_WIN32)
+        struct rlimit files;
+        rlim_t wanted = FLETLLVM_HTTP_MAX_CONNECTIONS + FLETLLVM_HTTP_MAX_STREAMS + 64;
+        if (getrlimit(RLIMIT_NOFILE, &files) == 0 && files.rlim_cur < wanted) {
+            rlim_t before = files.rlim_cur;
+            files.rlim_cur = files.rlim_max < wanted ? files.rlim_max : wanted;
+            if (setrlimit(RLIMIT_NOFILE, &files) != 0)
+                files.rlim_cur = before;
+            if (files.rlim_cur < wanted)
+                allowed = (int32_t)(files.rlim_cur / 2);
+        }
+#endif
+    }
+    return allowed;
+}
+
+/* Nothing more is sent on it: it ends once what waits has gone out. */
+static void fletllvm_http_end_events(FletLlvmHttpConnection *connection) {
+    fletllvm_http_leave_events(connection);
+    if (connection->at != FLETLLVM_HTTP_AT_EVENTS)
+        return;
+    connection->at = FLETLLVM_HTTP_AT_ANSWER;
+    connection->after = FLETLLVM_HTTP_AT_END;
+    connection->deadline = fletllvm_http_now() + FLETLLVM_HTTP_WRITE_TIME;
+    fletllvm_http_send(connection);
+}
+
+/* Adds to what waits for a visitor, and sends what the system takes at once. One who is too far behind is let go: what they
+ * have not taken grows no further, and EventSource connects again by itself. */
+static void fletllvm_http_put_event(FletLlvmHttpConnection *connection, const uint8_t *bytes, size_t length, FrogletStatus *status) {
+    FletLlvmFory call = { fletllvm_active_mod, status, FLETLLVM_FORY_FINE, { NULL, 0 } };
+    size_t waiting = connection->output.length - connection->sent;
+    if (waiting > 0 && waiting + length > FLETLLVM_HTTP_MAX_WAITING) {
+        fletllvm_http_close(connection);
+        return;
+    }
+    if (connection->sent > 0) {
+        memmove(connection->output.bytes, connection->output.bytes + connection->sent, waiting);
+        connection->output.length = waiting;
+        connection->sent = 0;
+    }
+    if (!fletllvm_fory_put_all(&call, &connection->output, bytes, length)) {
+        fletllvm_http_close(connection);
+        return;
+    }
+    if (waiting == 0)
+        connection->deadline = fletllvm_http_now() + FLETLLVM_HTTP_WRITE_TIME;
+    fletllvm_http_send(connection);
+}
+
+/* response.events(): the head goes at once, and the connection leaves those that wait for an answer. When there are too many,
+ * or the server was stopped, what it gives is closed already, and the visitor is told 503. */
+static FrogletValue fletllvm_http_open_events(FletLlvmHttpExchange *exchange, FrogletStatus *status) {
+    if (exchange->events.kind != FROGLET_NULL)
+        return froglet_retain(exchange->events);
+    FrogletValue made = froglet_object_new(&fletllvm_http_events_class, status);
+    if (froglet_failed(status))
+        return froglet_null();
+    FletLlvmHttpEvents *events = (FletLlvmHttpEvents *)made.payload.reference;
+    events->connection = NULL;
+    events->identity = ++fletllvm_http_made;
+    FletLlvmHttpConnection *connection = exchange->connection;
+    FletLlvmHttpServer *server = connection->server;
+    exchange->body.length = 0;
+    if (connection->stopped || server->streams >= fletllvm_http_streams_allowed()) {
+        const char *why = connection->stopped ? "Server stopped.\n" : "Too many visitors follow this server.\n";
+        FletLlvmFory call = { fletllvm_active_mod, status, FLETLLVM_FORY_FINE, { NULL, 0 } };
+        exchange->status = 503;
+        fletllvm_http_set_field(exchange, (FletLlvmHttpSlice){ (const uint8_t *)"Content-Type", 12 },
+            (FletLlvmHttpSlice){ (const uint8_t *)"text/plain; charset=utf-8", 25 }, status);
+        fletllvm_fory_put_all(&call, &exchange->body, why, strlen(why));
+    } else {
+        bool cached = false;
+        for (int32_t i = 0; i < exchange->field_count; i++)
+            cached |= fletllvm_http_is((FletLlvmHttpSlice){ (const uint8_t *)exchange->fields[i].line, exchange->fields[i].name_length }, "cache-control");
+        fletllvm_http_set_field(exchange, (FletLlvmHttpSlice){ (const uint8_t *)"Content-Type", 12 },
+            (FletLlvmHttpSlice){ (const uint8_t *)"text/event-stream", 17 }, status);
+        if (!cached && !froglet_failed(status))
+            fletllvm_http_set_field(exchange, (FletLlvmHttpSlice){ (const uint8_t *)"Cache-Control", 13 },
+                (FletLlvmHttpSlice){ (const uint8_t *)"no-cache", 8 }, status);
+        bool head = exchange->request->method.length == 4 && memcmp(exchange->request->method.at, "HEAD", 4) == 0;
+        if (!froglet_failed(status) && !head) {
+            FletLlvmHttpAnswer answer = { exchange->status, exchange->field_count, exchange->fields, NULL, 0, true };
+            server->connections--;
+            server->streams++;
+            connection->streams = true;
+            connection->events = froglet_retain(made);
+            events->connection = connection;
+            fletllvm_http_answer(connection, &answer, false, true, FLETLLVM_HTTP_WRITE_TIME);
+        }
+    }
+    if (froglet_failed(status)) {
+        froglet_release(&made);
+        return froglet_null();
+    }
+    exchange->events = froglet_retain(made);
+    return made;
+}
+
+/* events.send(data, event): an event as text/event-stream writes it, each line of its data behind its own name. */
+static bool fletllvm_http_send_event(FletLlvmHttpEvents *events, FrogletValue data, FrogletValue named, FrogletStatus *status) {
+    if (data.kind != FROGLET_STRING || (named.kind != FROGLET_STRING && named.kind != FROGLET_NULL))
+        return fletllvm_http_invalid(status, "An event's data and its name must be Strings.");
+    const FrogletString *text = froglet_as_text(data), *name = named.kind == FROGLET_STRING ? froglet_as_text(named) : NULL;
+    for (int64_t i = 0; name != NULL && i < name->length; i++) {
+        uint16_t unit = froglet_text_unit(name, i);
+        if (unit == '\r' || unit == '\n' || unit == 0)
+            return fletllvm_http_invalid(status, "An event's name must be one line.");
+    }
+    int64_t size = fletllvm_utf8_length(text, 0, text->length, NULL);
+    if (size > (int64_t)FLETLLVM_HTTP_MAX_EVENT)
+        return fletllvm_http_invalid(status, "An event has 1048576 bytes at most.");
+    if (events->connection == NULL)
+        return false;
+    FletLlvmFory call = { fletllvm_active_mod, status, FLETLLVM_FORY_FINE, { NULL, 0 } };
+    FletLlvmForyBytes said, made;
+    fletllvm_fory_bytes_start(&said);
+    fletllvm_fory_bytes_start(&made);
+    bool fine = fletllvm_fory_put_text(&call, &said, text, size);
+    if (fine && name != NULL && name->length > 0)
+        fine = fletllvm_fory_put_all(&call, &made, "event: ", 7) &&
+            fletllvm_fory_put_text(&call, &made, name, fletllvm_utf8_length(name, 0, name->length, NULL)) &&
+            fletllvm_fory_put_all(&call, &made, "\n", 1);
+    for (size_t from = 0; fine && from <= said.length;) {
+        size_t to = from;
+        while (to < said.length && said.bytes[to] != '\n' && said.bytes[to] != '\r')
+            to++;
+        fine = fletllvm_fory_put_all(&call, &made, "data: ", 6) && fletllvm_fory_put_all(&call, &made, said.bytes + from, to - from) &&
+            fletllvm_fory_put_all(&call, &made, "\n", 1);
+        from = to + 1 + (to + 1 < said.length && said.bytes[to] == '\r' && said.bytes[to + 1] == '\n');
+    }
+    fine = fine && fletllvm_fory_put_all(&call, &made, "\n", 1);
+    if (fine)
+        fletllvm_http_put_event(events->connection, made.bytes, made.length, status);
+    fletllvm_fory_bytes_end(&said);
+    fletllvm_fory_bytes_end(&made);
+    return events->connection != NULL;
 }
 
 /* Reads a head out of the bytes there are, when it is whole. */
@@ -1673,7 +1922,8 @@ static void fletllvm_http_receive(FletLlvmHttpConnection *connection) {
             fletllvm_http_close(connection);
         return;
     }
-    if (connection->at == FLETLLVM_HTTP_AT_END) {
+    /* A client says nothing more on an open answer; when it closes its side, it is gone. */
+    if (connection->at == FLETLLVM_HTTP_AT_END || connection->at == FLETLLVM_HTTP_AT_EVENTS) {
         connection->dropped += (size_t)got;
         if (got == 0 || connection->dropped >= FLETLLVM_HTTP_MAX_DISCARDED)
             fletllvm_http_close(connection);
@@ -1695,8 +1945,12 @@ static void fletllvm_http_expire(FletLlvmHttpConnection *connection) {
         fletllvm_http_refuse(connection, 408, "Request body timed out.\n");
     else if (connection->at == FLETLLVM_HTTP_AT_HEAD && (connection->served == 0 || connection->to > connection->from))
         fletllvm_http_refuse(connection, 408, "Request timed out.\n");
-    else
+    else if (connection->at == FLETLLVM_HTTP_AT_EVENTS && connection->sent == connection->output.length) {
+        FrogletStatus status = FROGLET_OK;
+        fletllvm_http_put_event(connection, (const uint8_t *)":\n\n", 3, &status);
+    } else {
         fletllvm_http_close(connection);
+    }
 }
 
 /* Accepts whoever waits, as far as the server's bound goes: the others stay in the system's queue. */
@@ -1721,6 +1975,7 @@ static void fletllvm_http_accept(FletLlvmHttpServer *server) {
         froglet_retain(fletllvm_http_value(server));
         connection->server = server;
         connection->socket = socket;
+        connection->events = froglet_null();
         server->connections++;
         fletllvm_fory_bytes_start(&connection->output);
         FletLlvmHttpConnection **end = &fletllvm_http_connections;
@@ -1803,6 +2058,7 @@ static void fletllvm_http_exchange_end(FletLlvmHttpExchange *exchange) {
     froglet_release(&exchange->headers);
     froglet_release(&exchange->params);
     froglet_release(&exchange->form);
+    froglet_release(&exchange->events);
 }
 
 /* Whether a method is already in a list of them, "GET, POST". */
@@ -1824,8 +2080,8 @@ static void fletllvm_http_handle_first(FletLlvmModule *mod) {
     bool head = request->method.length == 4 && memcmp(request->method.at, "HEAD", 4) == 0;
     FletLlvmHttpSlice method = head ? (FletLlvmHttpSlice){ (const uint8_t *)"GET", 3 } : request->method;
     FletLlvmHttpExchange exchange = {
-        .request = request, .route = froglet_null(), .status = 200, .query = froglet_null(), .headers = froglet_null(),
-        .params = froglet_null(), .form = froglet_null()
+        .request = request, .connection = connection, .route = froglet_null(), .status = 200, .query = froglet_null(),
+        .headers = froglet_null(), .params = froglet_null(), .form = froglet_null(), .events = froglet_null()
     };
     fletllvm_fory_bytes_start(&exchange.body);
     FletLlvmText allowed = { NULL, 0 };
@@ -1851,8 +2107,14 @@ static void fletllvm_http_handle_first(FletLlvmModule *mod) {
     FletLlvmHttpField fields[2] = { fletllvm_http_plain, { NULL, 5, 0 } };
     FletLlvmText allow = { NULL, 0 };
     if (handler.kind != FROGLET_NULL) {
-        if (fletllvm_http_invoke(mod, &exchange, handler))
-            answer = (FletLlvmHttpAnswer){ exchange.status, exchange.field_count, exchange.fields, exchange.body.bytes, exchange.body.length };
+        bool fine = fletllvm_http_invoke(mod, &exchange, handler);
+        /* Its status has gone: a handler that fails after that ends what it opened. */
+        if (!fine && connection->streams)
+            fletllvm_http_end_events(connection);
+        /* The answer to a HEAD of an address whose GET stays open has no length either. */
+        if (fine || connection->streams)
+            answer = (FletLlvmHttpAnswer){ exchange.status, exchange.field_count, exchange.fields, exchange.body.bytes, exchange.body.length,
+                exchange.events.kind != FROGLET_NULL && exchange.status != 503 };
         else
             answer = fletllvm_http_says(500, "Internal server error.\n");
     } else if (allowed.length > 0) {
@@ -1870,14 +2132,14 @@ static void fletllvm_http_handle_first(FletLlvmModule *mod) {
     froglet_release(&handler);
     printf("%.*s %.*s -> %d (%.1f ms)\n", (int)request->method.length, (const char *)request->method.at, (int)request->target.length,
         (const char *)request->target.at, answer.status, (double)(fletllvm_http_nanoseconds() - started) / 1e6);
-    fflush(stdout);
     bool late = fletllvm_http_now() - connection->arrived >= FLETLLVM_HTTP_HANDLER_TIME;
     if (late)
         answer = fletllvm_http_says(503, "The server did not answer in time.\n");
     /* Its handler may have stopped the server: the answer still goes out, on a connection that closes. */
     bool stays = request->keeps_alive && !late && !connection->stopped && connection->served + 1 < FLETLLVM_HTTP_MAX_REQUESTS;
     connection->request = NULL;
-    fletllvm_http_answer(connection, &answer, stays, !head, FLETLLVM_HTTP_WRITE_TIME);
+    if (!connection->streams)
+        fletllvm_http_answer(connection, &answer, stays, !head, FLETLLVM_HTTP_WRITE_TIME);
     fletllvm_http_exchange_end(&exchange);
     fletllvm_http_request_free((FletLlvmHttpRequest *)(uintptr_t)request);
     free(allowed.text);
@@ -1956,6 +2218,9 @@ static void fletllvm_http_sweep(void) {
         FletLlvmHttpConnection *connection = *at;
         if (connection->stopped && connection->at <= FLETLLVM_HTTP_AT_BODY)
             fletllvm_http_close(connection);
+        /* The program let go of its HttpEvents: nothing more can come. */
+        if (connection->events.kind == FROGLET_OBJECT && froglet_as_object(connection->events)->references == 1)
+            fletllvm_http_end_events(connection);
         if (connection->at == FLETLLVM_HTTP_CLOSED) {
             *at = connection->next;
             fletllvm_http_connection_free(connection);
@@ -1996,7 +2261,8 @@ static bool fletllvm_http_turn(FletLlvmHttpPoll **polls, size_t *capacity, uint6
     for (const FletLlvmHttpConnection *connection = fletllvm_http_connections; connection != NULL; connection = connection->next) {
         if (connection->at == FLETLLVM_HTTP_AT_HANDLER)
             continue;
-        poll_of[count++] = (FletLlvmHttpPoll){ .fd = connection->socket, .events = connection->at == FLETLLVM_HTTP_AT_ANSWER ? POLLOUT : POLLIN };
+        poll_of[count++] = (FletLlvmHttpPoll){ .fd = connection->socket, .events = connection->at == FLETLLVM_HTTP_AT_ANSWER ? POLLOUT
+            : connection->at == FLETLLVM_HTTP_AT_EVENTS && connection->sent < connection->output.length ? POLLIN | POLLOUT : POLLIN };
         if (until == 0 || connection->deadline < until)
             until = connection->deadline;
     }
@@ -2029,8 +2295,9 @@ static bool fletllvm_http_turn(FletLlvmHttpPoll **polls, size_t *capacity, uint6
             continue;
         uint8_t before = connection->at;
         uint64_t deadline = connection->deadline;
-        if (poll_of[at++].revents != 0) {
-            if (before == FLETLLVM_HTTP_AT_ANSWER)
+        short came = poll_of[at++].revents;
+        if (came != 0) {
+            if (before == FLETLLVM_HTTP_AT_ANSWER || (before == FLETLLVM_HTTP_AT_EVENTS && came == POLLOUT))
                 fletllvm_http_send(connection);
             else
                 fletllvm_http_receive(connection);
@@ -2101,8 +2368,16 @@ static void fletllvm_http_serve(FletLlvmModule *mod, FrogletStatus *status) {
             froglet_fail(status, FROGLET_OUT_OF_MEMORY, "Out of memory serving requests.");
             break;
         }
-        if (fletllvm_http_first != NULL && !fletllvm_http_told)
+        /* Those that were whole at this turn, but not for so long that the sockets of the others wait for them. */
+        const FletLlvmHttpConnection *last = fletllvm_http_last;
+        uint64_t enough = fletllvm_http_first != NULL ? fletllvm_http_nanoseconds() + FLETLLVM_HTTP_TURN : 0;
+        for (bool more = true; more && fletllvm_http_first != NULL && !fletllvm_http_told;) {
+            more = fletllvm_http_first != last;
             fletllvm_http_handle_first(mod);
+            more = more && fletllvm_http_nanoseconds() < enough;
+        }
+        /* What was printed meanwhile: whoever reads it sees it before the server waits. */
+        fflush(stdout);
     }
     free(polls);
     while (fletllvm_http_connections != NULL) {
@@ -2206,12 +2481,12 @@ static void fletllvm_http_member(FrogletValue self, const char *name, const Frog
  * static pointer with just one non-null value lets clang turn these into
  * direct calls that keep the server linked even in unrelated programs. */
 typedef struct FletLlvmHttpUse {
-    const FrogletClassDef *server, *request, *response;
+    const FrogletClassDef *server, *request, *response, *events;
     void (*member)(FrogletValue self, const char *name, const FrogletValue *args, int32_t count, FrogletValue *out, FrogletStatus *status);
     void (*serve)(FletLlvmModule *mod, FrogletStatus *status);
 } FletLlvmHttpUse;
 static const FletLlvmHttpUse fletllvm_http_use = {
-    &fletllvm_http_server_class, &fletllvm_http_request_class, &fletllvm_http_response_class,
+    &fletllvm_http_server_class, &fletllvm_http_request_class, &fletllvm_http_response_class, &fletllvm_http_events_class,
     fletllvm_http_member, fletllvm_http_serve
 };
 static const FletLlvmHttpUse *fletllvm_http_used = NULL;
@@ -2229,7 +2504,7 @@ static inline FROGLET_ALWAYS_INLINE const FletLlvmHttpUse *fletllvm_http_use_of(
     if (http == NULL)
         return NULL;
     const FrogletClassDef *klass = froglet_class_of(froglet_as_object(*value));
-    return klass == http->server || klass == http->request || klass == http->response ? http : NULL;
+    return klass == http->server || klass == http->request || klass == http->response || klass == http->events ? http : NULL;
 }
 
 static void fletllvm_http_begin(void) {
@@ -2248,6 +2523,7 @@ static void fletllvm_http_begin(void) {
     froglet_definitions[FROGLET_NUMBER_HTTP_SERVER] = &fletllvm_http_server_class;
     froglet_definitions[FROGLET_NUMBER_HTTP_REQUEST] = &fletllvm_http_request_class;
     froglet_definitions[FROGLET_NUMBER_HTTP_RESPONSE] = &fletllvm_http_response_class;
+    froglet_definitions[FROGLET_NUMBER_HTTP_EVENTS] = &fletllvm_http_events_class;
 #endif
     __atomic_store_n(&fletllvm_http_used, &fletllvm_http_use, __ATOMIC_RELEASE);
 }
@@ -2310,7 +2586,7 @@ static FrogletValue fletllvm_http_server_member(FrogletValue self, int member, c
     }
 }
 
-/* A member of one of the three, by its name: `count` arguments, or -1 for a property. */
+/* A member of one of the four, by its name: `count` arguments, or -1 for a property. */
 static void fletllvm_http_member(FrogletValue self, const char *name, const FrogletValue *args, int32_t count, FrogletValue *out,
     FrogletStatus *status) {
     static const struct { const FrogletClassDef *of; const char *name; uint8_t member; int8_t least; int8_t most; } members[] = {
@@ -2324,7 +2600,11 @@ static void fletllvm_http_member(FrogletValue self, const char *name, const Frog
         X("params", PARAMS, -1, -1), X("body", BODY, -1, -1), X("form", FORM, -1, -1), X("header", HEADER, 1, 1),
 #undef FLETLLVM_HTTP_OF
 #define FLETLLVM_HTTP_OF fletllvm_http_response_class
-        X("status", STATUS, 1, 1), X("header", SET_HEADER, 2, 2), X("text", TEXT, 1, 1), X("html", HTML, 1, 1), X("json", JSON, 1, 1)
+        X("status", STATUS, 1, 1), X("header", SET_HEADER, 2, 2), X("text", TEXT, 1, 1), X("html", HTML, 1, 1), X("json", JSON, 1, 1),
+        X("bytes", BYTES, 2, 2), X("events", EVENTS, 0, 0),
+#undef FLETLLVM_HTTP_OF
+#define FLETLLVM_HTTP_OF fletllvm_http_events_class
+        X("send", SEND, 1, 2), X("close", CLOSE_EVENTS, 0, 0), X("open", OPEN, -1, -1)
 #undef X
 #undef FLETLLVM_HTTP_OF
     };
@@ -2344,6 +2624,14 @@ static void fletllvm_http_member(FrogletValue self, const char *name, const Frog
     FrogletValue result = froglet_null();
     if (klass == &fletllvm_http_server_class) {
         result = fletllvm_http_server_member(self, member, args, count, status);
+    } else if (klass == &fletllvm_http_events_class) {
+        FletLlvmHttpEvents *events = (FletLlvmHttpEvents *)self.payload.reference;
+        if (member == FLETLLVM_HTTP_SEND)
+            result = froglet_from_bool(fletllvm_http_send_event(events, args[0], count > 1 ? args[1] : froglet_null(), status));
+        else if (member == FLETLLVM_HTTP_OPEN)
+            result = froglet_from_bool(events->connection != NULL);
+        else if (events->connection != NULL)
+            fletllvm_http_end_events(events->connection);
     } else {
         FletLlvmHttpExchange *exchange = ((FletLlvmHttpHandle *)self.payload.reference)->exchange;
         if (exchange == NULL)
@@ -2351,6 +2639,8 @@ static void fletllvm_http_member(FrogletValue self, const char *name, const Frog
                 "This %s belongs to a request that has already been answered; use it only inside its handler.", klass->name);
         else if (klass == &fletllvm_http_request_class)
             result = fletllvm_http_request_member(exchange, member, args, status);
+        else if (member == FLETLLVM_HTTP_EVENTS)
+            result = fletllvm_http_open_events(exchange, status);
         else if (fletllvm_http_response_member(exchange, member, args, status))
             result = froglet_retain(self);
     }
