@@ -4,18 +4,18 @@ import site.{Page, Xref, Lead};
 
 export fun App(): Node {
     return <Page>
-        <Lead>Froglet is free for everyone, companies of every size included. LilyFrame offers a choice of three licences.</Lead>
+        <Lead>Companies of every size can use Froglet for free. If you also use LilyFrame or Unbound, choose the licence for those components separately.</Lead>
         <h2>What ships with your software?</h2>
-        <p>The compiler, command line and development tools use MPL 2.0. The runtime and packages you ship with a program offer a choice of MIT or Apache 2.0. Other dependencies keep their own licences.</p>
+        <p>Froglet’s compiler, command line and development tools use MPL 2.0. You can use its runtime and standard library under MIT or Apache 2.0. Check each additional package’s licence.</p>
         <h2>Check a project before adopting it</h2>
         <p>Review <Xref page="tools/packages/lock">the versions recorded in frog.lock</Xref>. Run <Xref page="tools/frog/audit">frog audit</Xref> to find trust decisions. Read <Xref page="security/supply-chain">how dependencies are checked</Xref> and <Xref page="security/guarantees">what the compiler guarantees</Xref> before running unfamiliar code.</p>
-        <h2>When do we need an agreement?</h2>
-        <p>Using Froglet alone never requires a subscription or an agreement. The next releases of LilyFrame offer three licences, and you choose:</p>
+        <h2>Which terms apply to LilyFrame and Unbound?</h2>
+        <p>For the covered files, choose one of three options. Only Community has a revenue test for production.</p>
         <ul>
-            <li><b>AGPLv3</b>, whatever your revenue.</li>
-            <li><b>Community</b>: free in production while the annual revenue of your group is under 1 million euros.</li>
-            <li><b>Enterprise</b>: for production from 1 million euros on, outside the terms of the AGPL.</li>
+            <li><b>GNU Affero GPL v3 only (AGPL-3.0-only)</b> is open to everyone. If you modify the program and users interact with that version remotely over a network, section 13 requires you to prominently offer them the Corresponding Source of that version at no charge.</li>
+            <li><b>Community</b> lets you develop proprietary applications. Production use requires group revenue below EUR 1,000,000 in the last completed financial year.</li>
+            <li><b>Enterprise</b> covers proprietary use under a separate signed agreement.</li>
         </ul>
-        <p>Read <a href="https://lilyframe.dev/en/enterprise.html">the production terms for LilyFrame</a>. To ask about Enterprise, write to <a href="mailto:ata@taillet.net">ata@taillet.net</a>.</p>
+        <p>Read the <a href="https://lilyframe.dev/en/enterprise.html">LilyFrame and Unbound terms</a> and check <code>LICENSES/EXCLUSIONS.md</code> in your package. Third-party components keep their own licences. To ask about Enterprise, write to <a href="mailto:ata@taillet.net">ata@taillet.net</a>.</p>
     </Page>;
 }

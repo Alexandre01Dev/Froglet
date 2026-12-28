@@ -63,3 +63,9 @@ The page "The C API" (the raw module `lilyframe.host.lilyframe_host_raw`) lists 
 
 `native/<platform>/` holds `liblilyframe_host.so` (linux-x64) or `lilyframe_host.dll` (win-x64), built by
 `Packages/lilyframe/build-natives.sh`; not committed. No macOS build exists yet.
+
+## Licences
+
+For LilyFrame's own files, choose [GNU Affero GPL v3 only](LICENSES/AGPL-3.0-only.txt),
+[Community](LICENSES/Community.md) if eligible, or [Enterprise](LICENSES/Enterprise.md) by written agreement.
+See the [licence notice](LICENSE) and [exclusions](LICENSES/EXCLUSIONS.md) for what each route covers.

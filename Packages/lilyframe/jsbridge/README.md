@@ -61,3 +61,9 @@ bind` from the header with the rules in `bind.rules`; the page "The C API" docum
 
 `native/<platform>/` holds `liblilyframe_jsbridge.so` (linux-x64) or `lilyframe_jsbridge.dll` (win-x64), built from
 LilyFrame by `Packages/lilyframe/build-natives.sh`; they are not committed. No macOS build exists yet.
+
+## Licences
+
+For LilyFrame's own files, choose [GNU Affero GPL v3 only](LICENSES/AGPL-3.0-only.txt),
+[Community](LICENSES/Community.md) if eligible, or [Enterprise](LICENSES/Enterprise.md) by written agreement.
+See the [licence notice](LICENSE) and [exclusions](LICENSES/EXCLUSIONS.md) for what each route covers.

@@ -3,7 +3,7 @@
 **This package is now [`lilyframe.webview`](../../webview/README.md).** Version 0.1.1 is the last under this name.
 It changes nothing but this notice: the same native libraries as 0.1.0, so a project on `^0.1.0` keeps working.
 
-Licence: a legacy re-release of 0.1.0, under MIT (`LICENSE`); later versions, as `lilyframe.webview`, follow LilyFrame's licensing options.
+This re-release of 0.1.0 keeps its [MIT licence](LICENSE). For `lilyframe.webview`, see the [current licensing options](../../LICENSE). Earlier releases retain the terms supplied with them.
 
 To move a project:
 

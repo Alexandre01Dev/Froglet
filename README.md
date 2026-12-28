@@ -99,15 +99,21 @@ which licence; a `LICENSE` file inside a folder says the same for that folder.
   the Mozilla Public License, Version 2.0 ([LICENSE-MPL](LICENSE-MPL) or <https://mozilla.org/MPL/2.0/>),
   `SPDX-License-Identifier: MPL-2.0`.
 - **What ends up inside a user's program or is needed to run it** (the runtimes and virtual machines, the standard
-  library, the packages), and the examples, starters, documentation and site: either of
+  library, Froglet’s own packages), and the examples, starters, documentation and site: either of
   - Apache License, Version 2.0 ([LICENSE-APACHE](LICENSE-APACHE) or <http://www.apache.org/licenses/LICENSE-2.0>)
   - MIT license ([LICENSE-MIT](LICENSE-MIT) or <http://opensource.org/licenses/MIT>)
 
   at your option, `SPDX-License-Identifier: MIT OR Apache-2.0`.
 
-Third-party code (`ThirdParty/`, and any folder with its own licence file) keeps its own licence.
+The [LilyFrame packages](Packages/lilyframe/README.md#licences) have separate terms. The current packages offer
+AGPL-3.0-only, Community or Enterprise. The two packages in `Packages/lilyframe/legacy/` retain their MIT terms.
+Third-party components keep their own licences.
 
 ### Contribution
 
-Unless you explicitly state otherwise, any contribution intentionally submitted for inclusion in the work by you is
-licensed under the licence of the path it changes, as above, without any additional terms or conditions.
+For a contribution to one of the seven current LilyFrame packages, read the
+[LilyFrame CLA 2.1](Packages/lilyframe/CLA.md) and the [submission instructions](Packages/lilyframe/README.md#contributing-to-the-shared-code).
+This agreement applies only to those LilyFrame contributions here.
+
+For other paths, unless you explicitly state otherwise, a contribution intentionally submitted for inclusion
+is licensed under the licence of the path it changes, as above, without any additional terms or conditions.
