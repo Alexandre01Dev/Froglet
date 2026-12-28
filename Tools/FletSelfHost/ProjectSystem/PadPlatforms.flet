@@ -438,6 +438,23 @@ export class PadChoice {
         for (key in names) { this.selectors.add(key); }
     }
 
+    /// All that this choice makes of a program: two that differ here may give one name two meanings, though no text of the
+    /// program changed (a catalogue is a file of its own).
+    fun key(): String {
+        PadPlatforms pad = this.pad;
+        List<String> parts = ["${this.name}|${this.variantName}|${this.roleName}|${pad.requireHeader}", this.selectors.join(","), pad.roles.join(","),
+            pad.variants.join(","), pad.roleGroups.join(","), pad.roleAnnotations.join(","), pad.shipped.join(",")];
+        for (table in [pad.libraries, pad.patterns, pad.members]) {
+            for (name in table) { parts.add("${name}=${table[name].join(",")}"); }
+            parts.add("");
+        }
+        for (table in [pad.literals, pad.parents, pad.bases, pad.entrypoints]) {
+            for (name in table) { parts.add("${name}=${table[name]}"); }
+            parts.add("");
+        }
+        return parts.join("\n");
+    }
+
     fun additions(base: String): List<String> {
         List<String> result = [];
         for (i in 0..this.selectors.length) {

@@ -12,7 +12,10 @@ tokens {
 rules {
     Statement /= Extern
     /// Names a native library and declares one function or a block of bindings: `extern "m" fun cos(x: Float): Float`.
-    Extern = "extern" ("\"app\"" ^ (AppBlock / AppFunction) / library:STRING ^ (ExternBlock / ExternFunction))
+    // The application's functions are read as any library's first: a grammar that extends this one finds the same rules in
+    // both. The App rules read what those refuse, a callback that does not say what it returns.
+    Extern = "extern" (!"\"app\"" library:STRING ^ (ExternBlock / ExternFunction)
+                       / library:STRING (ExternBlock / ExternFunction) / library:STRING ^ (AppBlock / AppFunction))
     /// Groups declarations that share the library named after `extern`.
     ExternBlock = "{" Separators? (members:ExternMember % Separators Separators?)? "}"
     /// A function, handle type or constant in a native library block, optionally marked `export`.

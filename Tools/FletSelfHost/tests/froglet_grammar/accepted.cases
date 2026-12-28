@@ -483,3 +483,13 @@ for (i in 0..10step 2) { }
 ==== a percentage, and what is not one
 var a = 10% + 5 % 2 - b%(c)
 var d = 10%(2)
+==== a variable of a class named as a header
+role x = role()
+class role { }
+==== the same of a variant
+variant x = variant()
+class variant { }
+==== a comment after use
+use /* the shapes */ test.shapes;
+==== a function as the default value of a callback
+extern "app" fun example(cb: Any = fun(x: fun(): Void) {})

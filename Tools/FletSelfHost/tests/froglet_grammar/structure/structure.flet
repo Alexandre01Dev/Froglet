@@ -1,5 +1,5 @@
 // Opt-in comparison of mapped trees (structure.sh). Only the two traversals determine each key's children.
-import Kinds.{Listing, GrammarLister, listSyntax};
+import Kinds.{Listing, GrammarLister, isMade, listSyntax};
 import Same.{compareFast};
 import Host.Files.{readAllText, FileText};
 import Text.SourceText.{SourceText};
@@ -81,8 +81,16 @@ class SyntaxWalk {
         parent.children.add(branch);
         if (node is AnnotationStatementSyntax annotation) {
             String name = annotation.qualifiedName();
-            if (name != "platform" && name != "target") {
+            if (name != "platform" && name != "target" && name != "variant" && name != "role") {
                 for (argument in annotation.arguments) { this.walk(argument.value, branch); }
+            }
+        } else if (node is TypeReferenceSyntax written) {
+            SyntaxToken? colon = written.functionColonToken;
+            if (colon != null && isMade(colon)) {
+                // `then: fun(Int)` in a function of the application: the Void is not written.
+                for (argument in written.typeArguments) { this.walk(argument, branch); }
+            } else {
+                for (child in node.getChildren()) { this.walk(child, branch); }
             }
         } else if (node is WhenPlatformArmSyntax arm) {
             this.walk(arm.result(), branch);

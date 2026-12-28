@@ -44,7 +44,7 @@ import Cli.LibEmitter.{normalizeLibraryName};
 import Cli.LibExports.{LibExport, LibExports};
 import Cli.ExternLibraries.{GivenLibrary, givenFile};
 import Cli.NativeSources.{buildCarried};
-import Cli.NativeToolchain.{ToolchainPaths, ExternProblem, holdExternProblems, resolveToolchain, workFolder, isWindowsHost, nativePlatform};
+import Cli.NativeToolchain.{ToolchainPaths, ExternProblem, holdExternProblems, objectDigests, resolveToolchain, workFolder, isWindowsHost, nativePlatform};
 import Cli.PageWriter.{PageStyles, jsonText, mossPageOf, templatesHtml, templatesOfModule};
 
 /// The size of a file and when it was written, in milliseconds since 1970.
@@ -263,7 +263,7 @@ class Embedding {
         if (cachesDisabled() || this.args.hasFlag("no-cache")) { return null; }
         String? identity = compilerIdentity(true);
         if (identity == null) { return null; }
-        List<String> parts = ["frog embed 1", identity as String, this.frog, this.target.entry, this.target.root, "release ${this.release}", "types ${this.languages.join(",")} ${this.typesFolder()}"];
+        List<String> parts = ["frog embed 2", identity as String, this.frog, this.target.entry, this.target.root, "release ${this.release}", "types ${this.languages.join(",")} ${this.typesFolder()}"];
         for (name in ["FROG_LIB_OPT", "FROG_REPO_ROOT"]) { parts.add("${name}=${environmentVariable(name) ?? ""}"); }
         for (name in ["cc", "runtime", "surface", "moss-tokens", "platform", "variant", "role"]) { parts.add("${name}=${this.args.getValue(name) ?? ""}"); }
         return parts.join("|").replace("\n", " ");
@@ -286,12 +286,22 @@ class Embedding {
                 facts.add(parts[2]);
             }
         }
-        // Of a file read, its size and its date; of one written, its size.
+        // Of a file read, its size, its date and its digest (an archive gives back old dates); of one written, its size.
         Map<String, FileFacts> now = factsOf(paths);
+        List<String> read = [];
+        List<String> digests = [];
         for (i in 0..paths.length) {
             FileFacts? one = now.get(paths[i]);
-            if (one == null || (if (facts[i].contains(" ")) (one as FileFacts).text() else str((one as FileFacts).size)) != facts[i]) { return null; }
+            if (one == null) { return null; }
+            List<String> fact = cutAt(facts[i], " ");
+            if ((if (fact.length == 3) (one as FileFacts).text() else str((one as FileFacts).size)) != (if (fact.length == 3) "${fact[0]} ${fact[1]}" else facts[i])) { return null; }
+            if (fact.length == 3) {
+                read.add(paths[i]);
+                digests.add(fact[2]);
+            }
         }
+        List<String?> same = objectDigests(read, "");
+        for (i in 0..read.length) { if ((same[i] ?? "-") != digests[i]) { return null; } }
         return lines[1];
     }
 
@@ -369,15 +379,17 @@ class Embedding {
             }
         }
         Map<String, FileFacts> facts = factsOf(paths);
+        List<String?> digests = objectDigests(paths, "");
         List<EmbedSource> sources = [];
         List<String> record = [key ?? "", ""];
-        for (path in paths) {
+        for (i in 0..paths.length) {
+            String path = paths[i];
             FileFacts? one = facts.get(path);
             if (one == null) { continue; }
             FileFacts fact = one as FileFacts;
             if (!this.isWhatWasRead(path, binding, text.text)) { fact.modified = 0; }
             if (own.contains("read\t${path}\n")) { sources.add(EmbedSource(path: pathFrom(this.target.folder, path), size: fact.size, modified: fact.modified)); }
-            record.add("read\t${path}\t${fact.text()}");
+            record.add("read\t${path}\t${fact.text()} ${digests[i] ?? "-"}");
         }
         for (path in absent) { record.add("absent\t${path}"); }
 

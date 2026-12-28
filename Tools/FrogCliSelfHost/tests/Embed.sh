@@ -96,6 +96,15 @@ files="pages/all.html pages/.lily/embed/all.json pages/.lily/froglet/all_embed.f
 before=$(stamp $files)
 "$frog" embed pages/all.fletx --release > again.txt 2>&1
 check "nothing changed: nothing is written" again.txt eval 'grep -q "nothing changed" again.txt && [ "$before" = "$(stamp $files)" ]'
+mkdir dated; echo 'export fun red(): Int { return 11; }' > dated/kept.flet; "$frog" embed dated/kept.flet > dated.txt 2>&1
+python3 - <<'PY'
+import os
+said = os.stat("dated/kept.flet")
+open("dated/kept.flet", "w").write("export fun sky(): Int { return 22; }\n")
+os.utime("dated/kept.flet", ns=(said.st_atime_ns, said.st_mtime_ns))
+PY
+"$frog" embed dated/kept.flet >> dated.txt 2>&1
+check "another text of the same size and date is embedded" dated.txt json dated/.lily/embed/kept.json '[f["name"] for f in d["functions"]] == ["sky"]'
 "$frog" embed --json pages/all.fletx --release > again.json 2> again.err
 check "the notes are said again in JSON, and nothing else" again.json eval 'json again.json "d[\"ok\"] and d[\"description\"].endswith(\"/pages/.lily/embed/all.json\") and [n[\"severity\"] for n in d[\"diagnostics\"]] == [\"note\", \"note\"]" && [ "$(wc -l < again.json)" -eq 1 ] && [ ! -s again.err ]'
 sed 's/#e5484d/#00aa00/' pages/look.moss > look.new && mv look.new pages/look.moss

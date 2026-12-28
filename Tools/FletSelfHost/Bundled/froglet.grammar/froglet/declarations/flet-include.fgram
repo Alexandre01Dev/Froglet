@@ -5,8 +5,8 @@ include "flet-library.fgram"
 tokens {
     keywords "include" "exclude" "using" "as" as keyword
     // `use` is the word of a directive where a name follows it on its line, and a name of the program's own elsewhere:
-    // `use(item)`, `fun use(item: String)`. Lexer.flet says the same (useKind).
-    token USE = "use" before /[ \t]+[\p{L}_]/ as keyword named "'use'"
+    // `use(item)`, `fun use(item: String)`. A comment in between is a space. Lexer.flet says the same (useKind).
+    token USE = "use" before /([ \t]|\/\*([^*]|\*+[^*\/])*\*+\/)+[\p{L}_]/ as keyword named "'use'"
     // Empty strings are ordinary strings except where an include expects a path.
     words "\"\"" as string
 }

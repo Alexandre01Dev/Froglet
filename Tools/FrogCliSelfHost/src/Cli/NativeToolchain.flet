@@ -1847,7 +1847,7 @@ fun readObjectDigests(out: String, paths: List<String>, digests: List<String?>) 
 
 /// The SHA-256 of each file, in order (null: unreadable), from the code writer when there is one (`writer`), else from
 /// one `sha256sum` (null for every file when it fails).
-fun objectDigests(paths: List<String>, writer: String): List<String?> {
+export fun objectDigests(paths: List<String>, writer: String): List<String?> {
     List<String?> digests = [];
     for (path in paths) {
         digests.add(null);

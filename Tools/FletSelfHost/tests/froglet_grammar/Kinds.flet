@@ -45,7 +45,7 @@ fun startOf(token: SyntaxToken?, otherwise: Int): Int {
     return if (start < otherwise) start else otherwise;
 }
 
-fun isMade(token: SyntaxToken): Bool { return token.span().length == 0; }
+export fun isMade(token: SyntaxToken): Bool { return token.span().length == 0; }
 
 /// The nodes of Froglet's parser. Left out or put right, because the parser makes them or gives them a span that is not
 /// their text's: see the comments.

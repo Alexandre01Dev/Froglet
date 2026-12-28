@@ -3,7 +3,7 @@
 # the source (`  --> main.flet:2:5` and the lines under it), then `error: Runtime error`. Nothing else is taken away.
 plain_errors() {
     awk '
-        /^error: Runtime error$/ { next }
+        framed && /^error: Runtime error$/ { framed = 0; next }
         framed && /^ *([0-9]+ )?\|/ { next }
         framed && /^ *--> [^ ]+:[0-9]+:[0-9]+$/ { next }
         { framed = 0 }

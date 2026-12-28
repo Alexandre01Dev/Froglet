@@ -51,7 +51,7 @@ check web "$work/web.out" "$example/expected.txt"
 status=$?
 {
     grep -m1 '^error' "$work/denied.out"
-    grep -m1 -o 'main.flet:[0-9]*:[0-9]*' "$work/denied.out"
+    grep -m1 -oE '^ *--> main\.flet:[0-9]+:[0-9]+$' "$work/denied.out" | sed 's/^ *--> //'
     echo "exit $status"
 } > "$work/denied.got"
 cat > "$work/denied.want" <<'WANT'

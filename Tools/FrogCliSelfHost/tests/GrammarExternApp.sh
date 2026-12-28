@@ -1,0 +1,23 @@
+#!/usr/bin/env bash
+# GrammarExternApp.sh <frog> <work folder>
+# A language that extends froglet.fgram and says how an extern function is written says it of the application's too
+# (`extern "app"`): the library keeps its name, and ExternFunction and ExternParameter are the rules of both. Exit 1: one differs.
+set -uo pipefail
+frog=$(cd "$(dirname "$1")" && pwd)/$(basename "$1"); mkdir -p "$2"; work=$(cd "$2" && pwd)
+passed=0; total=0
+lowers() { # lowers <name> <the lowering> <the program> <what frog lower writes>
+    total=$((total + 1)); rm -rf "$work/$1"; mkdir -p "$work/$1"
+    printf 'project tally {\n    include std\n    languages { tally = "tally.fgram" }\n}\n' > "$work/$1/project.pad"
+    printf 'language tally { }\nextends "froglet.fgram"\nlower { %s }\n' "$2" > "$work/$1/tally.fgram"
+    printf '%s\n' "$3" > "$work/$1/main.tally"; printf '%s\n' "$4" > "$work/$1/want"
+    (cd "$work/$1" && "$frog" lower main.tally > got 2>&1)
+    if diff "$work/$1/want" "$work/$1/got" > "$work/$1/diff"; then passed=$((passed + 1)); echo "ok   $1"
+    else echo "FAIL $1"; head -8 "$work/$1/diff"; fi
+}
+lowers library 'Extern = "print({library});"' $'extern "other" fun show()\nextern "app" fun notify()' $'print("other");\nprint("app");'
+lowers function 'ExternFunction = "called()"' $'extern "other" fun show()\nextern "app" fun notify()' $'extern "other" called()\nextern "app" called()'
+lowers parameter 'ExternParameter = "newName: String"' $'extern "other" fun show(x: Int)\nextern "app" fun notify(x: Int)' \
+    $'extern "other" fun show(newName: String)\nextern "app" fun notify(newName: String)'
+lowers callback 'Extern = "print({library});"' 'extern "app" fun later(then: fun(Int))' 'print("app");'
+echo "$passed of $total checks passed"
+[ "$passed" -eq "$total" ]

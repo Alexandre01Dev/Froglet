@@ -225,7 +225,8 @@ export class Parser {
         List<FileSelectionHeader> headers = [];
         while (this.cur.kind == SyntaxKind.IdentifierToken &&
                (this.cur.text == "target" || this.cur.text == "platform" || this.cur.text == "variant" || this.cur.text == "role") &&
-               this.peek(1).kind == SyntaxKind.IdentifierToken) {
+               this.peek(1).kind == SyntaxKind.IdentifierToken && this.peek(2).kind != SyntaxKind.EqualsToken) {
+            // (`role x = role()` is a variable, of a class the program calls so.)
             SyntaxToken keyword = this.nextToken();
             List<SyntaxToken> names = [this.nextToken()];
             while (this.cur.kind == SyntaxKind.CommaToken && this.peek(1).kind == SyntaxKind.IdentifierToken) {
@@ -2206,7 +2207,11 @@ export class Parser {
         ExpressionSyntax? defaultValue = null;
         if (this.cur.kind == SyntaxKind.EqualsToken) {
             equalsToken = this.nextToken();
+            // Only the type of a parameter goes without its Void, not a function written in its default value.
+            Bool omits = this.receiverMayOmitVoid;
+            this.receiverMayOmitVoid = false;
             defaultValue = this.parseBinaryExpression();
+            this.receiverMayOmitVoid = omits;
         }
 
         if (this.stateScopes.length > 0) { this.declareState(null, identifier); }

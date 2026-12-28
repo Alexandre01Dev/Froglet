@@ -55,7 +55,7 @@ rm -rf "$work/denied"; cp -R "$example/denied" "$work/denied"
 status=$?
 {
     grep '^error FLET' "$work/denied.out" | sed 's/ is denied by .*Write / -> /'
-    grep -o 'main.flet:[0-9]*:[0-9]*' "$work/denied.out"
+    grep -oE '^ *--> main\.flet:[0-9]+:[0-9]+$' "$work/denied.out" | sed 's/^ *--> //'
     echo "exit $status"
 } > "$work/denied.got"
 cat > "$work/denied.want" <<'WANT'

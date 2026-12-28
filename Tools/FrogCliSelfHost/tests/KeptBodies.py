@@ -9,6 +9,7 @@ what came before, and in a new one, which is the reference; the two answers are 
   manifest  the template of a declarative syntax makes an enum where it made a class: the same
   python    a variable of a Python module becomes a function of the same type: it is no longer read without a call
   c         a struct that a C function made is only read now: a program may no longer make one
+  role      the role, the variant or the platform asked for, or a catalogue the project imports, gives a library another module
 
 The last line and the exit code say which: 0 all right, 1 a kept body is wrong, 2 the reference itself is not as written here,
 or something ended before its answer, which judges nothing.
@@ -76,6 +77,20 @@ def main():
         pond = lambda stars: {"pond.h": f"struct Pond;\nint pond_open(struct Pond {stars}p);\nvoid pond_close(struct Pond *p);\n"}
         b.judge("c: a function makes it", {"main.flet": made, **pond("**")}, check, "OK")
         b.judge("c: it is only read", pond("*"), check, "refused, FLET1391")
+        kit = "include first as a;\ninclude second as b;\ninclude api as kit;\nfun result(): Int {\n    return kit.value();\n}\nprint(result());\n"
+        says = lambda n, name="value": f"export fun {name}(): Int {{\n    return {n};\n}}\n"
+        pad = lambda lines: "project kits {\n    include std\n" + "".join(f"    {line}\n" for line in lines) + "}\n"
+        binds = lambda red, blue: f"library api {{ red = [{red}]; blue = [{blue}] }}"
+        for axis in ("role", "variant", "platform"):
+            declared = [f"platform {n} extends {'macos' if sys.platform == 'darwin' else 'linux'}" if axis == "platform" else f"{axis} {n}" for n in ("red", "blue")]
+            files = {"main.flet": kit, "first.flet": says(11), "second.flet": says(22), "project.pad": pad([*(["import std.platforms"] if axis == "platform" else []), *declared, binds("first", "second")])}
+            b.judge(f"{axis}: red", files, (*build, f"--{axis}", "red"), "built, says '11', code 0")
+            b.judge(f"{axis}: blue", {}, (*build, f"--{axis}", "blue"), "built, says '22', code 0")
+            b.judge(f"{axis}: red, checked", {"second.flet": says(22, "other")}, (*check, f"--{axis}", "red"), "OK")
+            b.judge(f"{axis}: blue has no such function", {}, (*check, f"--{axis}", "blue"), "refused, FLET1204")
+        choices = lambda name: {"choices.pad": pad(["role red", f"library api {{ red = [{name}] }}"]).replace("    include std\n", "")}
+        b.judge("catalogue: the first module", {"second.flet": says(22), "project.pad": pad(["import choices"]), **choices("first")}, (*build, "--role", "red"), "built, says '11', code 0")
+        b.judge("catalogue: the second", choices("second"), (*build, "--role", "red"), "built, says '22', code 0")
     if b.unread: print("KEPT BODIES: NOT JUDGED, the reference is not as written here:", "; ".join(b.unread), "| a kept body is wrong:", "; ".join(b.wrong) or "-"); return 2
     print("KEPT BODIES:", "ok" if not b.wrong else f"WRONG, {len(b.wrong)}: {'; '.join(b.wrong)}")
     return int(bool(b.wrong))

@@ -1545,11 +1545,20 @@ export class Lexer {
     }
 
     /// `use` is the word of a directive (`use frog.gpu;`) where a name follows it on its line, and a name of the
-    /// program's own anywhere else: `use(item)`, `fun use(item: String)`. `at` is the position after it.
+    /// program's own anywhere else: `use(item)`, `fun use(item: String)`. `at` is the position after it. A comment in
+    /// between is a space.
     fun useKind(at: Int): SyntaxKind {
         var next = at;
-        while (next < this.limit && (this.codes[next] == 32 || this.codes[next] == 9)) {
-            next += 1;
+        while (next < this.limit) {
+            if (this.codes[next] == 32 || this.codes[next] == 9) {
+                next += 1;
+            } else if (this.codes[next] == 47 && next + 1 < this.limit && this.codes[next + 1] == 42) {
+                next += 2;
+                while (next + 1 < this.limit && !(this.codes[next] == 42 && this.codes[next + 1] == 47)) { next += 1; }
+                next += 2;
+            } else {
+                break;
+            }
         }
         Int c = if (next < this.limit) this.codes[next] else 0;
         return if (isLetter(c) || c == 95) SyntaxKind.UseKeyword else SyntaxKind.IdentifierToken;

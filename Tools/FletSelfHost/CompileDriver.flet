@@ -247,8 +247,9 @@ fun withWarnings(diagnostics: List<Diagnostic>, warnings: List<Diagnostic>): Lis
 /// The platform the program is selected for and what each installed package is granted and declares count too: a
 /// module's text alone says neither which file stands for a module it imports, nor what its externs may bind. So does
 /// whether the forms FletVm lacks are refused: a body kept by a plain `frog check` says nothing of them; and the modules
-/// a test file replaces.
-fun bodySettingsOf(policy: FletSyntaxPolicy, validation: FletValidationPolicy, settings: FletProjectSettings, host: FletHost, modules: FletModulePolicy): String {
+/// a test file replaces; and what the chosen platform, role and variant make of a name (PadChoice.key).
+fun bodySettingsOf(policy: FletSyntaxPolicy, validation: FletValidationPolicy, settings: FletProjectSettings, host: FletHost, modules: FletModulePolicy, checks: PlatformChecks?): String {
+    PadChoice? choice = if (checks == null) null else (checks as PlatformChecks).choice;
     SourceText? manifest = policy.settings.source;
     String manifestText = if (manifest != null) (manifest as SourceText).toString() else "";
     List<String> packages = [];
@@ -261,7 +262,7 @@ fun bodySettingsOf(policy: FletSyntaxPolicy, validation: FletValidationPolicy, s
     for (role in modules.testReplacements) { replaced.add("${role}=${modules.testReplacements[role]}"); }
     return "${manifestText}\n${policy.settings.projectDirectory ?? ""}\n${policy.contractRequiresChecks} ${policy.contractEnsuresChecks}\n" +
         "${validation.rules.join(",")}\n${validation.syntax.join(",")}\n${validation.slotFeatures.length} ${validation.syntaxFeatures.length}\n${contractChecks} ${bytecodeBackend}\n" +
-        "${host.platform} ${str(host.buildTarget)}\n${packages.join("\n")}\n${replaced.join(",")}";
+        "${host.platform} ${str(host.buildTarget)}\n${packages.join("\n")}\n${replaced.join(",")}\n${if (choice == null) "" else (choice as PadChoice).key()}";
 }
 
 /// The settings of the project `source` belongs to: its manifest and the packages its frog.lock pins, or the default
@@ -593,7 +594,7 @@ fun compileUnderPolicy(entrySource: SourceText, host: FletHost, policy: FletSynt
     BodyCache? bodies = frontendBodyCache;
     if (bodies != null) {
         compiler.bodyCache = bodies;
-        compiler.bodySettings = bodySettingsOf(policy, validation, settings, host, modules);
+        compiler.bodySettings = bodySettingsOf(policy, validation, settings, host, modules, checks);
     }
     FletCompilationResult result = compiler.compile(true);
     if (checks != null) {

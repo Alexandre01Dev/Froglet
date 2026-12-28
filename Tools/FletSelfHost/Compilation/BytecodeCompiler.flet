@@ -1508,6 +1508,7 @@ export class BytecodeCompiler {
         for (sourceModule in this.sourceGraph.modules) {
             shape.addText(sourceModule.syntaxTree.text.filePath);
             this.addSkeleton(shape, sourceModule);
+            BytecodeCompiler.addImports(shape, sourceModule);
             ForeignUnit? foreign = sourceModule.foreign;
             if (foreign != null) {
                 BytecodeCompiler.addForeign(shape, foreign.module);
@@ -1525,6 +1526,16 @@ export class BytecodeCompiler {
         }
         shape.addText(declared.join("\n"));
         this.programShapeHash = shape.hex();
+    }
+
+    /// Hashes what each name a module imports stands for: its text gives the name of a module, not the file that answers.
+    static fun addImports(hash: TextHash, module: SourceModule) {
+        for (one in module.imports) {
+            SourceModule? source = one.sourceModule;
+            NativeFunctionDescriptor? native = one.nativeFunction;
+            hash.addText("${one.localName}=${if (source == null) "" else (source as SourceModule).syntaxTree.text.filePath} ${one.sourceSymbolName ?? ""} ${if (native == null) "" else (native as NativeFunctionDescriptor).qualifiedName}");
+        }
+        for (name in module.constantModules) { hash.addText("${name}=${module.constantModules[name].filePath}"); }
     }
 
     /// Hashes what a body asks of a module of another language and that the text written for that module does not
