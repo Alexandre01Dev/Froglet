@@ -21,7 +21,7 @@ import Syntax.SyntaxToken.{SyntaxToken};
 import Syntax.SyntaxFacts.{SyntaxFacts};
 import Syntax.SyntaxNodes.{InteropDirectiveSyntax, ForeignImportDeclarationSyntax, FileSelectionHeader, ExternBlockSyntax, ExternHandleDeclarationSyntax, ExternConstantDeclarationSyntax, AnnotationArgumentSyntax, AnnotationStatementSyntax, AnonymousFunctionExpressionSyntax, AssignmentExpressionSyntax, AwaitExpressionSyntax, BinaryExpressionSyntax, BlockStatementSyntax, BreakStatementSyntax, CallExpressionSyntax, CastExpressionSyntax, CatchClauseSyntax, ChildBlockSyntax, ClassDeclarationSyntax, CompilationUnitSyntax, ConstructorDeclarationSyntax, ContextualMemberAccessExpressionSyntax, ContinueStatementSyntax, DeferStatementSyntax, EmitStatementSyntax, EnumDeclarationSyntax, EnumVariantPatternSyntax, EnumVariantSyntax, EventContractDeclarationSyntax, EventDeclarationSyntax, ExcludeDeclarationSyntax, ExportDeclarationSyntax, ExpressionStatementSyntax, ExpressionSyntax, ExtensionClassBodyCapture, ExtensionDeclarationSyntax, ExtensionExpressionSyntax, FinallyClauseSyntax, FletSyntaxCapture, ForStatementSyntax, FunctionDeclarationSyntax, GenericConstructionExpressionSyntax, IfExpressionSyntax, IfStatementSyntax, ImportDeclarationSyntax, IncludeDeclarationSyntax, IndexAssignmentExpressionSyntax, IndexExpressionSyntax, InterfaceDeclarationSyntax, InterpolatedStringExpressionPartSyntax, InterpolatedStringExpressionSyntax, InterpolatedStringPartSyntax, InterpolatedStringTextPartSyntax, IsExpressionSyntax, ListExpressionSyntax, LiteralExpressionSyntax, MapEntrySyntax, MapExpressionSyntax, MatchArmSyntax, MatchBindingPatternSyntax, MatchExpressionSyntax, MatchLiteralPatternSyntax, MatchPatternSyntax, MatchStatementSyntax, MatchWildcardPatternSyntax, MemberAccessExpressionSyntax, MemberAssignmentExpressionSyntax, MoveExpressionSyntax, NameExpressionSyntax, NamedArgumentSyntax, NewtypeDeclarationSyntax, ParameterSyntax, ParenthesizedExpressionSyntax, RangeExpressionSyntax, RecordDeclarationSyntax, RecordFieldPatternSyntax, RecordFieldSyntax, RecordPatternSyntax, RecordWithExpressionSyntax, ReferenceExpressionSyntax, ResultPropagationExpressionSyntax, ReturnStatementSyntax, SliceExpressionSyntax, StatementSyntax, ThrowExpressionSyntax, ThrowStatementSyntax, TryStatementSyntax, TypeParameterListSyntax, TypePatternSyntax, TypeReferenceSyntax, UnaryExpressionSyntax, UseDeclarationSyntax, UsingStatementSyntax, VariableDeclarationSyntax, WhenPlatformArmSyntax, WhenPlatformExpressionSyntax, WhenPlatformStatementSyntax, WhileStatementSyntax};
 import Extensions.FletActiveSyntaxSet.{FletActiveSyntaxSet, FletActiveSyntax, FletInactiveKeyword};
-import Extensions.FletPackageModel.{FletSyntaxExtension, FletPatternElement, FletPatternElementKind, FletSyntaxCategory, FletSyntaxContexts};
+import Extensions.FletPackageModel.{FletSyntaxExtension, FletPatternElement, FletPatternElementKind, FletSyntaxCategory, FletSyntaxContexts, FletLoweringTemplate};
 import Extensions.FletPackageLimits.{FletPackageLimits};
 import Runtime.FletTypeFacts.{FletTypeFacts};
 import Host.StringBuilder.{join};
@@ -108,6 +108,7 @@ export class Parser {
     private var extensionNesting: Int = 0;
     private var extensionNestingReported: Bool = false;
     /// Where a module-level statement (or the declaration after its `export`) starts: the one place `compute` is a modifier.
+    private var pendingRole: AnnotationStatementSyntax? = null;
     private var computeModifierAt: Int = 0;
     /// The `@compute` a `compute fun` stands for, which the module's statement loop adds before the function.
     private var pendingComputeAnnotation: AnnotationStatementSyntax? = null;
@@ -184,6 +185,37 @@ export class Parser {
         return if (index >= this.count) this.last else this.tokens[index];
     }
 
+    // A role prefix is contextual. A variable, function call or field named like the keyword stays ordinary code.
+    fun rolePrefixHere(): Bool {
+        if (this.cur.kind != SyntaxKind.IdentifierToken || this.extensions.isEmpty()) { return false; }
+        String word = this.peek(1).text;
+        if (word == "async") { return this.peek(2).kind == SyntaxKind.FunKeyword; }
+        return ["fun", "class", "struct", "record", "interface", "enum", "type", "abstract", "extern",
+            "var", "const", "export", "internal", "include", "import"].contains(word);
+    }
+
+    fun readRolePrefix() {
+        if (!this.rolePrefixHere()) { return; }
+        List<FletActiveSyntax>? candidates = this.extensions.tryGetSyntaxes(this.cur.text);
+        if (candidates == null) { return; }
+        for (candidate in candidates) {
+            String? role = candidate.definition.lowering.roleName;
+            if (role == null) { continue; }
+            SyntaxToken prefix = this.nextToken();
+            if (this.pendingRole != null) {
+                this.diagnostics.report("FLET4126", "A declaration takes a single role modifier.", this.source, prefix.span());
+                return;
+            }
+            // The marker spans precisely the prefix, so blanking it retains all author line and column offsets.
+            SyntaxToken name = SyntaxToken(SyntaxKind.IdentifierToken, prefix.position, role);
+            SyntaxToken at = SyntaxToken(SyntaxKind.AtToken, prefix.position, "");
+            List<SyntaxToken> path = [SyntaxToken(SyntaxKind.IdentifierToken, prefix.position, "role")];
+            List<AnnotationArgumentSyntax> values = [AnnotationArgumentSyntax(name, SyntaxToken(SyntaxKind.EqualsToken, prefix.position, ""), NameExpressionSyntax(name))];
+            this.pendingRole = AnnotationStatementSyntax(at, path, null, values, SyntaxToken(SyntaxKind.CloseParenthesisToken, prefix.span().end(), ""));
+            return;
+        }
+    }
+
     fun parseCompilationUnit(): CompilationUnitSyntax {
         List<StatementSyntax> statements = [];
         this.skipSeparators();
@@ -209,8 +241,13 @@ export class Parser {
 
         while (this.cur.kind != SyntaxKind.EndOfFileToken) {
             Int start = this.cur.position;
-            this.computeModifierAt = start;
+            this.readRolePrefix();
+            this.computeModifierAt = this.cur.position;
             StatementSyntax statement = this.parseFileStatement();
+            if (this.pendingRole != null) {
+                statements.add(this.pendingRole as AnnotationStatementSyntax);
+                this.pendingRole = null;
+            }
             AnnotationStatementSyntax? compute = this.pendingComputeAnnotation;
             if (compute != null) {
                 // compute fun f(...): the annotation @compute, placed before the function it marks.
@@ -754,6 +791,7 @@ export class Parser {
     fun parseExportDeclaration(): ExportDeclarationSyntax {
         SyntaxToken exportKeyword = if (this.cur.kind == SyntaxKind.ExportKeyword) this.matchToken(SyntaxKind.ExportKeyword) else this.nextToken();
         if (exportKeyword.position == this.computeModifierAt) {
+            this.readRolePrefix();
             this.computeModifierAt = this.cur.position;
         }
         StatementSyntax declaration = this.parseStatement();
@@ -3945,6 +3983,13 @@ export class Parser {
         List<FletActiveSyntax>? candidates = this.extensions.tryGetSyntaxes(this.cur.text);
         if (candidates != null) {
             for (candidate in candidates) {
+                if (candidate.definition.lowering.roleName != null) {
+                    if (this.rolePrefixHere()) {
+                        this.diagnostics.report("FLET4126", "Use a role modifier only at module scope.", this.source, this.cur.span());
+                        return this.skipUnactivatedExtensionConstruct();
+                    }
+                    continue;
+                }
                 if (candidate.definition.category == FletSyntaxCategory.ExpressionHead ||
                     candidate.definition.category == FletSyntaxCategory.Annotation) {
                     continue;
@@ -3972,6 +4017,7 @@ export class Parser {
             FletInactiveKeyword off = inactive as FletInactiveKeyword;
             var meant = this.peek(1).kind == SyntaxKind.IdentifierToken || this.peek(1).kind == SyntaxKind.ClassKeyword;
             for (definition in off.definitions) {
+                if (definition.lowering.roleName != null && this.rolePrefixHere()) { meant = true; }
                 if (definition.pattern.length > 1 && (definition.pattern[1].kind == FletPatternElementKind.Keyword ||
                     definition.pattern[1].kind == FletPatternElementKind.Parentheses) && this.isSecondElementMatch(definition)) {
                     meant = true;

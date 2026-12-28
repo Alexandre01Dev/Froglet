@@ -5069,6 +5069,10 @@ their $15.4.1 and $15.4.16 meanings.
   uses the same `family` syntax and can contain other role families. Mixing roles and platforms is invalid.
   No role or role annotation name is built in. `role name { annotation = true }` enables `@name` as a
   zero-argument shorthand for `@role(name)` in that project. A role is independent of capabilities.
+- A syntax extension of category `modifier` with context `topLevel`, a single keyword and only
+  `lowering.role` translates the prefix to `@role(name)` on a module declaration or import, including after
+  `export`. It uses ordinary feature activation and role validation. An entry `"package:id"` in `extensions`
+  reads the root `froglet-package.json` of the direct dependency with that id. Its descriptor id must match.
 - One compiler pass selects one platform, at most one role and at most one variant using `--platform`,
   `--role` and `--variant`. No role or variant is active by default. A check can name a platform family to
   check each of its shipped members. The normal check without a platform also checks other shipped platforms.

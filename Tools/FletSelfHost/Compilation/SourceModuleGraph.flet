@@ -617,7 +617,8 @@ class HostVariant {
     var hasBody: Bool = false;
 
     init(statement: StatementSyntax, annotations: List<AnnotationStatementSyntax>, selected: PadChoice?) {
-        Int start = if (annotations.length > 0) annotations[0].span().start else statement.span().start;
+        Int start = statement.span().start;
+        if (annotations.length > 0 && annotations[0].span().start < start) { start = annotations[0].span().start; }
         this.region = TextSpan.fromBounds(start, statement.span().end());
         this.choice = selected;
         for (raw in annotations) {
@@ -752,6 +753,8 @@ export class DefaultPlatformSelection {
     var removed: Map<String, Set<String>> = {};
     /// The header of the last file `select` left out whole.
     var leftOut: String? = null;
+    /// Installed spelling candidates for the fast path. The file's use directives decide activation.
+    var rolePrefixes: List<String> = [];
     /// The checks across the platforms the project targets, which read each file this selection parses.
     var checks: PlatformChecks? = null;
 
@@ -897,7 +900,11 @@ export class DefaultPlatformSelection {
                 (this.checks as PlatformChecks).reportIn(text, "FLET4129", problem, TextSpan(0, 0), 0, false);
             }
         }
-        if ((selected == null || (!selected.expected.containsKey(text.filePath) && !(selected.pad.roleAnnotations.length > 0 && text.toString().contains("@")))) && !DefaultPlatformSelection.mayHaveConstructs(text.toString())) { return text; }
+        Bool prefix = false;
+        for (word in this.rolePrefixes) {
+            if (text.toString().contains(word)) { prefix = true; break; }
+        }
+        if (!prefix && (selected == null || (!selected.expected.containsKey(text.filePath) && !(selected.pad.roleAnnotations.length > 0 && text.toString().contains("@")))) && !DefaultPlatformSelection.mayHaveConstructs(text.toString())) { return text; }
         SyntaxTree tree = parse(text);
         if (tree.diagnostics.length > 0) { return text; }
         PlatformChecks? across = this.checks;

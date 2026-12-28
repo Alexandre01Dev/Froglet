@@ -148,7 +148,20 @@ export class FletPackageSyntaxReader {
             this.refuse(FletPackageCodes.coreKeyword, "${path} starts with '${keyword}', a core Froglet keyword; a package may not redefine or shadow it");
             return null;
         }
-        FletLoweringTemplate? lowering = this.readLowering(element, path);
+        PackageJsonValue? value = element.get("lowering");
+        PackageJsonValue? role = if (value != null && value.kind == 5) value.get("role") else null;
+        FletLoweringTemplate? lowering = null;
+        if (role != null) {
+            if (category != FletSyntaxCategory.Modifier || contexts != FletSyntaxContexts.TopLevel || pattern.length != 1 ||
+                role.kind != 3 || !FletPackageNames.isIdentifier(role.text) || (value as PackageJsonValue).keys.length != 1) {
+                this.wrong("${path} requires a topLevel modifier with one keyword and only lowering.role, a role identifier");
+                return null;
+            }
+            List<FletDeclarationTemplate> none = [];
+            FletLoweringTemplate prefix = FletLoweringTemplate(none);
+            prefix.roleName = role.text;
+            lowering = prefix;
+        } else { lowering = this.readLowering(element, path); }
         if (lowering == null) { return null; }
         return FletSyntaxExtension(id as String, category as FletSyntaxCategory, contexts, pattern, lowering as FletLoweringTemplate,
             this.readText(element, "documentation", false, path, FletPackageLimits.maxTextLength),

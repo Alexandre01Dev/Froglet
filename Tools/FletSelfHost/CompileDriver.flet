@@ -23,7 +23,7 @@ import Hosting.SourceLanguage.{SourceLanguage, LanguageModule};
 import ProjectSystem.FletEdition.{FletEdition};
 import ProjectSystem.FletProjectSettings.{FletProjectSettings};
 import ProjectSystem.FletProjectManifest.{FletProjectManifest, FletProjectFeatureAuthorization};
-import Extensions.FletPackageModel.{FletResolvedFeature, FletPackageFeature};
+import Extensions.FletPackageModel.{FletResolvedFeature, FletPackageFeature, FletSyntaxExtension, FletPatternElement, FletLoweringTemplate};
 import ProjectSystem.FletProjectManifestLoader.{FletProjectManifestLoader, FletProjectManifestResult};
 import ProjectSystem.FletInstalledPackages.{FletInstalledPackage, FletInstalledPackageSet};
 import Compilation.SourceModuleGraph.{SourceModuleGraph, SourceModule, SourceModuleGraphBuilder, SourceModuleGraphResult, EmptyExtensionPipeline, DefaultPlatformSelection};
@@ -513,6 +513,11 @@ fun compileUnderPolicy(entrySource: SourceText, host: FletHost, policy: FletSynt
     Bool isForJvm = host.buildTarget == FletBuildTarget.Jvm;
     DefaultPlatformSelection selection = if (isForJvm) DefaultPlatformSelection.forJvm(host.platform) else DefaultPlatformSelection.forPlatform(host.platform);
     selection.checks = checks;
+    for (installed in policy.syntaxFeatures) {
+        for (syntax in installed.feature.syntaxes) {
+            if (syntax.lowering.roleName != null) { selection.rolePrefixes.add(syntax.pattern[0].text ?? ""); }
+        }
+    }
     source = selection.select(source, fun(text: SourceText): SyntaxTree => parsed);
     String? leftOut = selection.leftOut;
     // ReparseAndLowerEntry: with no installed extension, the parsed tree unless it holds extension nodes.

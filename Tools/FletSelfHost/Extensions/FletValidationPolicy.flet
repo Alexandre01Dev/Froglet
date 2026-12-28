@@ -15,8 +15,10 @@
 // (FLET1702), links inside the project. A document System.Text.Json refuses is
 // refused here too (FLET1701), with this reader's words after "invalid JSON: ". The JSON reader is the compiler's own:
 // the runtimes that run it do not all bind std.json.
+import ProjectSystem.FletProjectManifestLoader.{FletProjectManifestLoader, FletProjectManifestResult};
+import ProjectSystem.FletInstalledPackages.{FletInstalledPackageSet, FletInstalledPackage};
 import ProjectSystem.FletSyntaxSettings.{FletSyntaxSettings};
-import ProjectSystem.FletProjectManifest.{FletProjectFeatureAuthorization};
+import ProjectSystem.FletProjectManifest.{FletProjectFeatureAuthorization, FletProjectManifest};
 import Hosting.FletHost.{FletHost};
 import Diagnostics.Diagnostic.{Diagnostic};
 import Diagnostics.DiagnosticBag.{DiagnosticBag};
@@ -458,12 +460,27 @@ export class FletValidationPackages {
         List<FletValidationPackage> packages = [];
         TextSpan at = TextSpan(0, 0);
         String root = getFullPath(projectDirectory);
+        FletInstalledPackageSet? installed = null;
         for (path in paths) {
             if (isPathRooted(path) || FletValidationPackages.hasDotSegment(path)) {
                 diagnostics.report("FLET1706", "Package path '${path}' must be a project-relative path without '.' or '..' segments.", entry, at);
                 continue;
             }
-            String full = getFullPath(combine(root, path));
+            String full = if (path.startsWith("package:")) "" else getFullPath(combine(root, path));
+            // An explicit package reference can read only the descriptor of a direct, locked dependency.
+            if (path.startsWith("package:")) {
+                if (installed == null) {
+                    FletProjectManifestResult project = FletProjectManifestLoader.discover(entry.filePath);
+                    diagnostics.addRange(project.diagnostics);
+                    if (project.manifest != null) { installed = FletInstalledPackageSet.load(project.manifest as FletProjectManifest, diagnostics); }
+                }
+                String id = path.substring(8);
+                if (installed == null || !installed.directDependencies.contains(id) || !installed.byName.containsKey(id)) {
+                    diagnostics.report("FLET1706", "Extension '${path}' requires a direct project dependency named '${id}'.", entry, at);
+                    continue;
+                }
+                full = combine(installed.byName[id].rootDirectory, "froglet-package.json");
+            }
             FileText? file = null;
             if (fileExists(full)) {
                 file = readAllText(full);
@@ -485,6 +502,10 @@ export class FletValidationPackages {
                 for (issue in issues) {
                     diagnostics.report(issue.code, "Package file '${path}' is invalid: ${issue.message}", entry, at);
                 }
+                continue;
+            }
+            if (path.startsWith("package:") && (package as FletValidationPackage).id != path.substring(8)) {
+                diagnostics.report("FLET1706", "The descriptor id must match the dependency '${path.substring(8)}'.", entry, at);
                 continue;
             }
             packages.add(package as FletValidationPackage);

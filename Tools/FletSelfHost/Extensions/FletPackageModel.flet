@@ -218,6 +218,8 @@ export class FletDeclarationTemplate {
 
 /// The complete declarative lowering of one syntax extension.
 export class FletLoweringTemplate {
+    /// A declaration prefix supplied by this feature, equivalent to a role marker before selection.
+    var roleName: String? = null;
     var declarations: List<FletDeclarationTemplate>;
 
     init(declarations: List<FletDeclarationTemplate>) {

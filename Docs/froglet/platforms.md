@@ -112,6 +112,38 @@ A library can publish `roles.pad` with role declarations and additive library ru
 `import lilyframe.roles` for the whole catalogue of a direct `lilyframe` dependency, or
 `import lilyframe.roles.{server}` for just the definition. A project may choose its own bindings in either case.
 
+### Let a library choose a prefix
+
+A package can supply syntax separately from its role catalogue, as ECS supplies its own declarations.
+With LilyFrame as a direct dependency, add these entries to the project.
+
+```froglet
+import lilyframe.roles
+extensions = ["package:lilyframe"]
+features { lilyframe.server = [] }
+```
+
+Activate the feature in the module where it is used. A name such as `server` remains usable for a variable.
+
+```froglet
+use lilyframe.server;
+server class Cache { }
+export server fun fresh(): Cache { return Cache(); }
+```
+
+A library author can use any non-reserved keyword, independently of the role's name.
+This syntax entry in a declarative feature maps `background fun` to `@role(worker)`.
+
+```json
+{
+  "id": "job", "category": "modifier", "contexts": ["topLevel"],
+  "pattern": [{"kind": "keyword", "text": "background"}],
+  "lowering": {"role": "worker"}
+}
+```
+
+### Rule selection
+
 Rules accept all three axes in any order. More axes win. Among rules of equal length, role takes priority,
 then variant, then platform. A more specific role wins when both rules name a role. Overlapping families
 without a more specific winner are ambiguous. Library additions accumulate across all matches.
