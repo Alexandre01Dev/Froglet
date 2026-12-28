@@ -8,6 +8,104 @@ The contract is FROGLET_SPEC.md §15.4; the reasons and the plan are in `docs/PL
 The examples below run natively (`frog run`), on the `native` surface a browser does not run; their outputs are a
 Linux machine's.
 
+## Project-defined platforms and variants
+
+The self-hosted `frog` accepts named catalogues in a project block. A platform describes the environment in
+which the program runs. A variant selects a build of the same program, such as a development or production edition.
+Both are compile-time choices. The UI form factor stays a runtime choice.
+
+```froglet
+project tickets {
+    include std
+    import std.platforms
+    platform counter extends android
+    platform display extends android
+    family kiosks = [counter, display]
+    variant dev
+    variant prod
+    platforms desktop, mobile, kiosks
+    files {
+        kiosks = ["devices/{module}.flet"]
+        dev = ["tools/Mock_{module}.flet"]
+        counter + dev = ["bench/Simulated_{module}.flet"]
+    }
+}
+```
+
+- `import std.platforms` makes the OS names and families in the table below available. Select a subset with
+  `import std.platforms.{desktop, apple, mobile}`. A family brings its concrete members with it.
+- `platforms` lists the platforms that ship. A base can be available for inheritance without being shipped.
+  Deriving from Android keeps the Android toolchain, runtime and system capabilities. A web environment may
+  declare `platform kiosk { target = web }`. Defining a name alone cannot provide a new toolchain.
+- `frog check --platform kiosks --variant dev` checks both children. An explicit concrete platform checks
+  just that program. Without `--platform`, the current system is primary and other listed platforms are checked too.
+- `frog run --variant dev` and `frog build --variant prod` select one edition. Omit the option for the common
+  program. `--dev` still requests faster compilation and can be used with any variant. A native executable
+  requires a matching host. To check a different OS, use `check` or `build --bytecode`.
+- Use `@platform(counter)`, `@variant(dev)` or both on a declaration. Use `when variant { dev => 1, _ => 0 }`
+  and `when platform` for expressions and statements. A branch or declaration for another selection is left out.
+
+### Choosing a source module
+
+For `include reader;` on `counter + dev`, the example checks `bench/Simulated_reader.flet`, then
+`tools/Mock_reader.flet`, then `devices/reader.flet`, then `reader.flet`. Paths start at the project's source root.
+A pattern contains one `{module}` placeholder. A dotted name such as `ui.reader` becomes `ui/reader`.
+For a completely unrelated path, add `module reader { ios = "Kit/Scanner.flet" }`. This exact mapping
+replaces that selector's patterns for this module. The named file must exist.
+
+A combined selector wins over the variant alone, then the platform alone, then the common implementation.
+Within a level, a smaller set of platforms wins over a broader set. If two files match at the same specificity,
+or their families overlap without one containing the other, `FLET4128` names both. A replacement must provide
+the public signatures of the common module.
+
+A selected source starts with a matching header. For the counter's development file, write these two lines before
+the imports and declarations.
+
+```froglet
+platform counter
+variant dev
+```
+
+A family file starts with its family, for example `platform kiosks`. A common file needs no header.
+`requireHeader = false` allows omitted headers. A conflicting header is always an error.
+In projects using these declarations, only the configured paths select source modules. Older projects that use
+none of the new settings keep the legacy filename conventions described below.
+
+### Sharing library modules
+
+```froglet
+project app {
+    include std
+    import std.platforms
+    variant dev
+    libraries {
+        mobile = [lilyframe.mobile]
+        ios = [lilyframe.ios]
+    }
+    library lilyframe {
+        dev = [tools.inspector]
+        ios + dev = [tools.deviceLog]
+    }
+}
+```
+
+`include lilyframe as ui;` binds the common public exports and every matching addition to `ui`.
+An iOS development build includes all four additions. An Android build without a variant includes the
+mobile addition alone. A module is added once. A duplicate public name is an error. The bindings also work
+without a common file if a matching module supplies the API. They do not install dependencies or alter permissions.
+
+Move shared library rules and definitions to a `project { … }` block in `devices/platforms.pad`.
+`import devices.platforms` reads that catalogue relative to the project root. For a direct dependency,
+`import acme.widgets.platforms` reads `platforms.pad` at the root of `acme.widgets`. A selective import
+such as `import devices.platforms.{kiosks}` takes the named definitions and their prerequisites, without library
+bindings. A local `library ui { ios = [my.adapter] }` replaces the catalogue's iOS binding for `ui` only.
+An empty list disables that binding. The package can keep its own file names. Source headers and platform
+restrictions continue to apply.
+
+Try the [ticket reader](../../Examples/Froglet/pad-platforms/project.pad) with `frog run --variant dev`
+and `frog run --variant prod`, then `frog check --platform counter --variant dev`.
+
+
 ## The platforms and their families
 
 | Name | Stands for |

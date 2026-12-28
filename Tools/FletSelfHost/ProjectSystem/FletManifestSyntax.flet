@@ -54,6 +54,8 @@ export class FletManifestEntry {
     /// The 1-based line of the keyword.
     var line: Int;
     var fromBlock: Bool;
+    /// Keep the structure of project-defined platforms, patterns and literal module mappings.
+    var definition: FletManifestEntrySyntax? = null;
 
     init(words: List<FletManifestWord>, rest: String, span: TextSpan, line: Int, fromBlock: Bool) {
         this.words = words;
@@ -507,6 +509,56 @@ class FletManifestParser {
             return null;
         }
         FletManifestValue key = found;
+        if (depth == 1 && key.text == "import" && this.isWord(this.current())) {
+            FletManifestValue provider = this.parseName();
+            if (this.atEntryEnd()) {
+                FletManifestEntrySyntax all = FletManifestEntrySyntax(key, "statement", TextSpan.fromBounds(key.span.start, provider.span.end()));
+                all.arguments.add(provider);
+                return all;
+            }
+            if (!this.at(SyntaxKind.DotToken) || this.peek(1).kind != SyntaxKind.OpenBraceToken) {
+                this.report(provider.span, "Expected 'import std.platforms.{ios, android}' or a project catalogue.");
+                return null;
+            }
+            this.next();
+            this.next();
+            FletManifestEntrySyntax entry = FletManifestEntrySyntax(key, "statement", key.span);
+            entry.arguments.add(provider);
+            this.skipNewLines();
+            while (this.isWord(this.current())) {
+                entry.arguments.add(this.parseName());
+                this.skipNewLines();
+                if (!this.at(SyntaxKind.CommaToken)) { break; }
+                this.next();
+                this.skipNewLines();
+            }
+            if (!this.at(SyntaxKind.CloseBraceToken) || entry.arguments.length == 1) {
+                this.report(this.current().span(), "List the names to import between braces.");
+                return null;
+            }
+            entry.span = TextSpan.fromBounds(key.span.start, this.next().span().end());
+            return entry;
+        }
+        if (depth == 1 && key.text == "family" && this.isWord(this.current())) {
+            FletManifestValue family = this.parseName();
+            if (!this.at(SyntaxKind.EqualsToken)) {
+                this.report(key.span, "Expected 'family name = [platform, platform]'.");
+                return null;
+            }
+            this.next();
+            FletManifestValue? members = this.parseValue(depth + 1);
+            if (members == null) { return null; }
+            FletManifestEntrySyntax group = FletManifestEntrySyntax(key, "property", TextSpan.fromBounds(key.span.start, members.span.end()));
+            group.arguments.add(family);
+            group.value = members;
+            return group;
+        }
+        if (depth == 2 && this.current().text == "+" && this.isWord(this.peek(1))) {
+            this.next();
+            FletManifestValue second = this.parseName();
+            key = FletManifestValue(FletManifestValueKind.Name, key.text + "+" + second.text,
+                TextSpan.fromBounds(key.span.start, second.span.end()));
+        }
         if (this.at(SyntaxKind.EqualsToken)) {
             this.next();
             FletManifestValue? value = this.parseValue(depth + 1);
@@ -786,6 +838,11 @@ class FletManifestLowering {
         String key = entry.key.text;
         if (entry.key.kind == FletManifestValueKind.String) {
             this.report(entry.key.span, "A top-level key is a name, not a string: ${key}.");
+            return;
+        }
+        if (!this.document.isPack && ["import", "platform", "variant", "family", "files", "module", "library", "libraries", "requireHeader"].contains(key)) {
+            this.add([this.keyWord(entry)], entry.span);
+            this.entries[this.entries.length - 1].definition = entry;
             return;
         }
         String? hint = FletManifestLowering.blockSpelling(key);

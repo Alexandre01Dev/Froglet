@@ -8,6 +8,7 @@
 // Not ported: the black box setting, the directives of manifest directive providers, the manifest format, and
 // FletProjectPlatforms beyond the platform names of its 'platforms' line (`platformsTargeted`) and its `capability`
 // lines (`capabilityRequests`).
+import ProjectSystem.PadPlatforms.{PadPlatforms};
 import Diagnostics.Diagnostic.{Diagnostic};
 import Text.SourceText.{SourceText};
 import Text.TextSpan.{TextSpan};
@@ -194,6 +195,7 @@ export class FletProjectManifest {
     var package: FletPackageMetadata;
     /// FletProjectPlatforms.Targeted's names (in FletPlatforms.Platforms order), or null without a 'platforms' line.
     var platformsTargeted: List<String>? = null;
+    var definitions: PadPlatforms? = null;
     /// NativeLibraries (C#: `=> Package.NativeLibraryNames`): the native libraries this project's extern declarations
     /// may load. A field, not a method, because the bytecode compiler's Externs part reads it as one; it is the same
     /// list as package.nativeLibraryNames.

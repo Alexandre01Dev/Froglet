@@ -819,12 +819,15 @@ fun helpBesides(name: String): List<String> {
             "                  each one printed (--dry-run prints them and writes nothing)",
             "--watch           check again on each save, only the changed files and those importing them",
             "--bytecode        for the bytecode backend, which refuses s[i] on a String and untyped lambdas",
+            "--platform <name> check a platform or family declared in project.pad",
+            "--variant <name>  select a project variant such as dev or prod",
             "--target <name>   as for another platform: web, windows, macos, linux, android or ios",
             "--format agent    one line per error, for an agent (or FROG_FORMAT=agent)",
             "--warnings        print the warnings too; --verbose: where the time went; --no-cache: compile every body again"];
     }
     if (name == "run") {
         return ["This frog runs programs natively, compiled by its own emitter: there is no virtual machine and no IL tier.",
+            "--platform <name> --variant <name>   choose a local platform and an optional project variant",
             "--release   optimize as frog build does; --clang: have clang make the program",
             "--gc reference|auto|static  debug native graph elimination; static checks the ordinary path.",
             "--gc-warning on|off          show or hide only the possible cycle collection warning (default on).",
@@ -833,6 +836,7 @@ fun helpBesides(name: String): List<String> {
     }
     if (name == "build") {
         return ["--native [file]       a standalone executable (--dev: built faster; --chunks <n>; --keep-ir; --clang)",
+            "--platform <name> --variant <name>   choose a platform and an optional project variant independently of --dev",
             "--gc reference|auto|static  debug native graph elimination; static requires proof on the ordinary path.",
             "                      A quota or injected failure can still require the original code and collector.",
             "--lib --gc auto|reference  optimize proven private graphs (default) or keep the original functions.",

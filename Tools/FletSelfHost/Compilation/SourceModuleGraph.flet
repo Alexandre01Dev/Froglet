@@ -27,6 +27,7 @@ import Compilation.Semantics.TypeAnalysisFacts.{TypeAnalysisFacts};
 import Syntax.SyntaxNodes.{ParameterSyntax, IWhenPlatformSyntax, WhenPlatformArmSyntax, AnnotationArgumentSyntax, FileSelectionHeader, InteropDirectiveSyntax, ForeignImportDeclarationSyntax, SyntaxNode, StatementSyntax, CompilationUnitSyntax, ExportDeclarationSyntax, FunctionDeclarationSyntax, EventContractDeclarationSyntax, ClassDeclarationSyntax, InterfaceDeclarationSyntax, RecordDeclarationSyntax, NewtypeDeclarationSyntax, EnumDeclarationSyntax, VariableDeclarationSyntax, LiteralExpressionSyntax, UnaryExpressionSyntax, ExpressionSyntax, ImportDeclarationSyntax, IncludeDeclarationSyntax, UseDeclarationSyntax, ExcludeDeclarationSyntax, EventDeclarationSyntax, ExtensionDeclarationSyntax, AnnotationStatementSyntax, BlockStatementSyntax, ConstructorDeclarationSyntax, IfStatementSyntax, WhileStatementSyntax, ForStatementSyntax, UsingStatementSyntax, TryStatementSyntax, CatchClauseSyntax, FinallyClauseSyntax, ExternHandleDeclarationSyntax, ExternConstantDeclarationSyntax, TypeReferenceSyntax};
 import Syntax.SyntaxNodes.{TypeParameterListSyntax};
 import Text.SourceText.{SourceText};
+import ProjectSystem.PadPlatforms.{PadChoice, PadPlatforms};
 import Text.TextSpan.{TextSpan};
 import Text.TextPosition.{TextPosition};
 import Moss.MossModule.{mossLoadModule, MossModuleResult, MossModuleProblem};
@@ -606,21 +607,42 @@ export class EmptyExtensionPipeline {
 class HostVariant {
     var markers: List<TextSpan> = [];
     var signature: String? = null;
+    var forVariant: Bool = false;
+    var selector: String = "";
+    var choice: PadChoice? = null;
     var mask: Int = 511;
     var region: TextSpan;
     var keyword: SyntaxToken? = null;
     var hasBody: Bool = false;
 
-    init(statement: StatementSyntax, annotations: List<AnnotationStatementSyntax>) {
+    init(statement: StatementSyntax, annotations: List<AnnotationStatementSyntax>, selected: PadChoice?) {
         Int start = if (annotations.length > 0) annotations[0].span().start else statement.span().start;
         this.region = TextSpan.fromBounds(start, statement.span().end());
         for (marker in annotations) {
             String name = marker.qualifiedName();
-            if (name != "platform" && name != "target") { continue; }
+            if (name != "platform" && name != "target" && name != "variant") { continue; }
             this.markers.add(marker.span());
             List<SyntaxToken> names = [];
             for (argument in marker.arguments) { names.add(argument.nameToken); }
             Int accepts = DefaultPlatformSelection.expand(names, name == "target");
+            if (name == "variant") {
+                this.forVariant = true;
+                accepts = 0;
+                for (word in names) { if (selected != null && word.text == selected.variantName) { accepts = 511; } }
+            }
+            if (selected != null && name == "platform") {
+                this.choice = selected;
+                accepts = 0;
+                for (word in names) {
+                    Bool matches = if (selected.pad.known(word.text)) selected.pad.matches(word.text, selected.name) else
+                        DefaultPlatformSelection.intersect(DefaultPlatformSelection.nameMask(word.text, false),
+                            DefaultPlatformSelection.nameMask(selected.pad.systemOf(selected.name), false)) != 0;
+                    if (matches && (this.selector == "" || selected.pad.narrower(word.text, this.selector))) {
+                        this.selector = word.text;
+                        accepts = 511;
+                    }
+                }
+            }
             this.mask = DefaultPlatformSelection.intersect(this.mask, accepts);
         }
     }
@@ -672,6 +694,19 @@ class HostVariant {
             if (!member.matches(host)) { continue; }
             var precise = true;
             for (other in group) {
+                if (other.matches(host) && other.forVariant != member.forVariant && other.markers.length > 0) {
+                    if (other.forVariant) { precise = false; break; }
+                    continue;
+                }
+                if (other.matches(host) && other.forVariant && member.forVariant && (other.selector == "") != (member.selector == "")) {
+                    if (other.selector != "") { precise = false; break; }
+                    continue;
+                }
+                PadChoice? current = member.choice;
+                if (other.matches(host) && current != null && member.selector != "" && other.selector != "" && other.selector != member.selector) {
+                    if (current.pad.narrower(other.selector, member.selector)) { precise = false; break; }
+                    continue;
+                }
                 if (other.matches(host) && other.mask != member.mask &&
                     DefaultPlatformSelection.intersect(other.mask, member.mask) == other.mask) {
                     precise = false;
@@ -821,19 +856,38 @@ export class DefaultPlatformSelection {
     }
 
     static fun mayHaveConstructs(text: String): Bool {
-        return text.contains("abstract") || text.contains("platform") || text.contains("target");
+        return text.contains("abstract") || text.contains("platform") || text.contains("target") || text.contains("variant");
+    }
+
+    fun profile(): PadChoice? {
+        PlatformChecks? across = this.checks;
+        return if (across == null) null else across.choice;
+    }
+
+    fun matchNames(names: List<SyntaxToken>, key: String): Int {
+        PadChoice? selected = this.profile();
+        if (selected == null || key == "target") { return DefaultPlatformSelection.expand(names, key == "target"); }
+        for (word in names) {
+            if (key == "variant") {
+                if (word.text == selected.variantName) { return 511; }
+            } else if (selected.pad.known(word.text)) {
+                if (selected.pad.matches(word.text, selected.name)) { return 511; }
+            } else if (DefaultPlatformSelection.intersect(DefaultPlatformSelection.nameMask(word.text, false), this.targetedMask) != 0) { return 511; }
+        }
+        return 0;
     }
 
     fun select(text: SourceText, parse: fun(SourceText): SyntaxTree): SourceText {
-        if (!DefaultPlatformSelection.mayHaveConstructs(text.toString())) { return text; }
+        PadChoice? selected = this.profile();
+        if ((selected == null || !selected.expected.containsKey(text.filePath)) && !DefaultPlatformSelection.mayHaveConstructs(text.toString())) { return text; }
         SyntaxTree tree = parse(text);
         if (tree.diagnostics.length > 0) { return text; }
         PlatformChecks? across = this.checks;
         if (across != null) { (across as PlatformChecks).analyze(tree); }
         List<TextSpan> blanks = [];
         for (header in tree.root.selectionHeaders) {
-            Int mask = DefaultPlatformSelection.expand(header.names, header.isTarget());
-            if (mask != 0 && DefaultPlatformSelection.intersect(mask, this.targetedMask) == 0) {
+            Int mask = this.matchNames(header.names, header.keyword.text);
+            if ((selected != null || mask != 0) && DefaultPlatformSelection.intersect(mask, this.targetedMask) == 0) {
                 List<TextSpan> whole = [TextSpan(0, text.length())];
                 this.rememberRemoved(tree, whole, true);
                 this.leftOut = text.getText(header.span()).trim();
@@ -847,7 +901,7 @@ export class DefaultPlatformSelection {
             // Selection markers inside a block have no effect on its declarations.
             // Blank their text too, preserving the offsets of the selected source.
             if (node is AnnotationStatementSyntax marker) {
-                if ((marker.qualifiedName() == "platform" || marker.qualifiedName() == "target") &&
+                if ((marker.qualifiedName() == "platform" || marker.qualifiedName() == "target" || marker.qualifiedName() == "variant") &&
                     !tree.root.statements.contains(marker)) {
                     blanks.add(marker.span());
                 }
@@ -870,7 +924,7 @@ export class DefaultPlatformSelection {
             }
             StatementSyntax declaration = statement;
             if (statement is ExportDeclarationSyntax exported) { declaration = exported.declaration; }
-            HostVariant member = HostVariant(statement, pending);
+            HostVariant member = HostVariant(statement, pending, this.profile());
             pending.clear();
             for (span in member.markers) { blanks.add(span); }
             var key = "";
@@ -903,7 +957,7 @@ export class DefaultPlatformSelection {
             groups[key].add(member);
         }
         for (orphan in pending) {
-            if (orphan.qualifiedName() == "platform" || orphan.qualifiedName() == "target") { blanks.add(orphan.span()); }
+            if (orphan.qualifiedName() == "platform" || orphan.qualifiedName() == "target" || orphan.qualifiedName() == "variant") { blanks.add(orphan.span()); }
         }
         for (key in keys) {
             HostVariant.choose(groups[key], this.targetedMask, blanks);
@@ -915,10 +969,9 @@ export class DefaultPlatformSelection {
             if (region.start <= span.start && region.end() >= span.end()) { return; }
         }
         List<WhenPlatformArmSyntax> arms = selection.getArms();
-        Bool target = selection.getPlatformToken().text == "target";
         WhenPlatformArmSyntax? chosen = null;
         for (arm in arms) {
-            Int mask = DefaultPlatformSelection.expand(arm.names, target);
+            Int mask = this.matchNames(arm.names, selection.getPlatformToken().text);
             if (DefaultPlatformSelection.intersect(mask, this.targetedMask) != 0) {
                 chosen = arm;
                 break;
@@ -2353,6 +2406,31 @@ export class SourceModuleGraphBuilder {
             if (located == null || !this.checkAnnounced(located.path, module, includeValue.span(), includeValue.readerName())) {
                 return;
             }
+            // A local binding can supply the entire alias or add to the library's common exports.
+            // Resolve every member through the normal package and capability checks.
+            DefaultPlatformSelection? active = this.platforms;
+            PadChoice? selected = if (active == null) null else active.profile();
+            if (selected != null && module.package == null && selected.pad.libraries.length > 0) {
+                List<String> additions = selected.additions(moduleName);
+                if (additions.length > 0) {
+                    if (fileExists(located.path)) {
+                        target = this.loadIncludedModule(located.path, module, includeValue, located.owner);
+                        if (target == null) { return; }
+                        this.addSourceModuleExports(module, includeValue, alias, target, importedNames);
+                    }
+                    for (name in additions) {
+                        List<String> parts = FletValidationPackages.segments(name, ".");
+                        LocateModuleResult? part = this.tryLocateModule(module, parts, includeValue.span());
+                        if (part == null || !this.checkAnnounced(part.path, module, includeValue.span(), null)) { continue; }
+                        if (this.isOwnFile(part.path, module)) { continue; }
+                        SourceModule? extra = this.loadIncludedModule(part.path, module, includeValue, part.owner);
+                        if (extra != null) {
+                            this.addSourceModuleExports(module, includeValue, alias, extra, importedNames);
+                        }
+                    }
+                    return;
+                }
+            }
             target = this.loadIncludedModule(located.path, module, includeValue, located.owner);
         }
         if (target == null) {
@@ -2402,6 +2480,18 @@ export class SourceModuleGraphBuilder {
             for (constantName in target.constantExports) {
                 if (samePackage || !target.internalExports.contains(constantName)) {
                     constants.add(target.constantExports[constantName]);
+                }
+            }
+            ConstantModuleBinding? existing = module.constantModules.get(alias);
+            if (existing != null && existing.isSourceModuleAlias) {
+                for (prior in existing.module.exports) {
+                    for (candidate in constants) {
+                        if (prior.name == candidate.name) {
+                            this.report("FLET1306", "Library modules both export '${alias}.${prior.name}'.", module, span);
+                            return;
+                        }
+                    }
+                    constants.add(prior);
                 }
             }
             module.constantModules[alias] = ConstantModuleBinding.forSourceModule(alias, constants, target.syntaxTree.text.filePath, span);
@@ -3830,6 +3920,14 @@ export class SourceModuleGraphBuilder {
     fun addIncludedImport(module: SourceModule, span: TextSpan, alias: String?, symbolName: String, sourceModule: SourceModule?, sourceSymbolName: String?, nativeFunction: NativeFunctionDescriptor?, nativeEvent: NativeEventDescriptor?, importedNames: Set<String>) {
         String localName = if (alias == null) symbolName else "${alias}.${symbolName}";
         if (alias != null) {
+            if (this.platforms != null && (this.platforms as DefaultPlatformSelection).profile() != null) {
+                for (prior in module.imports) {
+                    if (prior.localName == localName) {
+                        this.report("FLET1306", "Library modules both export '${localName}'.", module, span);
+                        return;
+                    }
+                }
+            }
             module.imports.add(ResolvedModuleImport(span, localName, sourceModule, sourceSymbolName, nativeFunction, nativeEvent, false));
             return;
         }
@@ -5220,6 +5318,34 @@ export class SourceModuleGraphBuilder {
 
     /// The file of the module `basePath` for the platform being checked, or null after a diagnostic.
     fun tryResolvePlatformFile(basePath: String, module: SourceModule, segments: List<String>, pathSpan: TextSpan): String? {
+        DefaultPlatformSelection? active = this.platforms;
+        PadChoice? selected = if (active == null) null else active.profile();
+        if (selected != null && module.package == null && this.sourceRoot != null &&
+            basePath == getFullPath(combine(this.sourceRoot as String, combineAll(segments)) + ".flet")) {
+            String name = segments.join(".");
+            String? path = selected.resolve(this.sourceRoot as String, name);
+            if (selected.issue != "") {
+                this.report("FLET4128", selected.issue, module, pathSpan);
+                return null;
+            }
+            if (path != null) {
+                if (!fileExists(path)) {
+                    this.report("FLET4121", "The project.pad rule for '${name}' requires '${path}'.", module, pathSpan);
+                    return null;
+                }
+                if (fileExists(basePath) && !DefaultPlatformSelection.respectsContract(path, basePath,
+                        fun(source: SourceText): SyntaxTree => this.parseForPlatforms(source))) {
+                    this.report("FLET4120", "'${path}' must implement the public signatures of '${basePath}'.", module, pathSpan);
+                    return null;
+                }
+                return path;
+            }
+            if (fileExists(basePath)) { return basePath; }
+            if (fileExists(basePath + "x")) { return basePath + "x"; }
+            String stem = basePath.substring(0, basePath.length - 5);
+            if (fileExists(stem + dewExtension)) { return stem + dewExtension; }
+            return this.languageFileFor(stem, module, pathSpan) ?? this.foreignFileFor(stem, module, pathSpan) ?? basePath;
+        }
         // A plain module or any of its variants wins over a component.
         if (!fileExists(basePath) && endsWithIgnoreCase(basePath, ".flet")) {
             String component = SourceModuleGraphBuilder.resolveSourceFile(basePath + "x", this.host.buildTarget);

@@ -5053,6 +5053,39 @@ fileHeader       = ["target", targetName, {",", targetName}, NEWLINE], ["platfor
 
 `targets` was already a built-in manifest word (§15.1); `jvm` is a new value of it.
 
+#### 15.4.17 Project-defined platform and variant selection
+
+In the self-hosted compiler, a project block using an imported platform catalogue, `platform`, `family`,
+`variant`, `files`, `module`, `library`, `libraries` or `requireHeader` uses explicit file selection. The implicit
+suffixes of $15.4.4 remain available for older manifests. Physical system names and compiler targets retain
+their $15.4.1 and $15.4.16 meanings.
+
+- `import std.platforms` makes the standard systems and families available. A selective import
+  `import std.platforms.{desktop, mobile}` includes their members. A project may declare a logical platform
+  with `platform counter extends android` or `platform panel { target = web }`, a group with
+  `family kiosks = [counter, panel]`, and an independent edition with `variant dev`. Names must be unique.
+  Parents must be concrete. Family membership and inheritance must be acyclic.
+- The CLI selects one platform and at most one variant using `--platform` and `--variant`. No variant is active by
+  default. A check can name a family to check each of its shipped members. The normal check without a platform
+  also checks other shipped platforms. The chosen variant applies to each pass. A build or run names a concrete
+  platform supported by its toolchain.
+- The selector in a `files` block is a platform, family, variant or a platform or family followed by `+` and a
+  variant. A list of project source paths may contain any naming pattern with a single `{module}` placeholder per
+  path and the `.flet` extension. Each module name expands to its slash-separated path. An explicit path in
+  `module name { selector = "file.flet" }` replaces the patterns of that selector for that module.
+  The selection order is combination, variant, platform or family, then common module. In a tier, strict subsets
+  win and a concrete platform beats an equivalent family. Ambiguous files give FLET4128.
+- Selected files have matching `platform` and/or `variant` headers before imports. `requireHeader = false` permits
+  omission. A conflicting header gives FLET4129. A module keeps its common public contract. A declaration may
+  have `@variant(name)` in addition to `@platform`. `when variant` uses the arm syntax of $15.4.6.
+- Catalogue imports from local paths or direct dependencies read declarative `.pad` files. A selective import
+  takes named definitions with their parents and members. A whole import also supplies library bindings.
+  For `include ui;`, `library ui { mobile = [ui.touch] }` adds the named module's public exports on mobile systems.
+  `libraries { mobile = [ui.touch] }` is the shorthand. All matching additions accumulate without duplicate
+  modules. Duplicate public names are errors. A local list replaces the catalogue list for that library and selector.
+  Ordinary package, availability and capability checks apply. See [the guide](Docs/froglet/platforms.md).
+
+
 ### 15.5 Bytecode Files and Mods
 
 Code that nobody vouches for — a game's mods — reaches a host as bytecode in a file, never as source to compile or a

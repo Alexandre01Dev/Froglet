@@ -1,0 +1,24 @@
+project tickets {
+    include std
+    import std.platforms
+    import devices.platforms
+
+    platform counter extends android
+    platform display extends android
+    family kiosks = [counter, display]
+    variant dev
+    variant prod
+
+    platforms desktop, mobile, kiosks
+    sources = "src"
+    startup = "src/main.flet"
+
+    files {
+        kiosks = ["counters/{module}.flet"]
+        dev = ["tools/Mock_{module}.flet"]
+        counter + dev = ["tools/{module}_Bench.flet"]
+    }
+    library ui {
+        dev = [tools.inspector]
+    }
+}

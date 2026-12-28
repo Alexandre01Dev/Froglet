@@ -13,7 +13,7 @@ import CompileDriver.{compileSource, CompiledSource, lastPhaseTimes, setCompileP
 import Cli.Contracts.{runContractTests, runCompared};
 import Ccmel.BytecodeWriter.{writeBytecode};
 import std.codec as codec;
-import Cli.AnalysisSession.{defaultHost, claimSourceLanguages, targetWeb, targetJvm, replayCheck, bodyCacheFor, saveBodyCache};
+import Cli.AnalysisSession.{machinePlatform, defaultHost, claimSourceLanguages, targetWeb, targetJvm, replayCheck, bodyCacheFor, saveBodyCache};
 import Cli.Jvm.{writeProgramJar, buildJavaLibrary, JavaLibrary, javaProgram, javaRelease, isJavaName, ownFolder, removeOwnFolder};
 import Compilation.BodyRecords.{BodyCache};
 import Compilation.SourceModuleGraph.{DefaultPlatformSelection};
@@ -23,6 +23,8 @@ import Dew.DewSlangFile.{DewSlangTools};
 import Cli.Allocator.{toolchainFor};
 import Cli.CliArgs.{CliArguments, parseCliArgs};
 import Cli.ProjectManifest.{ProjectManifest, findProjectRoot, loadProjectManifest, warnOldManifest, entryProblemText};
+import ProjectSystem.FletProjectManifestLoader.{FletProjectManifestLoader, FletProjectManifestResult};
+import ProjectSystem.PadPlatforms.{PadPlatforms};
 import ProjectSystem.FletProjectManifest.{FletProjectManifest};
 import Cli.Install.{runInstall, runList, installIfNeeded};
 import Cli.ManifestEdit.{newManifest};
@@ -292,6 +294,8 @@ fun loadHost(args: CliArguments): FletHost {
     // A jar is for one version of Java: a class of the JDK must not offer what that version lacks.
     String? release = args.getValue("java-release");
     chosen.javaRelease = if (target == "jvm") javaRelease(release) else wholeNumber(release ?? "") ?? 0;
+    chosen.requestedPlatform = args.getValue("platform") ?? "";
+    chosen.requestedVariant = args.getValue("variant") ?? "";
     chosen.isForPage = args.getValue("target") == "web";
     chosen.takesExtern = args.command != "build" || !(chosen.isForPage || args.hasFlag("bytecode"));
     chosen.takesTestReplacements = args.command != "build" && args.command != "run";
@@ -600,6 +604,43 @@ fun compileEntry(entryPath: String, args: CliArguments, reported: Map<String, Bo
     return FrontendResult(compiled.module, host, errors);
 }
 
+// Read the backend before choosing an emitter or opening the build cache. Logical choices remain in args.values.
+fun choosePlatform(args: CliArguments, path: String): Bool {
+    String? requested = args.getValue("platform");
+    if (args.getValues("variant").length > 1 || args.getValues("platform").length > 1) {
+        cli.eprint("error FLET4102: select one --platform and one --variant per command.");
+        return false;
+    }
+    if (requested == null) { return true; }
+    FletProjectManifestResult found = FletProjectManifestLoader.discover(path);
+    if (found.diagnostics.length > 0) { return true; }
+    PadPlatforms? profiles = if (found.manifest == null) null else (found.manifest as FletProjectManifest).definitions;
+    String system = if (profiles == null) requested else profiles.systemOf(requested);
+    if (profiles != null && profiles.families.containsKey(requested)) {
+        if (args.command == "check") { return true; }
+        cli.eprint("error FLET4103: '${requested}' is a family. Build one of ${profiles.members[requested].join(", ")}.");
+        return false;
+    }
+    String backend = args.getValue("target") ?? "";
+    if ((backend == "web" && system != "web") || (system == "web" && (backend != "" && backend != "web")) ||
+        (DefaultPlatformSelection.platformNames().contains(backend) && system != backend)) {
+        cli.eprint("error FLET4103: --platform ${requested} conflicts with --target ${backend}.");
+        return false;
+    }
+    if (system == "web") {
+        if (args.command == "run" || args.hasFlag("native")) {
+            cli.eprint("error FLET4103: use frog build --platform ${requested} for a web platform.");
+            return false;
+        }
+        args.values["target"] = "web";
+    } else if (system != machinePlatform() && args.command != "check" && !(args.command == "build" && args.hasFlag("bytecode")) &&
+               DefaultPlatformSelection.platformNames().contains(system)) {
+        cli.eprint("error FLET4103: this native toolchain builds for ${machinePlatform()}. Use frog check --platform ${requested} or build on ${system}.");
+        return false;
+    }
+    return true;
+}
+
 /// `target jvm` at the top of the entry file is as `--target jvm` on the command line, unless the command names a target or a
 /// backend itself.
 fun readHeader(args: CliArguments, entryPath: String) {
@@ -731,7 +772,10 @@ fun cmdCheck(args: CliArguments): Int {
         cli.eprint("error: ${target.error}");
         return 1;
     }
-    if (target.error == null) { readHeader(args, target.entryPath); }
+    if (target.error == null) {
+        readHeader(args, target.entryPath);
+        if (!choosePlatform(args, target.entryPath)) { return 1; }
+    }
     if (args.hasFlag("watch") && target.error == null) { return runCheckWatch(args, target.entryPath, loadHost(args)); }
     List<String> entries = entriesToCheck(args, target);
     if (target.error != null && entries.length == 0) {
@@ -1164,6 +1208,8 @@ fun cmdBuild(args: CliArguments): Int {
         cli.eprint("error: ${target.error}");
         return 1;
     }
+    if (!choosePlatform(args, target.entryPath)) { return 1; }
+    wantWeb = args.getValue("target") == "web";
     readHeader(args, target.entryPath);
     if (args.hasFlag("java")) {
         // `--java` is the library for Java programs, as `--lib --target jvm`.
@@ -1628,6 +1674,7 @@ fun cmdRun(args: CliArguments): Int {
         cli.eprint("error: ${target.error}");
         return 1;
     }
+    if (!choosePlatform(args, target.entryPath)) { return 1; }
     readHeader(args, target.entryPath);
     if (args.getValue("target") == "jvm") {
         return jvmProgram(args, target, true);

@@ -5,6 +5,7 @@
 // DefaultPlatformSelection (Compilation/SourceModuleGraph.flet), which gives each file it parses to `analyze`;
 // CompileDriver.flet compiles one program per targeted platform, gives each one's diagnostics to `addPass` and reads
 // `merged`.
+import ProjectSystem.PadPlatforms.{PadChoice, PadPlatforms};
 import Diagnostics.Diagnostic.{Diagnostic, FletDiagnosticSeverity};
 import Diagnostics.DiagnosticBag.{DiagnosticBag};
 import Host.Files.{readAllText, FileText};
@@ -35,6 +36,9 @@ class PlatformMember {
     var signature: String;
     var parameterTypes: String = "";
     /// The pairs both its annotations name; 0 for a base.
+    var edition: AnnotationStatementSyntax? = null;
+    var selector: String = "";
+    var choice: PadChoice? = null;
     var covers: Int = 0;
 
     init(kind: String, name: SyntaxToken, platform: AnnotationStatementSyntax?, target: AnnotationStatementSyntax?, signature: String) {
@@ -52,7 +56,7 @@ class PlatformMember {
     }
 
     fun isVariant(): Bool {
-        return this.platform != null || this.target != null;
+        return this.platform != null || this.target != null || this.edition != null;
     }
 
     /// Whether every name its annotations give is known (FLET4101 reports the others).
@@ -68,12 +72,13 @@ class PlatformMember {
 
     /// Where a diagnostic about the variant points: the '@' of its first selection annotation.
     fun variantAt(): TextSpan {
-        AnnotationStatementSyntax? first = this.platform ?? this.target;
+        AnnotationStatementSyntax? first = this.platform ?? this.target ?? this.edition;
         return if (first == null) this.name.span() else (first as AnnotationStatementSyntax).atToken.span();
     }
 
     fun annotationText(): String {
         List<String> parts = [];
+        if (this.edition != null) { parts.add("@variant(${namesOf(this.edition).join(", ")})"); }
         if (this.target != null) { parts.add("@target(${namesOf(this.target).join(", ")})"); }
         if (this.platform != null) { parts.add("@platform(${namesOf(this.platform).join(", ")})"); }
         return parts.join(" ");
@@ -83,6 +88,8 @@ class PlatformMember {
     fun coverSet(slot: Int): Int {
         if (!this.isVariant()) { return 0; }
         var set = 511;
+        if (this.edition != null && this.covers == 0) { return 0; }
+        if (this.choice != null && this.platform != null) { return if (commonSlots(this.covers, slot) == 0) 0 else this.covers; }
         if (this.platform != null) { set = commonSlots(set, coverOf(namesOf(this.platform), slot, false)); }
         if (this.target != null) { set = commonSlots(set, coverOf(namesOf(this.target), slot, true)); }
         return if (commonSlots(set, slot) == 0) 0 else set;
@@ -120,7 +127,18 @@ class PlatformGroup {
             var most = true;
             for (other in this.members) {
                 Int otherSet = other.coverSet(slot);
-                if (otherSet != 0 && isMorePrecise(otherSet, set)) { most = false; }
+                if (otherSet != 0 && (other.edition != null) != (member.edition != null)) {
+                    if (other.edition != null) { most = false; }
+                    continue;
+                }
+                if (otherSet != 0 && other.edition != null && member.edition != null && (other.selector == "") != (member.selector == "")) {
+                    if (other.selector != "") { most = false; }
+                    continue;
+                }
+                PadChoice? selected = member.choice;
+                if (otherSet != 0 && selected != null && member.selector != "" && other.selector != "" && other.selector != member.selector) {
+                    if (selected.pad.narrower(other.selector, member.selector)) { most = false; }
+                } else if (otherSet != 0 && isMorePrecise(otherSet, set)) { most = false; }
             }
             if (most) { kept.add(member); }
         }
@@ -198,6 +216,7 @@ class PassDiagnostic {
 
 /// The checks of one compilation, over the pairs it targets.
 export class PlatformChecks {
+    var choice: PadChoice? = null;
     var targeted: Int;
     /// Whether the project has a `platforms` line: without one the per-target files of §15.3 are not reported.
     var explicitTargets: Bool;
@@ -266,6 +285,8 @@ export class PlatformChecks {
         this.text = tree.text;
         this.fileTargeted = this.targeted;
         this.headerSet = 511;
+        PadChoice? selected = this.choice;
+        if (selected != null) { this.checkBinding(selected, tree.root.selectionHeaders); }
         this.readHeaders(tree.root.selectionHeaders);
         List<PlatformGroup> groups = this.collect(tree.root.statements);
         for (group in groups) { this.checkGroup(group); }
@@ -285,10 +306,61 @@ export class PlatformChecks {
     var whenContexts: List<Int> = [];
     var contexts: Map<Int, Int> = {};
 
+    fun checkBinding(selected: PadChoice, headers: List<FileSelectionHeader>) {
+        String key = selected.expected.get(this.text.filePath) ?? "";
+        String expectedPlatform = key;
+        String expectedVariant = "";
+        if (key.contains("+")) {
+            Int at = key.indexOf("+");
+            expectedPlatform = key.substring(0, at);
+            expectedVariant = key.substring(at + 1);
+        } else if (selected.pad.variants.contains(key)) {
+            expectedVariant = key;
+            expectedPlatform = "";
+        }
+        Bool hasPlatform = false;
+        Bool hasVariant = false;
+        for (header in headers) {
+            Bool edition = header.keyword.text == "variant";
+            if (header.isTarget()) { continue; }
+            if (edition) {
+                if (hasVariant) { this.report("FLET4131", "A file has one variant header.", header.span()); }
+                hasVariant = true;
+                for (word in header.names) {
+                    if (!selected.pad.variants.contains(word.text)) { this.report("FLET4101", "Unknown variant '${word.text}'.", word.span()); }
+                }
+            } else { hasPlatform = true; }
+            String required = if (edition) expectedVariant else expectedPlatform;
+            if (key != "" && (header.names.length != 1 || header.names[0].text != required)) {
+                this.report("FLET4129", "Header conflicts with the project.pad selector '${key}'.", header.span());
+            }
+        }
+        if (!selected.pad.requireHeader) { return; }
+        if (expectedPlatform != "" && !hasPlatform) {
+            this.report("FLET4131", "Begin this file with 'platform ${expectedPlatform}' (project.pad rule '${key}').", TextSpan(0, 0));
+        } else if (expectedVariant != "" && !hasVariant) {
+            this.report("FLET4131", "Begin this file with 'variant ${expectedVariant}' (project.pad rule '${key}').", TextSpan(0, 0));
+        }
+    }
+
+    fun coverage(name: String, target: Bool): Int {
+        PadChoice? selected = this.choice;
+        if (selected == null || target || !selected.pad.known(name)) { return slotsOf(name, target); }
+        return if (selected.pad.matches(name, selected.name)) this.targeted else 0;
+    }
+
     fun readHeaders(headers: List<FileSelectionHeader>) {
         var sawTarget = false;
         var sawPlatform = false;
         for (header in headers) {
+            if (header.keyword.text == "variant") {
+                PadChoice? selected = this.choice;
+                if (selected == null) { this.report("FLET4101", "Declare variants in project.pad.", header.span()); }
+                var matched = false;
+                for (word in header.names) { if (selected != null && selected.variantName == word.text) { matched = true; } }
+                if (!matched) { this.headerSet = 0; }
+                continue;
+            }
             Bool target = header.isTarget();
             if (if (target) sawTarget else sawPlatform) {
                 this.report("FLET4131", "A file has one '${header.keyword.text}' line: list every name in the first one.", header.keyword.span());
@@ -299,11 +371,11 @@ export class PlatformChecks {
             var allKnown = true;
             for (name in header.names) {
                 if (!this.isKnown(name, target)) { allKnown = false; }
-                set = joinedSlots(set, slotsOf(name.text, target));
+                set = joinedSlots(set, this.coverage(name.text, target));
             }
             if (allKnown) { this.headerSet = commonSlots(this.headerSet, set); }
         }
-        if (headers.length > 0 && commonSlots(this.headerSet, joinedSlots(this.fileTargeted, this.ownSlots)) == 0) {
+        if (this.choice == null && headers.length > 0 && commonSlots(this.headerSet, joinedSlots(this.fileTargeted, this.ownSlots)) == 0) {
             this.report("FLET4110", "This file is for ${described(this.headerSet)}, which the project does not target ('targets' and 'platforms' " +
                 "lines): it is not checked and not compiled.", headers[0].keyword.span(), 0, true);
         }
@@ -312,6 +384,8 @@ export class PlatformChecks {
 
     /// Whether the name is one of platforms (or targets); FLET4101 otherwise.
     fun isKnown(name: SyntaxToken, target: Bool): Bool {
+        PadChoice? selected = this.choice;
+        if (!target && selected != null && selected.pad.known(name.text)) { return true; }
         if (if (target) targetNames().contains(name.text) else platformNames().contains(name.text)) { return true; }
         this.report("FLET4101", unknownNameMessage(name.text, target), name.span());
         return false;
@@ -339,13 +413,16 @@ export class PlatformChecks {
             }
             if (name != null && commonSlots(this.headerSet, 511) != 511) { this.recordHeaderRemoval(name as SyntaxToken); }
             AnnotationStatementSyntax? platform = null;
+            AnnotationStatementSyntax? edition = null;
             AnnotationStatementSyntax? target = null;
             for (annotation in pending) {
                 String word = annotation.qualifiedName();
                 if (kind.length == 0) {
                     this.report("FLET4126", "'@${word}' goes before a function, an extern, a variable or a type at module scope.", annotation.atToken.span());
-                } else if (if (word == "target") target != null else platform != null) {
+                } else if (if (word == "target") target != null else if (word == "variant") edition != null else platform != null) {
                     this.report("FLET4126", "A declaration has one '@${word}': list every name in it.", annotation.atToken.span());
+                } else if (word == "variant") {
+                    edition = annotation;
                 } else if (word == "target") {
                     target = annotation;
                 } else {
@@ -355,6 +432,30 @@ export class PlatformChecks {
             pending.clear();
             if (kind.length == 0 || name == null) { continue; }
             PlatformMember member = PlatformMember(kind, name as SyntaxToken, platform, target, signatureText(statement, this.text));
+            PadChoice? selected = this.choice;
+            if (selected != null && platform != null) {
+                member.choice = selected;
+                member.covers = 0;
+                for (word in namesOf(platform)) {
+                    if (this.coverage(word, false) != 0 && (member.selector == "" || selected.pad.narrower(word, member.selector))) {
+                        member.selector = word;
+                        member.covers = this.targeted;
+                    }
+                }
+                if (target != null) { member.covers = commonSlots(member.covers, slotsNamed(namesOf(target), true)); }
+            }
+            if (edition != null) {
+                if (!member.isVariant()) { member.covers = 511; }
+                member.edition = edition;
+                Bool matches = false;
+                for (argument in edition.arguments) {
+                    String id = argument.nameToken.text;
+                    if (selected == null || !selected.pad.variants.contains(id)) {
+                        this.report("FLET4101", "Declare variant '${id}' in project.pad.", argument.nameToken.span());
+                    } else if (selected.variantName == id) { matches = true; }
+                }
+                if (!matches) { member.covers = 0; }
+            }
             member.abstractKeyword = abstractKeyword;
             member.hasBody = hasBody;
             member.parameterTypes = parameterTypes;
@@ -414,7 +515,7 @@ export class PlatformChecks {
                     (target as AnnotationStatementSyntax).atToken.span());
             }
         }
-        if (commonSlots(member.covers, this.fileTargeted) == 0) {
+        if (this.choice == null && commonSlots(member.covers, this.fileTargeted) == 0) {
             this.report("FLET4110", "This declaration is for ${described(member.covers)}, which the project does not target " +
                 "('targets' and 'platforms' lines): it is not checked and not compiled.", member.variantAt(), 0, true);
         }
@@ -580,14 +681,26 @@ export class PlatformChecks {
             this.whens.add(choice);
             this.whenContexts.add(context);
             var named = 0;
-            for (arm in choice.getArms()) { named = joinedSlots(named, armSlots(choice, arm)); }
+            for (arm in choice.getArms()) { named = joinedSlots(named, this.armSlots(choice, arm)); }
             for (arm in choice.getArms()) {
-                Int own = if (arm.wildcard != null) slotsWithout(511, named) else armSlots(choice, arm);
+                Int own = if (arm.wildcard != null) slotsWithout(511, named) else this.armSlots(choice, arm);
                 for (child in arm.getChildren()) { this.collectNested(child, false, commonSlots(context, own)); }
             }
             return;
         }
         for (child in node.getChildren()) { this.collectNested(child, false, context); }
+    }
+
+    fun armSlots(choice: IWhenPlatformSyntax, arm: WhenPlatformArmSyntax): Int {
+        var set = 0;
+        String word = choice.getPlatformToken().text;
+        PadChoice? current = this.choice;
+        for (name in arm.names) {
+            if (word == "variant") {
+                if (current != null && current.variantName == name.text) { return this.targeted; }
+            } else { set = joinedSlots(set, this.coverage(name.text, word == "target")); }
+        }
+        return set;
     }
 
     fun checkWhen(choice: IWhenPlatformSyntax, reached: Int) {
@@ -603,11 +716,22 @@ export class PlatformChecks {
             var armSet = 0;
             var allKnown = true;
             for (name in arm.names) {
+                if (word == "variant") {
+                    PadChoice? current = this.choice;
+                    if (current == null || !current.pad.variants.contains(name.text)) {
+                        this.report("FLET4101", "Declare variant '${name.text}' in project.pad.", name.span());
+                    } else if (current.variantName == name.text) {
+                        if (named != 0) { this.report("FLET4141", "Variant '${name.text}' is already covered.", name.span()); }
+                        named = this.targeted;
+                        armSet = this.targeted;
+                    }
+                    continue;
+                }
                 if (!this.isKnown(name, target)) {
                     allKnown = false;
                     continue;
                 }
-                Int set = slotsOf(name.text, target);
+                Int set = this.coverage(name.text, target);
                 Int twice = commonSlots(commonSlots(set, named), reached);
                 if (twice != 0) {
                     this.report("FLET4141", "${slotsText(twice)} is already covered by an earlier arm: the arms of 'when ${word}' do not overlap.", name.span(), twice);
@@ -615,19 +739,22 @@ export class PlatformChecks {
                 armSet = joinedSlots(armSet, set);
                 named = joinedSlots(named, set);
             }
-            if (reached != 0 && commonSlots(armSet, this.fileTargeted) == 0 && allKnown) {
+            if (this.choice == null && reached != 0 && commonSlots(armSet, this.fileTargeted) == 0 && allKnown) {
                 this.report("FLET4110", "This arm is for ${described(armSet)}, which the project does not target ('targets' and 'platforms' " +
                     "lines): it is not checked and not compiled.", arm.names[0].span(), 0, true);
             }
         }
         Int uncovered = slotsWithout(reached, named);
         if (wildcard != null) {
-            if (uncovered == 0 && reached != 0) {
+            if (this.choice == null && uncovered == 0 && reached != 0) {
                 this.report("FLET4142", "'_' covers no targeted platform: every one has an arm of its own.",
                     ((wildcard as WhenPlatformArmSyntax).wildcard as SyntaxToken).span(), 0, true);
             }
         } else if (uncovered != 0) {
-            this.report("FLET4140", "'when ${word}' has no arm for ${slotsText(uncovered)}: add one, or '_'.", choice.getWhenToken().span(), uncovered);
+            PadChoice? current = this.choice;
+            String missing = if (current == null || target) slotsText(uncovered) else if (word == "variant")
+                (if (current.variantName == "") "a build without --variant" else current.variantName) else current.name;
+            this.report("FLET4140", "'when ${word}' has no arm for ${missing}: add one, or '_'.", choice.getWhenToken().span(), uncovered);
         }
         if (choice.isValue()) {
             this.valueWhens.add(choice);
@@ -931,7 +1058,7 @@ fun slotsNamed(names: List<String>, target: Bool): Int {
 
 fun isSelection(annotation: AnnotationStatementSyntax): Bool {
     String name = annotation.qualifiedName();
-    return name == "platform" || name == "target";
+    return name == "platform" || name == "target" || name == "variant";
 }
 
 fun hasPlatformMembers(group: PlatformGroup): Bool {
@@ -951,12 +1078,6 @@ fun addClash(clashes: List<PlatformClash>, a: PlatformMember, b: PlatformMember,
         }
     }
     clashes.add(PlatformClash(first, later, slot));
-}
-
-fun armSlots(choice: IWhenPlatformSyntax, arm: WhenPlatformArmSyntax): Int {
-    var set = 0;
-    for (name in arm.names) { set = joinedSlots(set, slotsOf(name.text, choice.getPlatformToken().text == "target")); }
-    return set;
 }
 
 fun described(slots: Int): String {

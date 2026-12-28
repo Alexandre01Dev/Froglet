@@ -1,0 +1,1 @@
+export fun readTicket(): String { return "ticket" }

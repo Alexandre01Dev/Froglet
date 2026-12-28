@@ -1,0 +1,3 @@
+platform counter
+variant dev
+export fun readTicket(): String { return "bench" }

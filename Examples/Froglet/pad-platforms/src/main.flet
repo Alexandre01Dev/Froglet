@@ -1,0 +1,17 @@
+include reader;
+include ui as view;
+
+fun controls(): String { return view.controls() }
+
+@platform(mobile)
+fun controls(): String { return view.touch() }
+
+@platform(ios)
+fun controls(): String { return view.touch() + " + " + view.haptics() }
+
+fun extra(): String { return "" }
+
+@variant(dev)
+fun extra(): String { return " + " + view.inspect() }
+
+print(controls() + " / " + readTicket() + extra())

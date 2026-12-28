@@ -1,0 +1,7 @@
+project {
+    import std.platforms.{mobile}
+    libraries {
+        mobile = [ui.touch]
+        ios = [ui.haptics]
+    }
+}

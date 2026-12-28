@@ -26,7 +26,8 @@ import ProjectSystem.FletForeignPackages.{FletForeignDependency, foreignLanguage
 import ProjectSystem.FletVersions.{FletSemanticVersion, FletVersionRange, splitText, madeOf, asciiDigits, asciiLetters, asciiLowerLetters, hasControlCharacter};
 import ProjectSystem.FletBuildSettings.{FletBuildSettings};
 import ProjectSystem.FletPackageCommands.{FletPackageCommands};
-import ProjectSystem.FletManifestSyntax.{FletManifestSyntax, FletManifestEntry, FletManifestWord, FletManifestEvaluation};
+import ProjectSystem.FletManifestSyntax.{FletManifestSyntax, FletManifestEntry, FletManifestEntrySyntax, FletManifestWord, FletManifestEvaluation};
+import ProjectSystem.PadPlatforms.{PadPlatforms};
 import ProjectSystem.FletProjectManifest.{FletProjectManifest, FletPackageMetadata, FletProjectDependency, FletProjectStartup, FletAutoInclude, FletCapabilityRequest, FletProjectFeatureAuthorization, FletProjectForbids, FletForbid, FletForbidKind};
 import Foreign.ForeignModel.{foreignRust, foreignPython};
 import Host.Files.{readAllText, FileText};
@@ -59,6 +60,7 @@ export class FletProjectManifestLoader {
     var folders: Set<String>;
     var apiModules: List<FletManifestWord>? = null;
     var interop: List<String> = [];
+    var definitions: PadPlatforms? = null;
     var lines: FletPlatformLines;
     var build: FletBuildSettings;
     var commands: FletPackageCommands;
@@ -130,6 +132,14 @@ export class FletProjectManifestLoader {
                 this.readLines();
             }
         }
+        PadPlatforms? profiles = this.definitions;
+        if (profiles != null) {
+            for (dependency in this.package.dependencies) {
+                profiles.folders[dependency.name] = dependency.path ?? ".frog/packages/" + dependency.name;
+            }
+            profiles.finish(this.lines.platforms);
+            this.lines.definitions = profiles;
+        }
         this.lines.finish(this.diagnostics);
         this.commands.finish(this.package.capabilities);
         this.finishRegistries();
@@ -158,6 +168,7 @@ export class FletProjectManifestLoader {
         }
         FletProjectManifest manifest = FletProjectManifest(this.source.filePath, this.includes, noFeatures, noReferences,
             this.edition ?? FletEdition.Gradual, this.package, platforms);
+        manifest.definitions = profiles;
         manifest.source = this.source;
         if (this.lines.platforms.length > 0) { manifest.platformsWord = this.lines.platforms[0][0].span; }
         manifest.platformWarnings = this.build.warnings;
@@ -256,6 +267,12 @@ export class FletProjectManifestLoader {
             return;
         }
         if (this.package.isPack && !this.checkPackEntry(entry)) {
+            return;
+        }
+        if (entry.definition != null) {
+            PadPlatforms profiles = this.definitions ?? PadPlatforms(this.source, this.diagnostics);
+            profiles.entries.add(entry.definition as FletManifestEntrySyntax);
+            this.definitions = profiles;
             return;
         }
         if (this.lines.add(entry.words) || this.build.read(entry) || this.commands.read(entry)) { return; }

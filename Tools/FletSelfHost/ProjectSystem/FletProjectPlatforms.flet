@@ -6,6 +6,7 @@ import Diagnostics.Diagnostic.{Diagnostic, FletDiagnosticSeverity};
 import Diagnostics.DiagnosticBag.{DiagnosticBag};
 import Host.Chars.{codeUnitsOf};
 import Hosting.FletPlatforms.{platformNames, slotsOf, slotSet, joinedSlots, commonSlots, slotsIn, slotsText, nearestName, unknownNameMessage};
+import ProjectSystem.PadPlatforms.{PadPlatforms};
 import ProjectSystem.FletCapabilities.{FletCapabilities};
 import ProjectSystem.FletManifestSyntax.{FletManifestWord};
 import ProjectSystem.FletProjectManifest.{FletCapabilityRequest};
@@ -240,6 +241,7 @@ export class FletPlatformLines {
     var settings: List<List<FletManifestWord>> = [];
     /// What `finish` found: the slots the project targets (null without a `platforms` line), the capabilities asked
     /// for, and FLET4110, FLET4111 and FLET4207, which are warnings.
+    var definitions: PadPlatforms? = null;
     var targeted: Int? = null;
     var requests: List<FletCapabilityRequest> = [];
     var warnings: List<Diagnostic> = [];
@@ -284,6 +286,15 @@ export class FletPlatformLines {
     }
 
     fun readPlatforms() {
+        PadPlatforms? profiles = this.definitions;
+        if (profiles != null) {
+            if (profiles.shipped.length > 0) {
+                var physical = 0;
+                for (name in profiles.shipped) { physical = joinedSlots(physical, slotsOf(profiles.systemOf(name), false)); }
+                this.targeted = physical;
+            }
+            return;
+        }
         if (this.platforms.length == 0) { return; }
         for (i in 1..this.platforms.length) {
             this.error("FLET4102", "A project has one 'platforms' line: list every platform on the first one.", this.platforms[i][0].span);

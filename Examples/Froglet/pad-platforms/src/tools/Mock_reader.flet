@@ -1,0 +1,2 @@
+variant dev
+export fun readTicket(): String { return "mock" }

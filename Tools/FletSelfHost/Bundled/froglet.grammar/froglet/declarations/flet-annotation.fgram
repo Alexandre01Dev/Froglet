@@ -4,7 +4,7 @@ needs Expression, Name
 tokens {
     keywords "@" "." "(" ")" "," ":"
     keywords "=" as operator
-    words "platform" "target" "allow" "symbol" as keyword
+    words "platform" "target" "variant" "allow" "symbol" as keyword
 }
 rules {
     Statement /= Annotation
@@ -12,12 +12,12 @@ rules {
     ModuleItem /= StackedAnnotations
     /// Attaches metadata to the following declaration or member, as in `@deprecated` or `@route(path: "/")`.
     Annotation = PlatformAnnotation / CodeAnnotation
-        / "@" !("allow" "(" / ("platform" / "target" / "symbol") "(" !")") path:Name ("." path:Name)* AnnotationArguments?
+        / "@" !("allow" "(" / ("platform" / "target" / "variant" / "symbol") "(" !")") path:Name ("." path:Name)* AnnotationArguments?
     // `@platform(ios) @deprecated`, on one line: only after a platform.
     /// Groups annotations on one line. Each except the last must select platforms or targets.
     StackedAnnotations = (&PlatformAnnotation items:Annotation &"@")+ items:Annotation
     /// Restricts a declaration to the listed platforms or build targets: `@platform(ios, android)` or `@target(jvm)`.
-    PlatformAnnotation = "@" ("platform" / "target") "(" names:Name % "," ","? ")"
+    PlatformAnnotation = "@" ("platform" / "target" / "variant") "(" names:Name % "," ","? ")"
     /// Takes a diagnostic code or symbol first, as in `@allow(FLET2801, reason: "Generated")` or `@symbol("c_name")`.
     CodeAnnotation = "@" ("allow" / "symbol") "(" value:Expression (","? arguments:AnnotationArgument % ",")? ","? ")"
     /// A parenthesized list of named arguments. Empty parentheses and a trailing comma are allowed.

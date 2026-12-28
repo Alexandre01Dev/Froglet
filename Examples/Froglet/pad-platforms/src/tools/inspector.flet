@@ -1,0 +1,1 @@
+export fun inspect(): String { return "inspector" }

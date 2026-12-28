@@ -190,7 +190,7 @@ export class Parser {
         SyntaxToken? strictDirective = this.tryParseStrictHeader();
         List<FileSelectionHeader> headers = [];
         while (this.cur.kind == SyntaxKind.IdentifierToken &&
-               (this.cur.text == "target" || this.cur.text == "platform") &&
+               (this.cur.text == "target" || this.cur.text == "platform" || this.cur.text == "variant") &&
                this.peek(1).kind == SyntaxKind.IdentifierToken) {
             SyntaxToken keyword = this.nextToken();
             List<SyntaxToken> names = [this.nextToken()];
@@ -231,7 +231,7 @@ export class Parser {
             } else if (this.cur.kind != SyntaxKind.EndOfFileToken) {
                 if (statement is AnnotationStatementSyntax marker) {
                     if (this.cur.kind == SyntaxKind.AtToken &&
-                        (marker.qualifiedName() == "platform" || marker.qualifiedName() == "target")) {
+                        (marker.qualifiedName() == "platform" || marker.qualifiedName() == "target" || marker.qualifiedName() == "variant")) {
                         continue;
                     }
                 }
@@ -3842,7 +3842,7 @@ export class Parser {
     /// `when` is contextual: it starts `when platform { … }` only when `platform` and a brace follow.
     fun isWhenPlatformStart(): Bool {
         if (this.cur.kind != SyntaxKind.IdentifierToken || this.cur.text != "when" ||
-            this.peek(1).kind != SyntaxKind.IdentifierToken || (this.peek(1).text != "platform" && this.peek(1).text != "target") ||
+            this.peek(1).kind != SyntaxKind.IdentifierToken || (this.peek(1).text != "platform" && this.peek(1).text != "target" && this.peek(1).text != "variant") ||
             this.extensions.tryGetSyntaxes("when") != null || this.extensions.tryGetInactiveKeywordFeature("when") != null) {
             return false;
         }
@@ -4270,7 +4270,7 @@ export class Parser {
                 names.add(segment.text);
             }
             String qualified = join(".", names);
-            if (qualified == "platform" || qualified == "target") {
+            if (qualified == "platform" || qualified == "target" || qualified == "variant") {
                 // @platform(ios, android): platform names by position; each becomes an argument whose name is the
                 // platform's token, checked by the platform selector.
                 while (this.cur.kind != SyntaxKind.CloseParenthesisToken && this.cur.kind != SyntaxKind.EndOfFileToken) {

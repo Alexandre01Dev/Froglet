@@ -1,0 +1,425 @@
+// A project's logical platforms are separate from the systems the native, JVM and web tools support.
+// A catalogue supplies names and optional library bindings. Only the consuming project chooses its files.
+import ProjectSystem.FletManifestSyntax.{FletManifestDocument, FletManifestEntrySyntax, FletManifestSyntax, FletManifestValue, FletManifestValueKind, FletManifestWord};
+import Hosting.FletPlatforms.{platformNames, slotsOf, slotSet, commonSlots};
+import Host.LanguagePatterns.{sourceIdentifier, relativeProjectFile};
+import Host.FileSystem.{getDirectoryName, getFullPath, combine, fileExists};
+import Host.Files.{FileText, readAllText};
+import Diagnostics.DiagnosticBag.{DiagnosticBag};
+import Text.SourceText.{SourceText};
+import Workbench.TextTools.{splitAt};
+import Text.TextSpan.{TextSpan};
+
+fun systems(): List<String> {
+    List<String> names = [];
+    for (name in platformNames()) { if (slotSet(name) != 0) { names.add(name); } }
+    return names;
+}
+
+fun addOnce(names: List<String>, name: String) {
+    if (!names.contains(name)) { names.add(name); }
+}
+
+fun moduleName(text: String): Bool {
+    for (word in splitAt(text, 46)) { if (!sourceIdentifier(word)) { return false; } }
+    return text != "" && !text.startsWith(".") && !text.endsWith(".") && !text.contains("..");
+}
+
+export class PadPlatforms {
+    var source: SourceText;
+    var errors: DiagnosticBag;
+    var entries: List<FletManifestEntrySyntax> = [];
+    var folders: Map<String, String> = {};
+    var parents: Map<String, String> = {};
+    var bases: Map<String, String> = {};
+    var variants: List<String> = [];
+    var families: Map<String, List<String>> = {};
+    var members: Map<String, List<String>> = {};
+    var shipped: List<String> = [];
+    var patterns: Map<String, List<String>> = {};
+    var literals: Map<String, String> = {};
+    var libraries: Map<String, List<String>> = {};
+    var requireHeader: Bool = true;
+    var declared: Map<String, TextSpan> = {};
+    var rules: List<FletManifestEntrySyntax> = [];
+    var importedRules: List<FletManifestEntrySyntax> = [];
+    var localBindings: Set<String>;
+
+    init(source: SourceText, errors: DiagnosticBag) {
+        this.localBindings = Set<String>();
+        this.source = source;
+        this.errors = errors;
+    }
+
+    fun fail(at: TextSpan, message: String) {
+        this.errors.report("FLET4101", message, this.source, at);
+    }
+
+    fun systemOf(name: String): String {
+        return this.bases.get(name) ?? name;
+    }
+
+    fun known(name: String): Bool {
+        return this.bases.containsKey(name) || this.families.containsKey(name) || this.parents.containsKey(name);
+    }
+
+    fun official(name: String, at: TextSpan) {
+        if (!platformNames().contains(name)) {
+            this.fail(at, "Unknown standard platform or family '${name}'.");
+            return;
+        }
+        if (systems().contains(name)) { this.bases[name] = name; return; }
+        List<String> expanded = [];
+        for (system in systems()) {
+            if (commonSlots(slotsOf(name, false), slotSet(system)) != 0) {
+                this.bases[system] = system;
+                expanded.add(system);
+            }
+        }
+        this.families[name] = expanded;
+    }
+
+    fun declare(entry: FletManifestEntrySyntax, at: TextSpan) {
+        String kind = entry.key.text;
+        var args = entry.arguments;
+        String name = if (args.length == 0) "" else args[0].text;
+        if (!sourceIdentifier(name) || platformNames().contains(name) || this.declared.containsKey(name)) {
+            this.fail(at, "A ${kind} needs a unique name. '${name}' is invalid, reserved or already declared.");
+            return;
+        }
+        this.declared[name] = at;
+        if (kind == "variant" && args.length == 1 && entry.isStatement()) {
+            this.variants.add(name);
+        } else if (kind == "family" && entry.value != null && args.length == 1) {
+            List<String> group = [];
+            for (item in (entry.value as FletManifestValue).items) { addOnce(group, item.text); }
+            if (group.length == 0) { this.fail(at, "List the members of family '${name}' in brackets."); }
+            this.families[name] = group;
+        } else if (kind == "platform" && args.length == 3 && args[1].text == "extends" && entry.isStatement()) {
+            this.parents[name] = args[2].text;
+        } else if (kind == "platform" && args.length == 1 && entry.isBlock() && entry.entries.length == 1 &&
+                entry.entries[0].key.text == "target" && entry.entries[0].value != null &&
+                (entry.entries[0].value as FletManifestValue).text == "web") {
+            this.bases[name] = "web";
+        } else {
+            this.fail(at, "Use 'platform name extends android', 'platform name { target = web }', 'family name = [a, b]' or 'variant name'.");
+        }
+    }
+
+    fun catalogue(entry: FletManifestEntrySyntax) {
+        if (entry.arguments.length == 0) { this.fail(entry.span, "Expected a platform catalogue."); return; }
+        String provider = entry.arguments[0].text;
+        List<String> requested = [];
+        for (i in 1..entry.arguments.length) { addOnce(requested, entry.arguments[i].text); }
+        if (provider == "std.platforms") {
+            for (name in (if (requested.length == 0) platformNames() else requested)) { this.official(name, entry.span); }
+            return;
+        }
+        if (!moduleName(provider)) { this.fail(entry.span, "Use a dotted catalogue name."); return; }
+        String root = getDirectoryName(getFullPath(this.source.filePath)) ?? ".";
+        String relative = provider.replace(".", "/") + ".pad";
+        var longest = 0;
+        for (dep in this.folders) {
+            if (provider.startsWith(dep + ".") && dep.length > longest) {
+                relative = combine(this.folders[dep], provider.substring(dep.length + 1).replace(".", "/") + ".pad");
+                longest = dep.length;
+            }
+        }
+        String path = getFullPath(combine(root, relative));
+        FileText? file = readAllText(path);
+        if (file == null || file.text.length > FletManifestSyntax.maxTextLength) {
+            this.fail(entry.span, "Cannot read catalogue '${provider}' at '${path}'.");
+            return;
+        }
+        // Catalogues contribute data only. Do not evaluate startup expressions, import files recursively or run code.
+        FletManifestDocument? doc = FletManifestSyntax.parse(SourceText.from(file.text, path), this.errors);
+        if (doc == null) { return; }
+        Map<String, FletManifestEntrySyntax> declarations = {};
+        for (item in doc.entries) {
+            String key = item.key.text;
+            if (key == "library" || key == "libraries") {
+                if (requested.length == 0) { this.importedRules.add(item); }
+            } else if (key == "platform" || key == "variant" || key == "family") {
+                String name = if (item.arguments.length > 0) item.arguments[0].text else "";
+                if (declarations.containsKey(name)) {
+                    this.fail(entry.span, "Duplicate definition '${name}' in '${provider}'.");
+                }
+                declarations[name] = item;
+            } else if (key == "import" && item.arguments.length > 0 && item.arguments[0].text == "std.platforms") {
+                this.catalogue(item);
+            } else {
+                this.fail(entry.span, "Unsupported setting '${key}' in '${provider}'. Catalogues contain definitions and library bindings only.");
+            }
+        }
+        // A selected family or child also needs its local ancestors and members.
+        if (requested.length == 0) { for (name in declarations) { requested.add(name); } }
+        var index = 0;
+        while (index < requested.length) {
+            String name = requested[index];
+            index += 1;
+            FletManifestEntrySyntax? item = declarations.get(name);
+            if (item == null) { this.fail(entry.span, "'${provider}' does not declare '${name}'."); continue; }
+            this.declare(item, entry.span);
+            String? parent = this.parents.get(name);
+            if (parent != null && declarations.containsKey(parent)) { addOnce(requested, parent); }
+            if (this.families.containsKey(name)) {
+                for (member in this.families[name]) {
+                    if (declarations.containsKey(member)) { addOnce(requested, member); }
+                }
+            }
+        }
+    }
+
+    fun expand(name: String, chain: List<String>): List<String> {
+        List<String>? done = this.members.get(name);
+        if (done != null) { return done; }
+        List<String> result = [];
+        if (chain.contains(name) || chain.length >= 64) {
+            this.fail(this.declared.get(name) ?? TextSpan(0, 0), "Cyclic or too deep platform definition: ${chain.join(" -> ")} -> ${name}.");
+            return result;
+        }
+        if (this.bases.containsKey(name)) { result.add(name); }
+        else {
+            chain.add(name);
+            String? parent = this.parents.get(name);
+            if (parent != null) {
+                if (!this.known(parent) || this.families.containsKey(parent)) {
+                    this.fail(this.declared[name], "'${name}' needs a concrete parent. Declare or import '${parent}'.");
+                } else if (this.expand(parent, chain).length > 0) {
+                    this.bases[name] = this.systemOf(parent);
+                    result.add(name);
+                }
+            } else if (this.families.containsKey(name)) {
+                for (member in this.families[name]) {
+                    if (!this.known(member)) {
+                        this.fail(this.declared.get(name) ?? TextSpan(0, 0), "Unknown member '${member}' in family '${name}'.");
+                        continue;
+                    }
+                    for (item in this.expand(member, chain)) { addOnce(result, item); }
+                }
+            }
+            chain.pop();
+        }
+        this.members[name] = result;
+        return result;
+    }
+
+    fun finish(lines: List<List<FletManifestWord>>) {
+        Bool headerSet = false;
+        for (entry in this.entries) {
+            String key = entry.key.text;
+            if (key == "import") { this.catalogue(entry); }
+            else if (key == "requireHeader") {
+                if (headerSet || entry.value == null || (entry.value as FletManifestValue).kind != FletManifestValueKind.Boolean) {
+                    this.fail(entry.span, "Set requireHeader once, to true or false.");
+                } else { this.requireHeader = (entry.value as FletManifestValue).text == "true"; }
+                headerSet = true;
+            } else if (["platform", "variant", "family"].contains(key)) { this.declare(entry, entry.span); }
+            else { this.rules.add(entry); }
+        }
+        List<String> chain = [];
+        for (name in this.parents) { this.expand(name, chain); }
+        for (name in this.bases) { this.expand(name, chain); }
+        for (name in this.families) { this.expand(name, chain); }
+        if (this.errors.count() > 0) { return; }
+        for (index in 0..lines.length) {
+            List<FletManifestWord> line = lines[index];
+            if (index > 0 || line.length < 2) {
+                this.fail(line[0].span, "List the shipped platforms on one 'platforms' line.");
+                continue;
+            }
+            for (i in 1..line.length) {
+                String name = line[i].text;
+                if (!this.known(name)) { this.fail(line[i].span, "Declare or import platform '${name}' before shipping it."); }
+                else { for (item in this.members[name]) { addOnce(this.shipped, item); } }
+            }
+        }
+        for (rule in this.importedRules) { this.readRules(rule, false); }
+        for (rule in this.rules) { this.readRules(rule, true); }
+    }
+
+    fun readRules(entry: FletManifestEntrySyntax, local: Bool) {
+        String kind = entry.key.text;
+        Bool named = kind == "module" || kind == "library";
+        if (!entry.isBlock() || entry.arguments.length != (if (named) 1 else 0) ||
+            (named && !moduleName(entry.arguments[0].text))) {
+            this.fail(entry.span, "Expected a ${kind} block with selectors.");
+            return;
+        }
+        String owner = if (named) entry.arguments[0].text else "";
+        for (row in entry.entries) {
+            String key = row.key.text;
+            List<String> pair = splitAt(key, 43);
+            Bool valid = (pair.length == 1 && (this.known(key) || this.variants.contains(key))) ||
+                (pair.length == 2 && this.known(pair[0]) && this.variants.contains(pair[1]));
+            FletManifestValue? raw = row.value;
+            if (!valid || raw == null) {
+                this.fail(row.span, "Unknown selector '${key}'. Use a declared platform, family, variant or platform + variant.");
+                continue;
+            }
+            FletManifestValue value = raw;
+            String id = owner + ":" + key;
+            if (kind == "module" || kind == "files") {
+                Bool literal = kind == "module";
+                if (if (literal) this.literals.containsKey(id) || value.kind != FletManifestValueKind.String
+                    else this.patterns.containsKey(key) || value.items.length == 0) {
+                    this.fail(row.span, "Use a single path per module or a nonempty list of patterns per selector.");
+                    continue;
+                }
+                List<FletManifestValue> items = [];
+                if (literal) { items.add(value); } else { items = value.items; }
+                List<String> patterns = [];
+                for (item in items) {
+                    String path = item.text.replace("\\", "/");
+                    String plain = path.replace("{module}", "name");
+                    if (item.kind != FletManifestValueKind.String || !relativeProjectFile(plain) || !plain.endsWith(".flet") ||
+                        plain.contains("{") || plain.contains("}") || plain.contains("*") || plain.contains("?") ||
+                        (if (literal) path != plain else path.length - plain.length != 4)) {
+                        this.fail(item.span, "Use a relative .flet path inside sources, with exactly one {module} in a pattern.");
+                        continue;
+                    }
+                    if (literal) { this.literals[id] = path; }
+                    else { addOnce(patterns, path); }
+                }
+                if (!literal) { this.patterns[key] = patterns; }
+                continue;
+            }
+            if (value.kind != FletManifestValueKind.List) {
+                this.fail(row.span, "List the modules of '${key}' in brackets.");
+                continue;
+            }
+            Map<String, List<String>> byOwner = {};
+            if (named) { List<String> empty = []; byOwner[owner] = empty; }
+            for (item in value.items) {
+                String name = item.text;
+                if (!moduleName(name)) { this.fail(item.span, "Use a dotted module name."); continue; }
+                String base = if (named) owner else splitAt(name, 46)[0];
+                if (name == base) {
+                    this.fail(item.span, "Use a different module, such as 'lilyframe.mobile' for 'lilyframe'.");
+                    continue;
+                }
+                if (!byOwner.containsKey(base)) { List<String> empty = []; byOwner[base] = empty; }
+                addOnce(byOwner[base], name);
+            }
+            for (base in byOwner) {
+                String binding = base + ":" + key;
+                if (local && this.localBindings.contains(binding)) {
+                    this.fail(row.span, "Duplicate library binding for '${base}' and '${key}'.");
+                }
+                if (local) { this.localBindings.add(binding); }
+                if (local || !this.libraries.containsKey(binding)) { this.libraries[binding] = byOwner[base]; }
+                else { for (piece in byOwner[base]) { addOnce(this.libraries[binding], piece); } }
+            }
+        }
+    }
+
+    fun matches(name: String, selected: String): Bool {
+        List<String>? group = this.members.get(name);
+        if (group == null) { return name == selected; }
+        var here = selected;
+        while (here != "") {
+            if (group.contains(here)) { return true; }
+            here = this.parents.get(here) ?? "";
+        }
+        return false;
+    }
+
+    fun narrower(a: String, b: String): Bool {
+        if (a == b) { return false; }
+        Bool smaller = false;
+        for (name in this.bases) {
+            Bool left = this.matches(a, name);
+            Bool right = this.matches(b, name);
+            if (left && !right) { return false; }
+            if (!left && right) { smaller = true; }
+        }
+        return smaller || (!this.families.containsKey(a) && this.families.containsKey(b));
+    }
+}
+
+// One choice per compiler pass. A family selects shared files, never a build on an unspecified OS.
+export class PadChoice {
+    var pad: PadPlatforms;
+    var name: String;
+    var variantName: String;
+    var selectors: List<String> = [];
+    var expected: Map<String, String> = {};
+    var issue: String = "";
+
+    init(pad: PadPlatforms, name: String, edition: String) {
+        this.pad = pad;
+        this.name = name;
+        this.variantName = edition;
+        List<String> names = [];
+        for (key in pad.members) {
+            if (!pad.matches(key, name)) { continue; }
+            var index = names.length;
+            names.add(key);
+            while (index > 0 && pad.narrower(key, names[index - 1])) {
+                names[index] = names[index - 1];
+                index -= 1;
+            }
+            names[index] = key;
+        }
+        if (edition != "") {
+            for (key in names) { this.selectors.add(key + "+" + edition); }
+            this.selectors.add(edition);
+        }
+        for (key in names) { this.selectors.add(key); }
+    }
+
+    fun additions(base: String): List<String> {
+        List<String> result = [];
+        for (i in 0..this.selectors.length) {
+            String key = this.selectors[this.selectors.length - i - 1];
+            List<String>? names = this.pad.libraries.get(base + ":" + key);
+            if (names != null) { for (name in names) { addOnce(result, name); } }
+        }
+        return result;
+    }
+
+    fun higher(a: String, b: String): Bool {
+        if (a == b) { return false; }
+        if (a.contains("+") != b.contains("+")) { return a.contains("+"); }
+        if (a == this.variantName || b == this.variantName) { return a == this.variantName; }
+        return this.pad.narrower(splitAt(a, 43)[0], splitAt(b, 43)[0]);
+    }
+
+    fun resolve(root: String, module: String): String? {
+        this.issue = "";
+        List<String> keys = [];
+        List<String> paths = [];
+        for (key in this.selectors) {
+            String? exact = this.pad.literals.get(module + ":" + key);
+            List<String> patterns = [];
+            if (exact != null) { patterns.add(exact); }
+            else if (this.pad.patterns.containsKey(key)) { patterns = this.pad.patterns[key]; }
+            for (pattern in patterns) {
+                String path = getFullPath(combine(root, pattern.replace("{module}", module.replace(".", "/"))));
+                if (exact != null || fileExists(path)) { keys.add(key); paths.add(path); }
+            }
+        }
+        var best = -1;
+        for (i in 0..keys.length) {
+            Bool keep = true;
+            for (other in keys) {
+                if (this.higher(other, keys[i])) { keep = false; break; }
+            }
+            if (!keep) { continue; }
+            if (best >= 0 && (paths[best] != paths[i] || keys[best] != keys[i])) {
+                String where = if (this.variantName == "") this.name else this.name + " + " + this.variantName;
+                this.issue = "Ambiguous module '${module}' on ${where}: ${paths[best]} and ${paths[i]}.";
+                return null;
+            }
+            best = i;
+        }
+        if (best < 0) { return null; }
+        String path = paths[best];
+        if (this.expected.containsKey(path) && this.expected[path] != keys[best]) {
+            this.issue = "'${path}' is selected by both '${this.expected[path]}' and '${keys[best]}'.";
+            return null;
+        }
+        this.expected[path] = keys[best];
+        return path;
+    }
+}
