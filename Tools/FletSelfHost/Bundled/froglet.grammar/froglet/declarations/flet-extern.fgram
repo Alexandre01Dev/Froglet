@@ -27,11 +27,14 @@ rules {
     /// A native parameter. In `bytes: List<UInt8> count UInt32`, the library receives the length as a `UInt32`.
     ExternParameter = ("ref" !"ref" / "readonly" !"readonly" / "clone" !"clone" &Name)* name:MemberName (":" (type:Type !"fun" / type:AppType) ("count" count:Type)?)? ("=" default:Expression)?
     // Read for any library: the compiler refuses it when the library is not "app" (FrogletSyntax.typeNode, Parser.flet).
+    // Each form has at least one Void that is not written: a type without any is a Type, as the language says it.
     /// The type of a callback that `extern "app"` takes. There `fun(Int)` alone returns nothing, as `fun(Int): Void` does.
-    AppType = "worker"? "fun" "(" (parameters:AppType % "," ","?)? ")" (":" result:AppType)?
-        / Name ("." Name)* (AppTypeArguments / !"<") "?"?
-    /// The types given to a generic type that holds such a callback, as in `List<fun(Int)>`.
-    AppTypeArguments = "<" (arguments:AppType % "," ","?)? ">"
+    AppType = "worker"? "fun" "(" (parameters:AppPart % "," ","?)? ")" !":"
+        / "worker"? "fun" "(" (parameters:Type ",")* parameters:AppType ("," parameters:AppPart)* ","? ")" ":" result:AppPart
+        / "worker"? "fun" "(" (parameters:Type % "," ","?)? ")" ":" result:AppType
+        / Name ("." Name)* "<" (arguments:Type ",")* arguments:AppType ("," arguments:AppPart)* ","? ">" "?"?
+    /// A type inside such a callback, or beside it in the same generic type.
+    AppPart = Type !"fun" / AppType
     /// Declares an opaque handle and its release function, as in `handle Connection close sqlite3_close_v2`.
     ExternHandle = "handle" name:Name "close" release:Name
     /// Gives a library constant a name, type and value: `const SQLITE_OK: Int32 = 0`.

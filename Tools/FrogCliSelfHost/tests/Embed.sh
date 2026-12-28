@@ -121,6 +121,11 @@ printf 'export fun take(x: Int): Int\n    requires x > 0\n{\n    return x;\n}\n'
 "$frog" embed agreed/kept.flet > agreed1.txt 2>&1; cp agreed/.lily/froglet/kept_embed.fletbc agreed1.fletbc
 "$frog" embed agreed/kept.flet --no-contracts > agreed2.txt 2>&1; cp agreed/.lily/froglet/kept_embed.fletbc agreed2.fletbc
 "$frog" embed agreed/kept.flet > agreed3.txt 2>&1
+"$frog" embed agreed/kept.flet --plain --no-color --quiet > agreed4.txt 2>&1; "$frog" embed agreed/kept.flet --format human > agreed5.txt 2>&1
+check "how it is said makes nothing again" agreed5.txt grep -q "nothing changed" agreed5.txt
+"$frog" embed agreed/kept.flet --cc clang --no-contracts > /dev/null 2>&1; "$frog" embed agreed/kept.flet --cc 'clang|no-contracts' > agreed6.txt 2>&1
+check "a value that looks like two options is one" agreed6.txt cmp agreed1.fletbc agreed/.lily/froglet/kept_embed.fletbc
+"$frog" embed agreed/kept.flet > agreed3.txt 2>&1
 check "--no-contracts, and back: each has its own bytecode" agreed3.txt eval '! cmp -s agreed1.fletbc agreed2.fletbc && cmp agreed1.fletbc agreed/.lily/froglet/kept_embed.fletbc'
 "$frog" embed --json pages/all.fletx --release > again.json 2> again.err
 check "the notes are said again in JSON, and nothing else" again.json eval 'json again.json "d[\"ok\"] and d[\"description\"].endswith(\"/pages/.lily/embed/all.json\") and [n[\"severity\"] for n in d[\"diagnostics\"]] == [\"note\", \"note\"]" && [ "$(wc -l < again.json)" -eq 1 ] && [ ! -s again.err ]'

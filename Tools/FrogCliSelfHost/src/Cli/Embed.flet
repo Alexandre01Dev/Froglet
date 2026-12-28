@@ -275,17 +275,20 @@ class Embedding {
     /// What this run is, but for the files it reads; null: nothing says what this frog is, so no run stands for another.
     /// (Not `key`: a worker that writes IR calls a method of that name, and would be taken to call this one, FLET1983.)
     fun runKey(): String? {
-        if (cachesDisabled() || this.args.hasFlag("no-cache")) { return null; }
+        // What a host surface of its own holds is not among the files recorded.
+        if (cachesDisabled() || this.args.hasFlag("no-cache") || this.args.getValue("surface") != null) { return null; }
         String? identity = compilerIdentity(true);
         if (identity == null) { return null; }
         List<String> parts = ["frog embed 2", identity as String, this.frog, this.target.entry, this.target.root, "release ${this.release}", "types ${this.languages.join(",")} ${this.typesFolder()}"];
         for (name in ["FROG_LIB_OPT", "FROG_REPO_ROOT"]) { parts.add("${name}=${environmentVariable(name) ?? ""}"); }
         // Every option, but for those that change only what is said.
         List<String> options = [];
-        for (name in this.args.values) { options.add("${name}=${this.args.values[name]}"); }
-        for (name in this.args.flags) { if (this.args.flags[name] && !["json", "quiet", "verbose"].contains(name)) { options.add(name); } }
+        List<String> said = ["json", "quiet", "verbose", "plain", "no-color", "warnings", "format"];
+        for (name in this.args.values) { if (!said.contains(name)) { options.add("${name}=${this.args.values[name]}"); } }
+        for (name in this.args.flags) { if (this.args.flags[name] && !said.contains(name)) { options.add(name); } }
         options.sort();
-        for (option in options) { parts.add(option); }
+        // With its length: a value may hold what stands between two of them.
+        for (option in options) { parts.add("${option.length} ${option}"); }
         return parts.join("|").replace("\n", " ");
     }
 

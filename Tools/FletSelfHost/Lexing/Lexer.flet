@@ -1548,13 +1548,26 @@ export class Lexer {
     /// program's own anywhere else: `use(item)`, `fun use(item: String)`. `at` is the position after it. After a
     /// comment the name has its dot, as every feature's: `for (use /* each */ in items)` has a variable.
     fun useKind(at: Int): SyntaxKind {
-        var next = at;
+        Int next = this.pastSpaces(at);
         var commented = false;
+        for (i in at..next) { commented = commented || this.codes[i] == 47; }
+        Int c = if (next < this.limit) this.codes[next] else 0;
+        if (!isLetter(c) && c != 95) { return SyntaxKind.IdentifierToken; }
+        if (commented) {
+            while (next < this.limit && (isLetter(this.codes[next]) || this.codes[next] == 95 || (this.codes[next] >= 48 && this.codes[next] <= 57))) { next += 1; }
+            next = this.pastSpaces(next);
+            if (next >= this.limit || this.codes[next] != 46) { return SyntaxKind.IdentifierToken; }
+        }
+        return SyntaxKind.UseKeyword;
+    }
+
+    /// The position after the spaces, tabs and block comments at `at`.
+    fun pastSpaces(at: Int): Int {
+        var next = at;
         while (next < this.limit) {
             if (this.codes[next] == 32 || this.codes[next] == 9) {
                 next += 1;
             } else if (this.codes[next] == 47 && next + 1 < this.limit && this.codes[next + 1] == 42) {
-                commented = true;
                 next += 2;
                 while (next + 1 < this.limit && !(this.codes[next] == 42 && this.codes[next + 1] == 47)) { next += 1; }
                 next += 2;
@@ -1562,13 +1575,7 @@ export class Lexer {
                 break;
             }
         }
-        Int c = if (next < this.limit) this.codes[next] else 0;
-        if (!isLetter(c) && c != 95) { return SyntaxKind.IdentifierToken; }
-        if (commented) {
-            while (next < this.limit && (isLetter(this.codes[next]) || this.codes[next] == 95 || (this.codes[next] >= 48 && this.codes[next] <= 57))) { next += 1; }
-            if (next >= this.limit || this.codes[next] != 46) { return SyntaxKind.IdentifierToken; }
-        }
-        return SyntaxKind.UseKeyword;
+        return if (next < this.limit) next else this.limit;
     }
 
     // The table lives for one lexAll call. No caller can mutate its tokens

@@ -73,7 +73,7 @@ export class FrogletSyntax {
             "RecordHead", "LibraryPath", "ImportedNames", "SyntaxChoice", "Pattern", "ArmPattern", "VariantValues",
             "SignedNumber", "ChildStatement", "ResourceName", "WhenPlatformHead", "PlatformNames", "AnnotationArgument",
             "AnnotationArguments", "PlatformAnnotation", "CodeAnnotation", "StackedAnnotations", "ModuleDeclaration",
-            "ExternBlock", "ExternMember", "AppTypeArguments"
+            "ExternBlock", "ExternMember", "AppPart"
         ];
     }
 

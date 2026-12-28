@@ -190,6 +190,7 @@ extern "app" {
     export fun stop(then: fun()): Int
 }
 extern "app" fun plain(name: String): fun(Int): Bool
+extern "app" fun mixed(a: Map<String, fun(Int),>?, b: fun(Int, fun(), String,): List<fun()>, c: fun(Int): fun(Int), d: fun(worker fun()): Bool = null)
 ==== use with no name after it on its line is a name
 fun use(item: String) { print(item) }
 var kept = use("b") + use
@@ -491,6 +492,7 @@ variant x = variant()
 class variant { }
 ==== a comment after use
 use /* the shapes */ test.shapes;
+use /* the shapes */ test /* of */ .shapes;
 ==== a function as the default value of a callback
 extern "app" fun example(cb: Any = fun(x: fun(): Void) {})
 ==== use, a comment, and no feature after it

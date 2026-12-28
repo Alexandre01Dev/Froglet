@@ -26,5 +26,9 @@ lowers siblings 'ExternParameter = "newName: String"' $'extern "app" {\n    fun 
 lowers constants 'ExternConstant = "MARK"' $'extern "app" {\n    const A: Int32 = 0\n}' $'extern "app" {\n    MARK\n}' 'rules { ExternMember = ExternConstant }'
 total=$((total + 1)); printf 'extern "app" {\n    fun one()\n}\n' > "$work/constants/main.tally"
 if (cd "$work/constants" && "$frog" lower main.tally > got 2>&1); then echo "FAIL constants: a function is taken"; else passed=$((passed + 1)); echo "ok   constants alone"; fi
+# Nor does the callback let in a type that the language refuses.
+lowers types 'Extern = "MARK"' 'extern "app" fun one(x: Int)' 'MARK' 'rules { Type = Name }'
+total=$((total + 1)); printf 'extern "app" fun one(x: fun(Int): Void)\n' > "$work/types/main.tally"
+if (cd "$work/types" && "$frog" lower main.tally > got 2>&1); then echo "FAIL types: a function type is taken"; else passed=$((passed + 1)); echo "ok   types alone"; fi
 echo "$passed of $total checks passed"
 [ "$passed" -eq "$total" ]

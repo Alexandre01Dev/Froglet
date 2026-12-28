@@ -10,7 +10,7 @@ pass Expression HeaderExpression Operand HeaderOperand Primary HeaderPrimary Suf
 pass Condition Declarator TypedDeclarator ForHead ForItems HeaderForItems ResourceName Parameters ParameterModifier
 pass Arguments Argument LambdaBody TypeArguments AnnotationArguments AnnotationArgument PlatformAnnotation CodeAnnotation
 pass FunctionModifier FieldModifier ClassMember LibraryPath ImportedNames SyntaxChoice RecordHead MatchHead WhenPlatformHead
-pass PlatformNames VariantValues ArmPattern Pattern ExternMember ExternBlock AppTypeArguments
+pass PlatformNames VariantValues ArmPattern Pattern ExternMember ExternBlock AppPart
 node Block BlockStatement
 node Variable VariableDeclaration
 node Field VariableDeclaration
