@@ -1,0 +1,7 @@
+const reader = when platform {
+    counter => "a scanner"
+    display => "a big button"
+    ios => "the camera"
+    _ => "the keyboard"
+};
+print("A ticket is read with", reader);

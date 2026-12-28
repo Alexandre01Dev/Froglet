@@ -1,0 +1,9 @@
+project notes {
+    include std
+    role client { annotation = true }
+    role server { annotation = true }
+    entrypoints {
+        client = "main.flet"
+        server = "server.flet"
+    }
+}

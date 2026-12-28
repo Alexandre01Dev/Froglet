@@ -1,0 +1,1 @@
+export fun store(): String { return "this page"; }

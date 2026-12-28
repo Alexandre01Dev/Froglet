@@ -1,4 +1,4 @@
-// from: ca3cb5d8
+// from: 245b2a49
 // covers: std.http std.http-server std.http~d
 include std.dom;
 import site.{Page, Example, Code, Warning, Xref};
@@ -66,12 +66,38 @@ export fun App(): Node {
                 <tr><td><code>{"text(body: String)"}</code></td><td>envoie du <code>text/plain</code> en UTF-8</td></tr>
                 <tr><td><code>{"html(body: String)"}</code></td><td>envoie du <code>text/html</code> en UTF-8</td></tr>
                 <tr><td><code>{"json(value: Any)"}</code></td><td>envoie la valeur en JSON : une Map ou un record devient un objet, une List un tableau, les valeurs simples restent telles quelles</td></tr>
+                <tr><td><code>{"bytes(body: List<UInt8>, type: String)"}</code></td><td>envoie des octets tels quels, une image ou un fichier déjà compressé (programmes natifs)</td></tr>
+                <tr><td><code>{"events(): HttpEvents"}</code></td><td>garde la réponse ouverte, pour <Xref page="std/http#speak-first">parler en premier</Xref> (programmes natifs)</td></tr>
             </tbody>
         </table>
         <p>
             Une requête et sa réponse ne sont valables que dans leur fonction de route : en garder une et s’en servir après le
             retour de la fonction donne <code>FLET3202</code>. Les réponses portent <code>X-Content-Type-Options: nosniff</code>.
         </p>
+
+        <h2 id="speak-first">Parler en premier</h2>
+        <p>
+            D’habitude, la page demande et le serveur répond. Avec <code>events()</code>, la réponse reste ouverte, et le serveur
+            y écrit dès que quelque chose arrive. Un navigateur l’écoute avec <code>EventSource</code>.
+        </p>
+        <Example id="std/http/changes"/>
+        <Code text={"$ curl -N http://localhost:8080/changes\ndata: The lily is open\n\ndata: It closes"}/>
+        <table>
+            <thead><tr><th>Membre de HttpEvents</th><th>Ce qu’il fait</th></tr></thead>
+            <tbody>
+                <tr><td><code>{"send(data: String, event: String = \"message\"): Bool"}</code></td><td>envoie un événement de 1 Mio au plus ; false quand le visiteur est parti, ou trop en retard</td></tr>
+                <tr><td><code>open</code></td><td>dit si le visiteur est encore là, pour autant que le serveur le sache</td></tr>
+                <tr><td><code>close()</code></td><td>termine la réponse une fois que tout est parti ; abandonner la dernière référence fait la même chose</td></tr>
+            </tbody>
+        </table>
+        <ul>
+            <li>Personne n’attend un visiteur lent. Après 256 Kio ou 30 secondes sans rien prendre, il est lâché.</li>
+            <li><code>EventSource</code> se reconnecte tout seul. Commencez par ce que la page doit savoir, et non par les seuls
+                changements.</li>
+            <li>Un serveur tient 1024 réponses ouvertes, et répond 503 à la suivante. Un navigateur ouvre six connexions vers une
+                adresse : un septième onglet de la même page attend.</li>
+            <li>Après <code>events()</code>, l’état et les en-têtes sont partis : fixez-les avant.</li>
+        </ul>
 
         <h2>escapeHtml</h2>
         <p>

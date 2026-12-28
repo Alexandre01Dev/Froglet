@@ -1,0 +1,15 @@
+project notes {
+    include std
+    role client
+    role server
+    variant dev
+    variant prod
+    entrypoints {
+        client = "main.flet"
+        server = "server.flet"
+    }
+    files {
+        server = ["vault/{module}.flet"]
+        server + dev = ["memory/{module}.flet"]
+    }
+}

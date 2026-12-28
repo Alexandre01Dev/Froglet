@@ -1,0 +1,8 @@
+project tickets {
+    include std
+    import std.platforms
+    platform counter extends android
+    platform display extends android
+    family kiosks = [counter, display]
+    platforms desktop, mobile, kiosks
+}

@@ -40,6 +40,7 @@ export fun App(): Node {
             <tbody>
                 <tr><td><code>-o</code>, <code>--output</code></td><td>where to write. For a program, a file or a folder that exists; on Windows <code>.exe</code> is added</td><td><code>build/</code> beside the file, named after the project, or after the file without one</td></tr>
                 <tr><td><code>--dev</code></td><td>builds faster, for a slower program</td><td>every optimization</td></tr>
+                <tr><td><code>--role name</code>, <code>--variant name</code>, <code>--platform name</code></td><td>chooses the <Xref page="platforms/roles">program</Xref>, its <Xref page="platforms/variants">edition</Xref> and its platform, in a project that has several</td><td>no role, no variant, this computer</td></tr>
                 <tr><td><code>--entry function</code></td><td>the function to call after the top-level code</td><td>the manifest's <code>startup … function</code></td></tr>
                 <tr><td><code>--cc compiler</code></td><td>the clang to use</td><td><code>FROGLET_CC</code>, <code>CC</code>, then clang</td></tr>
                 <tr><td><code>--clang</code></td><td>on Windows x86-64, where frog makes the program itself, has clang make it</td><td></td></tr>

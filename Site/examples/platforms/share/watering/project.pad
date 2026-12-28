@@ -1,0 +1,15 @@
+project garden {
+    include std
+    dependencies {
+        watering { path = "kit" }
+    }
+    import watering.roles
+    extensions = ["package:watering"]
+    features {
+        watering.server = []
+    }
+    entrypoints {
+        client = "main.flet"
+        server = "server.flet"
+    }
+}

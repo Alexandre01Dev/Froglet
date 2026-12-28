@@ -11,7 +11,7 @@ export fun App(): Node {
         </p>
 
         <h2>Synopsis</h2>
-        <Code text={"frog run [file.flet | folder] [--entry <function>] [--release] [--cc <compiler>] [--clang]\n         [--allow-capability <c>]… [-- <argument>…]"}/>
+        <Code text={"frog run [file.flet | folder] [--entry <function>] [--release] [--cc <compiler>] [--clang]\n         [--role <name>] [--variant <name>] [--allow-capability <c>]… [-- <argument>…]"}/>
 
         <h2>What it runs</h2>
         <ul>

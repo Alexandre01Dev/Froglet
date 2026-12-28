@@ -1,0 +1,7 @@
+project {
+    role client { annotation = true }
+    role server { annotation = true }
+    library watering {
+        server = [watering.server]
+    }
+}

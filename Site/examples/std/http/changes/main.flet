@@ -1,0 +1,16 @@
+include std.http;
+
+List<HttpEvents> followers = [];
+var server = HttpServer();
+
+server.get("/changes", fun(request: HttpRequest, response: HttpResponse) {
+    followers.add(response.events());
+});
+
+server.post("/say", fun(request: HttpRequest, response: HttpResponse) {
+    for (follower in followers) { follower.send(request.body); }
+    followers = followers.filter(fun(follower: HttpEvents): Bool => follower.open);
+    response.status(204);
+});
+
+server.listen(8080);

@@ -1,0 +1,58 @@
+include std.dom;
+import site.{Page, Example, Code, Diag, Xref};
+
+export fun App(): Node {
+    return <Page needs={["platforms/variants", "platforms/roles"]}>
+        <p>
+            When a whole file differs, keep one version in each file, and let <code>project.pad</code> say which one goes with
+            which edition. The program includes <code>sky</code>, and does not know where it comes from.
+        </p>
+        <Example id="platforms/files/weather"/>
+        <Code text={"$ frog run --variant dev main.flet\nalways sunny"}/>
+        <p>
+            In <code>{"\"mock/{module}.flet\""}</code>, <code>{"{module}"}</code> stands for the name that the program includes. A name with
+            a dot, <code>ui.sky</code>, becomes a folder, <code>ui/sky</code>.
+        </p>
+        <p>
+            The replacement starts by saying what it is for, here <code>variant dev</code>. Without that line, frog
+            answers <Diag code="FLET4131"/>: nobody then opens the made-up weather and takes it for the real one. It exports the
+            same names as the file it replaces, with the same types.
+        </p>
+
+        <h2>Combine the three names</h2>
+        <p>
+            A rule can ask for a role, a variant and a platform, in any order, with <code>+</code> between them. Here the server
+            keeps its notes in a database, but in memory while you work on it:
+        </p>
+        <Example id="platforms/files/notes"/>
+        <table>
+            <thead><tr><th>Command</th><th>Answer</th></tr></thead>
+            <tbody>
+                <tr><td><code>frog run --role client --variant dev</code></td><td>Notes are kept in this page</td></tr>
+                <tr><td><code>frog run --role client --variant prod</code></td><td>Notes are kept in this page</td></tr>
+                <tr><td><code>frog run --role server --variant dev</code></td><td>Notes are kept in a list in memory</td></tr>
+                <tr><td><code>frog run --role server --variant prod</code></td><td>Notes are kept in the database</td></tr>
+            </tbody>
+        </table>
+
+        <h2>When several rules fit</h2>
+        <ol>
+            <li>The rule with the most names wins: <code>server + dev</code> comes before <code>server</code>.</li>
+            <li>With as many names, a role comes before a variant, and a variant before a platform.</li>
+            <li>A single name comes before a family that holds it.</li>
+            <li>When nothing fits, the ordinary file is used.</li>
+        </ol>
+        <p>
+            If two files are still equal, frog does not choose for you. It names both, <Diag code="FLET4128"/>.
+        </p>
+
+        <h2>One file, elsewhere</h2>
+        <p>For a file that follows no pattern, give its path. This line replaces the patterns for that module alone:</p>
+        <Code text={"module reader { ios = \"Kit/Scanner.flet\" }"}/>
+        <p>
+            A project that uses <code>files</code>, a role or a variant takes its files from these rules only. The
+            names <Xref page="platforms/expect-actual"><code>nest.web.flet</code> and <code>nest.unix.flet</code></Xref> are for the
+            projects that have none of them.
+        </p>
+    </Page>;
+}

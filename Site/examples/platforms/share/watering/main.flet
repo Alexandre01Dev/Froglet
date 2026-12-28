@@ -1,0 +1,4 @@
+role client
+include watering;
+
+print("Needs", litres(12));

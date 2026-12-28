@@ -1,0 +1,71 @@
+// from: 272be915
+include std.dom;
+import site.{Page, Example, Code, Warning, Diag, Xref};
+
+export fun App(): Node {
+    return <Page needs={["platforms/variants"]}>
+        <p>
+            Une page et son serveur partagent les mêmes notes, les mêmes vérifications et les mêmes noms. Gardez-les dans un
+            seul projet, et donnez un rôle à chaque programme. frog en construit alors un à la fois, et n’y met que ce qui
+            est à lui.
+        </p>
+        <Example id="platforms/roles/notes"/>
+        <Code text={"$ frog run --role client\nOn the page: Water the lily"}/>
+        <Code text={"$ frog run --role server\nOn the server: Water the lily"}/>
+        <p>
+            Les deux lisent <code>notes.flet</code>. <code>clean</code> est dans les deux
+            programmes, <code>show</code> dans la page seulement, <code>save</code> dans le serveur seulement.
+        </p>
+
+        <h2>Nommer les programmes</h2>
+        <table>
+            <thead><tr><th>Dans project.pad</th><th>Ce que ça donne</th></tr></thead>
+            <tbody>
+                <tr><td><code>role worker</code></td><td>un programme, qu’on écrit <code>@role(worker)</code> dans le code</td></tr>
+                <tr><td><code>{"role server { annotation = true }"}</code></td><td>la même chose, avec la forme courte <code>@server</code></td></tr>
+                <tr><td><code>family backend = [server, worker]</code></td><td>un seul nom pour plusieurs rôles</td></tr>
+                <tr><td><code>{"entrypoints { server = \"server.flet\" }"}</code></td><td>le fichier par lequel commence <code>--role server</code></td></tr>
+            </tbody>
+        </table>
+        <p>
+            Froglet ne connaît aucun de ces noms : ils sont tous à vous. Dans un projet qui a des rôles, il faut dire
+            lequel construire. <code>frog run</code> tout seul répond en donnant la liste.
+        </p>
+
+        <h2>Dire ce qui est à qui</h2>
+        <p>
+            La première ligne <code>role server</code> garde un fichier entier pour le serveur. Dans un fichier
+            partagé, <code>@server</code> se met sur la ligne d’avant une fonction, une classe, un record ou un import. Pour une
+            valeur, écrivez <code>{"when role { client => \"page\", _ => \"ailleurs\" }"}</code>.
+        </p>
+        <p>
+            On ne peut pas appeler depuis un programme ce qui est gardé pour un autre. Voici <code>frog check --role client</code> :
+        </p>
+        <Example id="platforms/roles/refused"/>
+        <p>
+            Le fichier entier est gardé lui aussi. Si la page inclut un fichier du serveur, même en passant par un
+            troisième, la compilation s’arrête sur <Diag code="FLET4129"/>.
+        </p>
+        <Warning>
+            Un rôle décide de ce qui est compilé, et ne donne aucune permission. Vérifier un mot de passe, choisir les
+            adresses qui répondent et qui a le droit de les lire, c’est toujours à vous de l’écrire, ou à une bibliothèque.
+        </Warning>
+
+        <h2>Rôle, variante, plateforme</h2>
+        <p>Ce sont trois questions séparées, et une commande peut répondre aux trois :</p>
+        <Code text={"frog build --role client --variant prod --platform web -o web\nfrog check --role server --variant prod --platform linux\nfrog test --role server --variant dev tests/server"}/>
+        <table>
+            <thead><tr><th>Question</th><th>Réponse</th><th>Par exemple</th></tr></thead>
+            <tbody>
+                <tr><td>quel programme ?</td><td>le rôle</td><td><code>client</code>, <code>server</code>, <code>worker</code></td></tr>
+                <tr><td>quelle édition ?</td><td><Xref page="platforms/variants">la variante</Xref></td><td><code>dev</code>, <code>prod</code></td></tr>
+                <tr><td>où tourne-t-il ?</td><td><Xref page="platforms/index">la plateforme</Xref></td><td><code>linux</code>, <code>web</code>, <Xref page="platforms/your-own">ou la vôtre</Xref></td></tr>
+            </tbody>
+        </table>
+        <p>
+            frog vérifie le programme de n’importe quel système, et construit un programme natif sur le système auquel il est
+            destiné. Ensuite, choisissez <Xref page="platforms/files">des fichiers entiers</Xref> avec ces trois noms, ou voyez
+            comment le serveur d’une page répond avec <Xref page="std/http">std.http</Xref>.
+        </p>
+    </Page>;
+}

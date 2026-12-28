@@ -47,6 +47,14 @@ export fun App(): Node {
             not in the program that you build.
         </p>
 
+        <h2>Several programs, several editions</h2>
+        <p>
+            One project can hold more than one program. A page and its server are two <Xref page="platforms/roles">roles</Xref>.
+            The edition that you test and the one that you publish are two <Xref page="platforms/variants">variants</Xref>. The
+            tablet at the counter can be <Xref page="platforms/your-own">a platform of your own</Xref>. A command
+            chooses: <code>frog build --role server --variant prod</code>.
+        </p>
+
         <h2>Settings for the systems</h2>
         <p>
             An application also has an identifier, an icon, a reason for wanting the camera. They

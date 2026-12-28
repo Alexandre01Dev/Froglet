@@ -1,4 +1,4 @@
-// from: d2ae3fea
+// from: 60296a0d
 // covers: toolchain-cli.run toolchain-cli.frog-run toolchain-cli.run-tiers backends.run-tiers toolchain-cli.run-events
 // covers: toolchain-cli.run-serving toolchain-cli.run.native
 include std.dom;
@@ -12,7 +12,7 @@ export fun App(): Node {
         </p>
 
         <h2>Syntaxe</h2>
-        <Code text={"frog run [file.flet | folder] [--entry <function>] [--release] [--cc <compiler>] [--clang]\n         [--allow-capability <c>]… [-- <argument>…]"}/>
+        <Code text={"frog run [file.flet | folder] [--entry <function>] [--release] [--cc <compiler>] [--clang]\n         [--role <name>] [--variant <name>] [--allow-capability <c>]… [-- <argument>…]"}/>
 
         <h2>Ce qu’elle exécute</h2>
         <ul>

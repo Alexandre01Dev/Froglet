@@ -1,0 +1,7 @@
+project weather {
+    include std
+    variant dev
+    files {
+        dev = ["mock/{module}.flet"]
+    }
+}

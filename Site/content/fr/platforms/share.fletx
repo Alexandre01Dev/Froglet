@@ -1,0 +1,54 @@
+// from: ddc16d7e
+include std.dom;
+import site.{Page, Example, Code, Diag, Note, Xref};
+
+export fun App(): Node {
+    return <Page needs={["platforms/roles", "tools/manifest/dependencies"]}>
+        <p>
+            Une bibliothèque peut apporter ses rôles, ajouter les bons fichiers à chacun, et même donner au langage un mot
+            comme <code>server fun</code>. Le projet qui s’en sert écrit trois lignes.
+        </p>
+        <Example id="platforms/share/watering"/>
+        <Code text={"$ frog run --role server\nwatered 12 l by the big tank"}/>
+        <p>
+            Les deux programmes écrivent <code>include watering;</code>. Le serveur reçoit en plus <code>tank</code>, qui vient d’un
+            fichier que la page ne voit jamais.
+        </p>
+
+        <h2>Ce que publie la bibliothèque</h2>
+        <table>
+            <thead><tr><th>Fichier</th><th>Ce qu’il dit</th></tr></thead>
+            <tbody>
+                <tr><td><code>roles.pad</code></td><td>les rôles, et les modules que chacun ajoute à la bibliothèque</td></tr>
+                <tr><td><code>platforms.pad</code></td><td>la même chose pour <Xref page="platforms/your-own">les plateformes</Xref></td></tr>
+                <tr><td><code>froglet-package.json</code></td><td>les mots qu’elle donne, chacun remplacé par un rôle</td></tr>
+            </tbody>
+        </table>
+        <p>
+            <code>import watering.roles</code> prend tout. <code>{"import watering.roles.{server}"}</code> prend un seul rôle, sans les modules
+            qui vont avec. Votre propre projet peut aussi garder un tel fichier : <code>import devices.platforms</code> lit <code>devices/platforms.pad</code>.
+        </p>
+        <p>
+            Dans <code>library watering</code>, chaque ligne ajoute. Un serveur <code>dev</code> reçoit les modules
+            de <code>server</code>, ceux de <code>dev</code> et ceux de <code>server + dev</code>. Pour remplacer une liste de la
+            bibliothèque, écrivez la même ligne dans votre projet. Une liste vide la retire.
+        </p>
+
+        <h2>Un mot à elle</h2>
+        <p>
+            <code>server fun note()</code> veut dire <code>@server</code> devant <code>fun note()</code>, et rien de plus. On demande ce mot
+            deux fois : une fois pour le projet, dans <code>extensions</code> et <code>features</code>, et une fois dans chaque fichier,
+            avec <code>use watering.server;</code>. Partout ailleurs, <code>server</code> reste un nom de variable ordinaire.
+        </p>
+        <p>
+            Dans le paquet, <code>lowering</code> donne le rôle que le mot remplace. Tous les mots que Froglet ne garde pas pour
+            lui conviennent, <code>background fun</code> par exemple.
+        </p>
+        <Note>
+            LilyFrame fait exactement ça pour ses pages et leurs serveurs, avec <code>lilyframe.roles</code>.
+        </Note>
+        <p>
+            Pour des mots qui écrivent du code, au lieu de seulement le choisir, voyez <Xref page="workbench/index">Votre propre syntaxe</Xref>.
+        </p>
+    </Page>;
+}

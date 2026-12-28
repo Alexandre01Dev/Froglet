@@ -12,7 +12,7 @@ export fun App(): Node {
         </p>
 
         <h2>Synopsis</h2>
-        <Code text={"frog test [file_test.flet | folder]… [--filter <text>] [--max-seconds <n>]"}/>
+        <Code text={"frog test [file_test.flet | folder]… [--filter <text>] [--max-seconds <n>]\n          [--role <name>] [--variant <name>]"}/>
 
         <h2>What a test is</h2>
         <ul>

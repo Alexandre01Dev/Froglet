@@ -1,4 +1,4 @@
-// from: 8111aff1
+// from: c7e9f749
 include std.dom;
 import site.{Page, Example, Code, Diag, Planned, Xref};
 
@@ -46,6 +46,14 @@ export fun App(): Node {
             natif : <code>{"when target { native => 3, web => 1 }"}</code>, <code>@target(web)</code>, et les
             fichiers <code>name.native.flet</code> et <code>name.web.flet</code>. Les versions qui ne sont pas pour
             cette plateforme ne sont pas dans le programme que vous construisez.
+        </p>
+
+        <h2>Plusieurs programmes, plusieurs éditions</h2>
+        <p>
+            Un projet peut contenir plus d’un programme. Une page et son serveur sont deux <Xref page="platforms/roles">rôles</Xref>.
+            L’édition que vous essayez et celle que vous publiez sont deux <Xref page="platforms/variants">variantes</Xref>. La
+            tablette du comptoir peut être <Xref page="platforms/your-own">une plateforme à vous</Xref>. Une commande
+            choisit : <code>frog build --role server --variant prod</code>.
         </p>
 
         <h2>Des réglages pour les systèmes</h2>
