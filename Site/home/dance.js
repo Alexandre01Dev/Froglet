@@ -56,7 +56,7 @@ export function danse(svg, { largeur = 1500, dit = () => {} } = {}) {
   return {
     cadre, musique(n) { if (MUSIQUE[n]) m = n }, tire: (k, f) => p.tire(k, f), stop() { fini() }, get temps() { return 60 / bpm },
     fait(nom, a) { fini(); if (calme) return new Promise(r => setTimeout(r, 350)); return new Promise(fin => { if (nom === 'drink') { verre.innerHTML = VERRES[a] || VERRES.HotChocolate; pas = { bois: 1, u: 0, fin } } else pas = PAS[a] ? { nom: a, u: 0, fin } : null; if (!pas) fin() }) },
-    demarre() { if (calme) return; new IntersectionObserver(v => { vu = v[v.length - 1].isIntersecting; if (vu && !marche) { marche = true; requestAnimationFrame(q => { avant = q; boucle(q) }) } }, { rootMargin: '200px' }).observe(svg) },
+    demarre() { if (calme) return; new IntersectionObserver(v => { vu = v[v.length - 1].isIntersecting; if (vu && !marche) { marche = true; requestAnimationFrame(q => { avant = q; boucle(q) }) } }, { rootMargin: '0px' }).observe(svg) },
     fige(s) { for (let i = 0; i < s * 60; i++) image(1 / 60) },
   }
 }

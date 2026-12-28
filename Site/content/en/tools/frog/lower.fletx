@@ -94,5 +94,9 @@ export fun App(): Node {
                 <tr><td>64</td><td>an unknown option</td></tr>
             </tbody>
         </table>
+
+        <h2>Two quick looks</h2>
+        <p><code>frog facts</code> counts what a file holds, and <code>frog api</code> lists what it exports:</p>
+        <Code text={"$ frog facts jars.flet\n1 file, 1 declaration, 1 use, 0 includes\n$ frog api jars.flet\nfun jars(2 params): Int"}/>
     </Page>;
 }

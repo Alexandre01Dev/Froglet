@@ -351,3 +351,9 @@ der | die | das | ein | eine | einen | und | oder | in | im | mit | für | von |
 の | を | は | が | に | で | と | も | する | 方法 | どう | froglet	-	ja
 을 | 를 | 이 | 가 | 은 | 는 | 에 | 의 | 어떻게 | 방법 | froglet	-	ko
 في | من | على | إلى | عن | مع | و | أو | كيف | ما | ماذا | هل | هو | هي | هذا | هذه | froglet	-	ar
+deliver | ship | package an app | distribute | release build	tools/frog/deliver	
+benchmark a program | compare speed | bench	tools/frog/bench	
+livrer | distribuer | empaqueter	tools/frog/deliver	fr
+role | roles | client and server	platforms/roles	
+dev and prod	platforms/variants	
+server sent events	std/http	

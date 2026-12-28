@@ -1,3 +1,4 @@
+import './repos.js'
 import { phrase, langue, maison, FROGLET, RIBBIT } from './words.js'
 import { scene } from './walk.js'
 import { tadpole, ENUMS } from './tadpole.js'

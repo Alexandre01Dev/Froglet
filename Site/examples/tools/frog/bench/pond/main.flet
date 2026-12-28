@@ -1,0 +1,8 @@
+// Has this frog been here? The list is read again for each one.
+List<Int> seen = [];
+var count = 0;
+for (i in 0..20000) {
+    const frog = (i * 7919) % 6000;
+    if (!seen.contains(frog)) { seen.add(frog); count += 1; }
+}
+print(count, "frogs");

@@ -1,4 +1,4 @@
-// from: 4e7ce252
+// from: 3fbbdc2f
 // covers: toolchain-cli.lower toolchain-cli.lower.today
 include std.dom;
 import site.{Page, Example, Code, Xref};
@@ -99,5 +99,9 @@ export fun App(): Node {
                 <tr><td>64</td><td>une option inconnue</td></tr>
             </tbody>
         </table>
+
+        <h2>Deux coups d’œil</h2>
+        <p><code>frog facts</code> compte ce que contient un fichier, et <code>frog api</code> donne la liste de ce qu’il exporte :</p>
+        <Code text={"$ frog facts jars.flet\n1 file, 1 declaration, 1 use, 0 includes\n$ frog api jars.flet\nfun jars(2 params): Int"}/>
     </Page>;
 }

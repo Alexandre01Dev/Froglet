@@ -1,0 +1,4 @@
+project bell {
+    include std
+    capabilities ffi
+}

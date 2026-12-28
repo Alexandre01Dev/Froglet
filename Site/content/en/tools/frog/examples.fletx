@@ -1,0 +1,38 @@
+include std.dom;
+import site.{Page, Code, Xref};
+
+export fun App(): Node {
+    return <Page needs={["tools/frog/test"]}>
+        <p>
+            An example in a documentation goes out of date in silence. <code>frog examples check</code> runs them all, and says which one no
+            longer prints what it promises.
+        </p>
+        <Code text={"$ frog examples check\n  ✓ hello vm\n1 example check passed, 0 skipped"}/>
+        <Code text={"$ frog examples check\n  ✗ hello vm: it prints something else.\n      expected: Hello.⏎\n      printed:  Good morning.⏎\nerror: 1 example check failed of 1\n  → Fix the example, or what it must give (expected.txt, expectExit, expectCodes)."}/>
+
+        <h2>What an example is</h2>
+        <table>
+            <thead><tr><th>Where</th><th>What to write</th></tr></thead>
+            <tbody>
+                <tr><td>a folder</td><td><code>main.flet</code>, <code>expected.txt</code> and <code>example.json</code>, with <code>stdin.txt</code> if it reads something</td></tr>
+                <tr><td>a Markdown page</td><td>a block that opens with <code>froglet run</code>, then a block <code>output</code></td></tr>
+                <tr><td>a list</td><td>a file of the format <code>coderun-examples/1</code></td></tr>
+            </tbody>
+        </table>
+        <p>
+            In <code>example.json</code>, <code>expectExit</code> and <code>expectCodes</code> are for an example that is wrong on purpose: it then has to be
+            refused, and for the reason that you gave.
+        </p>
+
+        <h2>Synopsis</h2>
+        <Code text={"frog examples check [path…] [--tiers vm,native] [--pages] [--transcripts cli|site]\n                    [--target web] [--json] [--output report.json]"}/>
+        <p>
+            An example has no network, no files and no other program, as in a page of a website. One that asks for a permission is compiled and not
+            run. <code>native</code> is skipped, and said so. The command ends with 1 as soon as one example is wrong: it can keep
+            watch over your documentation at each change.
+        </p>
+        <p>
+            For the tests of your code, see <Xref page="tools/frog/test">frog test</Xref>.
+        </p>
+    </Page>;
+}

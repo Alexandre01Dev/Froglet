@@ -1,0 +1,65 @@
+include std.dom;
+import site.{Page, Code, Warning, Xref};
+
+export fun App(): Node {
+    return <Page needs={["tools/frog/embed"]}>
+        <p>
+            A game, an editor or a tool written in another language can carry a program in Froglet: rules that you change without
+            compiling the game again, or a whole screen. The author writes an ordinary program. The application opens it, fills
+            it, listens to it and calls it.
+        </p>
+        <table>
+            <thead><tr><th>In the program</th><th>For the application</th></tr></thead>
+            <tbody>
+                <tr><td>a <code>store</code> value</td><td>a value that it reads, writes, and hears of when it changes</td></tr>
+                <tr><td>an <code>export fun</code></td><td>a function that it calls</td></tr>
+                <tr><td>an <code>extern "app" fun</code></td><td>a function that it gives, and that the program calls</td></tr>
+                <tr><td>a token of a MOSS sheet</td><td>a colour, a size or a font that it changes while the page is shown</td></tr>
+            </tbody>
+        </table>
+
+        <h2 id="script">A script: the rules of a fight</h2>
+        <Code text={"// rules.flet\n/// What one strike did.\nexport record Hit { damage: Int, critical: Bool }\n\n/// The strength of the enemies, from 1.\nstore var level: Int = 1;\n\n/// A number from 0 to `max`, `max` left out.\nextern \"app\" fun random(max: Int): Int;\n\n/// The damage of a strike of this power against this armor.\nexport fun strike(power: Int, armor: Int = 0): Hit {\n    const critical = random(10) == 0;\n    const damage = max(1, power * level - armor);\n    return Hit(damage: if (critical) damage * 2 else damage, critical: critical);\n}"}/>
+        <p>
+            <code>random</code> has no body: it belongs to the game, so a replay of the same fight gives the same result. <code>frog check</code> verifies
+            that its types can cross. Prepare the script:
+        </p>
+        <Code text={"$ frog embed rules.flet --types python"}/>
+        <p>frog compiles the program, and writes <code>rules.py</code> beside it: the same names, with the types of Python.</p>
+        <Code text={"# game.py\nfrom rules import Rules\nimport random\n\nrules = Rules.open(\"rules.flet\")\nrules.random = lambda most: random.randrange(most)\nrules.level = 2\nhit = rules.strike(12, 5)\nprint(hit.damage, hit.critical)"}/>
+        <p>
+            Your editor completes <code>rules.strike</code>, and says so if you give it a text. <code>--types</code> knows <code>python</code>, <code>csharp</code>, <code>rust</code> and <code>cpp</code>.
+        </p>
+
+        <h2 id="page">A page: the player’s health</h2>
+        <Code text={"// hud.fletx\ninclude std.dom;\ninclude \"hud.moss\" as s;\n\nstore { health: Int = 100 }\n\nextern \"app\" fun use(item: String);\n\nexport fun heal(amount: Int): Int {\n    setHealth(clamp(health() + amount, 0, 100));\n    return health();\n}\n\nexport fun App(): Node {\n    return <main class={s.hud}>\n        <p>Health: {health()}</p>\n        <button onClick={fun(e: Event) { use(\"Potion\"); }}>Drink</button>\n    </main>;\n}"}/>
+        <Code text={"$ frog embed hud.fletx --types python,rust"}/>
+        <Code text={"# game.py\nhud = Hud.open(\"hud.fletx\", 300, 160)\nhud.health = 40\nhud.on_health(lambda health: print(\"health:\", health))\nhud.use = lambda item: print(\"the player uses\", item)\nhud.heal(25)"}/>
+        <p>
+            Each time that <code>health</code> changes, only its text is drawn again. LilyFrame draws the page in your window, on a surface or in a
+            texture of your game: its documentation has <a href="https://lilyframe.dev/documentation/embed/">a page for each language and each engine</a>.
+        </p>
+
+        <h2 id="crosses">What can cross</h2>
+        <p>
+            Copies: <code>Bool</code>, <code>Int</code>, <code>Float</code>, <code>String</code>, <code>T?</code>, <code>List</code>, <code>Map</code> with texts as keys, and your records and
+            enums. A class and a function stay in the program, and so does an enum whose choices carry a value. frog names each thing that it leaves out, and why.
+        </p>
+        <p>
+            One function may cross, as the last parameter of an <code>extern "app"</code>: it is given the answer when the application has it. In Python the application
+            returns a <code>Future</code>, in C# a <code>Task</code>.
+        </p>
+        <Code text={"extern \"app\" fun search(text: String, then: fun(List<Item>));"}/>
+
+        <h2 id="safe">A program that somebody else wrote</h2>
+        <p>
+            Without <code>--release</code>, the program is bytecode: it has no file, no network and no environment variable. It reaches only what your application gives
+            it. A function that calls itself without end fails, and your application goes on.
+        </p>
+        <Warning>
+            With <code>--release</code>, the program is a native library: faster, and with the permissions that its <code>project.pad</code> asks for. Keep it for
+            programs of your own.
+        </Warning>
+        <p>All the options are in <Xref page="tools/frog/embed">frog embed</Xref>. To call functions only, without a page or shared values, <Xref page="ffi/packages-for">a library</Xref> is enough.</p>
+    </Page>;
+}

@@ -27,6 +27,8 @@ p code{font-size:.875em;background:var(--creux);padding:.12em .35em;border-radiu
 .nu{font-size:14.5px;font-weight:500}
 /* ouverture : du blanc, l'editeur en guise de ponton, et une ligne d'eau */
 .tete{position:relative;background:var(--ciel);padding:64px 0 40px;margin-top:-62px;padding-top:126px;overflow:clip;overflow-clip-margin:0}
+/* chacun sa couche : quand la grenouille ou l'onde bouge, le texte et l'editeur ne sont pas repeints */
+#eau,#devant,.tete svg{will-change:transform}
 #eau,#devant{position:absolute;left:0;top:0;width:100%;display:block;pointer-events:none;overflow:visible}
 .tete .large{position:relative;z-index:2}#devant{z-index:3}
 .chapeau{max-width:35em;margin-top:18px;font-size:19px;line-height:1.5;color:#24483A}
@@ -64,8 +66,10 @@ p code{font-size:.875em;background:var(--creux);padding:.12em .35em;border-radiu
 .tuto.dessous{transform:none}.tuto.dessous::before{left:var(--fleche,20px);top:-5px;margin:0;border-width:1px 0 0 1px}
 .tuto[hidden]{display:none}
 .tuto button{font:600 12.5px/1 "JB Mono",monospace;color:#0B1F14;background:var(--acc);border-radius:5px;padding:6px 8px}.tuto button:hover{background:#8ADBAB}
-.mut{box-shadow:0 0 0 2px #24402F;animation:appel 1.8s ease-in-out infinite}
-@keyframes appel{50%{box-shadow:0 0 0 2px #24402F,0 0 0 3.5px var(--acc)}}
+.mut{position:relative;box-shadow:0 0 0 2px #24402F}
+/* l'appel : l'anneau est peint une fois, seule son opacite bouge (une ombre animee repeint la page a chaque image) */
+.mut::before{content:"";position:absolute;inset:0;border-radius:inherit;box-shadow:0 0 0 2px #24402F,0 0 0 3.5px var(--acc);opacity:0;pointer-events:none;animation:appel 1.8s ease-in-out infinite}
+@keyframes appel{50%{opacity:1}}[data-repos] .mut::before{animation-play-state:paused}
 /* blocs */
 .bloc{padding-top:104px}
 .bloc h2+p{margin-top:12px;max-width:36em}

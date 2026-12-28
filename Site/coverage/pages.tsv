@@ -258,22 +258,27 @@ tools/frog/overview	reference	frog: overview, arguments and output	Every day
 tools/frog/new	reference	frog new and frog init	Every day
 tools/frog/run	reference	frog run	Every day
 tools/frog/build	reference	frog build	Every day
+tools/frog/deliver	intermediate	Deliver a program	Every day
 tools/frog/check	reference	frog check	Every day
 tools/frog/fix	reference	frog fix	Every day
 tools/frog/test	reference	frog test	Every day
+tools/frog/bench	reference	frog bench	Every day
 tools/frog/explain	reference	frog explain	Every day
 tools/frog/fmt	reference	frog fmt	Every day
 tools/for-ai-agents	reference	For AI agents: one command, no setup	Agents, checks, settings
 tools/frog/mcp	reference	frog mcp and the AI mode	Agents, checks, settings
 tools/frog/lookup	reference	frog brief, frog example and frog doc	Agents, checks, settings
 tools/frog/audit	reference	frog audit	Agents, checks, settings
+tools/frog/examples	reference	frog examples check	Agents, checks, settings
 tools/frog/env	reference	Environment variables	Agents, checks, settings
 tools/frog/files	reference	Files and folders frog uses	Agents, checks, settings
 tools/frog/exit-codes	reference	Exit codes	Agents, checks, settings
 tools/frog/lower	reference	frog lower	Agents, checks, settings
+tools/frog/translate	reference	frog translate	Agents, checks, settings
 tools/frog/migrate	reference	frog migrate	Agents, checks, settings
 tools/frog/build-web	reference	frog build --target web	Other builds, the debugger
 tools/frog/build-lib	reference	frog build --lib	Other builds, the debugger
+tools/frog/embed	reference	frog embed	Other builds, the debugger
 tools/frog/dew	reference	frog dew	Other builds, the debugger
 tools/frog/bind	reference	frog bind	Other builds, the debugger
 tools/frog/debug	reference	frog debug	Other builds, the debugger
@@ -358,6 +363,7 @@ ffi/c-abi	advanced	The C ABI of a Froglet library	They call Froglet
 ffi/packages-for	intermediate	A library for other languages	They call Froglet
 ffi/swift-kotlin	advanced	Swift and Kotlin glue	They call Froglet
 ffi/embedding	advanced	Froglet in your application	They call Froglet
+ffi/pages	intermediate	A page or a script in your application	They call Froglet
 platforms/index	intermediate	Platforms	
 platforms/support	reference	Platform support	
 platforms/when-platform	intermediate	when platform	

@@ -1,0 +1,39 @@
+// from: 025d58fa
+include std.dom;
+import site.{Page, Code, Xref};
+
+export fun App(): Node {
+    return <Page needs={["tools/frog/test"]}>
+        <p>
+            Un exemple dans une documentation vieillit en silence. <code>frog examples check</code> les lance tous, et dit lequel n’affiche plus
+            ce qu’il promet.
+        </p>
+        <Code text={"$ frog examples check\n  ✓ hello vm\n1 example check passed, 0 skipped"}/>
+        <Code text={"$ frog examples check\n  ✗ hello vm: it prints something else.\n      expected: Hello.⏎\n      printed:  Good morning.⏎\nerror: 1 example check failed of 1\n  → Fix the example, or what it must give (expected.txt, expectExit, expectCodes)."}/>
+
+        <h2>Ce qu’est un exemple</h2>
+        <table>
+            <thead><tr><th>Où</th><th>Ce qu’il faut écrire</th></tr></thead>
+            <tbody>
+                <tr><td>un dossier</td><td><code>main.flet</code>, <code>expected.txt</code> et <code>example.json</code>, avec <code>stdin.txt</code> s’il lit quelque chose</td></tr>
+                <tr><td>une page en Markdown</td><td>un bloc qui s’ouvre par <code>froglet run</code>, puis un bloc <code>output</code></td></tr>
+                <tr><td>une liste</td><td>un fichier au format <code>coderun-examples/1</code></td></tr>
+            </tbody>
+        </table>
+        <p>
+            Dans <code>example.json</code>, <code>expectExit</code> et <code>expectCodes</code> servent aux exemples faux exprès : ils doivent alors être
+            refusés, et pour la raison que vous avez donnée.
+        </p>
+
+        <h2>Syntaxe</h2>
+        <Code text={"frog examples check [path…] [--tiers vm,native] [--pages] [--transcripts cli|site]\n                    [--target web] [--json] [--output report.json]"}/>
+        <p>
+            Un exemple n’a ni réseau, ni fichiers, ni autre programme, comme dans la page d’un site. Celui qui demande une permission est compilé
+            sans être lancé. <code>native</code> est sauté, et la commande le dit. Elle finit par 1 dès qu’un exemple est faux : elle peut donc
+            surveiller votre documentation à chaque changement.
+        </p>
+        <p>
+            Pour les tests de votre code, voyez <Xref page="tools/frog/test">frog test</Xref>.
+        </p>
+    </Page>;
+}

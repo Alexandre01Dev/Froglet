@@ -1,44 +1,38 @@
-// from: 799f848c
+// from: be5ae5bf
 // covers: ffi.future-callbacks-structs-variadics-bindgen
 include std.dom;
-import site.{Page, Note, Planned, Xref, Diag};
+import site.{Page, Example, Warning, Planned, Xref, Diag};
 
 export fun App(): Node {
     return <Page needs={["ffi/types", "ffi/ownership"]}>
         <p>
-            Un <code>extern</code> ne peut pas encore donner à C une fonction Froglet, comme le demanderaient le comparateur
-            de <code>qsort</code>, la fonction de ligne de <code>sqlite3_exec</code> ou la fonction d’écriture de curl : un
-            paramètre qui est une fonction est refusé avec <Diag code="FLET1852"/>. L’autre sens marche : une fonction
-            exportée par <code>frog build --lib</code> peut prendre une fonction, que son appelant lui donne.
+            Une bibliothèque C veut souvent vous rappeler : à chaque ligne, à chaque événement, quand un son se termine. Laissez frog lire son
+            en-tête ou sa source, et un paramètre qui est une fonction prend une fonction Froglet.
         </p>
+        <Example id="ffi/callbacks/bell"/>
 
-        <h2>Ce qui est prévu pour les callbacks</h2>
-        <Planned>
-            <p>
-                Un callback donné à un <code>extern</code> demande deux pièces qui travaillent ensemble :
-            </p>
-            <ul>
-                <li><strong>Un trampoline généré par signature :</strong> une fonction C statique, pour que C reçoive un pointeur
-                de fonction C ordinaire, avec exactement la bonne ABI.</li>
-                <li><strong>Un propriétaire pour la durée de vie :</strong> il garde en vie la lambda Froglet et ce qu’elle a
-                capturé aussi longtemps que la bibliothèque native peut appeler le callback, sans fuite une fois que la
-                bibliothèque a fini.</li>
-            </ul>
-            <p>
-                Les callbacks viennent d’abord, avant les structs par pointeur et les fonctions à nombre variable d’arguments.
-            </p>
-        </Planned>
-
-        <h2>Que faire en attendant</h2>
+        <h2>Maintenant, ou plus tard</h2>
         <p>
-            Laissez frog lire l’en-tête de la bibliothèque, avec <code>import c "sqlite3.h" as sqlite</code>, au lieu d’écrire
-            un <code>extern</code> : là, un pointeur de fonction prend une fonction Froglet. Voyez <Xref page="ffi/foreign-files#c">le
-            C, dans les fichiers d’autres langages</Xref>.
+            <code>each_hour</code> appelle la fonction pendant qu’il tourne, puis l’oublie. <code>on_bell</code> la garde, et l’appelle quand il veut. frog les distingue
+            par leur nom (<code>on_</code>, <code>set_</code>, <code>register_</code>…) ou par le C lui-même, quand il en a la source. Une fonction que le C garde reste
+            en vie avec tout ce qu’elle tient.
         </p>
+        <ul>
+            <li>Le C l’appelle sur le thread qui l’a donnée.</li>
+            <li>Si la fonction échoue, le C reçoit 0, et l’erreur sort dans Froglet à la fin de l’appel.</li>
+            <li>Avec un paramètre <code>void *user</code> à côté, le C garde autant de fonctions qu’il veut. Sans lui, 64 fonctions
+                différentes au plus pour ce paramètre, tant que le programme tourne : la suivante donne <Diag code="FLET2005"/>. Redonner la même ne coûte rien.</li>
+        </ul>
+        <Warning>
+            Dans une bibliothèque faite par <code>frog build --lib</code>, les fonctions que le C a gardées finissent avec elle. Après <code>runtime_destroy</code>, le C peut encore
+            en appeler une : elle ne fait rien, et répond 0. Avant de décharger la bibliothèque, plus personne ne doit l’appeler.
+        </Warning>
+
+        <h2>Avec un bloc extern</h2>
         <p>
-            Beaucoup de bibliothèques C proposent, à la place des callbacks, d’avancer pas à pas ou d’interroger : par
-            exemple <code>sqlite3_prepare_v2</code> et <code>sqlite3_step</code> au lieu de <code>sqlite3_exec</code>. Cela
-            marche avec des <Xref page="ffi/handles">poignées</Xref>.
+            Un <code>extern</code> que vous écrivez vous-même ne prend pas encore de fonction, <Diag code="FLET1852"/>. Donnez plutôt l’en-tête à frog,
+            comme dans <code>import c "sqlite3.h" as sqlite</code> : voyez <Xref page="ffi/foreign-files#c">C, dans Fichiers d’autres langages</Xref>. Dans l’autre sens,
+            cela a toujours marché : une fonction qu’exporte <code>frog build --lib</code> peut prendre une fonction que donne celui qui l’appelle.
         </p>
 
         <h2>Les autres extensions prévues d’extern</h2>

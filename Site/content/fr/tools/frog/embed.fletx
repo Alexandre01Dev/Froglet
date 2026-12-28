@@ -1,0 +1,61 @@
+// from: 296e3b60
+include std.dom;
+import site.{Page, Code, Warning, Xref};
+
+export fun App(): Node {
+    return <Page needs={["tools/frog/build"]}>
+        <p>
+            <code>frog embed</code> prépare une page ou un script pour une application écrite dans un autre langage. Pour ce qu’on écrit dans le programme et dans l’application,
+            voyez <Xref page="ffi/pages">Une page ou un script dans votre application</Xref>.
+        </p>
+        <Code text={"$ frog embed hud.fletx\n$ frog embed rules.flet --types python,rust --types-out src\n$ frog embed ui -o ready --release"}/>
+        <p>Donnez un fichier, ou un dossier : frog y prend <code>app.fletx</code>, sinon <code>index.fletx</code>, sinon le seul <code>.fletx</code>, sinon <code>main.flet</code>.</p>
+
+        <h2 id="writes">Ce qu’elle écrit</h2>
+        <table>
+            <thead><tr><th>Fichier, pour <code>hud.fletx</code></th><th>Ce que c’est</th></tr></thead>
+            <tbody>
+                <tr><td><code>hud.html</code></td><td>la page, avec ses styles dedans. Un script n’en a pas</td></tr>
+                <tr><td><code>.lily/froglet/hud_embed.fletbc</code></td><td>le programme, en bytecode</td></tr>
+                <tr><td><code>.lily/froglet/hud_embed.dylib</code></td><td>avec <code>--release</code> : le programme, en bibliothèque native (<code>.so</code>, <code>.dll</code>)</td></tr>
+                <tr><td><code>.lily/embed/hud.json</code></td><td>ce que le programme donne et demande : valeurs, fonctions, types, styles</td></tr>
+                <tr><td><code>hud.py</code>, <code>Hud.cs</code>, <code>hud.rs</code>, <code>hud.hpp</code></td><td>avec <code>--types</code> : la même chose, dans le langage de l’application</td></tr>
+            </tbody>
+        </table>
+        <p>
+            Relancez-la après chaque enregistrement. Quand rien n’a changé, elle s’arrête aussitôt. Un programme qui a une erreur laisse les derniers fichiers qui marchaient, et un
+            fichier à vous qui porte un de ces noms n’est jamais écrasé.
+        </p>
+
+        <h2 id="options">Options</h2>
+        <table>
+            <thead><tr><th>Option</th><th>Ce qu’elle fait</th></tr></thead>
+            <tbody>
+                <tr><td><code>-o &lt;dossier&gt;</code></td><td>écrit là, avec les images et les polices : un dossier à livrer, sans les sources</td></tr>
+                <tr><td><code>--release</code></td><td>construit une bibliothèque native, pour le système où vous êtes</td></tr>
+                <tr><td><code>--types &lt;langages&gt;</code></td><td><code>csharp</code>, <code>rust</code>, <code>cpp</code>, <code>python</code>, séparés par des virgules</td></tr>
+                <tr><td><code>--types-out &lt;dossier&gt;</code></td><td>où vont ces fichiers</td></tr>
+                <tr><td><code>--moss-tokens fixed</code></td><td>écrit les valeurs des tokens MOSS dans la page. Sans elle, ils sont <code>live</code>, et l’application peut les changer</td></tr>
+                <tr><td><code>--json</code></td><td>répond par une ligne de JSON, pour un outil qui lance la commande</td></tr>
+                <tr><td><code>--platform</code>, <code>--role</code>, <code>--variant</code></td><td>choisissent parmi les fichiers du projet : voyez <Xref page="platforms/files">Quel fichier pour quel programme</Xref></td></tr>
+            </tbody>
+        </table>
+
+        <h2 id="errors">Ce que frog peut dire</h2>
+        <table>
+            <thead><tr><th>Code</th><th>Ce qui s’est passé</th></tr></thead>
+            <tbody>
+                <tr><td>FLET1880</td><td>le programme a une <code>extern "app"</code>, et a été construit ou lancé sans <code>frog embed</code> : aucune application n’est là pour répondre</td></tr>
+                <tr><td>FLET1881</td><td>un type d’une <code>extern "app"</code> ne peut pas passer</td></tr>
+                <tr><td>FLET1882</td><td>une note : cette valeur ou cette fonction reste dans le programme, et pourquoi</td></tr>
+                <tr><td>FLET1883</td><td>ce programme ne peut pas être préparé, ou un fichier à vous porte le nom d’un fichier à écrire</td></tr>
+                <tr><td>FLET1884</td><td>pendant l’exécution : l’application a envoyé un mauvais nom ou un mauvais type. Le programme continue</td></tr>
+                <tr><td>FLET1885</td><td>pendant l’exécution : une fonction de l’application a échoué, ou n’a pas été donnée</td></tr>
+                <tr><td>FLET1886</td><td>une note : le programme appelle une bibliothèque native, il est donc construit comme une bibliothèque</td></tr>
+            </tbody>
+        </table>
+        <Warning>
+            <code>FLETVM_STEPS</code> et <code>FLETVM_MEMORY</code> bornent ce qu’un programme en bytecode peut faire et garder. Une bibliothèque native n’a pas cette protection.
+        </Warning>
+    </Page>;
+}
