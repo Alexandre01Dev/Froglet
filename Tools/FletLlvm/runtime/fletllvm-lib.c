@@ -900,6 +900,9 @@ static int32_t fletllvm_lib_start(FletLibView *view, const FrogletWorldConfig *c
     froglet_fuel_begin_tick();
 #endif
     FrogletStatus status = FROGLET_OK;
+#ifdef FLETLLVM_PAGE
+    uint64_t mark = froglet_futures_mark();
+#endif
     fletllvm_init_module(mod, &status);
     if (status.code == NULL) {
         fletllvm_lib_find_entries(mod);
@@ -911,8 +914,14 @@ static int32_t fletllvm_lib_start(FletLibView *view, const FrogletWorldConfig *c
 #endif
         fletllvm_program_main(mod, &status);
     }
+    /* A page never waits: what its top-level code left goes on after its host's first call. */
+#ifdef FLETLLVM_PAGE
+    if (status.code == NULL)
+        fletllvm_page_go_on(mark, &status);
+#else
     if (status.code == NULL)
         froglet_futures_settle(&status);
+#endif
     if (status.code != NULL) {
         int32_t failed = froglet_lib_failed(&view->base, &status);
         fletllvm_lib_stop();
@@ -1292,6 +1301,11 @@ typedef struct FletLibCall {
     int32_t outcome;
 } FletLibCall;
 
+#ifdef FLETLLVM_PAGE
+static int32_t fletllvm_lib_page_forgot(void *view, FletLlvmModule *mod, void *with);
+static int32_t fletllvm_lib_page_attached(void *view, FletLlvmModule *mod, void *with);
+#endif
+
 static void fletllvm_lib_run(void *with) {
     FletLibCall *call = (FletLibCall *)with;
     FletLibView *view = fletllvm_lib_view(call->magic, call->runtime);
@@ -1302,6 +1316,7 @@ static void fletllvm_lib_run(void *with) {
     if (fletllvm_page_asking)
         return;
     froglet_dom_document_id = 0;
+    uint64_t mark = froglet_futures_mark();
 #endif
     froglet_lib_clear(&view->base);
     int32_t caught = fletllvm_caught_count;
@@ -1318,6 +1333,16 @@ static void fletllvm_lib_run(void *with) {
     /* A call from inside this one, by a function of the caller, may have left its error. */
     if (call->outcome == FROGLET_LIB_OK)
         froglet_lib_clear(&view->base);
+#ifdef FLETLLVM_PAGE
+    /* What an `await` of this call, or of one before, left to do. The first failure is this call's, unless it has one. A host
+     * may attach its page before each call and take it away after it, and it forgets a timer once it ran: nothing goes on then. */
+    if (fletllvm_lib.running == 1 && call->body != fletllvm_lib_page_forgot && call->body != fletllvm_lib_page_attached) {
+        FrogletStatus later = FROGLET_OK;
+        fletllvm_page_go_on(mark, &later);
+        if (later.code != NULL && call->outcome == FROGLET_LIB_OK)
+            call->outcome = fletllvm_lib_failed(view, &later);
+    }
+#endif
     fletllvm_lib_reset_caught(caught);
     /* Inside another call, whose errors and cycles are in use. */
     if (fletllvm_lib.running == 1) {
@@ -2438,6 +2463,12 @@ static int32_t fletllvm_lib_no_listener(void *view) {
 static int32_t fletllvm_lib_page_dispatched(void *view, FletLlvmModule *mod, void *with) {
     const FletLibPageCall *asked = (const FletLibPageCall *)with;
     FrogletStatus status = FROGLET_OK;
+    /* The call itself is what was asked for: what waits goes on after it (fletllvm_lib_run). One of a timer believed lost does no
+     * harm, and leaves the other one set. */
+    if (fletllvm_page_is_wake(asked->listener)) {
+        fletllvm_page_timer_set = fletllvm_page_timer_set && asked->listener != fletllvm_page_timer_wake;
+        return FROGLET_LIB_OK;
+    }
     if (!froglet_dom_listener_held(asked->listener))
         return fletllvm_lib_no_listener(view);
     FrogletValue argument = froglet_dom_handle(asked->event, 3);
@@ -2480,7 +2511,8 @@ int32_t fletllvm_lib_dom_message(uint32_t magic, void *runtime, int64_t listener
 
 static int32_t fletllvm_lib_page_forgot(void *view, FletLlvmModule *mod, void *with) {
     (void)mod;
-    return froglet_dom_forget_listener(((const FletLibPageCall *)with)->listener) ? FROGLET_LIB_OK : fletllvm_lib_no_listener(view);
+    int64_t listener = ((const FletLibPageCall *)with)->listener;
+    return fletllvm_page_is_wake(listener) || froglet_dom_forget_listener(listener) ? FROGLET_LIB_OK : fletllvm_lib_no_listener(view);
 }
 
 int32_t fletllvm_lib_dom_forget(uint32_t magic, void *runtime, int64_t listener) {

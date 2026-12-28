@@ -1,0 +1,83 @@
+/// What waits in a page's library, driven by host.c, whose loop and timers are the only ones there.
+include std.dom;
+
+var waiting = 0;
+List<fun(Result<String, Error>): Void> told = [];
+
+fun show(text: String) { document.body.textContent = text; }
+
+fun doubled(n: Int): Int {
+    await sleep(20ms);
+    return n * 2;
+}
+
+/// An answer that the host gives later, as a server's: message() completes it.
+fun asked(): Future<String> {
+    return Future.from(fun(complete: fun(Result<String, Error>): Void) { told = [complete]; });
+}
+
+fun atTheTop() {
+    await sleep(5ms);
+    waiting += 100;
+}
+atTheTop().detach();
+
+export fun start() {
+    onMessage(fun(channel: String, payload: String) {
+        if (channel == "answer") { told[0](Ok(payload)); }
+        if (channel == "refusal") { told[0](Err(Error("Refused", payload))); }
+        if (channel == "do") { act(payload); }
+    });
+}
+
+fun act(what: String) {
+    if (what == "ready") { ready().detach(); }
+    if (what == "later") { later().detach(); }
+    if (what == "ask") { ask().detach(); }
+    if (what == "both") { both().detach(); }
+    if (what == "yield") { yields().detach(); }
+    if (what == "limit") { limit().detach(); }
+    if (what == "cancel") { cancelled(); }
+    if (what == "lost") { lost(); }
+    if (what == "two lost") { lost(); lost(); }
+    if (what == "far") { far().detach(); }
+    if (what == "near") { near().detach(); }
+}
+
+fun ready() {
+    show("before");
+    const n = await Future.resolved(21);
+    show("after ${n}");
+}
+fun later() { show("${await doubled(21)}"); }
+fun ask() {
+    try { show("told ${await asked()}"); } catch (e: Error) { show("${e.code} ${e.message}"); } finally { waiting += 1; }
+}
+fun both() {
+    const list = await Future.all([doubled(1), doubled(2)]);
+    show("${list}");
+}
+// The host draws between two of its turns: each is a call of the host's.
+fun yields() {
+    for (i in 0..3) {
+        show("turn ${i}");
+        await sleep(0ms);
+    }
+}
+fun limit() {
+    try { await Future.withTimeout(asked(), 30ms); } catch (e: Error) { show(e.code); }
+}
+fun cancelled() {
+    const one = later();
+    one.cancel();
+    one.then(fun(result) { show("cancelled"); });
+}
+fun fails(): Int {
+    await sleep(1ms);
+    throw Error("Oops", "nobody awaits it");
+}
+fun lost() { var forgotten = fails(); }
+fun far() { await sleep(60min); show("far"); }
+fun near() { await sleep(10ms); show("near"); }
+
+export fun counted(): Int { return waiting; }

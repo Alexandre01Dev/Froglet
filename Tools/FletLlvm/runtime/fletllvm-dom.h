@@ -264,6 +264,55 @@ static void fletllvm_page_refused(const FrogletDomResult *result, const char *co
     fletllvm_fail_with(status, code, kept);
 }
 
+/* ── What waits: `await` and sleep() in a page ──
+ * A page has its host's loop, not one of its own. After each call of the host's into the page what is ready goes on, and for what waits for
+ * a time the host is asked for one timer, setTimeout's, whose listener is no function of the page's: the numbers after those
+ * of its functions, one after the other, so that a timer taken for lost is not taken for the one set since. */
+
+#define FLETLLVM_PAGE_WAKES 1024
+static bool fletllvm_page_timer_set;
+static int64_t fletllvm_page_timer;
+static int64_t fletllvm_page_timer_wake = FROGLET_DOM_MAX_LISTENERS;
+static double fletllvm_page_timer_due;
+
+static bool fletllvm_page_is_wake(int64_t listener) {
+    return listener > FROGLET_DOM_MAX_LISTENERS && listener <= FROGLET_DOM_MAX_LISTENERS + FLETLLVM_PAGE_WAKES;
+}
+
+/* The host calls back in `wait` seconds at the latest. One that refuses is asked again at its next call; one that is a second
+ * late has lost its timer (another host took the page), and is asked again too. */
+static void fletllvm_page_wake_in(double wait) {
+    double now = froglet_clock_now(), due = now + wait;
+    /* A timer's time is read twice: a millisecond is no earlier one. */
+    if (froglet_dom_host == NULL || (fletllvm_page_timer_set && fletllvm_page_timer_due <= due + 0.001 && now < fletllvm_page_timer_due + 1.0))
+        return;
+    FrogletDomCall call;
+    FrogletDomResult result;
+    memset(&call, 0, sizeof call);
+    call.number = -1;
+    if (fletllvm_page_timer_set) {
+        call.op = 4u; /* clearTimeout */
+        call.other = fletllvm_page_timer;
+        fletllvm_page_ask(&call, &result);
+        fletllvm_page_timer_set = false;
+    }
+    call.op = 2u; /* setTimeout: what waits for longer than its number holds is woken, and waits again */
+    fletllvm_page_timer_wake = fletllvm_page_is_wake(fletllvm_page_timer_wake + 1) ? fletllvm_page_timer_wake + 1 : FROGLET_DOM_MAX_LISTENERS + 1;
+    call.other = fletllvm_page_timer_wake;
+    call.number = wait < 2000000.0 ? (int64_t)ceil(wait * 1000.0) : INT64_C(2000000000);
+    fletllvm_page_ask(&call, &result);
+    fletllvm_page_timer_set = result.status == 0;
+    fletllvm_page_timer = result.value;
+    fletllvm_page_timer_due = due;
+}
+
+/* What is ready goes on, and the host wakes the rest. */
+static void fletllvm_page_go_on(uint64_t mark, FrogletStatus *status) {
+    double wait = froglet_futures_go_on(mark, status);
+    if (wait >= 0.0)
+        fletllvm_page_wake_in(wait);
+}
+
 /* The host asked: its refusal is FLET3305, a node it does not have FLET3304, a bound FLET3306. */
 static bool froglet_dom_invoke(const FrogletDomCall *call, FrogletDomResult *result, FrogletStatus *status) {
     if (froglet_dom_host == NULL) {
@@ -683,6 +732,7 @@ static void froglet_dom_release(void) {
     froglet_dom_host = NULL;
     froglet_dom_context = NULL;
     froglet_dom_document_id = 0;
+    fletllvm_page_timer_set = false;
     free(fletllvm_page_natives);
     fletllvm_page_natives = NULL;
     fletllvm_page_native_count = 0;
