@@ -1,41 +1,37 @@
 // covers: ffi.future-callbacks-structs-variadics-bindgen
 include std.dom;
-import site.{Page, Note, Planned, Xref, Diag};
+import site.{Page, Example, Warning, Planned, Xref, Diag};
 
 export fun App(): Node {
     return <Page needs={["ffi/types", "ffi/ownership"]}>
         <p>
-            An <code>extern</code> cannot give C a Froglet function yet, as <code>qsort</code>'s comparator, <code>sqlite3_exec</code>'s row callback or curl's write callback would need: a parameter that is a function
-            is refused with <Diag code="FLET1852"/>. The other way works: a function
-            that <code>frog build --lib</code> exports can take a function, which its caller gives.
+            A C library often wants to call you back: for each row, at each event, when a sound ends. Let frog read its header or its source, and a
+            parameter that is a function takes a Froglet function.
         </p>
+        <Example id="ffi/callbacks/bell"/>
 
-        <h2>Planned design for callbacks</h2>
-        <Planned>
-            <p>
-                A callback given to an <code>extern</code> takes two pieces that work together:
-            </p>
-            <ul>
-                <li><strong>A generated trampoline per signature:</strong> a static C function, so that C receives a
-                    plain C function pointer with the exact ABI.</li>
-                <li><strong>Lifetime ownership:</strong> an owner keeping the Froglet closure and its captured state
-                    alive for as long as the native library may invoke the callback, without leaking it once the library
-                    is done.</li>
-            </ul>
-            <p>
-                Callbacks come first, before structs by pointer and variadic functions.
-            </p>
-        </Planned>
-
-        <h2>What to do meanwhile</h2>
+        <h2>Now, or later</h2>
         <p>
-            Let frog read the header of the library, <code>import c "sqlite3.h" as sqlite</code>, instead of writing
-            an <code>extern</code>: there, a function pointer takes a Froglet function. See <Xref page="ffi/foreign-files#c">C, in
-            Files in other languages</Xref>.
+            <code>each_hour</code> calls the function while it runs, and forgets it. <code>on_bell</code> keeps it, and calls it when it likes. frog tells them apart
+            by the name (<code>on_</code>, <code>set_</code>, <code>register_</code>…) or by the C itself, when it has the source. A function that C keeps stays alive with
+            all that it holds.
         </p>
+        <ul>
+            <li>C calls it on the thread that gave it.</li>
+            <li>If the function fails, C receives 0, and the error comes out in Froglet when the call ends.</li>
+            <li>With a parameter <code>void *user</code> beside it, C can keep as many functions as it likes. Without one, 64 different
+                functions at most for that parameter, as long as the program runs: the next one is <Diag code="FLET2005"/>. Giving the same one again costs nothing.</li>
+        </ul>
+        <Warning>
+            In a library made by <code>frog build --lib</code>, the functions that C has kept end with it. After <code>runtime_destroy</code>, C can still call one: it
+            does nothing, and answers 0. Before the library is unloaded, nobody may call it any more.
+        </Warning>
+
+        <h2>With an extern block</h2>
         <p>
-            Many C libraries offer a step or poll alternative to callbacks — for
-            example, <code>sqlite3_prepare_v2</code> + <code>sqlite3_step</code> instead of <code>sqlite3_exec</code> — which works with <Xref page="ffi/handles">handles</Xref>.
+            An <code>extern</code> that you write yourself does not take a function yet, <Diag code="FLET1852"/>. Give frog the header instead,
+            as in <code>import c "sqlite3.h" as sqlite</code>: see <Xref page="ffi/foreign-files#c">C, in Files in other languages</Xref>. The other way round
+            has always worked: a function that <code>frog build --lib</code> exports can take a function that its caller gives.
         </p>
 
         <h2>Other planned extern extensions</h2>

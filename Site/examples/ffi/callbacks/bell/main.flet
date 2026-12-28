@@ -1,0 +1,8 @@
+import c "bell.c" as bell;
+
+var rung = 0;
+bell.each_hour(9, 11, fun(hour: Int) { rung += 1; print("It is", hour); });
+print("Rung", rung, "times");
+
+bell.on_bell(fun(hour: Int) { print("Later, it is", hour); });
+bell.strike(12);

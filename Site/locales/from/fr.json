@@ -741,6 +741,7 @@
     "reason/This program runs with frog on your machine. The blocks of this site cannot run canon.net yet.": "8db8503f",
     "reason/This program runs with frog on your machine. The blocks of this site cannot run canon.test yet.": "aec09820",
     "reason/This program runs with frog on your machine. The blocks of this site cannot run canon.time yet.": "e9395167",
+    "reason/It calls C.": "d680c87a",
     "reason/It compiles C#, which a page cannot do; what it prints comes from a run with frog.": "9c5ead3b",
     "reason/It compiles C++, which a page cannot do; what it prints comes from a run with frog.": "e53c29c4",
     "reason/It compiles a crate, which a page cannot do; what it prints comes from a run with frog.": "50e0b640",
