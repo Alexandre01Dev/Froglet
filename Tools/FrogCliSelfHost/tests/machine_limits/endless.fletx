@@ -1,0 +1,11 @@
+include std.dom;
+
+export fun App(): Node { return <p>x</p>; }
+
+var turns: Int = 0;
+
+export fun start() {
+    while (true) {
+        turns += 1;
+    }
+}

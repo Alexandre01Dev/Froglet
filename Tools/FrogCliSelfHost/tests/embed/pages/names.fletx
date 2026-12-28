@@ -1,0 +1,25 @@
+// Names the bridge could mistake for its own.
+include std.dom;
+include "shared/t.flet" as t;
+
+export enum Level { low, high }
+
+store {
+    n: Int = 1
+    j: String = "j"
+    a: List<t.Rank> = []
+    tree: t.Tree? = null
+    empty: t.Empty = t.Empty()
+}
+
+extern "app" fun now(o: t.Rank): Level;
+
+export fun str(v: Int): String { return "mine"; }
+export fun c(a: Int, at: Level? = null): Int { return a; }
+export fun o(k: List<Int>): t.Rank { return t.Rank.two; }
+export fun x(): Level { return now(t.Rank.one); }
+
+fun start() {
+    document.body.append(<p>{n()}</p>);
+    setN(2);
+}

@@ -49,8 +49,9 @@ import Cli.Weight.Lighten.{lighten, WeightOptions};
 import Cli.Weight.Page.{linkedSheets};
 import Cli.Weight.Report.{WeightReport, sizeFrom};
 import Cli.WebEmitter.{emitWebBuild, findIncludedPage, FrogletScript, frogletScripts, sitePageHtml};
+import Moss.MossLive.{useLiveTokens, tokensAreLive};
 import Diagnostics.FixTable.{splitOn};
-import Cli.PageWriter.{directPrintModule, writeScreenPage, writePageModule, writePageRuntime, screenCss, mossSheetsOf, partsOfModule, templatesHtml, templatesOfModule, warnOfMissing};
+import Cli.PageWriter.{directPrintModule, mossPageOf, PageStyles, writeScreenPage, writePageModule, writePageRuntime, screenCss, mossSheetsOf, partsOfModule, templatesHtml, templatesOfModule, warnOfMissing};
 import Syntax.SyntaxTree.{SyntaxTree};
 import Syntax.SyntaxNodes.{StatementSyntax, ExportDeclarationSyntax, FunctionDeclarationSyntax, CompilationUnitSyntax, ParameterSyntax, FileSelectionHeader};
 import Syntax.SyntaxToken.{SyntaxToken};
@@ -73,6 +74,7 @@ import Cli.Fix.{runFix, laterRounds, LaterRounds, repairBeforeCheck, CheckRepair
 import Cli.Migrate.{runMigrate};
 import Cli.Audit.{runAudit};
 import Cli.Dew.{runDew};
+import Cli.Embed.{runEmbed};
 import Cli.ForeignTools.{claimForeignFiles, foreignMachine};
 import Foreign.CPreprocessor.{CPlatform};
 import Foreign.CTokens.{wholeNumber};
@@ -94,7 +96,11 @@ include std.cli as cli;
 include std.process as process;
 
 export fun cliVersion(): String {
-    return "frog 0.1.0-selfhost (native Froglet, zero .NET)";
+    return "frog ${frogVersion()} (native Froglet, zero .NET)";
+}
+
+fun frogVersion(): String {
+    return "0.1.0-selfhost";
 }
 
 fun printHelp() {
@@ -125,6 +131,9 @@ fun printHelp() {
     print("  build --lib --for <language> The same, as that language expects a library: ${bindingNames()}, all (or several: python,rust)");
     print("  build --for <python|javascript> A program, a file that exports nothing, as a package whose command pip or npm installs");
     print("  build --lib --target jvm     Build a jar for Java programs: the file's exports as Java classes (--java-package, --class)");
+    print("  embed <file|folder> [-o <d>] Make a page (.fletx) or a script (.flet) ready for an application of any language:");
+    print("                               --release adds the native library, --types <languages> [--types-out <folder>] typed");
+    print("                               bindings, --json one line of JSON for a program to read (Docs/froglet/embed.md)");
     print("  run [file] [-- args...]      Compile and run natively (--native / --llvm)");
     print("  test [path…] [--filter text]  Run the test… functions of the *_test.flet files, each in a process of its own;");
     print("                               --filter: the files or tests whose name has it; --max-seconds <n>: per test (120, 0: none)");
@@ -177,6 +186,8 @@ fun printHelp() {
     print("                               then <folder of frog>/../runtime, then a checkout above frog or the current folder)");
     print("  --chunks <n>                 Functions per LLVM IR unit (default: 16, one unit up to 128 functions)");
     print("  --java-release <n>           Java files compiled for Java n (8 or later), and the JDK's classes as n has them");
+    print("  --moss-tokens live|fixed     live: the page's rules read the tokens of its .moss files (var(--lf-color-accent)), so that");
+    print("                               setting one on the root element restyles it; fixed (the default): their values");
     print("  --warnings                   Display warnings in addition to errors");
     print("  -v, --version | -h, --help   Version / help");
 }
@@ -314,7 +325,8 @@ fun loadHost(args: CliArguments): FletHost {
     chosen.requestedRole = args.getValue("role") ?? "";
     chosen.isForPage = args.getValue("target") == "web";
     chosen.takesExtern = args.command != "build" || !(chosen.isForPage || args.hasFlag("bytecode"));
-    chosen.takesTestReplacements = args.command != "build" && args.command != "run";
+    chosen.takesTestReplacements = !["build", "run", "embed"].contains(args.command);
+    chosen.takesApp = !["build", "run", "test"].contains(args.command);
     if (!args.hasFlag("bytecode")) {
         DewSlangTools none = DewSlangTools();
         DewSlangTools tools = SlangTools();
@@ -352,6 +364,37 @@ fun diagnosticFormat(args: CliArguments): String {
         return "human";
     }
     return "human";
+}
+
+/// `--moss-tokens`, else $FROGLET_MOSS_TOKENS, else fixed. What is chosen is kept as the option's value, which the build
+/// cache's key holds. What is wrong with it, or null.
+fun chooseMossTokens(args: CliArguments): String? {
+    String? given = args.getValue("moss-tokens");
+    if (given == null) {
+        try {
+            given = environmentVariable("FROGLET_MOSS_TOKENS");
+        } catch (error: Error) {
+            given = null;
+        }
+        if (given == null || given == "") { return null; }
+        args.values["moss-tokens"] = given as String;
+    }
+    if (given != "live" && given != "fixed") {
+        return "--moss-tokens '${given as String}': live (the page's rules read the tokens) or fixed (their values, the default).";
+    }
+    useLiveTokens(given == "live");
+    return null;
+}
+
+/// With live tokens, what does not follow them in the sheets of a page: said without --warnings too, for whoever asked
+/// for them to know.
+fun tellFixedTokens(modules: List<BytecodeModule>, args: CliArguments) {
+    if (!tokensAreLive() || args.hasFlag("quiet")) { return; }
+    List<Diagnostic> fixed = [];
+    for (mod in modules) {
+        for (one in mossPageOf(mod).fixed) { fixed.add(one); }
+    }
+    printDiagnostics(withoutRepeats(fixed), true, diagnosticFormat(args));
 }
 
 /// Whether the module of a page is written as JavaScript. It is, unless the build is asked for the machine (--no-direct-js, or
@@ -1056,6 +1099,9 @@ fun buildScreens(args: CliArguments, input: String, manifest: ProjectManifest? =
     if (failed) {
         return 1;
     }
+    List<BytecodeModule> modules = [];
+    for (res in results) { modules.add(res.module as BytecodeModule); }
+    tellFixedTokens(modules, args);
     // One runtime for the whole build: the union of what its screens use, written once after every module.
     PageUsage usage = PageUsage(args.hasFlag("keep-all"));
     var onMachine = 0; // the modules that need it
@@ -1333,6 +1379,7 @@ fun cmdBuild(args: CliArguments): Int {
         return 1;
     }
     BytecodeModule mod = res.module as BytecodeModule;
+    if (wantWeb || wantBytecode || wantLib) { tellFixedTokens([mod], args); }
     var compiled = now();
     // The bytecode file is written only when one is asked for (--bytecode, or FROG_KEEP_BYTECODE=1 for the copy a
     // native build keeps beside its units): a native build hands the module to the LLVM back end in memory.
@@ -2048,6 +2095,11 @@ fun dispatch(args: CliArguments): Int {
     for (option in unportedOptions(args.command)) {
         if (args.hasFlag(option) || args.getValue(option) != null) { return refuseOption(args.command, option); }
     }
+    String? tokensProblem = chooseMossTokens(args);
+    if (tokensProblem != null) {
+        cli.eprint("frog: ${tokensProblem as String}");
+        return 2;
+    }
     // Contracts (DESIGN-CONTRACTS.md): checked unless --no-contracts; tests drawn from them; two engines compared.
     setContractChecks(!args.hasFlag("no-contracts"));
     if (args.command == "test" && args.getValue("target") == "jvm") {
@@ -2083,6 +2135,7 @@ fun dispatch(args: CliArguments): Int {
             return if (compiled.errorCount > 0) null else compiled.module;
         });
     }
+    if (args.command == "embed") { return runEmbed(args, loadHost(args), diagnosticFormat(args), frogVersion()); }
     Int? ported = runPorted(args, fun(words: List<String>): Int => runCli(words));
     if (ported != null) { return ported as Int; }
     if (args.command == "new") { return cmdNewOrInit(args, true); }

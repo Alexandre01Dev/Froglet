@@ -1,0 +1,8 @@
+big = 6px
+edge = 1px solid #1b2130
+ink = #1b2130
+line = #1b2130
+r = 3px, fixed
+ring = 2px solid #4d7fb3
+soft = #4d7fb3
+2: r: LilyFrame reads no calc() in `radius`

@@ -1,0 +1,9 @@
+
+// What a host calls for the members of Counter: Embed.flet calls exported functions only. Added to the sample
+// library by Embedding.sh, as `frog build --java` and `--python` add their glue.
+export fun counterNew(name: String): Counter { return Counter(name); }
+export fun counterWithPoints(name: String, points: Int): Counter { return Counter.withPoints(name, points); }
+export fun counterAdd(self: Counter, points: Int): Int { return self.add(points); }
+export fun counterName(self: Counter): String { return self.name; }
+export fun counterTotal(self: Counter): Int { return self.total; }
+export fun counterSetTotal(self: Counter, total: Int) { self.total = total; }

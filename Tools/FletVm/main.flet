@@ -5,7 +5,8 @@
 // The top level calls `start` rather than declaring a `main`: `frog run --native` takes a parameterless `main` of the
 // entry file as the program's entry function and runs it after the top level, printing its result, where the
 // virtual machine and IL tiers run the top level only.
-import Host.Files.{environmentVariable, writeErrorLine, exitProcess};
+import Host.Files.{environmentVariable};
+import Host.Exit.{writeErrorLine, exitProcess};
 import Driver.{runFileOutcome, runFileTimedWithSetup, FletVmSetup, FletVmOutcome};
 import Host.NativeTier.{prepareNativeTier};
 import Host.JitTier.{prepareJitTier};
@@ -46,6 +47,9 @@ fun start(): Int {
     }
     if (outcome.status == 1) {
         writeErrorLine("error ${outcome.code}: ${outcome.message}");
+        if (outcome.place != "") {
+            writeErrorLine("  --> ${outcome.place}");
+        }
         exitProcess(if (outcome.code.startsWith("FLETVM")) 1 else 2);
     }
     return 0;

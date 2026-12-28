@@ -1,0 +1,2 @@
+tokens { ink: #0000cc; }
+style card { color: ink; }

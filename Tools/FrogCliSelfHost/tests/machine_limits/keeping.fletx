@@ -1,0 +1,20 @@
+// A page that keeps what it is told: two of them, in two copies of the runner, each answer with their own count.
+include std.dom;
+
+export fun App(): Node {
+    return <p>kept</p>;
+}
+
+var kept: List<String> = [];
+
+export fun start() {
+    onMessage(fun(channel: String, payload: String) {
+        if (channel == "spin") {
+            while (true) {
+                kept.length;
+            }
+        }
+        kept.add(payload);
+        send(channel, "${kept.length} ${kept[0]} ${payload}");
+    });
+}

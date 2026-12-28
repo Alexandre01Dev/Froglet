@@ -1,0 +1,56 @@
+// std.json in the machine (StandardLibrary/JsonCalls.flet): what a native program prints, it prints.
+include std.json as json;
+
+record Item { name: String, count: Int, note: String? }
+
+fun kind(value: Json): String {
+    if (value.isNull) { return "null"; }
+    if (value.isString) { return "string"; }
+    if (value.isNumber) { return "number"; }
+    if (value.isArray) { return "array"; }
+    return if (value.isObject) "object" else "bool";
+}
+
+fun failure(text: String): String {
+    try {
+        json.parse(text);
+        return "read";
+    } catch (error: Error) {
+        return "${error.code} ${error.message}";
+    }
+}
+
+const doc = json.parse("{\"a\":[1,2.5,\"x\\u00e9\",null,true],\"b\":{\"c\":\"d\"},\"big\":9007199254740993,\"a\":[7,-1e3,\"y\"],\"\":0}");
+print(doc.keys(), doc.length, doc.has("z"), doc.has("b"));
+for (item in doc.get("a").items()) {
+    print(kind(item), item.text, item.int, item.float, item.bool, item.length);
+}
+print(doc.get("b").get("c").text, doc.get("b").get("none") == null, doc.get("a").at(9) == null, doc.get("big").int);
+print(doc.get("b") == doc.get("b"), doc.get("b") == doc.get("a"), doc);
+Any thing = doc;
+print(thing is Json, typeOf(thing), thing is String);
+List<Json> kept = [doc, doc.get("b") as Json];
+Map<String, Json> named = {};
+named["b"] = kept[1];
+print(kept.length, named["b"].get("c").text);
+print(json.quote("a\"b\né 🐸 </script>"), json.tryParse("{") == null);
+for (text in ["{", "[1,]", "nul", "\"open", "1 2", ""]) {
+    print(failure(text));
+}
+const items = json.decode<List<Item>>("[{\"name\":\"Sword\",\"count\":1},{\"name\":\"Potion\",\"count\":5,\"note\":\"red\"}]");
+for (item in items) {
+    print(item.name, item.count, item.note ?? "-");
+}
+print(json.encode(Item(name: "Bow", count: 2, note: null)));
+try {
+    json.decode<List<Item>>("[{\"name\":3}]");
+} catch (error: Error) {
+    print(error.code, error.message);
+}
+
+// A long text is whole in another one, and what a list shows of it is cut.
+var long = "0,0";
+for (index in 0..13) {
+    long = "${long},${long}";
+}
+print(long.length, "[${long}]".length, str(long).length, json.parse("[${long}]").length, "${[long]}".length);

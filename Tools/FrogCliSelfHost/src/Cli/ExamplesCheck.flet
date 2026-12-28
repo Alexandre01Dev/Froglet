@@ -867,6 +867,7 @@ fun runOnMachine(example: RunExample, folder: String, onlyCompile: Bool, page: B
     ExampleHost host = ExampleHost(output, build.platform);
     FletVirtualMachine vm = FletVirtualMachine(readBytecode(bytes as List<UInt8>), host);
     vm.asNative = true;
+    vm.maxNesting = 4000;
     FletRuntimeError? problem = vm.loadError;
     if (problem == null) {
         FletExecutionResult result = vm.executeWithBudget(if (example.budget > 0) example.budget else 10000000);

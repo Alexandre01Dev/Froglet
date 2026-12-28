@@ -1,0 +1,85 @@
+// The sheets of one page together, their tokens and the custom properties that set them (live tokens, Moss/MossLive.flet).
+//
+// A page has one root, so two sheets that name a token alike share its property when they give it the same value, under
+// every theme. When they do not, the property of the name is that of the sheet included last, as it is without live
+// tokens, and an earlier sheet's is named after the sheet too: `--lf-ink--in-card` for `ink` of card.moss.
+import Moss.MossResolver.{MossResolvedSheet, MossResolvedToken};
+import Moss.MossCss.{mossCss, mossTokenWorth};
+import Moss.MossMarks.{mossTokenProperty};
+import Moss.MossLive.{tokensAreLive};
+import Host.Chars.{codeUnitsOf, isLetterOrDigit};
+
+/// A token of a page: `property` set on the root element changes the page when `live`. `themes`: its value under each
+/// theme that restates it (`dark`), which `property` + `--dark` sets alone.
+export class MossPageToken {
+    var name: String;
+    var property: String;
+    var value: String;
+    var live: Bool;
+    var themes: Map<String, String>;
+
+    init(name: String, property: String, value: String, live: Bool, themes: Map<String, String>) {
+        this.name = name;
+        this.property = property;
+        this.value = value;
+        this.live = live;
+        this.themes = themes;
+    }
+}
+
+/// The CSS of each sheet, in the order given, and the tokens, by name.
+export class MossPage {
+    var css: List<String> = [];
+    var tokens: List<MossPageToken> = [];
+
+    init() {
+    }
+}
+
+/// `names`: the sheets' names, no two alike (`card`), in the order the page includes them.
+export fun mossPage(names: List<String>, sheets: List<MossResolvedSheet>): MossPage {
+    MossPage page = MossPage();
+    Map<String, String> worth = {};
+    Map<String, MossPageToken> known = {};
+    List<Map<String, String>> renamed = [];
+    for (name in names) {
+        Map<String, String> none = {};
+        renamed.add(none);
+    }
+    for (back in 0..sheets.length) {
+        Int at = sheets.length - 1 - back;
+        for (token in sheets[at].tokens) {
+            String property = mossTokenProperty(token.name);
+            String? other = worth.get(property);
+            if (tokensAreLive() && other != null && other != mossTokenWorth(token)) {
+                property = property + "--in-" + propertyWord(names[at]);
+                renamed[at][token.name] = property;
+            }
+            worth[property] = mossTokenWorth(token);
+            MossPageToken? same = known.get(property);
+            if (same == null) {
+                known[property] = MossPageToken(token.name, property, token.cssText, token.live, token.themed);
+            } else if (token.live) {
+                same.live = true;
+            }
+        }
+    }
+    for (at in 0..sheets.length) { page.css.add(mossCss(sheets[at], renamed[at])); }
+    List<String> properties = [];
+    for (property in known) { properties.add(property); }
+    properties.sort();
+    for (property in properties) { page.tokens.add(known.get(property) as MossPageToken); }
+    return page;
+}
+
+/// A sheet's name in a property's: an ASCII letter, a digit or `-` as it is, any other character by its number, so that
+/// two names stay two. (std.dom's setProperty takes ASCII names only.)
+fun propertyWord(name: String): String {
+    var word = "";
+    for (i in 0..name.length) {
+        String character = name.substring(i, 1);
+        Int code = codeUnitsOf(character)[0];
+        word = word + (if ((code < 128 && isLetterOrDigit(code)) || code == 45) character else "_" + str(code) + "_");
+    }
+    return word;
+}

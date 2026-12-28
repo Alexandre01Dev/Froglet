@@ -14,7 +14,7 @@ import Vm.Bytecode.BytecodeModule.{BytecodeModule};
 import Vm.Bytecode.FletFunction.{FletFunction};
 import Vm.Bytecode.Serialization.FletBytecodeReader.{readBytecode};
 import Vm.Runtime.FletVirtualMachine.{FletVirtualMachine, FletExecutionResult};
-import Vm.Runtime.Values.{FletClosure, FletReferenceCell, FletRuntimeError};
+import Vm.Runtime.Values.{FletRuntimeError};
 import Vm.StandardLibrary.StandardFletModule.{StandardFletModule, FletTextOutput};
 
 class NoOutput : FletTextOutput {
@@ -85,17 +85,17 @@ export class MachineOfPackageCode extends PackageCodeRunner {
         library.output = NoOutput();
         FletVirtualMachine machine = FletVirtualMachine(code, library);
         machine.longestText = textLimit;
+        // This thread is frog's own, of 8 MB.
+        machine.maxNesting = 4000;
         Int fuel = if (call.isKernel) kernelFuel else instructionLimit;
         FletExecutionResult started = machine.executeWithBudget(fuel);
         if (!started.isSuccess) {
             answer.problem = "'${call.module}' failed to start: ${describe(started.error, program, fuel)}";
             return answer;
         }
-        machine.resetExecutionState(false);
         List<Any?> arguments = [call.text, call.fileName];
         if (lowering.parameters.length >= 3) { arguments.add(call.place); }
-        List<FletReferenceCell> cells = [];
-        FletExecutionResult ran = machine.finish(machine.invokeClosure(FletClosure(id, cells, 0), arguments));
+        FletExecutionResult ran = machine.executeFunction(id, arguments);
         if (!ran.isSuccess) {
             answer.problem = "${call.function} failed: ${describe(ran.error, program, fuel)}";
             return answer;

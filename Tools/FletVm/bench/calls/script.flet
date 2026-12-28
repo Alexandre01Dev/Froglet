@@ -1,0 +1,14 @@
+// What bench/calls.sh times: a call too small to cost anything itself, and ten million turns of a loop.
+export fun add(a: Int, b: Int): Int {
+    return a + b;
+}
+
+export fun turns(count: Int): Int {
+    var total = 0;
+    var index = 0;
+    while (index < count) {
+        total += index % 7;
+        index += 1;
+    }
+    return total;
+}

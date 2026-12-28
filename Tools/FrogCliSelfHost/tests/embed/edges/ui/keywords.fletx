@@ -1,0 +1,27 @@
+include std.dom;
+
+export enum Mode { class_, default_, new, end, none }
+
+store {
+    type: String = "t"
+    value: Int = 1
+    name: String = "n"
+    text: String = "x"
+    key: Int = 2
+    set: Int = 3
+    get: Int = 4
+    size: Int = 5
+    style: String = "bold"
+    data: List<Int> = [1]
+    mode: Mode = Mode.none
+}
+
+extern "app" fun close(def: Int, lambda: String): Int;
+extern "app" fun self(int: Int, then: fun(Int));
+
+export fun delete(new: Int, class_: String): Int { return new; }
+export fun print2(pass: Int = 1, end: Int = 2): Int { return pass + end; }
+export fun toString(long: Int): String { return "${long}"; }
+export fun send2(of: String, base: Mode): Mode { return base; }
+
+export fun App(): Node { return <p id="p">{text()} {value()}</p>; }

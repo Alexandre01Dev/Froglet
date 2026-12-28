@@ -151,6 +151,8 @@ export fun buildForDebugging(entryPath: String, onlyCompile: Bool = false, check
         host.isForPage = false;
         host.slang = SlangTools();
     }
+    // What is only checked may call an application, as `frog check` accepts it; nothing here gives one to what runs.
+    host.takesApp = onlyCompile || checkPage;
     CompiledSource compiled = compileSource(SourceText.fromCodes(read.text, read.codes, entryPath), host);
     DebugBuild build = debugDiagnostics(compiled.diagnostics);
     build.platform = host.platform;

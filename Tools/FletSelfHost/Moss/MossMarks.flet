@@ -1,0 +1,102 @@
+// What a value remembers of the tokens it comes from, for live tokens (Moss/MossLive.flet), and the marks that carry it
+// through the CSS text of the value: a token to be read by its custom property, and the part each atom of the value gave.
+// A tab, a line break and a carriage return make them, which no CSS text of MOSS holds (cssStringSerialize in
+// Moss/MossText.flet escapes those of a string).
+
+/// `var(--lf-...)` of a token, its property not chosen yet: cssOfMarks writes it.
+export fun tokenMark(name: String): String {
+    return "\t@" + name + "\r";
+}
+
+/// `text` as given by the atom `mark` of a value; `changed`: the text of the atom's token would not mean this in CSS.
+export fun atomMark(mark: Int, changed: Bool, text: String): String {
+    return "\t" + (if (changed) "!" else "") + str(mark) + "\n" + text + "\r";
+}
+
+/// The tokens a text reads, each once.
+export fun tokensIn(text: String): List<String> {
+    List<String> names = [];
+    var rest = text;
+    var at = rest.indexOf("\t@");
+    while (at >= 0) {
+        rest = rest.substring(at + 2);
+        String name = rest.substring(0, rest.indexOf("\r"));
+        if (!names.contains(name)) {
+            names.add(name);
+        }
+        at = rest.indexOf("\t@");
+    }
+    return names;
+}
+
+/// The text with each token read through the custom property that `property` gives it.
+export fun cssOfMarks(text: String, property: fun(String): String): String {
+    var out = "";
+    var rest = text;
+    var at = rest.indexOf("\t@");
+    while (at >= 0) {
+        String after = rest.substring(at + 2);
+        Int end = after.indexOf("\r");
+        out = out + rest.substring(0, at) + "var(" + property(after.substring(0, end)) + ")";
+        rest = after.substring(end + 1);
+        at = rest.indexOf("\t@");
+    }
+    return out + rest;
+}
+
+/// TokenCssNames.Of: the custom property a token is exported as.
+export fun mossTokenProperty(name: String): String {
+    return "--lf-" + name.replace(".", "-");
+}
+
+/// Why a calculation stays as the build computed it in a CSS property or function, "" where calc() does. CSS takes
+/// calc() in all of them; LilyFrame's engine drops the declaration, or reads another value. When it learns one, its name
+/// goes from here.
+export fun withoutCalc(name: String): String {
+    List<String> names = ["opacity", "radius", "outline", "outline-offset", "transition", "animation",
+        "linear-gradient", "radial-gradient", "conic-gradient", "color-mix", "cubic-bezier", "steps"];
+    return if (names.contains(name)) "LilyFrame reads no calc() in `${name}`" else "";
+}
+
+/// One place where a value names a token: the atoms the token gives it, and which of them begin an item of a list.
+export class MossTokenUse {
+    var id: Int;
+    var token: String;
+    var atoms: Int = 0;
+    var starts: List<Int> = [];
+
+    init(id: Int, token: String) {
+        this.id = id;
+        this.token = token;
+    }
+}
+
+/// That an atom is the `place`-th of those a token gives.
+export class MossOrigin {
+    var naming: MossTokenUse;
+    var place: Int;
+
+    init(naming: MossTokenUse, place: Int) {
+        this.naming = naming;
+        this.place = place;
+    }
+}
+
+/// A token whose value of the build stays in a value, and why. `computed`: the token is read there, and its own
+/// definition is what must hold no calculation.
+export class MossFixed {
+    var token: String;
+    var reason: String;
+    var computed: Bool;
+
+    init(token: String, reason: String, computed: Bool = false) {
+        this.token = token;
+        this.reason = reason;
+        this.computed = computed;
+    }
+}
+
+export fun everyFixed(fixed: List<MossFixed>?): List<MossFixed> {
+    List<MossFixed> none = [];
+    return fixed ?? none;
+}

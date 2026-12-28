@@ -38,6 +38,7 @@ import Driver.{processList};
 import Syntax.CcmelLanguage.{enableCcmelExtensions, ccmelExtensions, takeNewHelperRequests, withCcmelHelpers};
 import Diagnostics.ScreenChecks.{screenDiagnostics};
 import Css.CssReferences.{cssCheckReferences};
+import Embed.AppTypes.{appExternProblems};
 
 /// What compileSource gives: the module, or null when a diagnostic stopped the compilation, and the diagnostics.
 export class CompiledSource {
@@ -45,6 +46,9 @@ export class CompiledSource {
     var diagnostics: List<Diagnostic> = [];
     /// The header of the entry file, `target jvm`, when it names another target than the host's: nothing of it was compiled.
     var leftOut: String? = null;
+    /// The program's files as they were read and parsed, when it compiled for a host that takes an application: what
+    /// `frog embed` reads the declarations in. Null for a build, a run and a test, which would hold every tree for nothing.
+    var graph: SourceModuleGraph? = null;
 
     init(module: BytecodeModule?, diagnostics: List<Diagnostic>) {
         this.module = module;
@@ -359,6 +363,7 @@ fun compilePlatforms(entry: SourceText, host: FletHost, policy: FletSyntaxPolicy
     }
     CompiledSource made = CompiledSource(primary.module, diagnostics);
     made.leftOut = primary.leftOut;
+    made.graph = primary.graph;
     return made;
 }
 
@@ -413,6 +418,7 @@ fun compileChoices(entry: SourceText, host: FletHost, policy: FletSyntaxPolicy, 
             if (name == names[0]) {
                 output.module = one.module;
                 output.leftOut = one.leftOut;
+                output.graph = one.graph;
                 frontendBodyCache = null;
             }
             for (problem in checks.merged()) {
@@ -626,8 +632,16 @@ fun compileUnderPolicy(entrySource: SourceText, host: FletHost, policy: FletSynt
         return CompiledSource(null, pipeline.withAllows(insertedInOrder(diagnostics, screen)));
     }
     phaseTimes.add("checks of styles, pages and screens: ${now() - phaseStart}");
+    if (result.module != null) {
+        // What the functions of the application (`extern "app"`) take and give.
+        List<Diagnostic> application = appExternProblems(result.module as BytecodeModule, graph.graph as SourceModuleGraph);
+        if (application.length > 0) {
+            return CompiledSource(null, pipeline.withAllows(insertedInOrder(diagnostics, application)));
+        }
+    }
     CompiledSource compiled = CompiledSource(result.module, pipeline.withAllows(diagnostics));
     compiled.leftOut = leftOut;
+    if (host.takesApp) { compiled.graph = graph.graph; }
     return compiled;
 }
 

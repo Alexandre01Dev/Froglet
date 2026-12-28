@@ -1,0 +1,11 @@
+include std.dom;
+
+export enum Rank { low, high }
+
+export record Badge { label: String, rank: Rank, next: Rank? }
+
+extern "app" fun rankName(rank: Rank): String;
+
+export fun nameOf(rank: Rank): String { return rankName(rank); }
+
+export fun Line(text: String): Node { return <p id="line">{text}</p>; }

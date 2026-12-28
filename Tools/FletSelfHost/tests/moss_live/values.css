@@ -1,0 +1,59 @@
+@layer lf-page,lf-elements,lf-base,lf-variants,lf-combos;:root{--lf-accent:#e5484d;--lf-arrow:"→ ";--lf-bar:2px solid;--lf-bp:700px;--lf-card:0 2px 8px rgba(0, 0, 0, 0.251);--lf-col:minmax(80px, 1fr);--lf-cols:repeat(3, 1fr);--lf-deg:90;--lf-edge:1px solid var(--lf-line);--lf-fade:background var(--lf-fast);--lf-fast:120ms;--lf-generic:"serif";--lf-glass:rgba(var(--lf-red), 20, 30, 0.5);--lf-grad:linear-gradient(90deg, var(--lf-ink) 10%, var(--lf-accent) 60%);--lf-half:0.5;--lf-halo:0 0 calc(var(--lf-n) * 4px) var(--lf-accent), inset 0 1px var(--lf-ink);--lf-ink:#1b2130;--lf-line:#d0d4dc;--lf-mix:color-mix(in oklab, var(--lf-ink) 40%, var(--lf-accent));--lf-mono:11px ui-monospace, Menlo;--lf-n:2;--lf-name:"Inter";--lf-neg:calc(-1 * var(--lf-pad));--lf-no:none;--lf-ord:calc(var(--lf-n) + 1);--lf-own:inherit;--lf-pad:4px;--lf-pad-x:calc(var(--lf-pad) * 3);--lf-pair:4px 8px;--lf-r:6px;--lf-red:10;--lf-ring:2px solid var(--lf-accent) offset 2px;--lf-soft:cubic-bezier(0.2, 0.8, 0.2, 1);--lf-spin:turn 2s linear infinite;--lf-third:calc(var(--lf-pad) / 3);--lf-tilt:rotate(3deg) scale(1.1);--lf-track:1fr;--lf-ui:Inter, Segoe UI, sans-serif;--lf-unread:3px;--lf-wide:100%;--lf-zero:0;}
+@layer lf-elements{body{background:var(--lf-glass);font-family:var(--lf-ui);}
+a{color:var(--lf-mix);}
+a:hover{color:var(--lf-accent);}
+}
+@layer lf-base{.lf-c04279808118{padding:var(--lf-pad) var(--lf-pad-x);}
+.lf-3a776e339441{padding:var(--lf-pair);}
+.lf-6b9b16ab3d47{margin:var(--lf-zero);}
+.lf-f30eff061f7b{margin:calc(var(--lf-pad) * 2);}
+.lf-8e502fcb6d98{flex:var(--lf-n) 1 0;}
+.lf-a1a829c72cb9{width:calc(var(--lf-wide) - (var(--lf-pad) * 2));}
+.lf-adf97a8a0e04{height:min(var(--lf-wide), (var(--lf-third) * var(--lf-n)));}
+.lf-96d0c2ebd347{max-width:calc((var(--lf-pad) + 1px) * 100);}
+.lf-e6f87771d617{background:var(--lf-accent);}
+.lf-2bc0c2553636{background:linear-gradient(45deg, var(--lf-accent), var(--lf-ink) 50%);}
+.lf-1452952a0213{background:var(--lf-grad);}
+.lf-fc66c50dd426{background:linear-gradient(90deg, var(--lf-accent), var(--lf-ink));}
+.lf-c49555a86f0b{border:1px dashed var(--lf-line);}
+.lf-225bd8958952{border:var(--lf-edge);}
+.lf-f99ff751b281{border-radius:12px;}
+.lf-f5a16691bed7{border-radius:var(--lf-r);}
+.lf-1ad98cd752be{border-radius:var(--lf-r) var(--lf-zero);}
+.lf-59fefe9dc0cf{box-shadow:0 0 var(--lf-pad) var(--lf-accent), var(--lf-card);}
+.lf-317a005eb60e{box-shadow:var(--lf-halo);}
+.lf-d6e6f5266d18{box-shadow:var(--lf-card);}
+.lf-b362a6dc8457{opacity:0.25;}
+.lf-3328905b2aa2{opacity:var(--lf-half);}
+.lf-1bded92036b1{font:var(--lf-mono);}
+.lf-d0be06b93725{font:600 13px/1.4 var(--lf-name), sans-serif;}
+.lf-cc1adfc18857{font-family:serif;}
+.lf-76d021f4b3d0{font-size:calc(var(--lf-pad) * 3.5);}
+.lf-ab4422aa7892{line-height:calc(var(--lf-n) * 0.75);}
+.lf-4306cf5079dd{letter-spacing:var(--lf-third);}
+.lf-3e2552a196a8{color:var(--lf-ink);}
+.lf-150373b2581f{color:inherit;}
+.lf-6424695b668b{outline:var(--lf-bar) var(--lf-ink);}
+.lf-a1aa36b1b58e{outline:2px solid var(--lf-accent);}
+.lf-53ad808eea27{outline-offset:2px;}
+.lf-ede2b3dca235{transition:var(--lf-fade);}
+.lf-072be30aed0b{transition:var(--lf-fade), color var(--lf-fast) var(--lf-soft) 1000ms;}
+.lf-bd5e33bc3d95{transition:opacity 240ms ease;}
+.lf-7c4125bc4b63{transform:var(--lf-tilt);}
+.lf-fd2e3400879a{transform:translate(4px, 8px);}
+.lf-86ecd48f3a91{transform:translate(calc(var(--lf-pad) * var(--lf-n)), 0) scale(var(--lf-half));}
+.lf-e52ee3a7e07a{animation:lf-kf-turn-193a85 var(--lf-fast) infinite;}
+.lf-c48fa8e45f64{animation:lf-kf-turn-193a85 2000ms linear 0ms infinite normal none;}
+.lf-a0a3ad4610ca{grid-template-columns:var(--lf-track) 2fr var(--lf-col) repeat(var(--lf-n), 40px);}
+.lf-612a91ad1500{grid-template-columns:var(--lf-cols);}
+.lf-c50143868065{margin-left:var(--lf-neg);}
+.lf-e8e8d90916f5{z-index:var(--lf-ord);}
+.lf-7409f077b40e::before{box-shadow:var(--lf-no);}
+.lf-c1095f288a15::before{content:var(--lf-arrow);}
+@media (min-width: 700px){.lf-33ecd92f4757{padding:calc(var(--lf-pad) * 4);}
+}
+}
+@keyframes lf-kf-turn-193a85{0%{opacity:var(--lf-half);color:var(--lf-accent);}
+50%{width:calc(var(--lf-pad) * 3);}
+100%{transform:rotate(360deg);}
+}

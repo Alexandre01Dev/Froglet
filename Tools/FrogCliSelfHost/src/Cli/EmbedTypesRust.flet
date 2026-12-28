@@ -1,0 +1,388 @@
+// `frog embed --types rust` (Docs/froglet/embed.md, "Typed bindings"): a structure over a lilyframe_embed::Page or Script,
+// plain structures for the records, enumerations for the enums.
+import Cli.EmbedDescription.{EmbedDescription};
+import Cli.EmbedTypesModel.{Casing, LanguageNames, Names, TypedDeclared, TypedField, TypedFile, TypedFunction, TypedKind, TypedOption, TypedProgram, TypedType, TypedValue};
+
+const rustNames = LanguageNames(member: Casing.Snake, option: Casing.Pascal, parameter: Casing.Snake, given: "define_",
+    words: "as async await break const continue crate dyn else enum extern false fn for gen if impl in let loop match mod move mut pub ref return self Self static struct super trait true type unsafe use where while abstract become box do final macro override priv try typeof unsized virtual yield",
+    types: "Answer Arguments AsRef BTreeMap Box Err Error FnMut FromJson Given Into Later None Ok Option Page Path PhantomData Result Script Some String ToJson Value Vec ViewOptions",
+    members: "open over page script style",
+    fields: "",
+    parameters: "answer function maybe");
+
+// Files that are something else to cargo.
+const rustFiles = "build lib main mod";
+
+class RustBinding {
+    var program: TypedProgram;
+    var out: List<String> = [];
+    /// What is imported, and which of the file's own parts are used.
+    var needs: Set<String>;
+
+    init(program: TypedProgram) {
+        this.program = program;
+        this.needs = Set<String>();
+    }
+
+    fun need(name: String): String {
+        this.needs.add(name);
+        return name;
+    }
+
+    fun type(type: TypedType): String {
+        var text = "";
+        if (type.kind == TypedKind.Truth) { text = "bool"; }
+        if (type.kind == TypedKind.Whole) { text = "i64"; }
+        if (type.kind == TypedKind.Decimal) { text = "f64"; }
+        if (type.kind == TypedKind.Text) { text = "String"; }
+        if (type.kind == TypedKind.Sequence) { text = "Vec<${this.type(type.inside())}>"; }
+        if (type.kind == TypedKind.Table) { text = "${this.need("BTreeMap")}<String, ${this.type(type.inside())}>"; }
+        if (type.declared != null) { text = type.named().typed; }
+        return if (type.isOptional) "Option<${text}>" else text;
+    }
+
+    /// The type of what the page is given: borrowed, where it is more than a number.
+    fun borrowed(type: TypedType): String {
+        TypedType plain = type.present();
+        var text = this.type(plain);
+        if (type.kind == TypedKind.Text) { text = "&str"; }
+        if (type.kind == TypedKind.Sequence) { text = "&[${this.type(type.inside())}]"; }
+        if (type.kind == TypedKind.Table || type.kind == TypedKind.Record) { text = "&" + text; }
+        return if (type.isOptional) "Option<${text}>" else text;
+    }
+
+    fun fieldType(field: TypedField): String {
+        return if (field.isBoxed) "Option<Box<${field.type.named().typed}>>" else this.type(field.type);
+    }
+
+    /// Comments as rustdoc reads them: a line that starts far to the right, and a block with no language, would be code to test.
+    fun doc(lines: List<String>, before: String) {
+        var isCode = false;
+        for (line in lines) {
+            Bool isFence = line.startsWith("```");
+            this.out.add(if (line == "") "${before}///" else "${before}/// ${if (isFence && !isCode && line == "```") "```text" else line}");
+            if (isFence) { isCode = !isCode; }
+        }
+    }
+
+    fun types() {
+        for (one in this.program.ordered()) {
+            this.out.add("");
+            var isPlain = one.isEnum || one.fields.length > 0;
+            for (field in one.fields) { isPlain = isPlain && !field.isBoxed && field.typed == field.name; }
+            String before = if (isPlain) "    " else "";
+            if (isPlain) { this.out.add("${this.need("record")}! {"); }
+            this.out.add("${before}#[derive(Debug, Clone, ${if (one.isEnum) "Copy, PartialEq, Eq, Hash, PartialOrd, Ord" else "PartialEq"})]");
+            this.out.add("${before}pub ${if (one.isEnum) "enum" else "struct"} ${one.typed} {${if (one.fields.length + one.options.length == 0) "}" else ""}");
+            for (option in one.options) { this.out.add("${before}    ${option.typed} = \"${option.name}\","); }
+            for (field in one.fields) { this.out.add("${before}    pub ${field.typed}: ${this.fieldType(field)},"); }
+            if (one.fields.length + one.options.length > 0) { this.out.add("${before}}"); }
+            if (isPlain) {
+                this.out.add("}");
+            } else {
+                this.crossing(one);
+            }
+        }
+    }
+
+    /// What `record!` writes, for a record that has something it does not take: another name, itself, or nothing.
+    fun crossing(one: TypedDeclared) {
+        this.need("ToJson");
+        this.need("FromJson");
+        this.need("Value");
+        this.out.add("");
+        this.out.add("impl ToJson for ${one.typed} {");
+        this.out.add("    fn write_json(&self, out: &mut String) {");
+        for (i in 0..one.fields.length) {
+            TypedField field = one.fields[i];
+            this.out.add("        out.push_str(r#\"${if (i == 0) "{" else ","}\"${field.name}\":\"#);");
+            this.out.add("        self.${field.typed}${if (field.isBoxed) ".as_deref()" else ""}.write_json(out);");
+        }
+        this.out.add(if (one.fields.length == 0) "        out.push_str(\"{}\");" else "        out.push('}');");
+        this.out.add("    }");
+        this.out.add("}");
+        this.out.add("");
+        this.out.add("impl FromJson for ${one.typed} {");
+        if (one.fields.length == 0) {
+            this.out.add("    fn from_json(_: &Value) -> Option<${one.typed}> {");
+            this.out.add("        Some(${one.typed} {})");
+        } else {
+            this.need("field");
+            this.out.add("    fn from_json(value: &Value) -> Option<${one.typed}> {");
+            this.out.add("        Some(${one.typed} {");
+            for (field in one.fields) {
+                this.out.add("            ${field.typed}: ${if (field.isBoxed) "field::<Option<${field.type.named().typed}>>(value, \"${field.name}\")?.map(Box::new)" else "field(value, \"${field.name}\")?"},");
+            }
+            this.out.add("        })");
+        }
+        this.out.add("    }");
+        this.out.add("}");
+    }
+
+    /// `head(parameters) result {`, on several lines when one is too long.
+    fun open(head: String, parameters: List<String>, result: String) {
+        String line = "    ${head}(${parameters.join(", ")})${result} {";
+        if (line.length <= 100) {
+            this.out.add(line);
+            return;
+        }
+        this.out.add("    ${head}(");
+        for (parameter in parameters) { this.out.add("        ${parameter},"); }
+        this.out.add("    )${result} {");
+    }
+
+    /// The call that ends a function, as rustfmt breaks it.
+    fun closeCall(method: String, list: String) {
+        String base = "self.${this.program.kind()}";
+        if (base.length + method.length + list.length + 3 <= 60) {
+            this.close("${base}.${method}(${list})");
+            return;
+        }
+        this.out.add("        ${base}");
+        this.close("    .${method}(${list})");
+    }
+
+    fun close(body: String) {
+        this.out.add("        ${body}");
+        this.out.add("    }");
+    }
+
+    fun value(value: TypedValue) {
+        this.out.add("");
+        this.doc(value.doc, "    ");
+        this.open("pub fn ${value.typed}", ["&self"], " -> Result<${this.type(value.type)}, Error>");
+        this.closeCall("get", "\"${value.name}\"");
+        this.out.add("");
+        this.open("pub fn ${this.program.members.give("set_" + value.plain)}", ["&self", "value: ${this.borrowed(value.type)}"], " -> Result<(), Error>");
+        this.closeCall("set", "\"${value.name}\", value");
+        this.out.add("");
+        this.out.add("    /// Calls `listener` with `${value.plain}` when the page changes it.");
+        this.open("pub fn ${this.program.members.give("on_" + value.plain)}", ["&self", "listener: impl FnMut(${this.type(value.type)}) + 'static"], "");
+        this.closeCall("on_change", "\"${value.name}\", listener");
+    }
+
+    fun function(function: TypedFunction) {
+        List<String> parameters = ["&self"];
+        List<String> names = [];
+        List<String> given = [];
+        Int count = function.parameters.length;
+        for (i in 0..count) {
+            TypedField parameter = function.parameters[i];
+            String type = this.borrowed(parameter.type);
+            parameters.add("${parameter.typed}: ${if (i < function.least) type else "Option<${type}>"}");
+            names.add(parameter.typed);
+            given.add(if (i < function.least) "Some(&${parameter.typed})" else "maybe(&${parameter.typed})");
+        }
+        // A tuple of the crate's has six places at most.
+        Bool isTuple = function.least == count && count <= 6;
+        if (!isTuple) { this.need("Given"); }
+        if (function.least < count) { this.need("maybe"); }
+        TypedType? returns = function.returns;
+        this.out.add("");
+        this.doc(function.doc, "    ");
+        if (function.least < count) {
+            List<String> optional = [];
+            for (i in function.least..count) { optional.add("`${names[i]}`"); }
+            if (function.doc.length > 0) { this.out.add("    ///"); }
+            this.out.add("    /// `None` for ${optional.join(", ")}, or for the last of them: the page's own default.");
+        }
+        this.open("pub fn ${function.typed}", parameters, " -> Result<${if (returns == null) "()" else this.type(returns as TypedType)}, Error>");
+        String list = if (count == 0) "()" else if (!isTuple) "Given(&[${given.join(", ")}])" else if (count == 1) "(${names[0]},)" else "(${names.join(", ")})";
+        if (function.name.length + list.length + 4 <= 60) {
+            this.closeCall("call", "\"${function.name}\", ${list}");
+            return;
+        }
+        this.out.add("        self.${this.program.kind()}.call(");
+        this.out.add("            \"${function.name}\",");
+        if (isTuple || given.join(", ").length <= 60) {
+            this.out.add("            ${list},");
+        } else {
+            this.out.add("            Given(&[");
+            for (one in given) { this.out.add("                ${one},"); }
+            this.out.add("            ]),");
+        }
+        this.close(")");
+    }
+
+    /// A function the application gives.
+    fun given(function: TypedFunction) {
+        List<String> types = [];
+        List<String> names = [];
+        for (parameter in function.parameters) {
+            types.add(this.type(parameter.type));
+            names.add(parameter.typed);
+        }
+        String base = "self.${this.program.kind()}";
+        TypedType? returns = function.returns;
+        TypedType? answers = function.answers;
+        if (answers != null && types.length > 6) {
+            this.out.add("");
+            this.out.add("    // `${function.heading()}` answers later and has more than six parameters: ${this.program.kind()}() gives it.");
+            return;
+        }
+        List<String> doc = ["Gives the page `${function.heading()}`."];
+        for (line in function.doc) { doc.add(line); }
+        List<String> taken = [];
+        for (type in types) { taken.add(type); }
+        if (answers != null) { taken.add("${this.need("Later")}<${this.type(answers as TypedType)}>"); }
+        String answer = if (returns == null) "" else " -> " + this.type(returns as TypedType);
+        this.out.add("");
+        this.doc(doc, "    ");
+        Bool isDirect = answers == null && types.length <= 6;
+        this.open("pub fn ${function.typed}", ["&self", "${if (isDirect) "" else "mut "}function: impl FnMut(${taken.join(", ")})${answer} + 'static"], " -> Result<(), Error>");
+        if (isDirect) {
+            this.closeCall("define", "\"${function.name}\", function");
+            return;
+        }
+        if (answers != null) {
+            List<String> typed = ["answer: ${this.need("Answer")}"];
+            for (i in 0..types.length) { typed.add("${names[i]}: ${types[i]}"); }
+            names.add("Later(answer, ${this.need("PhantomData")})");
+            String head = "        let later = move |${typed.join(", ")}|";
+            String body = "function(${names.join(", ")})";
+            if (head.length + body.length + 2 <= 100) {
+                this.out.add("${head} ${body};");
+            } else {
+                this.out.add("${head} {");
+                this.out.add("            ${body}");
+                this.out.add("        };");
+            }
+            this.closeCall("define", "\"${function.name}\", later");
+            return;
+        }
+        // More than the crate's functions take: the list itself.
+        this.need("Value");
+        this.need("ToJson");
+        this.need("FromJson");
+        this.out.add("        ${base}.define_json(\"${function.name}\", move |arguments| {");
+        this.out.add("            let given = Value::parse(arguments);");
+        this.out.add("            let given = given.as_ref().and_then(Value::items).unwrap_or(&[]);");
+        List<String> read = [];
+        for (i in 0..types.length) { read.add("one(given, ${i})?"); }
+        this.need("one");
+        this.out.add("            ${if (returns == null) "" else "let answer = "}function(");
+        for (one in read) { this.out.add("                ${one},"); }
+        this.out.add("            );");
+        this.out.add("            Ok(${if (returns == null) "\"null\".to_owned()" else "answer.to_json()"})");
+        this.close("})");
+    }
+
+    fun main() {
+        TypedProgram program = this.program;
+        String base = if (program.isPage) "Page" else "Script";
+        String kind = program.kind();
+        this.need(base);
+        this.out.add("");
+        this.out.add("/// The ${kind} ${program.entry}.");
+        this.out.add("pub struct ${program.typed} {");
+        this.out.add("    ${kind}: ${base},");
+        this.out.add("}");
+        this.out.add("");
+        this.out.add("impl ${program.typed} {");
+        if (program.isPage) {
+            this.need("ViewOptions");
+            this.out.add("    /// The page of this file, there and drawn.");
+            this.out.add("    pub fn open(path: impl AsRef<Path>, options: ViewOptions) -> Result<${program.typed}, Error> {");
+            this.close("Page::open(path, options).map(${program.typed}::over)");
+        } else {
+            this.out.add("    /// The script of this file, started.");
+            this.out.add("    pub fn open(path: impl AsRef<Path>) -> Result<${program.typed}, Error> {");
+            this.close("Script::open(path).map(${program.typed}::over)");
+        }
+        this.out.add("");
+        this.out.add("    pub fn over(${kind}: ${base}) -> ${program.typed} {");
+        this.close("${program.typed} { ${kind} }");
+        this.out.add("");
+        this.out.add("    pub fn ${kind}(&self) -> &${base} {");
+        this.close("&self.${kind}");
+        for (value in program.values) { this.value(value); }
+        for (function in program.functions) { this.function(function); }
+        for (function in program.application) { this.given(function); }
+        if (program.styles.length > 0) {
+            this.out.add("");
+            this.out.add("    pub fn style(&self) -> ${program.typed}Style<'_> {");
+            this.close("${program.typed}Style { page: &self.page }");
+        }
+        this.out.add("}");
+    }
+
+    fun style() {
+        TypedProgram program = this.program;
+        if (program.styles.length == 0) { return; }
+        this.out.add("");
+        this.out.add("/// The tokens of the page's styles. Each is given a CSS value; `\"\"` gives it back its own.");
+        this.out.add("pub struct ${program.typed}Style<'a> {");
+        this.out.add("    page: &'a Page,");
+        this.out.add("}");
+        this.out.add("");
+        this.out.add("impl ${program.typed}Style<'_> {");
+        for (i in 0..program.styles.length) {
+            if (i > 0) { this.out.add(""); }
+            this.doc([program.styleValues[i]], "    ");
+            this.open("pub fn ${program.styles[i].typed}", ["&self", "value: &str"], " -> Result<(), Error>");
+            this.closeCall("set_style", "\"${program.styles[i].name}\", value");
+        }
+        this.out.add("}");
+    }
+
+    fun add(lines: List<String>) {
+        for (line in lines) { this.out.add(line); }
+    }
+
+    /// The parts used above.
+    fun rest() {
+        if (this.needs.contains("Later")) {
+            this.need("ToJson");
+            this.add(["", "/// The answer the page waits for: given now or later, from any thread. Dropped, it tells the page that there is none.",
+                "pub struct Later<T>(Answer, PhantomData<fn(T)>);", "", "impl<T: ToJson> Later<T> {", "    pub fn send(self, value: T) {", "        self.0.send(value);", "    }", "",
+                "    /// Says why there is none: an error in the page.", "    pub fn fail(self, why: &str) {", "        self.0.send(Err::<(), _>(why));", "    }", "}"]);
+        }
+        if (this.needs.contains("Given")) {
+            this.need("ToJson");
+            this.need("Arguments");
+            this.add(["", "/// The arguments of a call, without the last ones that are `None`.", "struct Given<'a>(&'a [Option<&'a dyn ToJson>]);", "", "impl Arguments for Given<'_> {",
+                "    fn list(&self) -> String {", "        let last = self.0.iter().rposition(Option::is_some);", "        self.0[..last.map_or(0, |last| last + 1)].to_json()", "    }", "}"]);
+        }
+        if (this.needs.contains("maybe")) {
+            this.add(["", "fn maybe<T: ToJson>(one: &Option<T>) -> Option<&dyn ToJson> {", "    one.as_ref().map(|one| one as _)", "}"]);
+        }
+        if (this.needs.contains("field")) {
+            this.add(["", "fn field<T: FromJson>(record: &Value, name: &str) -> Option<T> {", "    T::from_json(record.get(name).unwrap_or(&Value::Null))", "}"]);
+        }
+        if (this.needs.contains("one")) {
+            this.add(["", "fn one<T: FromJson>(given: &[Value], at: usize) -> Result<T, String> {",
+                "    let value = given.get(at).unwrap_or(&Value::Null);", "    T::from_json(value).ok_or_else(|| format!(\"argument {} is {value}\", at + 1))", "}"]);
+        }
+    }
+
+    fun imported(names: List<String>): List<String> {
+        List<String> used = [];
+        for (name in names) {
+            if (this.needs.contains(name)) { used.add(name); }
+        }
+        return used;
+    }
+
+    fun text(): String {
+        this.need("Error");
+        this.types();
+        this.main();
+        this.style();
+        this.rest();
+        List<String> all = ["// @g" + this.program.heading.substring(1), "#![allow(dead_code)]", ""];
+        if (this.needs.contains("BTreeMap")) { all.add("use std::collections::BTreeMap;"); }
+        if (this.needs.contains("PhantomData")) { all.add("use std::marker::PhantomData;"); }
+        all.add("use std::path::Path;");
+        all.add("");
+        List<String> json = this.imported(["FromJson", "ToJson", "Value"]);
+        if (json.length > 0) { all.add("use lilyframe_embed::json::${if (json.length == 1) json[0] else "{" + json.join(", ") + "}"};"); }
+        all.add("use lilyframe_embed::{${this.imported(["Answer", "Arguments", "Error", "Page", "Script", "ViewOptions", "record"]).join(", ")}};");
+        for (line in this.out) { all.add(line); }
+        return all.join("\n") + "\n";
+    }
+}
+
+export fun rustBinding(description: EmbedDescription): TypedFile {
+    TypedProgram program = TypedProgram(description, "rust", rustNames);
+    return TypedFile(name: Names("${rustNames.words} ${rustFiles}").give(program.file) + ".rs", text: RustBinding(program).text());
+}

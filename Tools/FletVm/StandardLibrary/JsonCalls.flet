@@ -1,0 +1,154 @@
+// std.json for a program of the machine (Docs/froglet/json.md): its functions and the members of a Json, answered by the
+// std.json this machine is itself compiled with. A Json is a host value (FletHostValue) holding that library's own, so
+// it reads, refuses and compares as in a native program, with the same bounds on the text.
+//
+// The text may be a stranger's, and one call here may walk a million members: each says what it is about to walk
+// (FletVirtualMachine.charge, reserve). Which is why a member counts an object's names first under a limit, and not
+// without one.
+include std.json as json;
+import Runtime.Values.{FletHostValue, FletList};
+import Runtime.FletTypeFacts.{typeNameOf};
+import Runtime.FletVirtualMachine.{FletVirtualMachine};
+
+/// The numbers of these functions among the module's, after std.memory's; -1 for another name.
+export fun jsonFunctionId(qualifiedName: String): Int {
+    match (qualifiedName) {
+        "std.json.parse" => { return 37; }
+        "std.json.tryParse" => { return 38; }
+        "std.json.quote" => { return 39; }
+        "std.json.\$Json.get" => { return 40; }
+        "std.json.\$Json.at" => { return 41; }
+        "std.json.\$Json.has" => { return 42; }
+        "std.json.\$Json.keys" => { return 43; }
+        "std.json.\$Json.items" => { return 44; }
+        "std.json.\$Json.length" => { return 45; }
+        "std.json.\$Json.text" => { return 46; }
+        "std.json.\$Json.int" => { return 47; }
+        "std.json.\$Json.float" => { return 48; }
+        "std.json.\$Json.bool" => { return 49; }
+        "std.json.\$Json.isNull" => { return 50; }
+        "std.json.\$Json.isString" => { return 51; }
+        "std.json.\$Json.isNumber" => { return 52; }
+        "std.json.\$Json.isArray" => { return 53; }
+        "std.json.\$Json.isObject" => { return 54; }
+        _ => { return 0 - 1; }
+    }
+}
+
+/// How many arguments function `id` takes, its receiver included.
+fun jsonArguments(id: Int): Int {
+    return if (id >= 40 && id <= 42) 2 else 1;
+}
+
+export fun callJson(vm: FletVirtualMachine, id: Int, arguments: List<Any?>): Any? {
+    if (arguments.length != jsonArguments(id)) {
+        return vm.fail("FLET2005", "A function of std.json was given ${arguments.length} arguments, not ${jsonArguments(id)}.");
+    }
+    if (id <= 39) {
+        if (arguments[0] is String text) {
+            return callOnText(vm, id, text);
+        }
+        return vm.fail("FLET2005", "std.json expects a String.");
+    }
+    if (arguments[0] is FletHostValue receiver) {
+        if (receiver.payload is Json value) {
+            return callMember(vm, id, value, arguments);
+        }
+    }
+    if (arguments[0] == null) {
+        return vm.fail("FLET2005", "The receiver of a Json call is null.");
+    }
+    return vm.fail("FLET2005", "A Json call was given a value of another type.");
+}
+
+fun callOnText(vm: FletVirtualMachine, id: Int, text: String): Any? {
+    vm.charge(text.length * 2);
+    // A value takes 32 bytes of the document, and may be two characters of the text; a quoted character takes six.
+    if (text.length > 4096 && !vm.reserve(text.length * (if (id == 39) 6 else 18))) {
+        return null;
+    }
+    if (id == 39) {
+        return json.quote(text);
+    }
+    if (id == 38) {
+        return held(vm, json.tryParse(text));
+    }
+    try {
+        return held(vm, json.parse(text));
+    } catch (error: Error) {
+        return vm.fail(error.code, error.message);
+    }
+}
+
+fun held(vm: FletVirtualMachine, value: Json?): FletHostValue? {
+    if (value == null) {
+        return null;
+    }
+    FletHostValue made = FletHostValue("Json");
+    made.payload = value;
+    vm.jsonMade += 1;
+    made.id = vm.jsonMade;
+    return made;
+}
+
+fun callMember(vm: FletVirtualMachine, id: Int, value: Json, arguments: List<Any?>): Any? {
+    if (id == 46) {
+        String text = value.text;
+        vm.charge(text.length);
+        return text;
+    }
+    var walked = 0;
+    if (id <= 45 && vm.isLimited() && !value.isString) {
+        walked = value.length;
+        vm.charge(walked * 2);
+    }
+    match (id) {
+        40 => {
+            if (arguments[1] is String name) {
+                return held(vm, value.get(name));
+            }
+        }
+        41 => {
+            if (arguments[1] is Int index) {
+                return held(vm, value.at(index));
+            }
+            return vm.fail("FLET2005", "A Json element's index must be an Int, found '${typeNameOf(arguments[1])}'.");
+        }
+        42 => {
+            if (arguments[1] is String name) {
+                return value.has(name);
+            }
+        }
+        43 => {
+            // (Its names are Strings of their own: about 64 bytes each beside their text, which the document already holds.)
+            if (walked > 256 && !vm.reserve(walked * 96)) {
+                return null;
+            }
+            FletList keys = FletList(vm.takeIdentity());
+            for (name in value.keys()) {
+                keys.items.add(name);
+            }
+            return keys;
+        }
+        44 => {
+            if (walked > 256 && !vm.reserve(walked * 320)) {
+                return null;
+            }
+            FletList items = FletList(vm.takeIdentity());
+            for (item in value.items()) {
+                items.items.add(held(vm, item));
+            }
+            return items;
+        }
+        45 => { return value.length; }
+        47 => { return value.int; }
+        48 => { return value.float; }
+        49 => { return value.bool; }
+        50 => { return value.isNull; }
+        51 => { return value.isString; }
+        52 => { return value.isNumber; }
+        53 => { return value.isArray; }
+        _ => { return value.isObject; }
+    }
+    return vm.fail("FLET2005", "A Json member's name must be a String.");
+}

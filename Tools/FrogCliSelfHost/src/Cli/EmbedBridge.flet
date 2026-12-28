@@ -1,0 +1,630 @@
+// What `frog embed` binds of a program, and the bridge it adds to it (Docs/froglet/embed.md). A program is compiled twice:
+// alone, which gives its diagnostics and the types the checker resolved (`readBinding`), then with the bridge written
+// after its text (`bridgedTexts`), so that no line of the author's moves. The bridge writes for each type that crosses a
+// function to JSON and one from it, as std.dom's bind and list have theirs, and gives std.embed (Cli/EmbedRuntime.flet)
+// the program's values and functions by name. A file of the project that has functions of the application is given their
+// bodies the same way.
+import Bytecode.BytecodeModule.{BytecodeModule};
+import Bytecode.FletFunction.{FletFunction, FletParameterInfo};
+import Compilation.SourceModuleGraph.{SourceModuleGraph, SourceModule, ResolvedModuleImport};
+import Diagnostics.DiagnosticBag.{DiagnosticBag};
+import Diagnostics.Diagnostic.{Diagnostic, FletDiagnosticSeverity};
+import Embed.AppTypes.{AppTypes, AppType, AppKind, AppField, AppDeclared, AppFunction, AppParameter, AppExterns, compiledFunction, declarationOf, isProjectFile};
+import Runtime.FletTypeFacts.{FletTypeFacts};
+import Syntax.SyntaxNodes.{CompilationUnitSyntax, StatementSyntax, ExportDeclarationSyntax, FunctionDeclarationSyntax, VariableDeclarationSyntax, ParameterSyntax, TypeReferenceSyntax};
+import Syntax.SyntaxToken.{SyntaxToken};
+import Syntax.SyntaxTree.{SyntaxTree};
+import Text.SourceText.{SourceText};
+import Text.TextPosition.{TextPosition};
+import Text.TextSpan.{TextSpan};
+import Host.FileSystem.{getDirectoryName, getFileName};
+
+/// A `store` value of the entry.
+export class AppValue {
+    var name: String;
+    var type: AppType;
+    var documentation: String;
+    /// `store var`: a variable no signal watches, read again after each message.
+    var isPlain: Bool;
+
+    init(name: String, type: AppType, documentation: String, isPlain: Bool) {
+        this.name = name;
+        this.type = type;
+        this.documentation = documentation;
+        this.isPlain = isPlain;
+    }
+}
+
+export class Binding {
+    var program: BytecodeModule;
+    var graph: SourceModuleGraph;
+    var isPage: Bool;
+    var values: List<AppValue> = [];
+    var functions: List<AppFunction> = [];
+    var application: List<AppFunction> = [];
+    var types: List<AppDeclared> = [];
+    /// What was left out, at its place, and why.
+    var notes: List<Diagnostic> = [];
+
+    init(program: BytecodeModule, graph: SourceModuleGraph, isPage: Bool) {
+        this.program = program;
+        this.graph = graph;
+        this.isPage = isPage;
+    }
+}
+
+/// The `///` comment over the line of `position`, else "".
+export fun documentationOver(text: SourceText, position: Int): String {
+    var line = text.getPosition(position).line - 2;
+    var found = "";
+    while (line >= 0) {
+        Int start = text.getLineStart(line);
+        String content = text.getText(TextSpan(start, text.getLineEnd(line) - start)).trim();
+        if (!content.startsWith("///")) { break; }
+        found = content.substring(3).trim() + (if (found == "") "" else "\n" + found);
+        line -= 1;
+    }
+    return found;
+}
+
+const plainMark = "__store__";
+const signalMark = "__st_";
+
+/// The `store var` names of a file, in the order they are written.
+fun plainNames(tree: SyntaxTree): List<String> {
+    List<String> names = [];
+    for (statement in tree.root.statements) {
+        StatementSyntax declaration = declarationOf(statement);
+        if (declaration is VariableDeclarationSyntax variable) {
+            if (variable.identifier.text.startsWith(plainMark)) { names.add(variable.identifier.text.substring(plainMark.length)); }
+        }
+    }
+    return names;
+}
+
+/// What the first compile is given after the entry's text: a function for each `store var`, whose compiled return type is
+/// the variable's.
+export fun probesOf(tree: SyntaxTree): String {
+    List<String> plain = plainNames(tree);
+    var text = "";
+    for (statement in tree.root.statements) {
+        StatementSyntax declaration = declarationOf(statement);
+        if (declaration is VariableDeclarationSyntax variable) {
+            TypeReferenceSyntax? type = variable.type;
+            if (!plain.contains(variable.identifier.text) || type == null) { continue; }
+            text = text + "fun __lft_${variable.identifier.text}(): ${tree.text.getText((type as TypeReferenceSyntax).span())} { return ${variable.identifier.text}; }\n";
+        }
+    }
+    return text;
+}
+
+fun isNode(type: String): Bool {
+    return ["Node", "Element", "Text", "DocumentFragment", "Node?", "Element?", "List<Node>", "List<Element>"].contains(type);
+}
+
+class BindingReader {
+    var binding: Binding;
+    var types: AppTypes;
+    var entry: SourceModule;
+    var text: SourceText;
+    var bag: DiagnosticBag;
+
+    init(binding: Binding) {
+        this.binding = binding;
+        this.types = AppTypes(binding.program, binding.graph);
+        this.entry = binding.graph.entry;
+        this.text = this.entry.syntaxTree.text;
+        this.bag = DiagnosticBag();
+    }
+
+    fun leaveOut(what: String, why: String, span: TextSpan) {
+        this.bag.report("FLET1882", "${what} is not given to the application: ${why}.", this.text, span);
+    }
+
+    fun read() {
+        List<StatementSyntax> statements = this.entry.syntaxTree.root.statements;
+        List<String> plain = plainNames(this.entry.syntaxTree);
+        Set<String> made = Set<String>();
+        Map<String, Int> declared = {};
+        for (statement in statements) {
+            StatementSyntax declaration = declarationOf(statement);
+            if (declaration is VariableDeclarationSyntax variable) {
+                String name = variable.identifier.text;
+                if (name.startsWith(signalMark) && !name.endsWith("__s")) {
+                    String field = name.substring(signalMark.length);
+                    String setter = field.substring(0, 1).toUpper() + field.substring(1);
+                    made.add(field);
+                    made.add("set" + setter);
+                    made.add("touch" + setter);
+                    this.readValue(field, compiledFunction(this.binding.program, this.entry, field), variable.span(), false);
+                } else if (plain.contains(name)) {
+                    this.readValue(name, compiledFunction(this.binding.program, this.entry, "__lft_" + name), variable.identifier.span(), true);
+                }
+            }
+            if (declaration is FunctionDeclarationSyntax function) {
+                declared[function.identifier.text] = (declared.get(function.identifier.text) ?? 0) + 1;
+            }
+        }
+        Set<String> told = Set<String>();
+        for (statement in statements) {
+            if (!(statement is ExportDeclarationSyntax)) { continue; }
+            StatementSyntax declaration = declarationOf(statement);
+            if (declaration is FunctionDeclarationSyntax function) {
+                String name = function.identifier.text;
+                if (function.isExtern() || made.contains(name) || name == "start" || (name == "App" && this.binding.isPage)) { continue; }
+                if ((declared.get(name) ?? 0) > 1) {
+                    if (!told.contains(name)) { this.leaveOut("The function '${name}'", "it is declared ${declared[name]} times, and the application calls a function by its name alone", function.identifier.span()); }
+                    told.add(name);
+                    continue;
+                }
+                this.readFunction(function);
+            }
+        }
+        AppExterns externs = AppExterns();
+        externs.readAll(this.types);
+        this.binding.application = externs.functions;
+        this.binding.types = this.types.types;
+        this.binding.notes = this.bag.toArray();
+        for (note in this.binding.notes) { note.severity = FletDiagnosticSeverity.Information; }
+    }
+
+    fun readValue(name: String, compiled: FletFunction?, span: TextSpan, isPlain: Bool) {
+        if (compiled == null) { return; }
+        FletFunction function = compiled as FletFunction;
+        AppType? type = this.types.read(function.returnTypeName, function.runtimeReturnTypeName);
+        if (type == null) {
+            this.leaveOut("The value '${name}'", this.types.refusal, span);
+            return;
+        }
+        this.binding.values.add(AppValue(name, type as AppType, documentationOver(this.text, span.start), isPlain));
+    }
+
+    fun readFunction(function: FunctionDeclarationSyntax) {
+        String name = function.identifier.text;
+        FletFunction? found = compiledFunction(this.binding.program, this.entry, name);
+        if (found == null) { return; }
+        FletFunction compiled = found as FletFunction;
+        String? result = compiled.returnTypeName;
+        if (result != null && isNode(result as String)) { return; }
+        String what = "The function '${name}'";
+        if (function.typeParameters != null) {
+            this.leaveOut(what, "it is generic", function.identifier.span());
+            return;
+        }
+        if (function.isAsync()) {
+            this.leaveOut(what, "it is async, and a call from the application is answered when the function returns", function.identifier.span());
+            return;
+        }
+        AppFunction made = AppFunction(this.entry, function);
+        for (i in 0..function.parameters.length) {
+            ParameterSyntax parameter = function.parameters[i];
+            FletParameterInfo info = compiled.parameters[i];
+            TypeReferenceSyntax? written = parameter.type;
+            TextSpan at = if (written == null) parameter.span() else (written as TypeReferenceSyntax).span();
+            if (parameter.isReference()) {
+                this.leaveOut(what, "its parameter '${parameter.identifier.text}' is a ref, and what crosses is a copy", parameter.span());
+                return;
+            }
+            AppType? type = this.types.read(info.typeName, info.runtimeTypeName);
+            if (type == null) {
+                this.leaveOut(what, "its parameter '${parameter.identifier.text}' cannot cross: ${this.types.refusal}", at);
+                return;
+            }
+            made.parameters.add(AppParameter(parameter.identifier.text, type as AppType, parameter.defaultValue != null));
+        }
+        if (result != null && result != "Void") {
+            TypeReferenceSyntax? written = function.returnType;
+            AppType? type = this.types.read(result, compiled.runtimeReturnTypeName);
+            if (type == null) {
+                this.leaveOut(what, "what it returns cannot cross: ${this.types.refusal}", if (written == null) function.identifier.span() else (written as TypeReferenceSyntax).span());
+                return;
+            }
+            made.returns = type;
+        }
+        this.binding.functions.add(made);
+    }
+}
+
+/// What the entry of a compiled program gives to the application, and what it asks of it.
+export fun readBinding(program: BytecodeModule, graph: SourceModuleGraph, isPage: Bool): Binding {
+    Binding binding = Binding(program, graph, isPage);
+    BindingReader(binding).read();
+    return binding;
+}
+
+fun quoteText(text: String): String {
+    return "\"" + text.replace("\\", "\\\\").replace("\"", "\\\"").replace("\$", "\\\$") + "\"";
+}
+
+fun quoteList(texts: List<String>): String {
+    List<String> quoted = [];
+    for (text in texts) { quoted.add(quoteText(text)); }
+    return "[" + quoted.join(", ") + "]";
+}
+
+/// `text` cut at each `mark`.
+export fun cutAt(text: String, mark: String): List<String> {
+    List<String> pieces = [];
+    var from = 0;
+    while (true) {
+        Int at = text.substring(from).indexOf(mark);
+        if (at < 0) { break; }
+        pieces.add(text.substring(from, at));
+        from += at + mark.length;
+    }
+    pieces.add(text.substring(from));
+    return pieces;
+}
+
+/// How much of `text` is left without the spaces and line breaks at its end.
+fun lengthWithoutEnd(text: String): Int {
+    var length = text.length;
+    while (length > 0 && text.substring(length - 1, 1).trim() == "") { length -= 1; }
+    return length;
+}
+
+/// The path of `file` from `folder`, with '/' between its parts.
+export fun pathFrom(folder: String, file: String): String {
+    List<String> here = cutAt(folder.replace("\\", "/"), "/");
+    List<String> there = cutAt(file.replace("\\", "/"), "/");
+    var same = 0;
+    while (same < here.length && same < there.length - 1 && here[same] == there[same]) { same += 1; }
+    List<String> parts = [];
+    for (i in same..here.length) {
+        if (here[i] != "") { parts.add(".."); }
+    }
+    for (i in same..there.length) { parts.add(there[i]); }
+    return parts.join("/");
+}
+
+/// The code added after the text of one file: the two functions of each type it needs, and the files it names them from.
+/// Every name of its own starts with `__`: the author's `t` may be a value, a function or an alias it has to write.
+class Glue {
+    var module: SourceModule;
+    var includes: Map<String, String> = {};
+    var writers: Map<String, String> = {};
+    var readers: Map<String, String> = {};
+    var out: List<String> = [];
+
+    init(module: SourceModule) {
+        this.module = module;
+    }
+
+    fun text(): String {
+        List<String> all = ["include std.embed as __lfe;"];
+        for (path in this.includes) { all.add("include ${quoteText(path)} as ${this.includes[path]};"); }
+        for (line in this.out) { all.add(line); }
+        return "\n" + all.join("\n") + "\n";
+    }
+
+    /// The type as this file may write it.
+    fun nameOf(type: AppType): String {
+        String optional = if (type.isOptional) "?" else "";
+        if (type.kind == AppKind.Sequence) { return "List<${this.nameOf(type.element as AppType)}>${optional}"; }
+        if (type.kind == AppKind.Table) { return "Map<String, ${this.nameOf(type.element as AppType)}>${optional}"; }
+        if (type.declared != null) { return this.declaredName(type.declared as AppDeclared) + optional; }
+        return type.text();
+    }
+
+    fun declaredName(declared: AppDeclared): String {
+        if (declared.module.sourceIndex == this.module.sourceIndex) { return declared.name; }
+        // The compiler takes a type by one alias of its file: the author's, where there is one.
+        for (one in this.module.imports) {
+            SourceModule? source = one.sourceModule;
+            Int dot = one.localName.indexOf(".");
+            if (source != null && dot > 0 && (source as SourceModule).sourceIndex == declared.module.sourceIndex) {
+                return one.localName.substring(0, dot) + "." + declared.name;
+            }
+        }
+        String path = pathFrom(getDirectoryName(this.module.syntaxTree.text.filePath) ?? "", declared.module.syntaxTree.text.filePath);
+        if (!this.includes.containsKey(path)) { this.includes[path] = "__lfm${this.includes.length}"; }
+        return this.includes[path] + "." + declared.name;
+    }
+
+    fun plain(type: AppType): AppType {
+        AppType copy = AppType(type.kind);
+        copy.element = type.element;
+        copy.declared = type.declared;
+        return copy;
+    }
+
+    fun primitive(kind: AppKind): String? {
+        if (kind == AppKind.Truth) { return "ruth"; }
+        if (kind == AppKind.Whole) { return "hole"; }
+        if (kind == AppKind.Decimal) { return "ecimal"; }
+        if (kind == AppKind.Text) { return "ext"; }
+        return null;
+    }
+
+    /// An expression: the JSON of `value`, a `type`.
+    fun toJson(type: AppType, value: String): String {
+        if (!type.isOptional) {
+            Map<String, String> plain = { "Bool": "truth", "Int": "whole", "Float": "decimal", "String": "text" };
+            String? name = plain.get(type.text());
+            if (name != null && type.declared == null && type.element == null) { return "__lfe.${name}(${value})"; }
+        }
+        String key = type.text();
+        String? there = this.writers.get(key);
+        if (there != null) { return "${there}(${value})"; }
+        String name = "__lfw_${this.writers.length}";
+        this.writers[key] = name;
+        String head = "fun ${name}(__v: ${this.nameOf(type)}): String { ";
+        if (type.isOptional) {
+            this.out.add(head + "if (__v == null) { return \"null\"; }; return ${this.toJson(this.plain(type), "__v as ${this.nameOf(this.plain(type))}")}; }");
+        } else if (type.kind == AppKind.Sequence) {
+            this.out.add(head + "List<String> __o = []; for (__x in __v) { __o.add(${this.toJson(type.element as AppType, "__x")}); }; return \"[\" + __o.join(\",\") + \"]\"; }");
+        } else if (type.kind == AppKind.Table) {
+            this.out.add(head + "List<String> __o = []; for (__k in __v) { __o.add(__lfe.text(__k) + \":\" + ${this.toJson(type.element as AppType, "__v[__k]")}); }; return \"{\" + __o.join(\",\") + \"}\"; }");
+        } else if (type.kind == AppKind.Record) {
+            List<String> parts = [];
+            for (field in (type.declared as AppDeclared).fields) {
+                parts.add("${quoteText((if (parts.length == 0) "" else ",") + "\"" + field.name + "\":")} + ${this.toJson(field.type, "__v.${field.name}")}");
+            }
+            this.out.add(head + "return \"{\" + ${if (parts.length == 0) "\"\"" else parts.join(" + ")} + \"}\"; }");
+        } else {
+            AppDeclared declared = type.declared as AppDeclared;
+            var body = "";
+            for (option in declared.options) { body = body + "if (__v == ${this.declaredName(declared)}.${option}) { return ${quoteText("\"" + option + "\"")}; }; "; }
+            this.out.add(head + body + "return \"null\"; }");
+        }
+        return "${name}(${value})";
+    }
+
+    /// An expression: the `type` that `value`, a `__lfe.Given?`, holds; `at`, an expression too, is where it is in the message.
+    fun fromJson(type: AppType, value: String, at: String): String {
+        if (!type.isOptional) {
+            Map<String, String> plain = { "Bool": "toTruth", "Int": "toWhole", "Float": "toDecimal", "String": "toText" };
+            String? name = plain.get(type.text());
+            if (name != null && type.declared == null && type.element == null) { return "__lfe.${name}(${value}, ${at})"; }
+        }
+        String key = type.text();
+        String? there = this.readers.get(key);
+        if (there != null) { return "${there}(${value}, ${at})"; }
+        String name = "__lfr_${this.readers.length}";
+        this.readers[key] = name;
+        String head = "fun ${name}(__j: __lfe.Given?, __at: String): ${this.nameOf(type)} { ";
+        if (type.isOptional) {
+            this.out.add(head + "if (__lfe.isAbsent(__j)) { return null; }; return ${this.fromJson(this.plain(type), "__j", "__at")}; }");
+        } else if (type.kind == AppKind.Sequence) {
+            this.out.add(head + "${this.nameOf(type)} __o = []; for (__x in __lfe.toList(__j, __at)) { __o.add(${this.fromJson(type.element as AppType, "__x", "__at + \"[\" + __lfe.whole(__o.length) + \"]\"")}); }; return __o; }");
+        } else if (type.kind == AppKind.Table) {
+            this.out.add(head + "const __t = __lfe.toTable(__j, __at); ${this.nameOf(type)} __o = {}; for (__i in 0..__t.items.length) { __o[__t.names[__i]] = ${this.fromJson(type.element as AppType, "__t.items[__i]", "__at + \".\" + __t.names[__i]")}; }; return __o; }");
+        } else if (type.kind == AppKind.Record) {
+            AppDeclared declared = type.declared as AppDeclared;
+            List<String> names = [];
+            List<String> given = [];
+            for (field in declared.fields) {
+                names.add(field.name);
+                given.add("${field.name}: ${this.fromJson(field.type, "__t.get(${quoteText(field.name)})", "__at + ${quoteText("." + field.name)}")}");
+            }
+            this.out.add(head + "const __t = __lfe.toRecord(__j, __at, ${quoteText(declared.name)}, ${quoteList(names)}); return ${this.declaredName(declared)}(${given.join(", ")}); }");
+        } else {
+            AppDeclared declared = type.declared as AppDeclared;
+            var body = "";
+            for (option in declared.options) { body = body + "if (__t == ${quoteText(option)}) { return ${this.declaredName(declared)}.${option}; }; "; }
+            String last = declared.options[declared.options.length - 1];
+            this.out.add(head + "String __t = __lfe.toChoice(__j, __at, ${quoteText(declared.name)}, ${quoteList(declared.options)}); ${body}return ${this.declaredName(declared)}.${last}; }");
+        }
+        return "${name}(${value}, ${at})";
+    }
+
+    /// The body of a function of the application.
+    fun bodyOf(function: AppFunction): String {
+        List<String> given = [];
+        for (parameter in function.parameters) { given.add(this.toJson(parameter.type, parameter.name)); }
+        String list = if (given.length == 0) "\"[]\"" else "\"[\" + ${given.join(" + \",\" + ")} + \"]\"";
+        String name = quoteText(function.name);
+        if (function.answers != null) {
+            return " { __lfe.ask(${name}, ${list}, fun(): Void { ${function.receiver}(${this.fromJson(function.answers as AppType, "__lfe.sent()", "\"\"")}); }); }";
+        }
+        if (function.returns != null) {
+            return " { return ${this.fromJson(function.returns as AppType, "__lfe.now(${name}, ${list})", quoteText("the answer of " + function.name))}; }";
+        }
+        return " { __lfe.tell(${name}, ${list}); }";
+    }
+}
+
+/// The text of a file without what the compiler added after it.
+fun ownText(module: SourceModule): String {
+    SourceText text = module.syntaxTree.text;
+    Int? end = text.appendedAt;
+    return if (end == null) text.toString() else text.toString().substring(0, end as Int);
+}
+
+class Edit {
+    var start: Int;
+    var length: Int;
+    var text: String;
+
+    init(start: Int, length: Int, text: String) {
+        this.start = start;
+        this.length = length;
+        this.text = text;
+    }
+}
+
+/// Where the code after `at` starts: past spaces, line breaks, semicolons and comments.
+fun afterSpace(text: String, at: Int): Int {
+    var next = at;
+    while (next < text.length) {
+        String one = text.substring(next, 1);
+        String two = if (next + 1 < text.length) text.substring(next, 2) else one;
+        if (one.trim() == "" || one == ";") {
+            next += 1;
+        } else if (two == "//") {
+            while (next < text.length && text.substring(next, 1) != "\n") { next += 1; }
+        } else if (two == "/*") {
+            Int end = text.substring(next + 2).indexOf("*/");
+            next = if (end < 0) text.length else next + 2 + end + 2;
+        } else {
+            return next;
+        }
+    }
+    return next;
+}
+
+fun spaces(count: Int): String {
+    var text = "";
+    for (i in 0..count) { text = text + " "; }
+    return text;
+}
+
+/// The text of `module` with its functions of the application written as functions of its own, `bodies` by name, on the
+/// lines they are on: `extern "app"` goes, and a body comes after the signature.
+fun withBodies(module: SourceModule, bodies: Map<String, String>): String {
+    String text = ownText(module);
+    List<Edit> edits = [];
+    List<Int> blocks = [];
+    var lastInBlock = -1;
+    for (statement in module.syntaxTree.root.statements) {
+        StatementSyntax declaration = declarationOf(statement);
+        if (!(declaration is FunctionDeclarationSyntax)) { continue; }
+        FunctionDeclarationSyntax function = declaration as FunctionDeclarationSyntax;
+        if (!function.isAppExtern()) { continue; }
+        TextSpan library = (function.externLibrary as SyntaxToken).span();
+        Int start = function.funKeyword.span().start;
+        Bool exported = statement is ExportDeclarationSyntax;
+        if (function.isExternBlockMember()) {
+            if (!blocks.contains(library.start)) {
+                // `extern "app" {` and its `}` go; `export` before it is each member's.
+                blocks.add(library.start);
+                Int open = afterSpace(text, library.end());
+                Int before = lengthWithoutEnd(text.substring(0, library.start)) - 6;
+                Int from = if (exported && !(function.externKeyword as SyntaxToken).text.startsWith("extern") && exportBefore(text, before) >= 0) exportBefore(text, before) else before;
+                edits.add(Edit(from, library.end() - from, spaces(library.end() - from)));
+                edits.add(Edit(open, 1, " "));
+            }
+            if (exported) {
+                Int own = exportBefore(text, start);
+                if (own < 0) { edits.add(Edit(start, 0, "export ")); }
+            }
+            Int next = afterSpace(text, function.span().end());
+            if (next < text.length && text.substring(next, 1) == "}") { edits.add(Edit(next, 1, " ")); }
+        } else {
+            Int from = (function.externKeyword as SyntaxToken).span().start;
+            edits.add(Edit(from, start - from, spaces(start - from)));
+        }
+        for (parameter in function.parameters) {
+            TypeReferenceSyntax? type = parameter.type;
+            if (type == null) { continue; }
+            SyntaxToken? colon = (type as TypeReferenceSyntax).functionColonToken;
+            if (colon != null && (colon as SyntaxToken).text == "") { edits.add(Edit((colon as SyntaxToken).span().start, 0, ": Void")); }
+        }
+        edits.add(Edit(function.span().end(), 0, bodies.get(function.identifier.text) ?? " { }"));
+    }
+    edits.sort((a: Edit, b: Edit) -> a.start - b.start);
+    var out = "";
+    var at = 0;
+    for (edit in edits) {
+        out = out + text.substring(at, edit.start - at) + edit.text;
+        at = edit.start + edit.length;
+    }
+    return out + text.substring(at);
+}
+
+/// Where the `export` just before `at` starts, -1 when there is none.
+fun exportBefore(text: String, at: Int): Int {
+    String before = text.substring(0, lengthWithoutEnd(text.substring(0, at)));
+    if (!before.endsWith("export")) { return -1; }
+    Int start = before.length - 6;
+    return if (start == 0 || " \t\n\r;}{".contains(before.substring(start - 1, 1))) start else -1;
+}
+
+/// The texts of the second compile, by path: the entry's, with the bridge, and those of the project's files that have
+/// functions of the application. `styles`: the CSS properties of the page's tokens.
+export fun bridgedTexts(binding: Binding, styles: List<String>, hasTimers: Bool): Map<String, String> {
+    Map<String, String> texts = {};
+    for (module in binding.graph.modules) {
+        if (!isProjectFile(module)) { continue; }
+        Map<String, String> bodies = {};
+        Glue glue = Glue(module);
+        var asks = false;
+        for (function in binding.application) {
+            // The same function may be declared in several files.
+            if (declaresExtern(module, function.name)) {
+                bodies[function.name] = glue.bodyOf(function);
+                asks = true;
+            }
+        }
+        if (module.isEntry) { addBridge(glue, binding, styles, hasTimers); }
+        if (!asks && !module.isEntry) { continue; }
+        String text = if (asks) withBodies(module, bodies) else ownText(module);
+        texts[module.syntaxTree.text.filePath] = text + glue.text();
+    }
+    return texts;
+}
+
+fun declaresExtern(module: SourceModule, name: String): Bool {
+    for (statement in module.syntaxTree.root.statements) {
+        StatementSyntax declaration = declarationOf(statement);
+        if (declaration is FunctionDeclarationSyntax function) {
+            if (function.isAppExtern() && function.identifier.text == name) { return true; }
+        }
+    }
+    return false;
+}
+
+/// The functions std.embed reaches the program by, and the one the host calls first, `__lfe_start`.
+fun addBridge(glue: Glue, binding: Binding, styles: List<String>, hasTimers: Bool) {
+    List<String> names = [];
+    List<String> plain = [];
+    var read = "";
+    var write = "";
+    List<String> effects = [];
+    for (value in binding.values) {
+        String quoted = quoteText(value.name);
+        String setter = "set" + value.name.substring(0, 1).toUpper() + value.name.substring(1);
+        String now = if (value.isPlain) value.name else value.name + "()";
+        String given = glue.fromJson(value.type, "__j", "\"\"");
+        names.add(value.name);
+        read = read + "if (__n == ${quoted}) { return ${glue.toJson(value.type, now)}; }; ";
+        write = write + "if (__n == ${quoted}) { ${if (value.isPlain) "${value.name} = ${given}" else "${setter}(${given})"}; return; }; ";
+        if (value.isPlain) { plain.add(value.name); } else { effects.add("    effect { __lfe.changed(${quoted}, ${glue.toJson(value.type, now)}); }"); }
+    }
+    var call = "";
+    for (function in binding.functions) { call = call + "if (__n == ${quoteText(function.name)}) { ${callOf(glue, function)} }; "; }
+    glue.out.add("fun __lf_read(__n: String): String { ${read}return \"null\"; }");
+    glue.out.add("fun __lf_write(__n: String) { const __j = __lfe.sent(); ${write}}");
+    glue.out.add("fun __lf_call(__n: String): String { const __a = __lfe.sent(); ${call}return __lfe.unknownFunction(__n); }");
+    // What the program changed is told before the answer it changed it for: the effects waiting run first.
+    glue.out.add("fun __lf_settle() { ${if (effects.length > 0) "__ui.flush(); " else ""}${if (plain.length > 0) "__lfe.compare(); " else ""}}");
+    glue.out.add("export fun __lfe_start() {");
+    // An entry with a `start` of its own shows its App itself, as in a page's library (Cli/PageBeside.flet, startOf).
+    if (declaresFunctionIn(glue.module, "start")) {
+        glue.out.add("    start();");
+    } else if (binding.isPage) {
+        glue.out.add("    __lfe.show(App());");
+    }
+    String page = if (binding.isPage) quoteList(styles) else "null";
+    glue.out.add("    __lfe.begin(${quoteList(names)}, ${quoteList(plain)}, ${page}, __lf_read, __lf_write, __lf_call, __lf_settle);");
+    for (effect_ in effects) { glue.out.add(effect_); }
+    if (plain.length > 0 && (binding.isPage || hasTimers)) { glue.out.add("    __lfe.watch();"); }
+    glue.out.add("}");
+}
+
+export fun declaresFunctionIn(module: SourceModule, name: String): Bool {
+    for (statement in module.syntaxTree.root.statements) {
+        StatementSyntax declaration = declarationOf(statement);
+        if (declaration is FunctionDeclarationSyntax function) {
+            if (function.identifier.text == name) { return true; }
+        }
+    }
+    return false;
+}
+
+/// The call of a function of the program with what the JSON list `__a` holds: the last parameters may be left out when they
+/// have a default.
+fun callOf(glue: Glue, function: AppFunction): String {
+    var least = function.parameters.length;
+    while (least > 0 && function.parameters[least - 1].hasDefault) { least -= 1; }
+    Int most = function.parameters.length;
+    var text = "Int __c = __lfe.takes(${quoteText(function.name)}, __a, ${least}, ${most}); ";
+    for (count in least..most + 1) {
+        List<String> given = [];
+        for (i in 0..count) { given.add(glue.fromJson(function.parameters[i].type, "__a.at(${i})", quoteText(function.parameters[i].name))); }
+        String called = "${function.name}(${given.join(", ")})";
+        String answered = if (function.returns == null) "${called}; return \"null\";" else "return ${glue.toJson(function.returns as AppType, called)};";
+        text = text + (if (count == most) answered else "if (__c == ${count}) { ${answered} }; ");
+    }
+    return text;
+}

@@ -1,0 +1,450 @@
+// What crosses between a program and the application that shows it (`frog embed`, Docs/froglet/embed.md): Bool, Int, Float,
+// String, `T?`, List<T>, Map<String, T>, and the records and enums of the project's files, nested freely. The types are
+// read from the compiled module, where the checker resolved them, not from the text.
+//
+// `appExternProblems` holds the `extern "app"` functions of a program to it, in every compile (CompileDriver.flet), so that
+// `frog check` says what `frog embed` would.
+import Bytecode.BytecodeModule.{BytecodeModule};
+import Bytecode.FletFunction.{FletFunction, FletParameterInfo, FletRecordDefinition, FletRecordFieldDefinition, FletEnumDefinition, FletEnumVariantDefinition};
+import Bytecode.Instruction.{Instruction};
+import Compilation.SourceModuleGraph.{SourceModuleGraph, SourceModule};
+import Diagnostics.Diagnostic.{Diagnostic};
+import Diagnostics.DiagnosticBag.{DiagnosticBag};
+import Runtime.FletTypeFacts.{FletTypeFacts};
+import Syntax.SyntaxTree.{SyntaxTree};
+import Syntax.SyntaxToken.{SyntaxToken};
+import Syntax.SyntaxNodes.{CompilationUnitSyntax, StatementSyntax, ExportDeclarationSyntax, FunctionDeclarationSyntax, RecordDeclarationSyntax, EnumDeclarationSyntax, ParameterSyntax, TypeReferenceSyntax};
+import Text.SourceText.{SourceText};
+import Text.TextSpan.{TextSpan};
+
+export enum AppKind { Truth, Whole, Decimal, Text, Sequence, Table, Record, Choice }
+
+/// A type that crosses.
+export class AppType {
+    var kind: AppKind;
+    var isOptional: Bool = false;
+    /// What a List or a Map holds.
+    var element: AppType? = null;
+    /// The record or the enum.
+    var declared: AppDeclared? = null;
+
+    init(kind: AppKind) {
+        this.kind = kind;
+    }
+
+    /// The type as the description writes it: no space but after the comma of a Map.
+    fun text(): String {
+        String optional = if (this.isOptional) "?" else "";
+        if (this.kind == AppKind.Truth) { return "Bool" + optional; }
+        if (this.kind == AppKind.Whole) { return "Int" + optional; }
+        if (this.kind == AppKind.Decimal) { return "Float" + optional; }
+        if (this.kind == AppKind.Text) { return "String" + optional; }
+        if (this.kind == AppKind.Sequence) { return "List<${(this.element as AppType).text()}>${optional}"; }
+        if (this.kind == AppKind.Table) { return "Map<String, ${(this.element as AppType).text()}>${optional}"; }
+        return (this.declared as AppDeclared).name + optional;
+    }
+}
+
+export class AppField {
+    var name: String;
+    var type: AppType;
+
+    init(name: String, type: AppType) {
+        this.name = name;
+        this.type = type;
+    }
+}
+
+/// A record or an enum that crosses, and the file that declares it.
+export class AppDeclared {
+    var name: String;
+    var module: SourceModule;
+    var isEnum: Bool;
+    var fields: List<AppField> = [];
+    var options: List<String> = [];
+
+    init(name: String, module: SourceModule, isEnum: Bool) {
+        this.name = name;
+        this.module = module;
+        this.isEnum = isEnum;
+    }
+}
+
+/// The declaration of a top-level statement, without its `export`.
+export fun declarationOf(statement: StatementSyntax): StatementSyntax {
+    if (statement is ExportDeclarationSyntax exported) { return exported.declaration; }
+    return statement;
+}
+
+/// Whether the file is one of the project's own: not a package's, not one frog carries.
+export fun isProjectFile(module: SourceModule): Bool {
+    return module.package == null && !module.syntaxTree.text.filePath.startsWith("<");
+}
+
+fun lastName(path: String): String {
+    var name = path;
+    while (name.contains(".")) { name = name.substring(name.indexOf(".") + 1); }
+    return name;
+}
+
+fun fileNameOf(module: SourceModule): String {
+    var name = module.syntaxTree.text.filePath.replace("\\", "/");
+    while (name.contains("/")) { name = name.substring(name.indexOf("/") + 1); }
+    return name;
+}
+
+/// Reads the types of a compiled program. `types` holds the records and enums met, in the order they were.
+export class AppTypes {
+    var program: BytecodeModule;
+    var graph: SourceModuleGraph;
+    var types: List<AppDeclared> = [];
+    /// Why the last type `read` answered null for does not cross.
+    var refusal: String = "";
+    private var known: Map<String, AppDeclared> = {};
+
+    init(program: BytecodeModule, graph: SourceModuleGraph) {
+        this.program = program;
+        this.graph = graph;
+    }
+
+    /// The type written `written` and compiled as `compiled` (the same when null); null, and `refusal`, when it does not
+    /// cross.
+    fun read(written: String?, compiled: String?): AppType? {
+        if (written == null) { return this.refuse("no type is written for it"); }
+        Int before = this.types.length;
+        AppType? made = this.typeOf(written as String, compiled ?? (written as String));
+        if (made == null) {
+            // What was met on the way may name the type that does not cross.
+            List<AppDeclared> kept = [];
+            for (i in 0..before) { kept.add(this.types[i]); }
+            this.types = kept;
+            Map<String, AppDeclared> none = {};
+            this.known = none;
+            for (one in kept) { this.known[this.keyOf(one)] = one; }
+        }
+        return made;
+    }
+
+    fun refuse(why: String): AppType? {
+        this.refusal = why;
+        return null;
+    }
+
+    fun keyOf(declared: AppDeclared): String {
+        return "${declared.module.sourceIndex} ${declared.name}";
+    }
+
+    fun typeOf(written: String, compiled: String): AppType? {
+        if (FletTypeFacts.isFunctionType(compiled)) { return this.refuse("a function does not cross"); }
+        Bool optional = FletTypeFacts.isNullableType(compiled);
+        AppType? made = this.plainTypeOf(if (FletTypeFacts.isNullableType(written)) FletTypeFacts.getNonNullableTypeName(written) else written,
+            if (optional) FletTypeFacts.getNonNullableTypeName(compiled) else compiled);
+        if (made != null) { (made as AppType).isOptional = optional; }
+        return made;
+    }
+
+    fun plainTypeOf(written: String, compiled: String): AppType? {
+        String? record = this.recordKeyOf(compiled);
+        if (record != null) { return this.recordOf(record as String); }
+        String? element = FletTypeFacts.tryGetListElementType(compiled);
+        if (element != null) {
+            String? writtenElement = FletTypeFacts.tryGetListElementType(written);
+            if (writtenElement == null) { return this.ofItsOwn(written, compiled); }
+            return this.holding(AppKind.Sequence, this.typeOf(writtenElement as String, element as String));
+        }
+        List<String>? pair = FletTypeFacts.tryGetMapTypes(compiled);
+        if (pair != null) {
+            List<String> types = pair as List<String>;
+            List<String>? writtenPair = FletTypeFacts.tryGetMapTypes(written);
+            if (writtenPair == null) { return this.ofItsOwn(written, compiled); }
+            if (types[0] != "String" || (writtenPair as List<String>)[0] != "String") { return this.refuse("the keys of a Map that crosses are String"); }
+            return this.holding(AppKind.Table, this.typeOf((writtenPair as List<String>)[1], types[1]));
+        }
+        Map<String, AppKind> plain = { "Bool": AppKind.Truth, "Int": AppKind.Whole, "Float": AppKind.Decimal, "String": AppKind.Text };
+        AppKind? kind = plain.get(compiled);
+        if (kind != null) {
+            if (written != compiled) { return this.ofItsOwn(written, compiled); }
+            return AppType(kind as AppKind);
+        }
+        return this.enumOf(compiled);
+    }
+
+    /// `type Score = Int` is a type apart, which an application would have to make by its name.
+    fun ofItsOwn(written: String, compiled: String): AppType? {
+        String base = FletTypeFacts.displayRuntimeTypeName(compiled);
+        return this.refuse("'${written}' is a type apart, declared from ${base}: write ${base}");
+    }
+
+    fun holding(kind: AppKind, element: AppType?): AppType? {
+        if (element == null) { return null; }
+        AppType made = AppType(kind);
+        made.element = element;
+        return made;
+    }
+
+    fun recordKeyOf(compiled: String): String? {
+        if (!compiled.startsWith(FletTypeFacts.charOf(31))) { return null; }
+        Int end = compiled.indexOf(FletTypeFacts.charOf(30));
+        return if (end < 0) null else compiled.substring(0, end);
+    }
+
+    fun recordOf(key: String): AppType? {
+        for (definition in this.program.records) {
+            FletRecordDefinition record = definition;
+            if (record.runtimeTypeKey != key) { continue; }
+            AppDeclared? declared = null;
+            for (module in this.graph.modules) {
+                SourceModule one = module;
+                if (key != FletRecordDefinition.createRuntimeTypeKey(one.sourceIndex, record.id)) { continue; }
+                String? hidden = this.whyHidden(one, record.name, false);
+                if (hidden != null) { return this.refuse(hidden as String); }
+                declared = AppDeclared(record.name, one, false);
+            }
+            if (declared == null) { break; }
+            return this.withFields(declared as AppDeclared, record);
+        }
+        return this.refuse("the file that declares it was not found");
+    }
+
+    fun withFields(declared: AppDeclared, record: FletRecordDefinition): AppType? {
+        AppType made = AppType(AppKind.Record);
+        String key = this.keyOf(declared);
+        AppDeclared? there = this.known.get(key);
+        if (there != null) {
+            made.declared = there;
+            return made;
+        }
+        if (!this.keep(declared)) { return null; }
+        for (field in record.fields) {
+            FletRecordFieldDefinition one = field;
+            AppType? type = this.typeOf(one.typeName, one.runtimeTypeName ?? one.typeName);
+            if (type == null) { return this.refuse("its field ${declared.name}.${one.name} does not: ${this.refusal}"); }
+            declared.fields.add(AppField(one.name, type as AppType));
+        }
+        made.declared = declared;
+        return made;
+    }
+
+    /// The description names a type by its name alone, so two of one name cannot both cross.
+    fun keep(declared: AppDeclared): Bool {
+        for (one in this.types) {
+            if (one.name == declared.name) {
+                this.refuse("two types are named ${one.name}, one in ${fileNameOf(one.module)} and one in ${fileNameOf(declared.module)}: rename one");
+                return false;
+            }
+        }
+        this.types.add(declared);
+        this.known[this.keyOf(declared)] = declared;
+        return true;
+    }
+
+    fun enumOf(compiled: String): AppType? {
+        List<FletEnumDefinition> named = [];
+        for (definition in this.program.enums) {
+            FletEnumDefinition one = definition;
+            if (one.name == compiled) { named.add(one); }
+        }
+        String shown = FletTypeFacts.displayRuntimeTypeName(compiled);
+        if (named.length == 0) { return this.refuse("'${shown}' does not cross"); }
+        if (named.length > 1) { return this.refuse("two enums are named ${shown}: rename one"); }
+        for (module in this.graph.modules) {
+            SourceModule one = module;
+            for (statement in one.syntaxTree.root.statements) {
+                if (!(declarationOf(statement) is EnumDeclarationSyntax)) { continue; }
+                if ((declarationOf(statement) as EnumDeclarationSyntax).identifier.text != compiled) { continue; }
+                String? hidden = this.whyHidden(one, compiled, true);
+                if (hidden != null) { return this.refuse(hidden as String); }
+                AppDeclared declared = AppDeclared(compiled, one, true);
+                AppType made = AppType(AppKind.Choice);
+                AppDeclared? there = this.known.get(this.keyOf(declared));
+                if (there != null) {
+                    made.declared = there;
+                    return made;
+                }
+                for (variant in named[0].variants) {
+                    if (variant.payloadTypes.length > 0) { return this.refuse("the enum ${compiled} has a choice with a value in it (${variant.name}), and only a plain name crosses"); }
+                    declared.options.add(variant.name);
+                }
+                if (!this.keep(declared)) { return null; }
+                made.declared = declared;
+                return made;
+            }
+        }
+        return this.refuse("'${shown}' does not cross");
+    }
+
+    /// The bridge is in the entry file, and names the type as any file would.
+    fun whyHidden(module: SourceModule, name: String, isEnum: Bool): String? {
+        String kind = if (isEnum) "enum" else "record";
+        if (!isProjectFile(module)) { return "the ${kind} ${name} is not one of the project's files'"; }
+        var found = false;
+        for (statement in module.syntaxTree.root.statements) {
+            StatementSyntax declaration = declarationOf(statement);
+            if (declaration is RecordDeclarationSyntax record) { found = found || (!isEnum && record.identifier.text == name); }
+            if (declaration is EnumDeclarationSyntax choice) { found = found || (isEnum && choice.identifier.text == name); }
+        }
+        if (!found) { return "the ${kind} ${name} is declared inside a function"; }
+        if (!module.isEntry && !module.exports.containsKey(name)) { return "the ${kind} ${name} is not exported by ${fileNameOf(module)}: write 'export ${kind} ${name}'"; }
+        return null;
+    }
+}
+
+/// The compiled function of a top-level declaration of `module`, or null.
+export fun compiledFunction(program: BytecodeModule, module: SourceModule, name: String): FletFunction? {
+    for (function in program.functions) {
+        FletFunction one = function;
+        if (one.name == name && one.entryPoint < program.instructions.length &&
+            program.instructions[one.entryPoint].sourceIndex == module.sourceIndex) {
+            return one;
+        }
+    }
+    return null;
+}
+
+export class AppParameter {
+    var name: String;
+    var type: AppType;
+    /// Whether a call may leave it out.
+    var hasDefault: Bool;
+
+    init(name: String, type: AppType, hasDefault: Bool) {
+        this.name = name;
+        this.type = type;
+        this.hasDefault = hasDefault;
+    }
+}
+
+/// A function that crosses, one way or the other. A null `returns` is a function that returns nothing.
+export class AppFunction {
+    var name: String;
+    var module: SourceModule;
+    var declaration: FunctionDeclarationSyntax;
+    var parameters: List<AppParameter> = [];
+    var returns: AppType? = null;
+    /// Of a function of the application whose answer comes later: the parameter that receives it, and its type.
+    var receiver: String = "";
+    var answers: AppType? = null;
+
+    init(module: SourceModule, declaration: FunctionDeclarationSyntax) {
+        this.name = declaration.identifier.text;
+        this.module = module;
+        this.declaration = declaration;
+    }
+}
+
+/// The `extern "app"` functions of the project's files, those of the entry first, each name once, and what is wrong with them.
+export class AppExterns {
+    var functions: List<AppFunction> = [];
+    var problems: DiagnosticBag;
+
+    init() {
+        this.problems = DiagnosticBag();
+    }
+
+    fun report(module: SourceModule, message: String, span: TextSpan) {
+        this.problems.report("FLET1881", message, module.syntaxTree.text, span);
+    }
+
+    fun readAll(types: AppTypes) {
+        List<SourceModule> ordered = [types.graph.entry];
+        for (module in types.graph.modules) {
+            if (!module.isEntry) { ordered.add(module); }
+        }
+        Map<String, AppFunction> byName = {};
+        for (module in ordered) {
+            List<String> here = [];
+            for (statement in module.syntaxTree.root.statements) {
+                StatementSyntax declaration = declarationOf(statement);
+                if (!(declaration is FunctionDeclarationSyntax)) { continue; }
+                FunctionDeclarationSyntax function = declaration as FunctionDeclarationSyntax;
+                if (!function.isAppExtern()) { continue; }
+                if (here.contains(function.identifier.text)) {
+                    this.report(module, "'${function.identifier.text}' is declared twice in this file for the application: it gives one function for a name.", function.identifier.span());
+                    continue;
+                }
+                here.add(function.identifier.text);
+                AppFunction? made = this.readOne(types, module, function);
+                if (made == null) { continue; }
+                AppFunction? first = byName.get(function.identifier.text);
+                if (first == null) {
+                    byName[function.identifier.text] = made as AppFunction;
+                    this.functions.add(made as AppFunction);
+                } else if (signatureText(first as AppFunction) != signatureText(made as AppFunction)) {
+                    this.report(module, "'${function.identifier.text}' is declared twice for the application, and not alike: " +
+                        "it gives one function for a name. The other one is in ${fileNameOf((first as AppFunction).module)}.", function.identifier.span());
+                }
+            }
+        }
+    }
+
+    fun readOne(types: AppTypes, module: SourceModule, function: FunctionDeclarationSyntax): AppFunction? {
+        AppFunction made = AppFunction(module, function);
+        FletFunction? found = compiledFunction(types.program, module, made.name);
+        if (found == null) { return null; }
+        FletFunction compiled = found as FletFunction;
+        var ok = true;
+        for (i in 0..function.parameters.length) {
+            ParameterSyntax parameter = function.parameters[i];
+            FletParameterInfo info = compiled.parameters[i];
+            TypeReferenceSyntax? written = parameter.type;
+            TextSpan at = if (written == null) parameter.span() else (written as TypeReferenceSyntax).span();
+            List<String>? receiver = if (info.typeName == null) null else FletTypeFacts.tryGetFunctionType(info.runtimeTypeName ?? (info.typeName as String));
+            if (receiver != null) {
+                List<String> parts = receiver as List<String>;
+                List<String> writtenParts = FletTypeFacts.tryGetFunctionType(info.typeName as String) ?? parts;
+                if (i != function.parameters.length - 1 || parts.length != 2 || parts[0] != "Void") {
+                    this.report(module, "The function '${made.name}' of the application takes '${parameter.identifier.text}', a function: only the last parameter may be one, " +
+                        "and it receives the answer, one value: 'then: fun(Int)'.", at);
+                    ok = false;
+                    continue;
+                }
+                AppType? answers = types.read(writtenParts[1], parts[1]);
+                if (answers == null) {
+                    this.report(module, "The answer of the application's function '${made.name}' cannot cross: ${types.refusal}.", at);
+                    ok = false;
+                    continue;
+                }
+                made.receiver = parameter.identifier.text;
+                made.answers = answers;
+                continue;
+            }
+            AppType? type = types.read(info.typeName, info.runtimeTypeName);
+            if (type == null) {
+                this.report(module, "Parameter '${parameter.identifier.text}' of the application's function '${made.name}' cannot cross: ${types.refusal}.", at);
+                ok = false;
+                continue;
+            }
+            made.parameters.add(AppParameter(parameter.identifier.text, type as AppType, parameter.defaultValue != null));
+        }
+        String? result = compiled.returnTypeName;
+        if (result != null && result != "Void") {
+            TypeReferenceSyntax? written = function.returnType;
+            TextSpan at = if (written == null) function.identifier.span() else (written as TypeReferenceSyntax).span();
+            if (made.answers != null) {
+                this.report(module, "'${made.name}' answers twice: the application's answer is what it returns, or what '${made.receiver}' receives. Keep one.", at);
+                return null;
+            }
+            AppType? type = types.read(result, compiled.runtimeReturnTypeName);
+            if (type == null) {
+                this.report(module, "What the application's function '${made.name}' returns cannot cross: ${types.refusal}.", at);
+                return null;
+            }
+            made.returns = type;
+        }
+        return if (ok) made else null;
+    }
+}
+
+export fun signatureText(function: AppFunction): String {
+    List<String> parts = [];
+    for (parameter in function.parameters) { parts.add("${parameter.name}: ${parameter.type.text()}"); }
+    if (function.answers != null) { parts.add("then: fun(${(function.answers as AppType).text()})"); }
+    return "${function.name}(${parts.join(", ")}): ${if (function.returns == null) "Void" else (function.returns as AppType).text()}";
+}
+
+/// What is wrong with the `extern "app"` functions of a program that compiled.
+export fun appExternProblems(program: BytecodeModule, graph: SourceModuleGraph): List<Diagnostic> {
+    AppExterns externs = AppExterns();
+    externs.readAll(AppTypes(program, graph));
+    return externs.problems.toArray();
+}

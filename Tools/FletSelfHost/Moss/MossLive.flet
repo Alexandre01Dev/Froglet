@@ -1,0 +1,229 @@
+// Live tokens: an option of the MOSS compiler, off by default, under which a value that comes from a token reads the
+// token's custom property, so that setting the property on the root element changes the page:
+//
+//   tokens { accent: #e5484d; pad: 4px }     :root{--lf-accent:#e5484d;--lf-pad:4px;}
+//   style bar { color: accent; }             .lf-...{color:var(--lf-accent);}
+//             { padding: pad * 2 }           .lf-...{padding:calc(var(--lf-pad) * 2);}
+//
+// The value is computed and checked as without the option, and gives the same picture until a property is set. Then its
+// atoms are marked (Moss/MossMarks.flet) and it is written once more: where all that a token gives stands in the CSS, in
+// its order and nothing between, the token is read there; else the tokens inside it are tried, and the token is noted as
+// fixed (MossFixed) with the reason.
+import Moss.MossText.{MossDiagnosticBag};
+import Moss.MossValues.{MossAtom, MossAtomList, allLost};
+import Moss.MossValueParser.{MossValue, mossParseValue};
+import Moss.MossRegistry.{MossProperty};
+import Moss.MossMarks.{MossTokenUse, MossOrigin, MossFixed, tokenMark, tokensIn, withoutCalc, everyFixed};
+
+var liveTokens = false;
+
+/// Whether tokens are live. One setting for the whole build: the classes a module gives its elements are those of the
+/// sheet of its page.
+export fun tokensAreLive(): Bool {
+    return liveTokens;
+}
+
+export fun useLiveTokens(on: Bool) {
+    liveTokens = on;
+}
+
+/// A part of a value's text: what an atom gave (`mark`, its number as text), or what is between ("").
+class MossPiece {
+    var mark: String;
+    var changed: Bool;
+    var text: String;
+    var inner: List<MossPiece>;
+
+    init(mark: String, changed: Bool, text: String, inner: List<MossPiece>) {
+        this.mark = mark;
+        this.changed = changed;
+        this.text = text;
+        this.inner = inner;
+    }
+
+    fun anyChanged(): Bool {
+        if (this.changed) { return true; }
+        for (piece in this.inner) {
+            if (piece.anyChanged()) { return true; }
+        }
+        return false;
+    }
+}
+
+fun piecesOf(text: String): List<MossPiece> {
+    List<MossPiece> pieces = [];
+    var rest = text;
+    while (rest != "") {
+        Int at = rest.indexOf("\t");
+        if (at != 0) {
+            pieces.add(MossPiece("", false, if (at < 0) rest else rest.substring(0, at), []));
+            if (at < 0) { return pieces; }
+            rest = rest.substring(at);
+        }
+        Int head = rest.indexOf("\n");
+        var open = 1;
+        var end = head;
+        while (open > 0) {
+            end += 1;
+            String c = rest.substring(end, 1);
+            if (c == "\t") { open += 1; }
+            if (c == "\r") { open -= 1; }
+        }
+        Bool changed = rest.substring(1, 1) == "!";
+        Int start = if (changed) 2 else 1;
+        pieces.add(MossPiece(rest.substring(start, head - start), changed, "", piecesOf(rest.substring(head + 1, end - head - 1))));
+        rest = rest.substring(end + 1);
+    }
+    return pieces;
+}
+
+class MossFollower {
+    var property: MossProperty;
+    var atoms: Map<String, MossAtom> = {};
+    var fixed: List<MossFixed> = [];
+
+    init(property: MossProperty) {
+        this.property = property;
+    }
+
+    fun marked(items: List<List<MossAtom>>): List<List<MossAtom>> {
+        List<List<MossAtom>> copies = [];
+        for (item in items) {
+            List<MossAtom> made = [];
+            for (atom in item) {
+                MossAtom copy = atom.at(atom.span);
+                copy.mark = this.atoms.length;
+                this.atoms[str(copy.mark)] = copy;
+                if (atom.arguments.length > 0) { copy.arguments = this.marked(atom.arguments); }
+                made.add(copy);
+            }
+            copies.add(made);
+        }
+        return copies;
+    }
+
+    fun fix(token: String, reason: String, computed: Bool = false) {
+        for (known in this.fixed) {
+            if (known.token == token && known.computed == computed) { return; }
+        }
+        this.fixed.add(MossFixed(token, reason, computed));
+    }
+
+    /// How many pieces from `at` on are all that the token gives, 0 when something is missing, moved or between.
+    fun whole(pieces: List<MossPiece>, at: Int, depth: Int, naming: MossTokenUse): Int {
+        Int count = naming.atoms * 2 - 1;
+        if (at + count > pieces.length) { return 0; }
+        for (k in 0..naming.atoms) {
+            MossPiece piece = pieces[at + 2 * k];
+            if (piece.mark == "" || piece.anyChanged()) { return 0; }
+            MossOrigin? from = this.atoms[piece.mark].origin(depth);
+            if (from == null || from.naming.id != naming.id || from.place != k) { return 0; }
+            if (k > 0 && pieces[at + 2 * k - 1].text != (if (naming.starts.contains(k)) ", " else " ")) { return 0; }
+        }
+        return count;
+    }
+
+    /// The text of the pieces, with the tokens it reads. `calcFixed`: why a calculation stays as computed, or "".
+    fun write(pieces: List<MossPiece>, calcFixed: String): String {
+        var out = "";
+        var i = 0;
+        while (i < pieces.length) {
+            MossPiece piece = pieces[i];
+            if (piece.mark == "") {
+                out = out + piece.text;
+                i += 1;
+                continue;
+            }
+            MossAtom atom = this.atoms[piece.mark];
+            var depth = 0;
+            var taken = 0;
+            while (taken == 0) {
+                MossOrigin? from = atom.origin(depth);
+                if (from == null) { break; }
+                taken = this.whole(pieces, i, depth, from.naming);
+                if (taken > 0) {
+                    out = out + tokenMark(from.naming.token);
+                } else {
+                    this.fix(from.naming.token, "`${this.property.mossName}` is not written in CSS as the token is in MOSS");
+                    depth += 1;
+                }
+            }
+            if (taken == 0) {
+                out = out + this.own(atom, piece, calcFixed);
+                i += 1;
+                continue;
+            }
+            for (k in i..i + taken) {
+                if (calcFixed != "" && pieces[k].mark != "" && this.atoms[pieces[k].mark].isComputed()) {
+                    this.fix(this.atoms[pieces[k].mark].computedBy() ?? "", calcFixed, true);
+                }
+            }
+            i += taken;
+        }
+        return out;
+    }
+
+    /// An atom that is not a token's: its calculation, or its text and the tokens in its arguments.
+    fun own(atom: MossAtom, piece: MossPiece, calcFixed: String): String {
+        for (one in everyFixed(atom.lost)) { this.fix(one.token, one.reason, one.computed); }
+        String kept = if (piece.changed) "`${this.property.mossName}` is not written in CSS as in MOSS" else if (atom.isComputed()) calcFixed else "";
+        if (atom.live != "" && kept == "") { return atom.live; }
+        if (atom.live != "") {
+            for (one in allLost(atom.live, kept)) { this.fix(one.token, one.reason); }
+        }
+        String inside = if (atom.kind == "function") withoutCalc(atom.word) else "";
+        return this.write(piece.inner, if (inside == "") calcFixed else inside);
+    }
+}
+
+fun comesFromToken(items: List<List<MossAtom>>): Bool {
+    for (item in items) {
+        for (atom in item) {
+            if (atom.readsToken() || atom.lost != null || comesFromToken(atom.arguments)) { return true; }
+        }
+    }
+    return false;
+}
+
+/// The tokens a value names itself.
+fun namedTokens(items: List<List<MossAtom>>, names: List<String>) {
+    for (item in items) {
+        for (atom in item) {
+            MossOrigin? from = atom.origin(0);
+            if (from != null) {
+                if (!names.contains(from.naming.token)) { names.add(from.naming.token); }
+                continue;
+            }
+            for (token in tokensIn(atom.live)) {
+                if (!names.contains(token)) { names.add(token); }
+            }
+            namedTokens(atom.arguments, names);
+        }
+    }
+}
+
+/// Gives `value`, parsed from `atoms`, its text that reads the tokens (MossValue.live), and what stays fixed in it.
+export fun followTokens(property: MossProperty, atoms: MossAtomList, value: MossValue, inKeyframes: Bool) {
+    if (!comesFromToken(atoms.items)) { return; }
+    MossFollower follower = MossFollower(property);
+    MossAtomList marked = MossAtomList(follower.marked(atoms.items), atoms.span);
+    MossValue? parsed = mossParseValue(property, marked, MossDiagnosticBag(), inKeyframes);
+    String calcFixed = withoutCalc(property.mossName);
+    Bool none = (property.name == "maxWidth" || property.name == "maxHeight") && value.css == "auto";
+    if (parsed != null && !none) {
+        String css = follower.write(piecesOf(parsed.css), calcFixed);
+        if (css.contains("\t")) { value.live = css; }
+        if (parsed.offset != "") {
+            String offset = follower.write(piecesOf(parsed.offset), calcFixed);
+            if (offset.contains("\t")) { value.liveOffset = offset; }
+        }
+    }
+    List<String> seen = tokensIn(value.live + value.liveOffset);
+    for (one in follower.fixed) { seen.add(one.token); }
+    List<String> named = [];
+    namedTokens(atoms.items, named);
+    for (token in named) {
+        if (!seen.contains(token)) { follower.fix(token, "`${property.mossName}: ${value.css}` is not written in CSS as in MOSS"); }
+    }
+    value.fixed = follower.fixed;
+}

@@ -1,0 +1,20 @@
+export enum Side { left, right }
+
+/// The number of turns.
+store var turns: Int = 0;
+store var side: Side = Side.left;
+
+extern "app" fun random(max: Int): Int;
+extern "app" fun later(name: String, then: fun(Int));
+
+export fun turn(): Side {
+    turns += 1;
+    side = if (random(2) == 0) Side.left else Side.right;
+    return side;
+}
+
+export fun wait() { later("bell", fun(value: Int): Void { turns = value; }); }
+
+export fun safe(): String {
+    try { return "${random(-1)}"; } catch (error: Error) { return error.message; }
+}

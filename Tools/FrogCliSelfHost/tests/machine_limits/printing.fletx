@@ -1,0 +1,11 @@
+include std.dom;
+
+export fun App(): Node { return <p>x</p>; }
+
+export fun start() {
+    var turns = 0;
+    while (turns < 300000) {
+        turns += 1;
+    }
+    print("printed after ${turns} turns");
+}

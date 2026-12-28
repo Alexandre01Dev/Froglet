@@ -11,8 +11,12 @@ import Host.FileSystem.{combine, getDirectoryName, getFileName, getFullPath};
 import Host.Chars.{utf8Bytes, stringFromUtf8};
 import Moss.MossText.{MossDiagnosticBag};
 import Moss.MossReader.{readMoss};
-import Moss.MossResolver.{mossResolve};
-import Moss.MossCss.{mossCss};
+import Moss.MossResolver.{mossResolve, MossResolvedSheet, MossLiveNote};
+import Moss.MossPage.{MossPage, MossPageToken, mossPage};
+import Moss.MossMarks.{mossTokenProperty};
+import Diagnostics.Diagnostic.{Diagnostic, FletDiagnosticSeverity};
+import Text.TextPosition.{TextPosition};
+import Text.TextSpan.{TextSpan};
 import Text.SourceText.{SourceText};
 import Hosting.FletHost.{FletHost, NativeFunctionDescriptor};
 import Bytecode.BytecodeModule.{BytecodeModule};
@@ -696,7 +700,26 @@ export fun partsOfModule(mod: BytecodeModule): String? {
 /// includes it (`include "../styles/project.moss" as s;`), so a component of a subfolder finds it too. Of two files of
 /// one name, in two folders, the second is `<name>-2.css`.
 export fun mossSheetsOf(mod: BytecodeModule): Map<String, String> {
-    Map<String, String> sheets = {};
+    return mossPageOf(mod).sheets;
+}
+
+/// The styles of a page: its sheets (mossSheetsOf), the tokens of all of them with the custom property that sets each
+/// and whether a rule reads it, and, when tokens are live (useLiveTokens, Moss/MossLive.flet), a warning for each place
+/// that keeps a token's value of the build.
+export class PageStyles {
+    var sheets: Map<String, String> = {};
+    var tokens: List<MossPageToken> = [];
+    var fixed: List<Diagnostic> = [];
+
+    init() {
+    }
+}
+
+export fun mossPageOf(mod: BytecodeModule): PageStyles {
+    PageStyles styles = PageStyles();
+    List<String> sheets = [];
+    List<String> names = [];
+    List<MossResolvedSheet> resolved = [];
     Set<String> seen = Set<String>();
     for (source in mod.sources) {
         String path = source.filePath;
@@ -724,12 +747,27 @@ export fun mossSheetsOf(mod: BytecodeModule): Map<String, String> {
             String name = getFileName(file).substring(0, getFileName(file).length - 5);
             var sheet = name + ".css";
             var next = 2;
-            while (sheets.containsKey(sheet)) {
+            while (sheets.contains(sheet)) {
                 sheet = name + "-" + str(next) + ".css";
                 next += 1;
             }
-            sheets[sheet] = mossCss(mossResolve(readMoss(SourceText.fromCodes(text.text, text.codes, file), diagnostics), diagnostics));
+            SourceText moss = SourceText.fromCodes(text.text, text.codes, file);
+            MossResolvedSheet made = mossResolve(readMoss(moss, diagnostics), diagnostics);
+            for (note in made.notes) { styles.fixed.add(fixedToken(note, moss)); }
+            sheets.add(sheet);
+            names.add(sheet.substring(0, sheet.length - 4));
+            resolved.add(made);
         }
     }
-    return sheets;
+    MossPage page = mossPage(names, resolved);
+    for (i in 0..sheets.length) { styles.sheets[sheets[i]] = page.css[i]; }
+    styles.tokens = page.tokens;
+    return styles;
+}
+
+fun fixedToken(note: MossLiveNote, moss: SourceText): Diagnostic {
+    TextPosition position = moss.getPosition(note.span.start);
+    Diagnostic made = Diagnostic("FLET1354", "This keeps the value `${note.token}` has now: ${note.reason}. Setting `${mossTokenProperty(note.token)}` does not change it.", moss.filePath, note.span, position);
+    made.severity = FletDiagnosticSeverity.Warning;
+    return made;
 }

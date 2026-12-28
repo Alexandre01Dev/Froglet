@@ -49,13 +49,14 @@ fun isValueOption(name: String): Bool {
            name == "runs" || name == "seed" || name == "fletvm" || name == "to" || name == "engine" ||
            name == "allow-capability" || name == "max-seconds" || name == "for" ||
            name == "java-release" || name == "java-package" || name == "class" ||
-           name == "allow-build" || name == "features" || name == "page" || name == "trust" || name == "budget";
+           name == "allow-build" || name == "features" || name == "page" || name == "trust" || name == "budget" || name == "moss-tokens";
 }
 
 fun takesValue(command: String, name: String): Bool {
-    if ((name == "platform" || name == "variant" || name == "role") && ["check", "build", "run", "test"].contains(command)) { return true; }
+    if ((name == "platform" || name == "variant" || name == "role") && ["check", "build", "run", "test", "embed"].contains(command)) { return true; }
     if (name == "gc" && (command == "build" || command == "run" || command == "bench")) { return true; }
     if ((name == "gc-warning" || name == "gc-preallocate") && (command == "build" || command == "run")) { return true; }
+    if (command == "embed" && (name == "types" || name == "types-out")) { return true; }
     if (command == "examples" && name == "transcripts") { return true; }
     if (command == "doc" && name == "language-bundle") { return true; }
     if (command == "bench" && (name == "vs" || name == "warmup" || name == "exe")) { return true; }

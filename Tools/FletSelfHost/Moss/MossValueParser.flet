@@ -7,6 +7,7 @@ import Text.TextSpan.{TextSpan};
 import Moss.MossText.{MossDiagnosticBag, cssNumber, lengthCss, isLengthUnit, isWhole, cssStringSerialize};
 import Moss.MossValues.{MossAtom, MossAtomList, atomsText, wordAtom};
 import Moss.MossRegistry.{MossProperty, MossRegistry};
+import Moss.MossMarks.{MossFixed};
 import Host.Chars.{codeUnitsOf, isLetter, isLetterOrDigit};
 import Host.Numbers.{isFinite};
 
@@ -14,14 +15,23 @@ import Host.Numbers.{isFinite};
 export class MossLength {
     var value: Float = 0.0;
     var unit: String = "px";
+    /// The atom it was read from, whose mark its text carries (Moss/MossLive.flet).
+    var from: MossAtom? = null;
 
-    init(value: Float, unit: String) {
+    init(value: Float, unit: String, from: MossAtom? = null) {
         this.value = value;
         this.unit = unit;
+        this.from = from;
     }
 
     fun css(): String {
-        return lengthCss(this.value, this.unit);
+        String text = lengthCss(this.value, this.unit);
+        MossAtom? from = this.from;
+        if (from == null) {
+            return text;
+        }
+        // calc() of plain numbers is a number, which no length is, be it 0.
+        return if (from.kind == "number" && from.isUnitless() && from.live != "") from.changed(text) else from.shown(text);
     }
 }
 
@@ -50,6 +60,11 @@ export class MossValue {
     var keyframes: String = "";
     /// An outline's `offset`, a CSS property of its own; "" for none.
     var offset: String = "";
+    /// With live tokens (Moss/MossLive.flet): the two texts with the tokens they read, "" when they read none, and the
+    /// tokens whose value of the build stays in them.
+    var live: String = "";
+    var liveOffset: String = "";
+    var fixed: List<MossFixed> = [];
 
     init(kind: String, css: String) {
         this.kind = kind;
@@ -81,7 +96,9 @@ fun cssWideKeywords(): List<String> {
     return ["inherit", "initial", "unset"];
 }
 
-/// StyleValueParser.Parse: the value of `property`, or null after a diagnostic.
+/// StyleValueParser.Parse: the value of `property`, or null after a diagnostic. Atoms that carry marks (live tokens)
+/// give the value's text with the part of each: what the text adds of its own is then left out where CSS has the same
+/// default, and the parts keep the author's order where CSS reads them in any.
 export fun mossParseValue(property: MossProperty, atoms: MossAtomList, diagnostics: MossDiagnosticBag, inKeyframes: Bool): MossValue? {
     if (inKeyframes && (property.name == "transition" || property.name == "animation")) {
         diagnostics.report("LF1119", atoms.span, "`${property.mossName}` cannot be set in a keyframe",
@@ -117,7 +134,11 @@ fun parseRunTime(property: MossProperty, atoms: MossAtomList, diagnostics: MossD
         diagnostics.report("LF1102", atoms.span, "`${property.mossName}` cannot take the run-time value `${atoms.text()}`", help);
         return null;
     }
-    if (cssWide || atoms.isSingle()) {
+    // A custom property never holds `inherit`: it would inherit itself.
+    if (cssWide) {
+        return MossValue("raw", atoms.items[0][0].word);
+    }
+    if (atoms.isSingle()) {
         return MossValue("raw", atoms.text());
     }
     if (property.kind == "Border") {
@@ -151,7 +172,7 @@ fun parseRunTimeStroke(property: MossProperty, value: MossAtomList, diagnostics:
     }
     var width = "";
     if (atoms[0].kind == "raw") {
-        width = atoms[0].word;
+        width = atoms[0].text();
     } else {
         MossLength? length = readLength(atoms[0], diagnostics, false);
         if (length == null) {
@@ -183,7 +204,7 @@ fun parseRunTimeTransitions(value: MossAtomList, diagnostics: MossDiagnosticBag)
     List<String> items = [];
     for (sequence in value.items) {
         if (sequence.length == 1 && sequence[0].kind == "raw") {
-            items.add(sequence[0].word);
+            items.add(sequence[0].text());
             continue;
         }
         String? target = if (sequence[0].kind == "keyword") MossRegistry.get().transitionTarget(sequence[0].word) else null;
@@ -191,7 +212,7 @@ fun parseRunTimeTransitions(value: MossAtomList, diagnostics: MossDiagnosticBag)
             return wrongType(diagnostics, sequence[0].span, "transition", sequence[0].text(),
                 "start each transition with a transitionable property name, such as `background` or `opacity`");
         }
-        List<String> parts = [target as String];
+        List<String> parts = [targetCss(sequence[0], target as String)];
         for (i in 1..sequence.length) {
             parts.add(sequence[i].text());
         }
@@ -289,7 +310,7 @@ fun parseKeyword(property: MossProperty, value: MossAtomList, diagnostics: MossD
                 allKeywords = false;
             }
         }
-        if (allKeywords && property.keywords.contains(value.text())) {
+        if (allKeywords && property.keywords.contains(plainText(value))) {
             return MossValue("keyword", value.text());
         }
     }
@@ -299,7 +320,7 @@ fun parseKeyword(property: MossProperty, value: MossAtomList, diagnostics: MossD
     }
     MossAtom atom = single as MossAtom;
     if (atom.kind == "keyword" && property.keywords.contains(atom.word)) {
-        return MossValue("keyword", atom.word);
+        return MossValue("keyword", atom.text());
     }
     return wrongProperty(diagnostics, atom.span, property, atom.text(), "use one of: " + property.keywords.join(", "));
 }
@@ -328,10 +349,10 @@ fun parseLengthOr(property: MossProperty, value: MossAtomList, diagnostics: Moss
     MossAtom atom = single as MossAtom;
     if (atom.kind == "keyword") {
         if (atom.word == "auto") {
-            return lengthValue(MossLength(0.0, "auto"));
+            return lengthValue(MossLength(0.0, "auto", atom));
         }
         if ((allowNone && atom.word == "none") || property.keywords.contains(atom.word)) {
-            return MossValue("keyword", atom.word);
+            return MossValue("keyword", atom.text());
         }
     }
     MossLength? length = readLength(atom, diagnostics, false);
@@ -432,11 +453,13 @@ fun parseCorners(value: MossAtomList, diagnostics: MossDiagnosticBag): MossValue
 fun parseNumber(value: MossAtomList, diagnostics: MossDiagnosticBag, minimum: Float, bounded: Bool, maximum: Float): MossValue? {
     var good = false;
     var number = 0.0;
+    var css = "";
     if (value.items.length == 1 && value.items[0].length == 1) {
         MossAtom atom = value.items[0][0];
         if (atom.kind == "number" && atom.isUnitless() && atom.number >= minimum && (!bounded || atom.number <= maximum)) {
             good = true;
             number = atom.number;
+            css = atom.shown(cssNumber(number));
         }
     } else {
         wrongType(diagnostics, value.span, "value", value.text(), "this property takes exactly one value");
@@ -445,7 +468,7 @@ fun parseNumber(value: MossAtomList, diagnostics: MossDiagnosticBag, minimum: Fl
         String help = if (!bounded) "write a number greater than or equal to ${cssNumber(minimum)}" else "write a number from ${cssNumber(minimum)} to ${cssNumber(maximum)}";
         return wrongType(diagnostics, value.span, "number", "expected a unitless number in range", help);
     }
-    return MossValue("number", cssNumber(number));
+    return MossValue("number", css);
 }
 
 fun parseColor(value: MossAtomList, diagnostics: MossDiagnosticBag): MossValue? {
@@ -458,7 +481,7 @@ fun parseColor(value: MossAtomList, diagnostics: MossDiagnosticBag): MossValue? 
         return MossValue("color", atom.text());
     }
     if (atom.kind == "keyword" && colorKeywords().contains(atom.word)) {
-        return MossValue("keyword", atom.word);
+        return MossValue("keyword", atom.text());
     }
     return wrongType(diagnostics, atom.span, "colour", atom.text(), "use a hex colour, rgb()/hsl(), a colour token or a CSS colour name");
 }
@@ -473,7 +496,7 @@ fun parseBackground(value: MossAtomList, diagnostics: MossDiagnosticBag): MossVa
         return MossValue("color", atom.text());
     }
     if (atom.kind == "keyword" && (colorKeywords().contains(atom.word) || atom.word == "none")) {
-        return MossValue("keyword", atom.word);
+        return MossValue("keyword", atom.text());
     }
     if (atom.kind == "function" && atom.word == "linear-gradient") {
         return parseGradient(atom, diagnostics);
@@ -504,7 +527,8 @@ fun parseGradient(function: MossAtom, diagnostics: MossDiagnosticBag): MossValue
     if (degrees == null || !isFinite(degrees)) {
         return wrongType(diagnostics, angleAtom.span, "gradient angle", angleAtom.text(), "use deg, rad or turn");
     }
-    List<String> parts = [cssNumber(degrees as Float) + "deg"];
+    String angle = cssNumber(degrees as Float) + "deg";
+    List<String> parts = [if (angleAtom.isUnitless()) angleAtom.changed(angle) else angleAtom.shown(angle)];
     List<MossLength> positions = [];
     for (i in 1..function.arguments.length) {
         List<MossAtom> argument = function.arguments[i];
@@ -522,7 +546,7 @@ fun parseGradient(function: MossAtom, diagnostics: MossDiagnosticBag): MossValue
         }
         parts.add(stop);
     }
-    MossValue made = MossValue("gradient", "linear-gradient(" + parts.join(", ") + ")");
+    MossValue made = MossValue("gradient", function.shown("linear-gradient(" + parts.join(", ") + ")"));
     for (position in positions) {
         made.check(position, true, true);
     }
@@ -535,10 +559,10 @@ fun parseStroke(value: MossAtomList, diagnostics: MossDiagnosticBag, outline: Bo
     if (only != null) {
         MossAtom got = only as MossAtom;
         if (got.isKeyword("none")) {
-            return MossValue("stroke", "none");
+            return MossValue("stroke", got.text());
         }
         if (got.kind == "number" && got.number == 0.0 && (got.unit == "" || got.unit == "px")) {
-            return MossValue("stroke", "0");
+            return MossValue("stroke", got.shown("0"));
         }
     }
     List<MossAtom>? flat = flatAtoms(value, diagnostics);
@@ -554,8 +578,10 @@ fun parseStroke(value: MossAtomList, diagnostics: MossDiagnosticBag, outline: Bo
     }
     var index = 1;
     var lineStyle = "solid";
+    var lineCss = "solid";
     if (atoms[index].kind == "keyword" && isLineStyle(atoms[index].word)) {
         lineStyle = atoms[index].word;
+        lineCss = atoms[index].text();
         index += 1;
     }
     if (index >= atoms.length || !isColorAtom(atoms[index])) {
@@ -582,7 +608,7 @@ fun parseStroke(value: MossAtomList, diagnostics: MossDiagnosticBag, outline: Bo
     if (lineStyle == "none") {
         return MossValue("stroke", "none");
     }
-    MossValue made = MossValue("stroke", "${w.css()} ${lineStyle} ${color}").check(w, false, false);
+    MossValue made = MossValue("stroke", "${w.css()} ${lineCss} ${color}").check(w, false, false);
     if (offset != null) {
         made.offset = (offset as MossLength).css();
         made.check(offset as MossLength, true, false);
@@ -593,7 +619,7 @@ fun parseStroke(value: MossAtomList, diagnostics: MossDiagnosticBag, outline: Bo
 fun parseShadows(value: MossAtomList, diagnostics: MossDiagnosticBag): MossValue? {
     MossAtom? only = onlyAtom(value);
     if (only != null && (only as MossAtom).isKeyword("none")) {
-        return MossValue("shadows", "none");
+        return MossValue("shadows", (only as MossAtom).text());
     }
     List<String> layers = [];
     MossValue made = MossValue("shadows", "");
@@ -638,11 +664,38 @@ fun parseShadows(value: MossAtomList, diagnostics: MossDiagnosticBag): MossValue
             css = css + " " + spread.css();
         }
         css = css + " " + (color ?? "#000000");
+        if (sequence[0].mark >= 0) {
+            css = shadowAsWritten(sequence, css);
+        }
         layers.add(css);
         made.check(lengths[0], true, false).check(lengths[1], true, false).check(blur, false, false).check(spread, true, false);
     }
     made.css = if (layers.length == 0) "none" else layers.join(", ");
     return made;
+}
+
+/// A shadow with the parts the author wrote, in their order, which CSS reads as it reads `css` (their text in MOSS's
+/// order) unless something comes between two lengths.
+fun shadowAsWritten(sequence: List<MossAtom>, css: String): String {
+    List<String> parts = [];
+    var colored = false;
+    var runs = 0;
+    for (i in 0..sequence.length) {
+        MossAtom atom = sequence[i];
+        if (atom.kind != "number") {
+            colored = colored || atom.kind == "color";
+            parts.add(atom.text());
+            continue;
+        }
+        if (i == 0 || sequence[i - 1].kind != "number") {
+            runs += 1;
+        }
+        parts.add((if (atom.isUnitless()) MossLength(0.0, "px", atom) else MossLength(atom.number, atom.unit, atom)).css());
+    }
+    if (runs != 1) {
+        return css;
+    }
+    return parts.join(" ") + (if (colored) "" else " #000000");
 }
 
 /// The milliseconds of a non-negative time (ms or s), or null.
@@ -660,6 +713,15 @@ fun durationMs(atom: MossAtom): Float? {
     return null;
 }
 
+fun durationCss(milliseconds: Float, atom: MossAtom): String {
+    return atom.shown(cssNumber(milliseconds) + "ms");
+}
+
+/// The CSS property a transition of `atom` targets: `radius` is `border-radius`.
+fun targetCss(atom: MossAtom, target: String): String {
+    return if (target == atom.word) atom.shown(target) else atom.changed(target);
+}
+
 fun isEasing(atom: MossAtom): Bool {
     return (atom.kind == "keyword" && easingKeywords().contains(atom.word)) || (atom.kind == "function" && (atom.word == "cubic-bezier" || atom.word == "steps"));
 }
@@ -667,7 +729,7 @@ fun isEasing(atom: MossAtom): Bool {
 fun parseTransitions(value: MossAtomList, diagnostics: MossDiagnosticBag): MossValue? {
     MossAtom? only = onlyAtom(value);
     if (only != null && (only as MossAtom).isKeyword("none")) {
-        return MossValue("transitions", "none");
+        return MossValue("transitions", (only as MossAtom).text());
     }
     List<String> items = [];
     for (sequence in value.items) {
@@ -682,32 +744,31 @@ fun parseTransitions(value: MossAtomList, diagnostics: MossDiagnosticBag): MossV
         if (duration == null) {
             return wrongType(diagnostics, sequence[1].span, "transition duration", sequence[1].text(), "use a non-negative time such as `160ms` or `0.2s`");
         }
-        var easing = "ease";
-        var delay = 0.0;
+        Bool marked = sequence[0].mark >= 0;
+        var easing = if (marked) "" else " ease";
+        var delay = "";
         var index = 2;
         if (index < sequence.length && isEasing(sequence[index])) {
             String? parsed = parseEasing(sequence[index], diagnostics);
             if (parsed == null) {
                 return null;
             }
-            easing = parsed as String;
+            easing = " " + (parsed as String);
             index += 1;
         }
         if (index < sequence.length) {
             Float? parsedDelay = durationMs(sequence[index]);
             if (parsedDelay != null) {
-                delay = parsedDelay as Float;
+                if (marked || (parsedDelay as Float) != 0.0) {
+                    delay = " " + durationCss(parsedDelay as Float, sequence[index]);
+                }
                 index += 1;
             }
         }
         if (index != sequence.length) {
             return wrongType(diagnostics, sequence[index].span, "transition", sequence[index].text(), "write `property duration [easing] [delay]`");
         }
-        var text = "${target as String} ${cssNumber(duration as Float)}ms ${easing}";
-        if (delay != 0.0) {
-            text = text + " ${cssNumber(delay)}ms";
-        }
-        items.add(text);
+        items.add(targetCss(sequence[0], target as String) + " " + durationCss(duration as Float, sequence[1]) + easing + delay);
     }
     return MossValue("transitions", items.join(", "));
 }
@@ -732,7 +793,7 @@ fun familyCss(family: String): String {
     return if (simple) family else cssStringSerialize(family);
 }
 
-/// A family from a sequence of strings and keywords, or null when another atom is in it.
+/// A family's CSS from a sequence of strings and keywords, or null when another atom is in it.
 fun familyOf(sequence: List<MossAtom>): String? {
     if (sequence.length == 0) {
         return null;
@@ -742,10 +803,29 @@ fun familyOf(sequence: List<MossAtom>): String? {
             return null;
         }
     }
-    if (sequence.length == 1 && sequence[0].kind == "string") {
-        return sequence[0].word;
+    MossAtom first = sequence[0];
+    if (sequence.length == 1) {
+        // A quoted `"serif"` is the generic family here, and a family of that name in CSS.
+        String css = familyCss(first.word);
+        return if (first.kind == "string" && css == first.word && genericFamilies().contains(css)) first.changed(css) else first.shown(css);
     }
-    return atomsText(sequence, " ");
+    if (first.mark >= 0 && !anyString(sequence)) {
+        return atomsText(sequence, " ");
+    }
+    List<String> words = [];
+    for (atom in sequence) {
+        words.add(atom.plainText());
+    }
+    return familyCss(words.join(" "));
+}
+
+fun anyString(sequence: List<MossAtom>): Bool {
+    for (atom in sequence) {
+        if (atom.kind == "string") {
+            return true;
+        }
+    }
+    return false;
 }
 
 fun parseFontFamilies(value: MossAtomList, diagnostics: MossDiagnosticBag): MossValue? {
@@ -755,7 +835,7 @@ fun parseFontFamilies(value: MossAtomList, diagnostics: MossDiagnosticBag): Moss
         if (family == null) {
             return wrongType(diagnostics, value.span, "font-family", value.text(), "write comma-separated family names");
         }
-        families.add(familyCss(family as String));
+        families.add(family as String);
     }
     return MossValue("families", families.join(", "));
 }
@@ -771,10 +851,10 @@ fun parseFontWeight(value: MossAtomList, diagnostics: MossDiagnosticBag): MossVa
     }
     MossAtom atom = single as MossAtom;
     if (atom.isKeyword("normal") || atom.isKeyword("bold")) {
-        return MossValue("keyword", atom.word);
+        return MossValue("keyword", atom.text());
     }
     if (isFontWeight(atom)) {
-        return MossValue("number", cssNumber(atom.number));
+        return MossValue("number", atom.shown(cssNumber(atom.number)));
     }
     return wrongType(diagnostics, atom.span, "font-weight", atom.text(), "use normal, bold or a whole number from 1 to 1000");
 }
@@ -786,14 +866,14 @@ fun parseLineHeight(value: MossAtomList, diagnostics: MossDiagnosticBag): MossVa
     }
     MossAtom atom = single as MossAtom;
     if (atom.isKeyword("normal")) {
-        return MossValue("keyword", "normal");
+        return MossValue("keyword", atom.text());
     }
     if (atom.kind == "number") {
         if (atom.isUnitless() && atom.number >= 0.0) {
-            return MossValue("number", cssNumber(atom.number));
+            return MossValue("number", atom.shown(cssNumber(atom.number)));
         }
         if (isLengthUnit(atom.unit) && atom.number >= 0.0) {
-            return lengthValue(MossLength(atom.number, atom.unit));
+            return lengthValue(MossLength(atom.number, atom.unit, atom));
         }
     }
     return wrongType(diagnostics, atom.span, "line-height", atom.text(), "use normal, a non-negative number or a length");
@@ -813,7 +893,7 @@ fun parseBool(value: MossAtomList, diagnostics: MossDiagnosticBag): MossValue? {
 fun parseFunctionList(value: MossAtomList, diagnostics: MossDiagnosticBag, isFilter: Bool): MossValue? {
     MossAtom? only = onlyAtom(value);
     if (only != null && (only as MossAtom).isKeyword("none")) {
-        return MossValue("functions", "none");
+        return MossValue("functions", (only as MossAtom).text());
     }
     List<String> allowed = if (isFilter) ["blur", "brightness", "contrast", "saturate", "grayscale", "invert", "sepia", "hue-rotate"] else ["translate", "translateX", "translateY", "rotate", "scale", "scaleX", "scaleY", "skew", "skewX", "skewY"];
     List<String> functions = [];
@@ -824,7 +904,9 @@ fun parseFunctionList(value: MossAtomList, diagnostics: MossDiagnosticBag, isFil
                 return wrongType(diagnostics, atom.span, type, atom.text(), "use supported CSS functions with typed numeric arguments");
             }
             List<MossAtom> arguments = [];
+            var spaced = false;
             for (argument in atom.arguments) {
+                spaced = spaced || argument.length != 1;
                 for (a in argument) {
                     arguments.add(a);
                 }
@@ -833,7 +915,8 @@ fun parseFunctionList(value: MossAtomList, diagnostics: MossDiagnosticBag, isFil
             if (formatted == null) {
                 return null;
             }
-            functions.add(atom.word + "(" + (formatted as List<String>).join(", ") + ")");
+            String css = atom.word + "(" + (formatted as List<String>).join(", ") + ")";
+            functions.add(if (spaced) atom.changed(css) else atom.shown(css));
         }
     }
     return MossValue("functions", if (functions.length == 0) "none" else functions.join(" "));
@@ -880,7 +963,7 @@ fun formatFunctionArguments(name: String, atoms: List<MossAtom>, span: TextSpan,
                 wrongType(diagnostics, atom.span, name, atom.text(), "scale factors are unitless numbers");
                 return null;
             }
-            values.add(cssNumber(atom.number));
+            values.add(atom.shown(cssNumber(atom.number)));
         } else {
             if (atom.kind != "number" || (atom.unit != "" && atom.unit != "%") || atom.number < 0.0) {
                 wrongType(diagnostics, atom.span, name, atom.text(), "filter amounts are non-negative numbers or percentages");
@@ -895,7 +978,7 @@ fun formatFunctionArguments(name: String, atoms: List<MossAtom>, span: TextSpan,
 fun parseAnimation(value: MossAtomList, diagnostics: MossDiagnosticBag): MossValue? {
     MossAtom? only = onlyAtom(value);
     if (only != null && (only as MossAtom).isKeyword("none")) {
-        return MossValue("keyword", "none");
+        return MossValue("keyword", (only as MossAtom).text());
     }
     List<MossAtom>? flat = flatAtoms(value, diagnostics);
     if (flat == null || (flat as List<MossAtom>).length < 2) {
@@ -945,7 +1028,22 @@ fun parseAnimation(value: MossAtomList, diagnostics: MossDiagnosticBag): MossVal
     if (index != atoms.length) {
         return wrongType(diagnostics, atoms[index].span, "animation", atoms[index].text(), "remove the unsupported animation value or place optional values in CSS order");
     }
+    // The first word is the frames' name in the sheet, not in its CSS.
     MossValue made = MossValue("animation", "${atoms[0].word} ${cssNumber(duration as Float)}ms ${easing} ${cssNumber(delay)}ms ${iterations} ${direction} ${fill}");
+    if (atoms[0].mark >= 0) {
+        List<String> parts = [atoms[0].changed(atoms[0].word), durationCss(duration as Float, atoms[1])];
+        for (i in 2..atoms.length) {
+            Float? time = durationMs(atoms[i]);
+            if (time != null) {
+                parts.add(durationCss(time as Float, atoms[i]));
+            } else if (atoms[i].kind == "function") {
+                parts.add(easing);
+            } else {
+                parts.add(atoms[i].text());
+            }
+        }
+        made.css = parts.join(" ");
+    }
     made.keyframes = atoms[0].word;
     return made;
 }
@@ -953,7 +1051,7 @@ fun parseAnimation(value: MossAtomList, diagnostics: MossDiagnosticBag): MossVal
 fun parseGridTemplate(value: MossAtomList, diagnostics: MossDiagnosticBag): MossValue? {
     MossAtom? only = onlyAtom(value);
     if (only != null && (only as MossAtom).isKeyword("none")) {
-        return MossValue("grid", "none");
+        return MossValue("grid", (only as MossAtom).text());
     }
     if (value.items.length != 1) {
         return wrongType(diagnostics, value.span, "grid", value.text(), "grid tracks are space-separated; commas are only used inside repeat() and minmax()");
@@ -977,7 +1075,7 @@ fun formatGridTrack(atom: MossAtom, diagnostics: MossDiagnosticBag): String? {
         return atom.text();
     }
     if (atom.isKeyword("auto") || atom.isKeyword("min-content") || atom.isKeyword("max-content")) {
-        return atom.word;
+        return atom.text();
     }
     if (atom.kind == "function" && atom.word == "repeat") {
         var countOk = false;
@@ -1000,7 +1098,7 @@ fun formatGridTrack(atom: MossAtom, diagnostics: MossDiagnosticBag): String? {
         if (nested.length == 0) {
             return null;
         }
-        return "repeat(${atom.arguments[0][0].text()}, ${nested.join(" ")})";
+        return atom.shown("repeat(" + atom.arguments[0][0].text() + ", " + nested.join(" ") + ")");
     }
     if (atom.kind == "function" && atom.word == "minmax") {
         var shaped = atom.arguments.length == 2;
@@ -1018,7 +1116,7 @@ fun formatGridTrack(atom: MossAtom, diagnostics: MossDiagnosticBag): String? {
         if (minimum == null || maximum == null) {
             return null;
         }
-        return "minmax(${minimum as String}, ${maximum as String})";
+        return atom.shown("minmax(" + (minimum as String) + ", " + (maximum as String) + ")");
     }
     if (atom.kind != "number") {
         return wrongGridTrack(diagnostics, atom);
@@ -1045,10 +1143,10 @@ fun parseInteger(property: MossProperty, value: MossAtomList, diagnostics: MossD
     }
     MossAtom atom = single as MossAtom;
     if (atom.kind == "keyword" && property.keywords.contains(atom.word)) {
-        return MossValue("keyword", atom.word);
+        return MossValue("keyword", atom.text());
     }
     if (atom.kind == "number" && atom.unit == "" && isWhole(atom.number) && atom.number <= 2147483647.0 && atom.number >= -2147483647.0) {
-        return MossValue("number", cssNumber(atom.number));
+        return MossValue("number", atom.shown(cssNumber(atom.number)));
     }
     String help = if (property.keywords.length == 0) "use a whole number" else "use a whole number or " + property.keywords.join(", ");
     return wrongProperty(diagnostics, atom.span, property, atom.text(), help);
@@ -1062,7 +1160,7 @@ fun parseLengthOrKeyword(property: MossProperty, value: MossAtomList, diagnostic
     MossAtom atom = single as MossAtom;
     if (atom.kind == "keyword") {
         if (property.keywords.contains(atom.word)) {
-            return MossValue("keyword", atom.word);
+            return MossValue("keyword", atom.text());
         }
         return wrongProperty(diagnostics, atom.span, property, atom.text(), "use a length or one of: " + property.keywords.join(", "));
     }
@@ -1139,7 +1237,7 @@ fun parsePosition(property: MossProperty, value: MossAtomList, diagnostics: Moss
             if (!fits) {
                 return wrongProperty(diagnostics, atom.span, property, k, help);
             }
-            parts.add(k);
+            parts.add(atom.text());
             continue;
         }
         MossLength? length = readLength(atom, diagnostics, false);
@@ -1166,7 +1264,7 @@ fun parseFlex(value: MossAtomList, diagnostics: MossDiagnosticBag): MossValue? {
         return wrongType(diagnostics, value.span, "`flex`", value.text(), help);
     }
     if (atoms.length == 1 && (atoms[0].isKeyword("none") || atoms[0].isKeyword("auto"))) {
-        return MossValue("text", atoms[0].word);
+        return MossValue("text", atoms[0].text());
     }
     var numbers = 0;
     while (numbers < atoms.length && atoms[numbers].kind == "number" && atoms[numbers].unit == "" && atoms[numbers].number >= 0.0) {
@@ -1204,7 +1302,7 @@ fun parseFont(value: MossAtomList, diagnostics: MossDiagnosticBag): MossValue? {
     List<String> parts = [];
     var index = 0;
     if (head.length > 1 && (head[index].isKeyword("normal") || head[index].isKeyword("italic") || head[index].isKeyword("oblique"))) {
-        parts.add(head[index].word);
+        parts.add(head[index].text());
         index += 1;
     }
     if (index < head.length - 1 && (head[index].isKeyword("normal") || head[index].isKeyword("bold") || head[index].isKeyword("bolder") || head[index].isKeyword("lighter") || isFontWeight(head[index]))) {
@@ -1217,7 +1315,7 @@ fun parseFont(value: MossAtomList, diagnostics: MossDiagnosticBag): MossValue? {
     var size = "";
     MossAtom sizeAtom = head[index];
     if (sizeAtom.kind == "raw") {
-        size = sizeAtom.word;
+        size = sizeAtom.text();
     } else if (sizeAtom.kind == "number" && !sizeAtom.isUnitless()) {
         MossLength? length = readLength(sizeAtom, diagnostics, false);
         if (length == null) {
@@ -1233,7 +1331,7 @@ fun parseFont(value: MossAtomList, diagnostics: MossDiagnosticBag): MossValue? {
     }
     index += 1;
     if (index < head.length - 1 && head[index].kind == "raw") {
-        size = size + "/" + head[index].word;
+        size = size + "/" + head[index].text();
         index += 1;
     } else if (head[index].kind == "number") {
         MossAtom lineHeight = head[index];
@@ -1242,7 +1340,7 @@ fun parseFont(value: MossAtomList, diagnostics: MossDiagnosticBag): MossValue? {
             String tip = if (valid) "a font family must follow the line height" else "the line height is a non-negative number or length";
             return wrongType(diagnostics, lineHeight.span, "`font`", lineHeight.text(), tip);
         }
-        size = size + "/" + (if (lineHeight.isUnitless()) cssNumber(lineHeight.number) else lengthCss(lineHeight.number, lineHeight.unit));
+        size = size + "/" + lineHeight.shown(if (lineHeight.isUnitless()) cssNumber(lineHeight.number) else lengthCss(lineHeight.number, lineHeight.unit));
         index += 1;
     }
     parts.add(size);
@@ -1258,14 +1356,14 @@ fun parseFont(value: MossAtomList, diagnostics: MossDiagnosticBag): MossValue? {
     List<String> families = [];
     for (sequence in sequences) {
         if (sequence.length == 1 && sequence[0].kind == "raw") {
-            families.add(sequence[0].word);
+            families.add(sequence[0].text());
             continue;
         }
         String? family = familyOf(sequence);
         if (family == null) {
             return wrongType(diagnostics, value.span, "`font`", value.text(), help);
         }
-        families.add(familyCss(family as String));
+        families.add(family as String);
     }
     String css = parts.join(" ") + " " + families.join(", ");
     return MossValue(if (value.containsRaw()) "raw" else "text", css);
@@ -1287,10 +1385,10 @@ fun parseKeywordSet(property: MossProperty, value: MossAtomList, diagnostics: Mo
         if (atom.kind != "keyword") {
             return wrongProperty(diagnostics, value.span, property, value.text(), help);
         }
-        keywords.add(atom.text());
+        keywords.add(atom.word);
     }
     if (keywords.length == 1 && property.keywords.contains(keywords[0])) {
-        return MossValue("keyword", keywords[0]);
+        return MossValue("keyword", atoms[0].text());
     }
     List<String> ordered = [];
     for (group in property.keywordGroups) {
@@ -1308,7 +1406,7 @@ fun parseKeywordSet(property: MossProperty, value: MossAtomList, diagnostics: Mo
         }
     }
     if (ordered.length == keywords.length) {
-        return MossValue("text", ordered.join(" "));
+        return MossValue("text", if (atoms[0].mark >= 0) atomsText(atoms, " ") else ordered.join(" "));
     }
     return wrongProperty(diagnostics, value.span, property, value.text(), help);
 }
@@ -1323,7 +1421,7 @@ fun parseStringOrKeyword(property: MossProperty, value: MossAtomList, diagnostic
         return MossValue("text", atom.text());
     }
     if (atom.kind == "keyword" && property.keywords.contains(atom.word)) {
-        return MossValue("keyword", atom.word);
+        return MossValue("keyword", atom.text());
     }
     return wrongProperty(diagnostics, atom.span, property, atom.text(), "use a quoted string or one of: " + property.keywords.join(", "));
 }
@@ -1335,10 +1433,10 @@ fun parsePositiveInteger(property: MossProperty, value: MossAtomList, diagnostic
     }
     MossAtom atom = single as MossAtom;
     if (atom.kind == "keyword" && property.keywords.contains(atom.word)) {
-        return MossValue("keyword", atom.word);
+        return MossValue("keyword", atom.text());
     }
     if (atom.kind == "number" && atom.unit == "" && atom.number >= 1.0 && isWhole(atom.number) && atom.number <= 2147483647.0) {
-        return MossValue("number", cssNumber(atom.number));
+        return MossValue("number", atom.shown(cssNumber(atom.number)));
     }
     return wrongProperty(diagnostics, atom.span, property, atom.text(), "use a whole number from 1, or " + property.keywords.join(", "));
 }
@@ -1350,10 +1448,10 @@ fun parsePercentageOrKeyword(property: MossProperty, value: MossAtomList, diagno
     }
     MossAtom atom = single as MossAtom;
     if (atom.kind == "keyword" && property.keywords.contains(atom.word)) {
-        return MossValue("keyword", atom.word);
+        return MossValue("keyword", atom.text());
     }
     if (atom.kind == "number" && atom.unit == "%" && atom.number >= 0.0) {
-        return lengthValue(MossLength(atom.number, "%"));
+        return lengthValue(MossLength(atom.number, "%", atom));
     }
     return wrongProperty(diagnostics, atom.span, property, atom.text(), "use a percentage that is not negative, or one of: " + property.keywords.join(", "));
 }
@@ -1366,7 +1464,7 @@ fun parseClipRect(property: MossProperty, value: MossAtomList, diagnostics: Moss
     }
     MossAtom atom = single as MossAtom;
     if (atom.isKeyword("auto")) {
-        return MossValue("keyword", "auto");
+        return MossValue("keyword", atom.text());
     }
     if (atom.kind != "function" || atom.word != "rect") {
         return wrongProperty(diagnostics, atom.span, property, atom.text(), help);
@@ -1402,7 +1500,7 @@ fun parseClipRect(property: MossProperty, value: MossAtomList, diagnostics: Moss
         }
         lengths.add((length as MossLength).css());
     }
-    return MossValue("text", "rect(" + lengths.join(" ") + ")");
+    return MossValue("text", atom.shown("rect(" + lengths.join(" ") + ")"));
 }
 
 fun parsePaint(property: MossProperty, value: MossAtomList, diagnostics: MossDiagnosticBag): MossValue? {
@@ -1412,20 +1510,20 @@ fun parsePaint(property: MossProperty, value: MossAtomList, diagnostics: MossDia
     }
     MossAtom atom = single as MossAtom;
     if (atom.kind == "keyword" && property.keywords.contains(atom.word)) {
-        return MossValue("keyword", atom.word);
+        return MossValue("keyword", atom.text());
     }
     if (atom.kind == "color") {
         return MossValue("color", atom.text());
     }
     if (atom.kind == "keyword" && colorKeywords().contains(atom.word)) {
-        return MossValue("keyword", atom.word);
+        return MossValue("keyword", atom.text());
     }
     return wrongProperty(diagnostics, atom.span, property, atom.text(), "use " + property.keywords.join(", ") + ", a hex colour, rgb()/hsl(), a colour token or a CSS colour name");
 }
 
 fun parseFeatureSettings(property: MossProperty, value: MossAtomList, diagnostics: MossDiagnosticBag): MossValue? {
     if (value.isSingle() && value.items[0][0].isKeyword("normal")) {
-        return MossValue("keyword", "normal");
+        return MossValue("keyword", value.text());
     }
     List<String> parts = [];
     for (item in value.items) {
@@ -1449,7 +1547,7 @@ fun parseFeatureSettings(property: MossProperty, value: MossAtomList, diagnostic
         MossAtom setting = item[1];
         String? chosen = null;
         if (setting.isKeyword("on") || setting.isKeyword("off")) {
-            chosen = setting.word;
+            chosen = setting.text();
         } else if (setting.kind == "number" && setting.isUnitless() && setting.number >= 0.0 && isWhole(setting.number)) {
             chosen = setting.text();
         }
@@ -1469,7 +1567,7 @@ fun parseDashArray(property: MossProperty, value: MossAtomList, diagnostics: Mos
     List<MossAtom> atoms = flat as List<MossAtom>;
     String help = "use " + property.keywords.join(", ") + " alone, or dash and gap lengths such as `4 3` or `4px 3px`";
     if (atoms.length == 1 && atoms[0].kind == "keyword" && property.keywords.contains(atoms[0].word)) {
-        return MossValue("keyword", atoms[0].word);
+        return MossValue("keyword", atoms[0].text());
     }
     for (atom in atoms) {
         if (atom.kind != "number" || atom.number < 0.0 || (!atom.isUnitless() && !(isLengthUnit(atom.unit) && atom.unit != "fr"))) {
@@ -1482,7 +1580,7 @@ fun parseDashArray(property: MossProperty, value: MossAtomList, diagnostics: Mos
 /// StyleValueParser.ReadLength: a length, `auto` when allowed, `0` without a unit; null after a diagnostic.
 fun readLength(atom: MossAtom, diagnostics: MossDiagnosticBag, allowAuto: Bool): MossLength? {
     if (allowAuto && atom.isKeyword("auto")) {
-        return MossLength(0.0, "auto");
+        return MossLength(0.0, "auto", atom);
     }
     if (atom.kind != "number") {
         wrongType(diagnostics, atom.span, "length", atom.text(), "use a number with a length unit");
@@ -1490,7 +1588,7 @@ fun readLength(atom: MossAtom, diagnostics: MossDiagnosticBag, allowAuto: Bool):
     }
     if (atom.isUnitless()) {
         if (atom.number == 0.0) {
-            return MossLength(0.0, "px");
+            return MossLength(0.0, "px", atom);
         }
         diagnostics.report("LF1105", atom.span, "`${atom.text()}` is a number, not a length", "add a unit such as `px`, `rem` or `%`");
         return null;
@@ -1499,13 +1597,13 @@ fun readLength(atom: MossAtom, diagnostics: MossDiagnosticBag, allowAuto: Bool):
         wrongType(diagnostics, atom.span, "length", atom.text(), "use px, %, em, rem, vw, vh, ch or fr");
         return null;
     }
-    return MossLength(atom.number, atom.unit);
+    return MossLength(atom.number, atom.unit, atom);
 }
 
 /// StyleValueParser.ParseEasing: the easing's CSS, or null after a diagnostic.
 fun parseEasing(atom: MossAtom, diagnostics: MossDiagnosticBag): String? {
     if (atom.kind == "keyword" && easingKeywords().contains(atom.word)) {
-        return atom.word;
+        return atom.text();
     }
     if (atom.kind != "function") {
         wrongType(diagnostics, atom.span, "easing", atom.text(), "use an easing keyword, cubic-bezier() or steps()");
@@ -1539,14 +1637,17 @@ fun parseEasing(atom: MossAtom, diagnostics: MossDiagnosticBag): String? {
                     wrongType(diagnostics, atom.span, "steps()", atom.text(), "use one step position keyword");
                     return null;
                 }
-                position = atom.arguments[1][0].text();
+                position = atom.arguments[1][0].plainText();
             }
             Bool known = position == "start" || position == "end" || position == "jump-start" || position == "jump-end" || position == "jump-none" || position == "jump-both";
             if (!known || (position == "jump-none" && count.number < 2.0)) {
                 wrongType(diagnostics, atom.span, "steps()", atom.text(), "use a valid step position; jump-none requires at least two steps");
                 return null;
             }
-            return "steps(${cssNumber(count.number)}, ${position})";
+            if (atom.mark < 0) {
+                return "steps(${cssNumber(count.number)}, ${position})";
+            }
+            return atom.text();
         }
     }
     wrongType(diagnostics, atom.span, "easing", atom.text(), "write `cubic-bezier(x1, y1, x2, y2)` or `steps(count[, position])`");
@@ -1560,6 +1661,19 @@ export fun isColorAtom(atom: MossAtom): Bool {
 
 fun isLineStyle(keyword: String): Bool {
     return keyword == "none" || keyword == "solid" || keyword == "dashed" || keyword == "dotted" || keyword == "double";
+}
+
+/// The text of a value without marks.
+fun plainText(value: MossAtomList): String {
+    List<String> items = [];
+    for (item in value.items) {
+        List<String> words = [];
+        for (atom in item) {
+            words.add(atom.plainText());
+        }
+        items.add(words.join(" "));
+    }
+    return items.join(", ");
 }
 
 /// TryGetOnly: the only atom of a value, or null.

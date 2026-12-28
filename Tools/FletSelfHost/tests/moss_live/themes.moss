@@ -1,0 +1,14 @@
+// Tokens that a theme restates: read under each theme, set for both or for one, and made of one another.
+tokens { ink: #1b2130; soft: #4d7fb3; line: ink; edge: 1px solid line; r: 3px; big: r * 2; ring: 2px solid soft }
+tokens @dark { ink: #dfe6f3; r: 5px }
+tokens @light { soft: #336699 }
+@keyframes glow { from { color: ink } to { color: soft; border: edge } }
+page { body { color: ink; background: linear-gradient(90deg, soft, ink) } }
+style box {
+    border: edge; border-left-width: 4px; radius: big; animation: glow 1s; outline: ring
+    :hover { color: soft }
+    variant strong { color: ink }
+    @dark { background: soft }
+    @light { background: ink }
+}
+style lamp { when in box(strong) { color: ink } }

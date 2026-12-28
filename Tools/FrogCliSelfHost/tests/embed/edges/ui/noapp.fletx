@@ -1,0 +1,3 @@
+include std.dom;
+store { n: Int = 1 }
+export fun Panel(): Node { return <p>{n()}</p>; }

@@ -1,0 +1,11 @@
+include std.dom;
+
+export fun App(): Node { return <p>x</p>; }
+
+var lines: List<String> = [];
+
+export fun start() {
+    while (true) {
+        lines.add("line ${lines.length}");
+    }
+}
