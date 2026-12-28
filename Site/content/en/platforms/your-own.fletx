@@ -1,0 +1,52 @@
+include std.dom;
+import site.{Page, Example, Code, Diag, Xref};
+
+export fun App(): Node {
+    return <Page needs={["platforms/index", "platforms/when-platform"]}>
+        <p>
+            Two screens in a shop can both be Android tablets, one with a scanner, the other with a big button. Give each
+            its own name, and the program can tell them apart as it tells a Mac from a phone.
+        </p>
+        <Example id="platforms/your-own/counter"/>
+        <p>
+            The answer is the one of the computer that runs it. Check the program for the shop without leaving your desk:
+        </p>
+        <Code text={"$ frog check --platform kiosks main.flet\nOK main.flet (0 functions, 7 instructions)"}/>
+
+        <h2>Declare a platform</h2>
+        <table>
+            <thead><tr><th>In project.pad</th><th>What it gives</th></tr></thead>
+            <tbody>
+                <tr><td><code>import std.platforms</code></td><td>the systems and families that Froglet knows</td></tr>
+                <tr><td><code>{"import std.platforms.{desktop, mobile}"}</code></td><td>only these, with the systems they hold</td></tr>
+                <tr><td><code>platform counter extends android</code></td><td>a platform of yours, built and run as Android is</td></tr>
+                <tr><td><code>{"platform panel { target = web }"}</code></td><td>a platform of yours that is a web page</td></tr>
+                <tr><td><code>family kiosks = [counter, display]</code></td><td>one name for several of them</td></tr>
+                <tr><td><code>platforms desktop, mobile, kiosks</code></td><td>those that you deliver, and that each compilation checks</td></tr>
+            </tbody>
+        </table>
+        <p>
+            A new name does not bring a new system. <code>counter</code> takes the tools and the permissions of Android, and what
+            you say about <Xref page="platforms/mobile">Android and iOS</Xref> is true for it.
+        </p>
+
+        <h2>One case for each</h2>
+        <p>
+            In <code>when platform</code>, two cases may not share a platform. <code>counter</code> is an Android, so a
+            case <code>android</code> or <code>mobile</code> beside it is refused, <Diag code="FLET4141"/>. Name the ones you
+            mean, and end with <code>_</code> for the others.
+        </p>
+        <p>
+            Functions are more flexible. With <code>@platform(mobile)</code> on one and <code>@platform(ios)</code> on the other, the
+            narrower name wins.
+        </p>
+
+        <h2>Is it a platform, a variant or a role?</h2>
+        <p>
+            Ask what differs. Another place to run is a platform. Another edition of the same program is
+            a <Xref page="platforms/variants">variant</Xref>. Another program is a <Xref page="platforms/roles">role</Xref>. The shape
+            of the screen is none of them: it can change while the program runs,
+            and <code>platform.form()</code> tells you.
+        </p>
+    </Page>;
+}

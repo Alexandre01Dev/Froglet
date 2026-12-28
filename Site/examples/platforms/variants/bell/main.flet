@@ -1,0 +1,13 @@
+const address = when variant {
+    dev => "http://127.0.0.1:8080"
+    prod => "https://example.org"
+    _ => "no address"
+};
+print("The bell rings at", address);
+
+@variant(dev)
+fun hint(): String { return "Press R to ring it by hand."; }
+
+fun hint(): String { return "Good morning."; }
+
+print(hint());

@@ -1,0 +1,4 @@
+role server
+include store;
+
+print("Notes are kept in", store());

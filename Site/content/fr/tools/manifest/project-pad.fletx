@@ -1,4 +1,4 @@
-// from: 4cdc0b5d
+// from: f26ba0ca
 // covers: manifest.file manifest.grammar manifest.limits manifest.project-block manifest.project-header
 // covers: manifest.project-pad manifest.project-pad~f toolchain-cli.project-discovery manifest.not-checked
 include std.dom;
@@ -122,6 +122,12 @@ export fun App(): Node {
                 <tr><td><code>extensions</code></td><td>P ; liste de chemins</td><td>rien</td><td>des paquets JSON d’extension du langage ; <Diag code="FLET1706"/></td></tr>
                 <tr><td><code>blackbox</code></td><td>B ; <code>enabled</code>, <code>hitch</code></td><td>active, au seuil du moteur</td><td>la boîte noire du moteur</td></tr>
                 <tr><td><code>platforms</code></td><td>S ; noms et familles de plateformes</td><td>toutes les plateformes</td><td>où tourne le programme</td></tr>
+                <tr><td><code>platform</code>, <code>family</code></td><td>S, répétable ; <code>counter extends android</code>, <code>kiosks = [counter, display]</code></td><td>rien</td><td><Xref page="platforms/your-own">vos propres plateformes</Xref>, et un nom pour plusieurs plateformes ou rôles</td></tr>
+                <tr><td><code>variant</code></td><td>S, répétable ; un nom</td><td>rien</td><td>une <Xref page="platforms/variants">édition du programme</Xref>, choisie avec <code>--variant</code></td></tr>
+                <tr><td><code>role</code></td><td>S, répétable ; un nom, et <code>{"{ annotation = true }"}</code></td><td>rien</td><td>un des <Xref page="platforms/roles">programmes du projet</Xref>, choisi avec <code>--role</code></td></tr>
+                <tr><td><code>entrypoints</code></td><td>B ; rôle = fichier</td><td><code>startup</code></td><td>le fichier par lequel commence chaque programme</td></tr>
+                <tr><td><code>files</code>, <code>module</code></td><td>B ; noms = modèles, ou un chemin</td><td>les noms des fichiers</td><td><Xref page="platforms/files">quel fichier</Xref> va avec quel programme ; <Diag code="FLET4128"/></td></tr>
+                <tr><td><code>library</code>, <code>libraries</code></td><td>B ; noms = modules</td><td>rien</td><td>ce qu’une <Xref page="platforms/share">bibliothèque ajoute</Xref> à chaque programme</td></tr>
                 <tr><td><code>capability</code></td><td>S, répétable ; un nom, puis un dossier, une variable ou une raison</td><td>rien</td><td>ce que le programme demande quand il tourne : des fichiers, d’autres programmes, la caméra… ; <Diag code="FLET4202"/></td></tr>
                 <tr><td><code>app</code>, <code>windows</code>, <code>macos</code>, <code>linux</code>, <code>android</code>, <code>ios</code></td><td>B ; des réglages</td><td>les valeurs par défaut de chaque plateforme</td><td>l’identité de l’application et les réglages des plateformes</td></tr>
                 <tr><td><code>sources</code>, <code>site</code>, <code>public</code></td><td>P ; un dossier</td><td>le dossier du projet ; aucun écran ; rien à copier</td><td>où sont les modules ; où sont les écrans ; les fichiers copiés à côté d’eux ; <Diag code="FLET1526"/></td></tr>

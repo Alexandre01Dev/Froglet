@@ -1,0 +1,7 @@
+export fun clean(text: String): String { return text.trim(); }
+
+@client
+export fun show(text: String): String { return "On the page: ${clean(text)}"; }
+
+@server
+export fun save(text: String): String { return "On the server: ${clean(text)}"; }

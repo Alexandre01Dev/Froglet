@@ -1,0 +1,9 @@
+{
+    "id": "platforms/roles/refused",
+    "expectCodes": [
+        "FLET4123"
+    ],
+    "expectExit": 1,
+    "run": false,
+    "reason": "The command that answers this is above."
+}

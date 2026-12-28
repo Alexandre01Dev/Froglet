@@ -1,0 +1,7 @@
+error FLET4123: 'save' is not available here: it is declared for no targeted platform (notes.flet:7). Reach it through an abstract function, a per-platform file or a 'when platform' arm.
+  --> main.flet:4:7
+  |
+4 | print(save("  Water the lily "));
+  |       ^^^^
+
+error: Compilation failed: 1 error(s)

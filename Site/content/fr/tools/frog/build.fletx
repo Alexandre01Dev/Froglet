@@ -1,4 +1,4 @@
-// from: dffc3513
+// from: 7f50b8cd
 // covers: toolchain-cli.frog-build toolchain-cli.build-native-files toolchain-cli.target-option
 // covers: toolchain-cli.target-platform-and-print-native-files toolchain-cli.build.native
 include std.dom;
@@ -44,6 +44,7 @@ export fun App(): Node {
             <tbody>
                 <tr><td><code>-o</code>, <code>--output</code></td><td>où écrire. Pour un programme, un fichier ou un dossier existant ; sous Windows, <code>.exe</code> est ajouté</td><td><code>build/</code> à côté du fichier, au nom du projet, ou à celui du fichier quand il n’y a pas de projet</td></tr>
                 <tr><td><code>--dev</code></td><td>construit plus vite, pour un programme plus lent</td><td>toutes les optimisations</td></tr>
+                <tr><td><code>--role nom</code>, <code>--variant nom</code>, <code>--platform nom</code></td><td>choisit le <Xref page="platforms/roles">programme</Xref>, son <Xref page="platforms/variants">édition</Xref> et sa plateforme, dans un projet qui en a plusieurs</td><td>ni rôle ni variante, cet ordinateur</td></tr>
                 <tr><td><code>--entry function</code></td><td>la fonction à appeler après le code de premier niveau</td><td>le <code>startup … function</code> du manifeste</td></tr>
                 <tr><td><code>--cc compiler</code></td><td>le clang à utiliser</td><td><code>FROGLET_CC</code>, <code>CC</code>, puis clang</td></tr>
                 <tr><td><code>--clang</code></td><td>sous Windows x86-64, où frog fabrique lui-même le programme, le fait fabriquer par clang</td><td></td></tr>

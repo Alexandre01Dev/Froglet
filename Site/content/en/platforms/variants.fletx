@@ -1,0 +1,48 @@
+include std.dom;
+import site.{Page, Example, Code, Diag, Xref};
+
+export fun App(): Node {
+    return <Page needs={["platforms/when-platform", "tools/manifest/project-pad"]}>
+        <p>
+            While you write a program, you want shortcuts and made-up data. The people who use it want neither. A variant is
+            one edition of the program: you name it in <code>project.pad</code>, and you choose it when you run or build.
+        </p>
+        <Example id="platforms/variants/bell"/>
+        <p>This run names no variant. Name one, and the program changes:</p>
+        <Code text={"$ frog run --variant dev main.flet\nThe bell rings at http://127.0.0.1:8080\nPress R to ring it by hand."}/>
+        <Code text={"$ frog run --variant prod main.flet\nThe bell rings at https://example.org\nGood morning."}/>
+        <p>
+            The names are yours. <code>dev</code> and <code>prod</code> are the usual ones, and <code>demo</code> or <code>school</code> work
+            as well. No variant is active until you ask for it, and a name that the project does not know is
+            refused, <Diag code="FLET4101"/>.
+        </p>
+
+        <h2>Three ways to use it</h2>
+        <table>
+            <thead><tr><th>What changes</th><th>What to write</th></tr></thead>
+            <tbody>
+                <tr><td>a value</td><td><code>{"when variant { dev => 1, _ => 0 }"}</code></td></tr>
+                <tr><td>a function, a class, an import</td><td><code>@variant(dev)</code> on the line before it</td></tr>
+                <tr><td>a whole file</td><td>a line of <Xref page="platforms/files">files</Xref> in <code>project.pad</code></td></tr>
+            </tbody>
+        </table>
+        <p>
+            What is written for another variant is not in the program that you build. A test account
+            under <code>@variant(dev)</code> never reaches the people who receive the <code>prod</code> edition.
+        </p>
+
+        <h2>A variant is not a build mode</h2>
+        <p>
+            <code>--dev</code> asks frog to compile faster, and changes nothing that the program says. It goes with any variant:
+        </p>
+        <Code text={"frog build --variant prod -o bell main.flet\nfrog build --variant dev --dev -o bell-test main.flet"}/>
+        <p>
+            <code>frog check</code>, <code>frog test</code> and <code>frog run</code> take <code>--variant</code> too. Check both editions
+            before you publish: a mistake in one does not show in the other.
+        </p>
+        <p>
+            When one project holds a page and its server, they are two programs, and not two editions: that is
+            a <Xref page="platforms/roles">role</Xref>.
+        </p>
+    </Page>;
+}

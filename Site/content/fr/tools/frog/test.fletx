@@ -1,4 +1,4 @@
-// from: 7edc4392
+// from: 0439d78d
 // covers: toolchain-cli.test testing.frog-test-conventions toolchain-cli.test.today
 include std.dom;
 import site.{Page, Example, Code, Note, Xref, Diag};
@@ -13,7 +13,7 @@ export fun App(): Node {
         </p>
 
         <h2>Syntaxe</h2>
-        <Code text={"frog test [file_test.flet | folder]… [--filter <text>] [--max-seconds <n>]"}/>
+        <Code text={"frog test [file_test.flet | folder]… [--filter <text>] [--max-seconds <n>]\n          [--role <name>] [--variant <name>]"}/>
 
         <h2>Ce qu’est un test</h2>
         <ul>

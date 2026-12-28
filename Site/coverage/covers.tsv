@@ -362,6 +362,11 @@ platforms/index	platforms.biometrics-capability platforms.device-components plat
 platforms/support	platforms.families platforms.family-vs-form-factor platforms.native-module-and-package-availability platforms.three-axes-and-names platforms.where-frog-runs	packages.frog-add-partial
 platforms/when-platform	platforms.selection-and-validity platforms.windows-everywhere	lang.when-platform-annotations language.when-platform platforms.selection platforms.targets
 platforms/expect-actual	platforms.calling-the-system-natively platforms.per-platform-files platforms.per-target-files platforms.per-target-files~d platforms.types-restricted-never-varied	editors.feature.target-variants editors.language.form-factor-variants editors.language.target-variants internals.loading.platform-selection language.module-abstract-fun language.platform-annotation platforms.selection language.names-of-platforms-unknown
+platforms/variants	-	-
+platforms/roles	-	-
+platforms/files	-	-
+platforms/your-own	-	-
+platforms/share	-	-
 platforms/manifest	manifest.app-and-platform-settings manifest.app-identity manifest.capability manifest.capability-line manifest.manifest-lines manifest.platform-settings-lines manifest.platforms manifest.platforms-line platforms.capability-to-native-files platforms.native-file-fragments platforms.system-files platforms.windows-exe-manifest-linux-metadata	packages.platforms-line toolchain-cli.build-native-files toolchain-cli.target-option toolchain-cli.target-platform-and-print-native-files security.capabilities.forms
 platforms/mobile	examples.froglet-mobile-haptics platforms.android-library	examples.froglet-foreign-glue
 security/index	security.bounded-input security.known-limits security.today-not-held	security.extension-package-limits security.hardening security.threat-model workbench.safety toolchain-cli.audit security.guarantees internals.security.today

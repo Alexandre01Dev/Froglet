@@ -1,0 +1,4 @@
+role server
+variant dev
+
+export fun store(): String { return "a list in memory"; }

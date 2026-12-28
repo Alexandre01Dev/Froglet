@@ -1,0 +1,3 @@
+role server
+
+export fun tank(): String { return "the big tank"; }

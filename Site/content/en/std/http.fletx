@@ -65,12 +65,38 @@ export fun App(): Node {
                 <tr><td><code>{"text(body: String)"}</code></td><td>sends <code>text/plain</code> in UTF-8</td></tr>
                 <tr><td><code>{"html(body: String)"}</code></td><td>sends <code>text/html</code> in UTF-8</td></tr>
                 <tr><td><code>{"json(value: Any)"}</code></td><td>sends the value as JSON: a Map or a record becomes an object, a List an array, scalars as they are</td></tr>
+                <tr><td><code>{"bytes(body: List<UInt8>, type: String)"}</code></td><td>sends bytes as they are, a picture or a file that is compressed already (native programs)</td></tr>
+                <tr><td><code>{"events(): HttpEvents"}</code></td><td>keeps the answer open, to <Xref page="std/http#speak-first">speak first</Xref> (native programs)</td></tr>
             </tbody>
         </table>
         <p>
             A request and its response are valid only inside their handler: one kept and used after the handler
             returned is <code>FLET3202</code>. Responses carry <code>X-Content-Type-Options: nosniff</code>.
         </p>
+
+        <h2 id="speak-first">Speak first</h2>
+        <p>
+            A page usually asks, and the server answers. With <code>events()</code> the answer stays open, and the server writes
+            in it whenever something happens. A browser listens to it with <code>EventSource</code>.
+        </p>
+        <Example id="std/http/changes"/>
+        <Code text={"$ curl -N http://localhost:8080/changes\ndata: The lily is open\n\ndata: It closes"}/>
+        <table>
+            <thead><tr><th>Member of HttpEvents</th><th>What it does</th></tr></thead>
+            <tbody>
+                <tr><td><code>{"send(data: String, event: String = \"message\"): Bool"}</code></td><td>sends an event of 1 MiB at most; false when the visitor is gone, or too far behind</td></tr>
+                <tr><td><code>open</code></td><td>whether the visitor is still there, as far as the server knows</td></tr>
+                <tr><td><code>close()</code></td><td>ends the answer once what was sent has gone out; so does letting go of the last reference to it</td></tr>
+            </tbody>
+        </table>
+        <ul>
+            <li>Nobody waits for a slow visitor. After 256 KiB or 30 seconds that they do not take, they are let go.</li>
+            <li><code>EventSource</code> connects again by itself. Begin with what the page has to know, and not only with what
+                changes.</li>
+            <li>A server holds 1024 open answers, and answers 503 to the next one. A browser opens six connections to one address:
+                a seventh tab of the same page waits.</li>
+            <li>After <code>events()</code>, the status and the headers have gone: set them before.</li>
+        </ul>
 
         <h2>escapeHtml</h2>
         <p>

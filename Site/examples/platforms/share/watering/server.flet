@@ -1,0 +1,7 @@
+role server
+use watering.server;
+include watering;
+
+server fun note(): String { return "watered ${litres(12)}"; }
+
+print(note(), "by", tank());

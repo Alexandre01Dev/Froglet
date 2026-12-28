@@ -1,0 +1,51 @@
+// from: a8c1bc49
+include std.dom;
+import site.{Page, Example, Code, Diag, Xref};
+
+export fun App(): Node {
+    return <Page needs={["platforms/when-platform", "tools/manifest/project-pad"]}>
+        <p>
+            Pendant que vous écrivez un programme, vous voulez des raccourcis et des données inventées. Ceux qui s’en
+            servent n’en veulent pas. Une variante est une édition du programme : vous lui donnez un nom
+            dans <code>project.pad</code>, et vous la choisissez au moment de lancer ou de construire.
+        </p>
+        <Example id="platforms/variants/bell"/>
+        <p>Ici, on n’a nommé aucune variante. Nommez-en une, et le programme change :</p>
+        <Code text={"$ frog run --variant dev main.flet\nThe bell rings at http://127.0.0.1:8080\nPress R to ring it by hand."}/>
+        <Code text={"$ frog run --variant prod main.flet\nThe bell rings at https://example.org\nGood morning."}/>
+        <p>
+            Les noms sont à vous. <code>dev</code> et <code>prod</code> sont les plus courants, mais <code>demo</code> ou <code>school</code> marchent
+            aussi. Aucune variante n’est active tant que vous ne la demandez pas, et un nom que le projet ne connaît pas
+            est refusé, <Diag code="FLET4101"/>.
+        </p>
+
+        <h2>Trois façons de s’en servir</h2>
+        <table>
+            <thead><tr><th>Ce qui change</th><th>Ce qu’il faut écrire</th></tr></thead>
+            <tbody>
+                <tr><td>une valeur</td><td><code>{"when variant { dev => 1, _ => 0 }"}</code></td></tr>
+                <tr><td>une fonction, une classe, un import</td><td><code>@variant(dev)</code> sur la ligne d’avant</td></tr>
+                <tr><td>un fichier entier</td><td>une ligne de <Xref page="platforms/files">files</Xref> dans <code>project.pad</code></td></tr>
+            </tbody>
+        </table>
+        <p>
+            Ce qui est écrit pour une autre variante n’est pas dans le programme que vous construisez. Un compte d’essai
+            sous <code>@variant(dev)</code> n’arrive jamais chez ceux qui reçoivent l’édition <code>prod</code>.
+        </p>
+
+        <h2>Une variante n’est pas un mode de compilation</h2>
+        <p>
+            <code>--dev</code> demande à frog de compiler plus vite, et ne change rien à ce que dit le programme. Il va avec
+            n’importe quelle variante :
+        </p>
+        <Code text={"frog build --variant prod -o bell main.flet\nfrog build --variant dev --dev -o bell-test main.flet"}/>
+        <p>
+            <code>frog check</code>, <code>frog test</code> et <code>frog run</code> prennent aussi <code>--variant</code>. Vérifiez les
+            deux éditions avant de publier : une faute dans l’une ne se voit pas dans l’autre.
+        </p>
+        <p>
+            Quand un projet contient une page et son serveur, ce sont deux programmes, et non deux éditions : il
+            faut un <Xref page="platforms/roles">rôle</Xref>.
+        </p>
+    </Page>;
+}

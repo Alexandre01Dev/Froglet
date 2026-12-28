@@ -78,6 +78,7 @@ export fun App(): Node {
                 <tr><td><code>--watch</code></td><td>checks again at each save</td></tr>
                 <tr><td><code>--warnings</code></td><td>prints the warnings too</td></tr>
                 <tr><td><code>--target platform</code></td><td>checks as for another platform: <code>web</code>, <code>windows</code>, <code>macos</code>, <code>linux</code>, <code>android</code> or <code>ios</code></td></tr>
+                <tr><td><code>--role name</code>, <code>--variant name</code>, <code>--platform name</code></td><td>checks one <Xref page="platforms/roles">program</Xref>, one <Xref page="platforms/variants">edition</Xref>, one <Xref page="platforms/your-own">platform or family</Xref> of the project</td></tr>
                 <tr><td><code>--bytecode</code></td><td>checks for the bytecode machine, which refuses <code>s[i]</code> on a <code>String</code> and lambdas without types</td></tr>
                 <tr><td><code>--format agent</code></td><td>one line for each error, for an AI agent</td></tr>
                 <tr><td><code>--verbose</code></td><td>says where the time went</td></tr>

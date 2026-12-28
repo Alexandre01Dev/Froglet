@@ -362,6 +362,11 @@ platforms/index	intermediate	Platforms
 platforms/support	reference	Platform support	
 platforms/when-platform	intermediate	when platform	
 platforms/expect-actual	advanced	@platform: a version for each platform	
+platforms/variants	intermediate	Variants: dev and prod	
+platforms/roles	intermediate	Roles: a page and its server in one project	
+platforms/files	advanced	Which file for which program	
+platforms/your-own	advanced	Platforms of your own	
+platforms/share	advanced	Roles and words that a library brings	
 platforms/manifest	intermediate	The platforms line and platform settings	
 platforms/mobile	advanced	Android and iOS	
 security/index	intermediate	Security	

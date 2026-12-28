@@ -1,0 +1,5 @@
+{
+    "id": "platforms/share/watering",
+    "run": false,
+    "reason": "This is frog run --role client. It installs the library first."
+}

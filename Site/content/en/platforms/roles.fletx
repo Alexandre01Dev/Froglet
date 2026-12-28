@@ -1,0 +1,67 @@
+include std.dom;
+import site.{Page, Example, Code, Warning, Diag, Xref};
+
+export fun App(): Node {
+    return <Page needs={["platforms/variants"]}>
+        <p>
+            A page and its server share the same notes, the same checks and the same names. Keep them in one project, and give
+            each program a role. frog then builds one program at a time, and puts in it only what is its own.
+        </p>
+        <Example id="platforms/roles/notes"/>
+        <Code text={"$ frog run --role client\nOn the page: Water the lily"}/>
+        <Code text={"$ frog run --role server\nOn the server: Water the lily"}/>
+        <p>
+            <code>notes.flet</code> is read by both. <code>clean</code> is in both programs, <code>show</code> in the page
+            alone, <code>save</code> in the server alone.
+        </p>
+
+        <h2>Name the programs</h2>
+        <table>
+            <thead><tr><th>In project.pad</th><th>What it gives</th></tr></thead>
+            <tbody>
+                <tr><td><code>role worker</code></td><td>a program, written <code>@role(worker)</code> in the code</td></tr>
+                <tr><td><code>{"role server { annotation = true }"}</code></td><td>the same, and the short form <code>@server</code></td></tr>
+                <tr><td><code>family backend = [server, worker]</code></td><td>one name for several roles</td></tr>
+                <tr><td><code>{"entrypoints { server = \"server.flet\" }"}</code></td><td>the file that <code>--role server</code> starts from</td></tr>
+            </tbody>
+        </table>
+        <p>
+            Froglet knows none of these names: they are all yours. A project with roles has to be told which one to build,
+            and <code>frog run</code> alone answers with the list.
+        </p>
+
+        <h2>Say what belongs to whom</h2>
+        <p>
+            A first line <code>role server</code> keeps a whole file for the server. In a shared file, <code>@server</code> goes on
+            the line before a function, a class, a record or an import. For a value,
+            write <code>{"when role { client => \"page\", _ => \"elsewhere\" }"}</code>.
+        </p>
+        <p>What is kept for one program cannot be called from another. This is <code>frog check --role client</code>:</p>
+        <Example id="platforms/roles/refused"/>
+        <p>
+            The whole file is guarded as well. If the page includes a file of the server, even through a third one, the
+            compilation stops with <Diag code="FLET4129"/>.
+        </p>
+        <Warning>
+            A role decides what is compiled, and gives no permission. A password check, the addresses that answer and
+            who may read them are still written by you, or by a library.
+        </Warning>
+
+        <h2>Role, variant, platform</h2>
+        <p>These are three separate questions, and a command can answer all of them:</p>
+        <Code text={"frog build --role client --variant prod --platform web -o web\nfrog check --role server --variant prod --platform linux\nfrog test --role server --variant dev tests/server"}/>
+        <table>
+            <thead><tr><th>Question</th><th>Answer</th><th>For example</th></tr></thead>
+            <tbody>
+                <tr><td>which program?</td><td>the role</td><td><code>client</code>, <code>server</code>, <code>worker</code></td></tr>
+                <tr><td>which edition?</td><td><Xref page="platforms/variants">the variant</Xref></td><td><code>dev</code>, <code>prod</code></td></tr>
+                <tr><td>where does it run?</td><td><Xref page="platforms/index">the platform</Xref></td><td><code>linux</code>, <code>web</code>, <Xref page="platforms/your-own">or yours</Xref></td></tr>
+            </tbody>
+        </table>
+        <p>
+            frog checks the program of any system, and builds a native program on the system that it is for. Next,
+            choose <Xref page="platforms/files">whole files</Xref> with the same three names, or see how the server of a page
+            answers with <Xref page="std/http">std.http</Xref>.
+        </p>
+    </Page>;
+}

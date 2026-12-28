@@ -1,0 +1,21 @@
+{
+  "schemaVersion": 1,
+  "id": "watering",
+  "version": "0.1.0",
+  "froglet": { "minimumVersion": "0.1" },
+  "features": [
+    {
+      "name": "watering.server",
+      "permissions": ["declarative"],
+      "syntaxes": [
+        {
+          "id": "server",
+          "category": "modifier",
+          "contexts": ["topLevel"],
+          "pattern": [{ "kind": "keyword", "text": "server" }],
+          "lowering": { "role": "server" }
+        }
+      ]
+    }
+  ]
+}

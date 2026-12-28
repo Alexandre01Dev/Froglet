@@ -1,0 +1,4 @@
+role client
+include notes;
+
+print(save("  Water the lily "));

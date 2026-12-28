@@ -1,4 +1,4 @@
-// from: e27ebdc5
+// from: a4afe582
 // covers: toolchain-cli.check toolchain-cli.frog-check-test toolchain-cli.check.repairs toolchain-cli.check.watch
 // covers: toolchain-cli.check.dew
 include std.dom;
@@ -80,6 +80,7 @@ export fun App(): Node {
                 <tr><td><code>--watch</code></td><td>vérifie de nouveau à chaque enregistrement</td></tr>
                 <tr><td><code>--warnings</code></td><td>affiche aussi les avertissements</td></tr>
                 <tr><td><code>--target platform</code></td><td>vérifie comme pour une autre plateforme : <code>web</code>, <code>windows</code>, <code>macos</code>, <code>linux</code>, <code>android</code> ou <code>ios</code></td></tr>
+                <tr><td><code>--role nom</code>, <code>--variant nom</code>, <code>--platform nom</code></td><td>vérifie un <Xref page="platforms/roles">programme</Xref>, une <Xref page="platforms/variants">édition</Xref>, une <Xref page="platforms/your-own">plateforme ou une famille</Xref> du projet</td></tr>
                 <tr><td><code>--bytecode</code></td><td>vérifie pour la machine à bytecode, qui refuse <code>s[i]</code> sur un <code>String</code> et les lambdas sans types</td></tr>
                 <tr><td><code>--format agent</code></td><td>une ligne par erreur, pour un agent IA</td></tr>
                 <tr><td><code>--verbose</code></td><td>dit où le temps est passé</td></tr>
