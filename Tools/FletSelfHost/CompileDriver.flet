@@ -12,7 +12,7 @@ import Hosting.FletPlatforms.{slotSet, slotsIn, slotsOf, slotCount, joinedSlots,
 import ProjectSystem.PadPlatforms.{PadPlatforms, PadChoice};
 import ProjectSystem.FletSyntaxSettings.{FletSyntaxSettings};
 import Host.Files.{writeAllText, readAllText, FileText};
-import Host.FileSystem.{fileExists};
+import Host.FileSystem.{fileExists, getDirectoryName, getFullPath, combine};
 import Text.SourceText.{SourceText};
 import Diagnostics.DiagnosticBag.{DiagnosticBag};
 import Diagnostics.Diagnostic.{Diagnostic, FletDiagnosticSeverity};
@@ -311,10 +311,10 @@ fun compilePlatforms(entry: SourceText, host: FletHost, policy: FletSyntaxPolicy
     if (definitions != null) {
         return compileChoices(entry, host, policy, validation, modules, definitions, manifest as FletProjectManifest);
     }
-    if (host.requestedVariant != "" || host.requestedPlatform != "") {
-        if (host.requestedVariant != "" || !DefaultPlatformSelection.platformNames().contains(host.requestedPlatform)) {
+    if (host.requestedRole != "" || host.requestedVariant != "" || host.requestedPlatform != "") {
+        if (host.requestedRole != "" || host.requestedVariant != "" || !DefaultPlatformSelection.platformNames().contains(host.requestedPlatform)) {
             DiagnosticBag invalid = DiagnosticBag();
-            invalid.report("FLET4101", "Declare the requested platform or variant in project.pad.", entry, TextSpan(0, 0));
+            invalid.report("FLET4101", "Declare the requested platform, role or variant in project.pad.", entry, TextSpan(0, 0));
             return CompiledSource(null, invalid.toArray());
         }
         if (host.platform != host.requestedPlatform) {
@@ -367,13 +367,17 @@ fun compileChoices(entry: SourceText, host: FletHost, policy: FletSyntaxPolicy, 
     String previous = host.platform;
     String chosen = host.requestedPlatform;
     String edition = host.requestedVariant;
+    String job = host.requestedRole;
     List<String> names = [];
     DiagnosticBag failures = DiagnosticBag();
     TextSpan start = TextSpan(0, 0);
+    if (job != "" && !pad.roles.contains(job)) {
+        failures.report("FLET4101", "Unknown concrete role '${job}'. Declare 'role ${job}' in project.pad.", pad.source, start);
+    }
     if (edition != "" && !pad.variants.contains(edition)) {
         failures.report("FLET4101", "Unknown variant '${edition}'. Declare 'variant ${edition}' in project.pad.", pad.source, start);
     }
-    if (chosen != "" && pad.families.containsKey(chosen)) {
+    if (chosen != "" && pad.families.containsKey(chosen) && !pad.isRole(chosen)) {
         for (name in pad.members[chosen]) {
             if (pad.shipped.length == 0 || pad.shipped.contains(name)) { names.add(name); }
         }
@@ -399,7 +403,10 @@ fun compileChoices(entry: SourceText, host: FletHost, policy: FletSyntaxPolicy, 
             host.platform = pad.systemOf(name);
             String slot = if (host.buildTarget == FletBuildTarget.Jvm) "jvm:" + host.platform else host.platform;
             PlatformChecks checks = PlatformChecks(slotSet(slot), false);
-            checks.choice = PadChoice(pad, name, edition);
+            PadChoice selected = PadChoice(pad, name, edition, job);
+            selected.root = if (manifest.sourcesFolder == null) getDirectoryName(entry.filePath) ?? "."
+                else getFullPath(combine(getDirectoryName(pad.source.filePath) ?? ".", manifest.sourcesFolder as String));
+            checks.choice = selected;
             CompiledSource one = compileUnderPolicy(entry, host, policy, validation, modules, checks);
             checks.addPass(slot, one.diagnostics, fun(path: String): SourceText? => sourceNamed(path, entry));
             checks.checkCapabilities(manifest, host);

@@ -215,6 +215,19 @@ fun resolveEntryTarget(args: CliArguments): ResolvedTarget {
         res.entryPath = full;
     } else {
         String entryFile = if (proj != null && proj.startupFile != null) proj.startupFile as String else "main.flet";
+        if (proj != null && proj.entrypoints.length > 0) {
+            String job = args.getValue("role") ?? "";
+            if (proj.entrypoints.containsKey(job)) {
+                entryFile = proj.entrypoints[job];
+                proj.startupFunction = null;
+                proj.startupEvent = null;
+            } else if (proj.startupFile == null) {
+                List<String> options = [];
+                for (id in proj.entrypoints) { options.add(id); }
+                res.error = "Select --role (${options.join(", ")}) or give an explicit file.";
+                return res;
+            }
+        }
         res.entryPath = combine(root as String, entryFile);
     }
     if (!fileExists(res.entryPath)) {
@@ -296,6 +309,7 @@ fun loadHost(args: CliArguments): FletHost {
     chosen.javaRelease = if (target == "jvm") javaRelease(release) else wholeNumber(release ?? "") ?? 0;
     chosen.requestedPlatform = args.getValue("platform") ?? "";
     chosen.requestedVariant = args.getValue("variant") ?? "";
+    chosen.requestedRole = args.getValue("role") ?? "";
     chosen.isForPage = args.getValue("target") == "web";
     chosen.takesExtern = args.command != "build" || !(chosen.isForPage || args.hasFlag("bytecode"));
     chosen.takesTestReplacements = args.command != "build" && args.command != "run";
@@ -607,8 +621,8 @@ fun compileEntry(entryPath: String, args: CliArguments, reported: Map<String, Bo
 // Read the backend before choosing an emitter or opening the build cache. Logical choices remain in args.values.
 fun choosePlatform(args: CliArguments, path: String): Bool {
     String? requested = args.getValue("platform");
-    if (args.getValues("variant").length > 1 || args.getValues("platform").length > 1) {
-        cli.eprint("error FLET4102: select one --platform and one --variant per command.");
+    if (args.getValues("role").length > 1 || args.getValues("variant").length > 1 || args.getValues("platform").length > 1) {
+        cli.eprint("error FLET4102: select at most one --platform, --role and --variant per command.");
         return false;
     }
     if (requested == null) { return true; }
@@ -616,7 +630,7 @@ fun choosePlatform(args: CliArguments, path: String): Bool {
     if (found.diagnostics.length > 0) { return true; }
     PadPlatforms? profiles = if (found.manifest == null) null else (found.manifest as FletProjectManifest).definitions;
     String system = if (profiles == null) requested else profiles.systemOf(requested);
-    if (profiles != null && profiles.families.containsKey(requested)) {
+    if (profiles != null && profiles.families.containsKey(requested) && !profiles.isRole(requested)) {
         if (args.command == "check") { return true; }
         cli.eprint("error FLET4103: '${requested}' is a family. Build one of ${profiles.members[requested].join(", ")}.");
         return false;
@@ -768,7 +782,7 @@ fun cmdCheck(args: CliArguments): Int {
     }
     if (!knowsTarget(args)) { return sayUsage(args.command, Refused.message); }
     ResolvedTarget target = resolveEntryTarget(args);
-    if (target.error != null && (args.positionals.length > 0 || target.project == null)) {
+    if (target.error != null && (args.positionals.length > 0 || target.project == null || args.getValue("role") != null || (target.project as ProjectManifest).entrypoints.length > 0)) {
         cli.eprint("error: ${target.error}");
         return 1;
     }
@@ -2025,6 +2039,7 @@ fun dispatch(args: CliArguments): Int {
     if (args.command == "run") { return briefHintAfter(cmdRun(args)); }
     if (args.command == "test") {
         return runTests(args, loadHost(args), fun(file: String): BytecodeModule? {
+            if (!choosePlatform(args, file)) { return null; }
             FrontendResult compiled = compileEntry(file, args);
             return if (compiled.errorCount > 0) null else compiled.module;
         });

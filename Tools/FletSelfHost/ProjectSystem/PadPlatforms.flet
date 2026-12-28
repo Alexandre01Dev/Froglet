@@ -33,6 +33,10 @@ export class PadPlatforms {
     var parents: Map<String, String> = {};
     var bases: Map<String, String> = {};
     var variants: List<String> = [];
+    var roles: List<String> = [];
+    var roleGroups: List<String> = [];
+    var roleAnnotations: List<String> = [];
+    var entrypoints: Map<String, String> = {};
     var families: Map<String, List<String>> = {};
     var members: Map<String, List<String>> = {};
     var shipped: List<String> = [];
@@ -60,7 +64,31 @@ export class PadPlatforms {
     }
 
     fun known(name: String): Bool {
-        return this.bases.containsKey(name) || this.families.containsKey(name) || this.parents.containsKey(name);
+        return this.bases.containsKey(name) || (this.families.containsKey(name) && !this.roleGroups.contains(name)) || this.parents.containsKey(name);
+    }
+
+    fun isRole(name: String): Bool {
+        return this.roles.contains(name) || this.roleGroups.contains(name);
+    }
+
+    fun namesAxis(axis: String, name: String): Bool {
+        return if (axis == "role") this.isRole(name) else this.variants.contains(name);
+    }
+
+    // One component per axis, in canonical order, independent of how the author wrote the rule.
+    fun canonical(text: String): String {
+        String system = "";
+        String job = "";
+        String edition = "";
+        for (word in splitAt(text, 43)) {
+            if (this.isRole(word) && job == "") { job = word; }
+            else if (this.variants.contains(word) && edition == "") { edition = word; }
+            else if (this.known(word) && system == "") { system = word; }
+            else { return ""; }
+        }
+        List<String> parts = [];
+        for (part in [system, job, edition]) { if (part != "") { parts.add(part); } }
+        return parts.join("+");
     }
 
     fun official(name: String, at: TextSpan) {
@@ -90,6 +118,15 @@ export class PadPlatforms {
         this.declared[name] = at;
         if (kind == "variant" && args.length == 1 && entry.isStatement()) {
             this.variants.add(name);
+        } else if (kind == "role" && args.length == 1) {
+            this.roles.add(name);
+            if (entry.isStatement()) { return; }
+            if (entry.isBlock() && entry.entries.length == 1 && entry.entries[0].key.text == "annotation" &&
+                entry.entries[0].value != null && (entry.entries[0].value as FletManifestValue).kind == FletManifestValueKind.Boolean &&
+                (entry.entries[0].value as FletManifestValue).text == "true" &&
+                !["role", "variant", "platform", "target", "allow", "symbol", "compute", "test", "deprecated"].contains(name)) {
+                this.roleAnnotations.add(name);
+            } else { this.fail(at, "Use 'role name' or 'role name { annotation = true }' with a free annotation name."); }
         } else if (kind == "family" && entry.value != null && args.length == 1) {
             List<String> group = [];
             for (item in (entry.value as FletManifestValue).items) { addOnce(group, item.text); }
@@ -102,7 +139,7 @@ export class PadPlatforms {
                 (entry.entries[0].value as FletManifestValue).text == "web") {
             this.bases[name] = "web";
         } else {
-            this.fail(at, "Use 'platform name extends android', 'platform name { target = web }', 'family name = [a, b]' or 'variant name'.");
+            this.fail(at, "Use 'platform name extends android', 'platform name { target = web }', 'family name = [a, b]', 'role name' or 'variant name'.");
         }
     }
 
@@ -139,7 +176,7 @@ export class PadPlatforms {
             String key = item.key.text;
             if (key == "library" || key == "libraries") {
                 if (requested.length == 0) { this.importedRules.add(item); }
-            } else if (key == "platform" || key == "variant" || key == "family") {
+            } else if (key == "platform" || key == "variant" || key == "role" || key == "family") {
                 String name = if (item.arguments.length > 0) item.arguments[0].text else "";
                 if (declarations.containsKey(name)) {
                     this.fail(entry.span, "Duplicate definition '${name}' in '${provider}'.");
@@ -178,7 +215,7 @@ export class PadPlatforms {
             this.fail(this.declared.get(name) ?? TextSpan(0, 0), "Cyclic or too deep platform definition: ${chain.join(" -> ")} -> ${name}.");
             return result;
         }
-        if (this.bases.containsKey(name)) { result.add(name); }
+        if (this.roles.contains(name) || this.bases.containsKey(name)) { result.add(name); }
         else {
             chain.add(name);
             String? parent = this.parents.get(name);
@@ -191,15 +228,21 @@ export class PadPlatforms {
                 }
             } else if (this.families.containsKey(name)) {
                 for (member in this.families[name]) {
-                    if (!this.known(member)) {
+                    if (!this.known(member) && !this.isRole(member)) {
                         this.fail(this.declared.get(name) ?? TextSpan(0, 0), "Unknown member '${member}' in family '${name}'.");
                         continue;
                     }
-                    for (item in this.expand(member, chain)) { addOnce(result, item); }
+                    for (item in this.expand(member, chain)) {
+                        if (result.length > 0 && this.roles.contains(item) != this.roles.contains(result[0])) {
+                            this.fail(this.declared.get(name) ?? TextSpan(0, 0), "Family '${name}' mixes platforms and roles.");
+                        }
+                        addOnce(result, item);
+                    }
                 }
             }
             chain.pop();
         }
+        if (this.families.containsKey(name) && result.length > 0 && this.roles.contains(result[0])) { addOnce(this.roleGroups, name); }
         this.members[name] = result;
         return result;
     }
@@ -214,10 +257,11 @@ export class PadPlatforms {
                     this.fail(entry.span, "Set requireHeader once, to true or false.");
                 } else { this.requireHeader = (entry.value as FletManifestValue).text == "true"; }
                 headerSet = true;
-            } else if (["platform", "variant", "family"].contains(key)) { this.declare(entry, entry.span); }
+            } else if (["platform", "variant", "role", "family"].contains(key)) { this.declare(entry, entry.span); }
             else { this.rules.add(entry); }
         }
         List<String> chain = [];
+        for (name in this.roles) { this.expand(name, chain); }
         for (name in this.parents) { this.expand(name, chain); }
         for (name in this.bases) { this.expand(name, chain); }
         for (name in this.families) { this.expand(name, chain); }
@@ -248,13 +292,17 @@ export class PadPlatforms {
         }
         String owner = if (named) entry.arguments[0].text else "";
         for (row in entry.entries) {
-            String key = row.key.text;
-            List<String> pair = splitAt(key, 43);
-            Bool valid = (pair.length == 1 && (this.known(key) || this.variants.contains(key))) ||
-                (pair.length == 2 && this.known(pair[0]) && this.variants.contains(pair[1]));
+            String key = this.canonical(row.key.text);
             FletManifestValue? raw = row.value;
-            if (!valid || raw == null) {
-                this.fail(row.span, "Unknown selector '${key}'. Use a declared platform, family, variant or platform + variant.");
+            if (key == "" || raw == null) {
+                this.fail(row.span, "Unknown selector '${row.key.text}'. Combine at most one platform, role and variant.");
+                continue;
+            }
+            if (kind == "entrypoints") {
+                if (!this.roles.contains(key) || this.entrypoints.containsKey(key) || raw.kind != FletManifestValueKind.String ||
+                    !relativeProjectFile(raw.text) || (!raw.text.endsWith(".flet") && !raw.text.endsWith(".fletx"))) {
+                    this.fail(row.span, "Give each concrete role a single relative .flet or .fletx entry point.");
+                } else { this.entrypoints[key] = raw.text; }
                 continue;
             }
             FletManifestValue value = raw;
@@ -272,10 +320,10 @@ export class PadPlatforms {
                 for (item in items) {
                     String path = item.text.replace("\\", "/");
                     String plain = path.replace("{module}", "name");
-                    if (item.kind != FletManifestValueKind.String || !relativeProjectFile(plain) || !plain.endsWith(".flet") ||
+                    if (item.kind != FletManifestValueKind.String || !relativeProjectFile(plain) || (!plain.endsWith(".flet") && !plain.endsWith(".fletx")) ||
                         plain.contains("{") || plain.contains("}") || plain.contains("*") || plain.contains("?") ||
                         (if (literal) path != plain else path.length - plain.length != 4)) {
-                        this.fail(item.span, "Use a relative .flet path inside sources, with exactly one {module} in a pattern.");
+                        this.fail(item.span, "Use a relative .flet path (or .fletx) inside sources, with exactly one {module} in a pattern.");
                         continue;
                     }
                     if (literal) { this.literals[id] = path; }
@@ -327,6 +375,12 @@ export class PadPlatforms {
     fun narrower(a: String, b: String): Bool {
         if (a == b) { return false; }
         Bool smaller = false;
+        if (this.isRole(a) && this.isRole(b)) {
+            if (this.roles.contains(a)) { return this.roleGroups.contains(b) && this.members[b].contains(a); }
+            if (this.roles.contains(b)) { return false; }
+            for (item in this.members[a]) { if (!this.members[b].contains(item)) { return false; } }
+            return this.members[a].length < this.members[b].length;
+        }
         for (name in this.bases) {
             Bool left = this.matches(a, name);
             Bool right = this.matches(b, name);
@@ -342,17 +396,19 @@ export class PadChoice {
     var pad: PadPlatforms;
     var name: String;
     var variantName: String;
+    var roleName: String;
     var selectors: List<String> = [];
     var expected: Map<String, String> = {};
     var issue: String = "";
 
-    init(pad: PadPlatforms, name: String, edition: String) {
+    init(pad: PadPlatforms, name: String, edition: String, job: String) {
         this.pad = pad;
         this.name = name;
         this.variantName = edition;
+        this.roleName = job;
         List<String> names = [];
         for (key in pad.members) {
-            if (!pad.matches(key, name)) { continue; }
+            if (pad.isRole(key) || !pad.matches(key, name)) { continue; }
             var index = names.length;
             names.add(key);
             while (index > 0 && pad.narrower(key, names[index - 1])) {
@@ -360,6 +416,20 @@ export class PadChoice {
                 index -= 1;
             }
             names[index] = key;
+        }
+        if (job != "") {
+            List<String> groups = [job];
+            for (family in pad.roleGroups) {
+                if (pad.matches(family, job)) { groups.add(family); }
+            }
+            for (group in groups) {
+                if (edition != "") {
+                    for (key in names) { this.selectors.add(key + "+" + group + "+" + edition); }
+                    this.selectors.add(group + "+" + edition);
+                }
+                for (key in names) { this.selectors.add(key + "+" + group); }
+                this.selectors.add(group);
+            }
         }
         if (edition != "") {
             for (key in names) { this.selectors.add(key + "+" + edition); }
@@ -378,11 +448,84 @@ export class PadChoice {
         return result;
     }
 
+    fun accepts(axis: String, word: String): Bool {
+        return if (axis == "role") this.pad.isRole(word) && this.pad.matches(word, this.roleName) else word == this.variantName;
+    }
+
+    fun axisName(axis: String): String {
+        return if (axis == "role") this.roleName else this.variantName;
+    }
+
+    fun selectionKey(platform: String, job: String, edition: Bool): String {
+        List<String> parts = [];
+        if (platform != "") { parts.add(platform); }
+        if (job != "") { parts.add(job); }
+        if (edition) { parts.add(this.variantName); }
+        return parts.join("+");
+    }
+
+    fun component(key: String, axis: String): String {
+        for (part in splitAt(key, 43)) {
+            if (if (axis == "platform") this.pad.known(part) else this.pad.namesAxis(axis, part)) { return part; }
+        }
+        return "";
+    }
+
+    // More axes first. At equal length a role wins, then an edition. A smaller family wins within an axis.
     fun higher(a: String, b: String): Bool {
         if (a == b) { return false; }
-        if (a.contains("+") != b.contains("+")) { return a.contains("+"); }
-        if (a == this.variantName || b == this.variantName) { return a == this.variantName; }
-        return this.pad.narrower(splitAt(a, 43)[0], splitAt(b, 43)[0]);
+        Int left = splitAt(a, 43).length;
+        Int right = splitAt(b, 43).length;
+        if (left != right) { return left > right; }
+        for (axis in ["role", "variant", "platform"]) {
+            String x = this.component(a, axis);
+            String y = this.component(b, axis);
+            if ((x == "") != (y == "")) { return x != ""; }
+            if (x != y) { return this.pad.narrower(x, y); }
+        }
+        return false;
+    }
+
+    var root: String = "";
+
+    // A qualified or relative import can name a physical file without going through resolve().
+    // Keep role boundaries even in a project that permits files without headers.
+    fun checkPath(path: String): String {
+        if (this.pad.roles.length == 0) { return ""; }
+        String base = getDirectoryName(getFullPath(this.pad.source.filePath)) ?? ".";
+        Bool entry = false;
+        Bool permitted = false;
+        for (job in this.pad.entrypoints) {
+            if (getFullPath(combine(base, this.pad.entrypoints[job])) != path) { continue; }
+            entry = true;
+            if (job == this.roleName) { permitted = true; }
+        }
+        if (entry && !permitted) { return "This entry point belongs to another role. Select its --role."; }
+        if (this.expected.containsKey(path) || this.root == "" || !(path.startsWith(this.root + "/") || path.startsWith(this.root + "\\"))) { return ""; }
+        String file = path.substring(this.root.length + 1).replace("\\", "/");
+        List<String> keys = [];
+        for (id in this.pad.literals) {
+            if (this.pad.literals[id] != file) { continue; }
+            String key = id.substring(id.indexOf(":") + 1);
+            if (this.component(key, "role") != "") { addOnce(keys, key); }
+        }
+        for (key in this.pad.patterns) {
+            if (this.component(key, "role") == "") { continue; }
+            for (pattern in this.pad.patterns[key]) {
+                Int at = pattern.indexOf("{module}");
+                if (file.length + 8 > pattern.length && file.startsWith(pattern.substring(0, at)) && file.endsWith(pattern.substring(at + 8))) {
+                    addOnce(keys, key);
+                }
+            }
+        }
+        if (keys.length == 0) { return ""; }
+        for (key in keys) {
+            if (this.selectors.contains(key)) {
+                this.expected[path] = key;
+                return "";
+            }
+        }
+        return "This file requires '${keys.join(" or ")}' in project.pad. Check the role and imports.";
     }
 
     fun resolve(root: String, module: String): String? {
@@ -408,6 +551,7 @@ export class PadChoice {
             if (!keep) { continue; }
             if (best >= 0 && (paths[best] != paths[i] || keys[best] != keys[i])) {
                 String where = if (this.variantName == "") this.name else this.name + " + " + this.variantName;
+                if (this.roleName != "") { where += " + " + this.roleName; }
                 this.issue = "Ambiguous module '${module}' on ${where}: ${paths[best]} and ${paths[i]}.";
                 return null;
             }

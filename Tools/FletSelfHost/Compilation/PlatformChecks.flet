@@ -20,7 +20,7 @@ import Moss.MossText.{sortOrdinal};
 import Syntax.SyntaxKind.{SyntaxKind};
 import Syntax.SyntaxToken.{SyntaxToken};
 import Syntax.SyntaxTree.{SyntaxTree};
-import Syntax.SyntaxNodes.{SyntaxNode, CompilationUnitSyntax, FileSelectionHeader, StatementSyntax, ExpressionSyntax, ExportDeclarationSyntax, AnnotationStatementSyntax, AnnotationArgumentSyntax, FunctionDeclarationSyntax, VariableDeclarationSyntax, ClassDeclarationSyntax, InterfaceDeclarationSyntax, RecordDeclarationSyntax, EnumDeclarationSyntax, NewtypeDeclarationSyntax, EventContractDeclarationSyntax, ConstructorDeclarationSyntax, ParameterSyntax, TypeReferenceSyntax, TypeParameterListSyntax, IWhenPlatformSyntax, WhenPlatformArmSyntax, IncludeDeclarationSyntax, CallExpressionSyntax, MemberAccessExpressionSyntax, NameExpressionSyntax, LiteralExpressionSyntax, BlockStatementSyntax};
+import Syntax.SyntaxNodes.{SyntaxNode, CompilationUnitSyntax, FileSelectionHeader, StatementSyntax, ExpressionSyntax, ExportDeclarationSyntax, AnnotationStatementSyntax, AnnotationArgumentSyntax, FunctionDeclarationSyntax, VariableDeclarationSyntax, ClassDeclarationSyntax, InterfaceDeclarationSyntax, RecordDeclarationSyntax, EnumDeclarationSyntax, NewtypeDeclarationSyntax, EventContractDeclarationSyntax, ConstructorDeclarationSyntax, ParameterSyntax, TypeReferenceSyntax, TypeParameterListSyntax, IWhenPlatformSyntax, WhenPlatformArmSyntax, IncludeDeclarationSyntax, ImportDeclarationSyntax, CallExpressionSyntax, MemberAccessExpressionSyntax, NameExpressionSyntax, LiteralExpressionSyntax, BlockStatementSyntax};
 import Text.SourceText.{SourceText};
 import Text.TextPosition.{TextPosition};
 import Text.TextSpan.{TextSpan};
@@ -36,6 +36,8 @@ class PlatformMember {
     var signature: String;
     var parameterTypes: String = "";
     /// The pairs both its annotations name; 0 for a base.
+    var job: AnnotationStatementSyntax? = null;
+    var roleKey: String = "";
     var edition: AnnotationStatementSyntax? = null;
     var selector: String = "";
     var choice: PadChoice? = null;
@@ -56,7 +58,7 @@ class PlatformMember {
     }
 
     fun isVariant(): Bool {
-        return this.platform != null || this.target != null || this.edition != null;
+        return this.platform != null || this.target != null || this.edition != null || this.job != null;
     }
 
     /// Whether every name its annotations give is known (FLET4101 reports the others).
@@ -72,12 +74,13 @@ class PlatformMember {
 
     /// Where a diagnostic about the variant points: the '@' of its first selection annotation.
     fun variantAt(): TextSpan {
-        AnnotationStatementSyntax? first = this.platform ?? this.target ?? this.edition;
+        AnnotationStatementSyntax? first = this.platform ?? this.target ?? this.edition ?? this.job;
         return if (first == null) this.name.span() else (first as AnnotationStatementSyntax).atToken.span();
     }
 
     fun annotationText(): String {
         List<String> parts = [];
+        if (this.job != null) { parts.add("@role(${namesOf(this.job).join(", ")})"); }
         if (this.edition != null) { parts.add("@variant(${namesOf(this.edition).join(", ")})"); }
         if (this.target != null) { parts.add("@target(${namesOf(this.target).join(", ")})"); }
         if (this.platform != null) { parts.add("@platform(${namesOf(this.platform).join(", ")})"); }
@@ -88,7 +91,7 @@ class PlatformMember {
     fun coverSet(slot: Int): Int {
         if (!this.isVariant()) { return 0; }
         var set = 511;
-        if (this.edition != null && this.covers == 0) { return 0; }
+        if ((this.edition != null || this.job != null) && this.covers == 0) { return 0; }
         if (this.choice != null && this.platform != null) { return if (commonSlots(this.covers, slot) == 0) 0 else this.covers; }
         if (this.platform != null) { set = commonSlots(set, coverOf(namesOf(this.platform), slot, false)); }
         if (this.target != null) { set = commonSlots(set, coverOf(namesOf(this.target), slot, true)); }
@@ -127,15 +130,15 @@ class PlatformGroup {
             var most = true;
             for (other in this.members) {
                 Int otherSet = other.coverSet(slot);
-                if (otherSet != 0 && (other.edition != null) != (member.edition != null)) {
-                    if (other.edition != null) { most = false; }
-                    continue;
-                }
-                if (otherSet != 0 && other.edition != null && member.edition != null && (other.selector == "") != (member.selector == "")) {
-                    if (other.selector != "") { most = false; }
-                    continue;
-                }
                 PadChoice? selected = member.choice;
+                if (otherSet != 0 && selected != null && (other.job != null || member.job != null || other.edition != null || member.edition != null)) {
+                    String left = selected.selectionKey(other.selector, other.roleKey, other.edition != null);
+                    String right = selected.selectionKey(member.selector, member.roleKey, member.edition != null);
+                    if (left != right) {
+                        if (selected.higher(left, right)) { most = false; }
+                        continue;
+                    }
+                }
                 if (otherSet != 0 && selected != null && member.selector != "" && other.selector != "" && other.selector != member.selector) {
                     if (selected.pad.narrower(other.selector, member.selector)) { most = false; }
                 } else if (otherSet != 0 && isMorePrecise(otherSet, set)) { most = false; }
@@ -308,38 +311,28 @@ export class PlatformChecks {
 
     fun checkBinding(selected: PadChoice, headers: List<FileSelectionHeader>) {
         String key = selected.expected.get(this.text.filePath) ?? "";
-        String expectedPlatform = key;
-        String expectedVariant = "";
-        if (key.contains("+")) {
-            Int at = key.indexOf("+");
-            expectedPlatform = key.substring(0, at);
-            expectedVariant = key.substring(at + 1);
-        } else if (selected.pad.variants.contains(key)) {
-            expectedVariant = key;
-            expectedPlatform = "";
-        }
-        Bool hasPlatform = false;
-        Bool hasVariant = false;
+        List<String> seen = [];
         for (header in headers) {
-            Bool edition = header.keyword.text == "variant";
             if (header.isTarget()) { continue; }
-            if (edition) {
-                if (hasVariant) { this.report("FLET4131", "A file has one variant header.", header.span()); }
-                hasVariant = true;
+            String axis = header.keyword.text;
+            if (axis != "platform") {
+                if (seen.contains(axis)) { this.report("FLET4131", "A file has one ${axis} header.", header.span()); }
                 for (word in header.names) {
-                    if (!selected.pad.variants.contains(word.text)) { this.report("FLET4101", "Unknown variant '${word.text}'.", word.span()); }
+                    if (!selected.pad.namesAxis(axis, word.text)) { this.report("FLET4101", "Unknown ${axis} '${word.text}'.", word.span()); }
                 }
-            } else { hasPlatform = true; }
-            String required = if (edition) expectedVariant else expectedPlatform;
+            }
+            seen.add(axis);
+            String required = selected.component(key, axis);
             if (key != "" && (header.names.length != 1 || header.names[0].text != required)) {
                 this.report("FLET4129", "Header conflicts with the project.pad selector '${key}'.", header.span());
             }
         }
         if (!selected.pad.requireHeader) { return; }
-        if (expectedPlatform != "" && !hasPlatform) {
-            this.report("FLET4131", "Begin this file with 'platform ${expectedPlatform}' (project.pad rule '${key}').", TextSpan(0, 0));
-        } else if (expectedVariant != "" && !hasVariant) {
-            this.report("FLET4131", "Begin this file with 'variant ${expectedVariant}' (project.pad rule '${key}').", TextSpan(0, 0));
+        for (axis in ["platform", "role", "variant"]) {
+            String required = selected.component(key, axis);
+            if (required != "" && !seen.contains(axis)) {
+                this.report("FLET4131", "Begin this file with '${axis} ${required}' (project.pad rule '${key}').", TextSpan(0, 0));
+            }
         }
     }
 
@@ -353,12 +346,19 @@ export class PlatformChecks {
         var sawTarget = false;
         var sawPlatform = false;
         for (header in headers) {
-            if (header.keyword.text == "variant") {
+            if (header.keyword.text == "variant" || header.keyword.text == "role") {
+                String axis = header.keyword.text;
                 PadChoice? selected = this.choice;
-                if (selected == null) { this.report("FLET4101", "Declare variants in project.pad.", header.span()); }
+                if (selected == null) { this.report("FLET4101", "Declare ${axis}s in project.pad.", header.span()); }
                 var matched = false;
-                for (word in header.names) { if (selected != null && selected.variantName == word.text) { matched = true; } }
-                if (!matched) { this.headerSet = 0; }
+                for (word in header.names) { if (selected != null && selected.accepts(axis, word.text)) { matched = true; } }
+                if (!matched) {
+                    this.headerSet = 0;
+                    if (axis == "role" && selected != null) {
+                        String active = if (selected.roleName == "") "a build without --role" else "role " + selected.roleName;
+                        this.report("FLET4129", "A file marked '${this.text.getText(header.span()).trim()}' cannot be used by ${active}. Check the entry and imports.", header.span());
+                    }
+                }
                 continue;
             }
             Bool target = header.isTarget();
@@ -391,16 +391,50 @@ export class PlatformChecks {
         return false;
     }
 
+    fun checkImport(markers: List<AnnotationStatementSyntax>) {
+        List<String> seen = [];
+        PadChoice? selected = this.choice;
+        for (marker in markers) {
+            String axis = marker.qualifiedName();
+            if (seen.contains(axis) || marker.arguments.length == 0) {
+                this.report("FLET4126", "Use a single '@${axis}(name)' on an import.", marker.span());
+            }
+            seen.add(axis);
+            for (argument in marker.arguments) {
+                SyntaxToken token = argument.nameToken;
+                if (axis == "role" || axis == "variant") {
+                    if (selected == null || !selected.pad.namesAxis(axis, token.text)) {
+                        this.report("FLET4101", "Declare ${axis} '${token.text}' in project.pad.", token.span());
+                    }
+                } else { this.isKnown(token, axis == "target"); }
+            }
+        }
+    }
+
     fun collect(statements: List<StatementSyntax>): List<PlatformGroup> {
         List<AnnotationStatementSyntax> pending = [];
         List<PlatformGroup> groups = [];
         Map<String, PlatformGroup> byKey = {};
         for (statement in statements) {
             if (statement is AnnotationStatementSyntax annotation) {
-                if (isSelection(annotation)) { pending.add(annotation); }
+                AnnotationStatementSyntax marker = roleMarker(annotation, this.choice);
+                if (marker != annotation && annotation.openParenthesisToken != null) {
+                    this.report("FLET4126", "Role annotations take no arguments. Use '@${annotation.qualifiedName()}' alone.", annotation.span());
+                }
+                if (isSelection(marker)) { pending.add(marker); }
                 continue;
             }
             StatementSyntax declaration = if (statement is ExportDeclarationSyntax exported) exported.declaration else statement;
+            // Imports are independent edges, never overloads. Decide whether to visit them before module lookup.
+            if (pending.length > 0 && (declaration is ImportDeclarationSyntax || declaration is IncludeDeclarationSyntax)) {
+                Bool restricted = false;
+                for (marker in pending) { if (marker.qualifiedName() == "role") { restricted = true; } }
+                if (restricted) {
+                    this.checkImport(pending);
+                    pending.clear();
+                    continue;
+                }
+            }
             SyntaxToken? name = nameOfDeclaration(declaration);
             String kind = kindOf(declaration);
             SyntaxToken? abstractKeyword = null;
@@ -413,14 +447,17 @@ export class PlatformChecks {
             }
             if (name != null && commonSlots(this.headerSet, 511) != 511) { this.recordHeaderRemoval(name as SyntaxToken); }
             AnnotationStatementSyntax? platform = null;
+            AnnotationStatementSyntax? job = null;
             AnnotationStatementSyntax? edition = null;
             AnnotationStatementSyntax? target = null;
             for (annotation in pending) {
                 String word = annotation.qualifiedName();
                 if (kind.length == 0) {
                     this.report("FLET4126", "'@${word}' goes before a function, an extern, a variable or a type at module scope.", annotation.atToken.span());
-                } else if (if (word == "target") target != null else if (word == "variant") edition != null else platform != null) {
+                } else if (if (word == "target") target != null else if (word == "role") job != null else if (word == "variant") edition != null else platform != null) {
                     this.report("FLET4126", "A declaration has one '@${word}': list every name in it.", annotation.atToken.span());
+                } else if (word == "role") {
+                    job = annotation;
                 } else if (word == "variant") {
                     edition = annotation;
                 } else if (word == "target") {
@@ -433,8 +470,8 @@ export class PlatformChecks {
             if (kind.length == 0 || name == null) { continue; }
             PlatformMember member = PlatformMember(kind, name as SyntaxToken, platform, target, signatureText(statement, this.text));
             PadChoice? selected = this.choice;
+            member.choice = selected;
             if (selected != null && platform != null) {
-                member.choice = selected;
                 member.covers = 0;
                 for (word in namesOf(platform)) {
                     if (this.coverage(word, false) != 0 && (member.selector == "" || selected.pad.narrower(word, member.selector))) {
@@ -455,6 +492,20 @@ export class PlatformChecks {
                     } else if (selected.variantName == id) { matches = true; }
                 }
                 if (!matches) { member.covers = 0; }
+            }
+            if (job != null) {
+                if (!member.isVariant()) { member.covers = 511; }
+                member.job = job;
+                if (job.arguments.length == 0) { this.report("FLET4126", "Use '@role(name)'.", job.span()); }
+                for (argument in job.arguments) {
+                    String id = argument.nameToken.text;
+                    if (selected == null || !selected.pad.isRole(id)) {
+                        this.report("FLET4101", "Declare role '${id}' in project.pad.", argument.nameToken.span());
+                    } else if (selected.accepts("role", id) && (member.roleKey == "" || selected.pad.narrower(id, member.roleKey))) {
+                        member.roleKey = id;
+                    }
+                }
+                if (member.roleKey == "") { member.covers = 0; }
             }
             member.abstractKeyword = abstractKeyword;
             member.hasBody = hasBody;
@@ -671,7 +722,7 @@ export class PlatformChecks {
     /// Every `when platform` below `node`, with the pairs that reach it, and `@platform` where it cannot be.
     fun collectNested(node: SyntaxNode, atModuleScope: Bool, context: Int) {
         if (node is AnnotationStatementSyntax annotation) {
-            if (!atModuleScope && isSelection(annotation)) {
+            if (!atModuleScope && isSelection(roleMarker(annotation, this.choice))) {
                 String word = annotation.qualifiedName();
                 this.report("FLET4126", "'@${word}' goes before a declaration at module scope, not inside a class, a " +
                     "function or a block: use 'when ${word}' there.", annotation.atToken.span());
@@ -696,8 +747,8 @@ export class PlatformChecks {
         String word = choice.getPlatformToken().text;
         PadChoice? current = this.choice;
         for (name in arm.names) {
-            if (word == "variant") {
-                if (current != null && current.variantName == name.text) { return this.targeted; }
+            if (word == "variant" || word == "role") {
+                if (current != null && current.accepts(word, name.text)) { return this.targeted; }
             } else { set = joinedSlots(set, this.coverage(name.text, word == "target")); }
         }
         return set;
@@ -716,12 +767,12 @@ export class PlatformChecks {
             var armSet = 0;
             var allKnown = true;
             for (name in arm.names) {
-                if (word == "variant") {
+                if (word == "variant" || word == "role") {
                     PadChoice? current = this.choice;
-                    if (current == null || !current.pad.variants.contains(name.text)) {
-                        this.report("FLET4101", "Declare variant '${name.text}' in project.pad.", name.span());
-                    } else if (current.variantName == name.text) {
-                        if (named != 0) { this.report("FLET4141", "Variant '${name.text}' is already covered.", name.span()); }
+                    if (current == null || !current.pad.namesAxis(word, name.text)) {
+                        this.report("FLET4101", "Declare ${word} '${name.text}' in project.pad.", name.span());
+                    } else if (current.accepts(word, name.text)) {
+                        if (named != 0) { this.report("FLET4141", "The ${word} '${name.text}' is already covered.", name.span()); }
                         named = this.targeted;
                         armSet = this.targeted;
                     }
@@ -752,8 +803,8 @@ export class PlatformChecks {
             }
         } else if (uncovered != 0) {
             PadChoice? current = this.choice;
-            String missing = if (current == null || target) slotsText(uncovered) else if (word == "variant")
-                (if (current.variantName == "") "a build without --variant" else current.variantName) else current.name;
+            String missing = if (current == null || target) slotsText(uncovered) else if (word == "variant" || word == "role")
+                (if (current.axisName(word) == "") "a build without --" + word else current.axisName(word)) else current.name;
             this.report("FLET4140", "'when ${word}' has no arm for ${missing}: add one, or '_'.", choice.getWhenToken().span(), uncovered);
         }
         if (choice.isValue()) {
@@ -1056,9 +1107,18 @@ fun slotsNamed(names: List<String>, target: Bool): Int {
     return set;
 }
 
+// Shorthands are opt-in catalogue data. Keep the original token positions and the cached tree intact.
+export fun roleMarker(marker: AnnotationStatementSyntax, selected: PadChoice?): AnnotationStatementSyntax {
+    if (selected == null || !selected.pad.roleAnnotations.contains(marker.qualifiedName())) { return marker; }
+    SyntaxToken name = marker.pathSegments[0];
+    List<SyntaxToken> path = [SyntaxToken(SyntaxKind.IdentifierToken, name.position, "role")];
+    List<AnnotationArgumentSyntax> values = [AnnotationArgumentSyntax(name, SyntaxToken(SyntaxKind.EqualsToken, name.position, ""), NameExpressionSyntax(name))];
+    return AnnotationStatementSyntax(marker.atToken, path, null, values, SyntaxToken(SyntaxKind.CloseParenthesisToken, marker.span().end(), ""));
+}
+
 fun isSelection(annotation: AnnotationStatementSyntax): Bool {
     String name = annotation.qualifiedName();
-    return name == "platform" || name == "target" || name == "variant";
+    return name == "platform" || name == "target" || name == "variant" || name == "role";
 }
 
 fun hasPlatformMembers(group: PlatformGroup): Bool {

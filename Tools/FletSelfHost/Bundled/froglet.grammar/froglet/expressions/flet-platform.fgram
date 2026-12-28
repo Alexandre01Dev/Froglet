@@ -4,7 +4,7 @@ needs Expression, Block, Name, NEWLINE, Separators, CommaOrLine
 tokens {
     keywords "=>" "->" as operator
     keywords "," "{" "}"
-    words "when" "platform" "target" "variant" "_" as keyword
+    words "when" "platform" "target" "variant" "role" "_" as keyword
 }
 rules {
     // At the start of a statement, `when platform` alone on a line declares a variable of type `when`.
@@ -17,7 +17,7 @@ rules {
     /// Select a value for the current build, as in `when platform { ios => "iOS", _ => "Other" }`.
     WhenPlatformExpression = WhenPlatformHead (arms:PlatformValueArm % CommaOrLine CommaOrLine?)? "}"
     /// Start the selection with `when platform` or `when target` followed by the opening brace.
-    WhenPlatformHead = "when" ("platform" / "target" / "variant") NEWLINE* "{" Separators?
+    WhenPlatformHead = "when" ("platform" / "target" / "variant" / "role") NEWLINE* "{" Separators?
     /// Associate one or more names with a block or expression using `=>` or `->`.
     PlatformArm = PlatformNames ("=>" / "->") NEWLINE* (body:Block / value:Expression)
     /// In a value selection, the expression after the arrow gives the result for the listed names.

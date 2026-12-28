@@ -553,7 +553,7 @@ class FletManifestParser {
             group.value = members;
             return group;
         }
-        if (depth == 2 && this.current().text == "+" && this.isWord(this.peek(1))) {
+        while (depth == 2 && this.current().text == "+" && this.isWord(this.peek(1))) {
             this.next();
             FletManifestValue second = this.parseName();
             key = FletManifestValue(FletManifestValueKind.Name, key.text + "+" + second.text,
@@ -840,7 +840,7 @@ class FletManifestLowering {
             this.report(entry.key.span, "A top-level key is a name, not a string: ${key}.");
             return;
         }
-        if (!this.document.isPack && ["import", "platform", "variant", "family", "files", "module", "library", "libraries", "requireHeader"].contains(key)) {
+        if (!this.document.isPack && ["import", "platform", "variant", "role", "entrypoints", "family", "files", "module", "library", "libraries", "requireHeader"].contains(key)) {
             this.add([this.keyWord(entry)], entry.span);
             this.entries[this.entries.length - 1].definition = entry;
             return;

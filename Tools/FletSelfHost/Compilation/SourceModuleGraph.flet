@@ -100,7 +100,7 @@ import Extensions.FletExtensionLowerer.{FletExtensionLowerer};
 import Extensions.FletModulePolicy.{FletModulePolicy};
 import Extensions.FletValidationPolicy.{FletValidationPackages};
 import Compilation.ModuleContracts.{ModuleSurface, surfaceOf};
-import Compilation.PlatformChecks.{PlatformChecks};
+import Compilation.PlatformChecks.{PlatformChecks, roleMarker};
 import Extensions.FletPackageModel.{FletPackageFeature, FletResolvedFeature};
 import Extensions.LibrarySlotsPass.{LibrarySlotsPass};
 
@@ -608,6 +608,7 @@ class HostVariant {
     var markers: List<TextSpan> = [];
     var signature: String? = null;
     var forVariant: Bool = false;
+    var roleKey: String = "";
     var selector: String = "";
     var choice: PadChoice? = null;
     var mask: Int = 511;
@@ -618,9 +619,11 @@ class HostVariant {
     init(statement: StatementSyntax, annotations: List<AnnotationStatementSyntax>, selected: PadChoice?) {
         Int start = if (annotations.length > 0) annotations[0].span().start else statement.span().start;
         this.region = TextSpan.fromBounds(start, statement.span().end());
-        for (marker in annotations) {
+        this.choice = selected;
+        for (raw in annotations) {
+            AnnotationStatementSyntax marker = roleMarker(raw, selected);
             String name = marker.qualifiedName();
-            if (name != "platform" && name != "target" && name != "variant") { continue; }
+            if (name != "platform" && name != "target" && name != "variant" && name != "role") { continue; }
             this.markers.add(marker.span());
             List<SyntaxToken> names = [];
             for (argument in marker.arguments) { names.add(argument.nameToken); }
@@ -630,8 +633,16 @@ class HostVariant {
                 accepts = 0;
                 for (word in names) { if (selected != null && word.text == selected.variantName) { accepts = 511; } }
             }
+            if (name == "role") {
+                accepts = 0;
+                for (word in names) {
+                    if (selected != null && selected.accepts("role", word.text) && (this.roleKey == "" || selected.pad.narrower(word.text, this.roleKey))) {
+                        this.roleKey = word.text;
+                        accepts = 511;
+                    }
+                }
+            }
             if (selected != null && name == "platform") {
-                this.choice = selected;
                 accepts = 0;
                 for (word in names) {
                     Bool matches = if (selected.pad.known(word.text)) selected.pad.matches(word.text, selected.name) else
@@ -694,15 +705,16 @@ class HostVariant {
             if (!member.matches(host)) { continue; }
             var precise = true;
             for (other in group) {
-                if (other.matches(host) && other.forVariant != member.forVariant && other.markers.length > 0) {
-                    if (other.forVariant) { precise = false; break; }
-                    continue;
-                }
-                if (other.matches(host) && other.forVariant && member.forVariant && (other.selector == "") != (member.selector == "")) {
-                    if (other.selector != "") { precise = false; break; }
-                    continue;
-                }
                 PadChoice? current = member.choice;
+                if (other.matches(host) && current != null && other.markers.length > 0 &&
+                    (other.forVariant || member.forVariant || other.roleKey != "" || member.roleKey != "")) {
+                    String left = current.selectionKey(other.selector, other.roleKey, other.forVariant);
+                    String right = current.selectionKey(member.selector, member.roleKey, member.forVariant);
+                    if (left != right) {
+                        if (current.higher(left, right)) { precise = false; break; }
+                        continue;
+                    }
+                }
                 if (other.matches(host) && current != null && member.selector != "" && other.selector != "" && other.selector != member.selector) {
                     if (current.pad.narrower(other.selector, member.selector)) { precise = false; break; }
                     continue;
@@ -856,7 +868,7 @@ export class DefaultPlatformSelection {
     }
 
     static fun mayHaveConstructs(text: String): Bool {
-        return text.contains("abstract") || text.contains("platform") || text.contains("target") || text.contains("variant");
+        return text.contains("abstract") || text.contains("platform") || text.contains("target") || text.contains("variant") || text.contains("role");
     }
 
     fun profile(): PadChoice? {
@@ -868,8 +880,8 @@ export class DefaultPlatformSelection {
         PadChoice? selected = this.profile();
         if (selected == null || key == "target") { return DefaultPlatformSelection.expand(names, key == "target"); }
         for (word in names) {
-            if (key == "variant") {
-                if (word.text == selected.variantName) { return 511; }
+            if (key == "variant" || key == "role") {
+                if (selected.accepts(key, word.text)) { return 511; }
             } else if (selected.pad.known(word.text)) {
                 if (selected.pad.matches(word.text, selected.name)) { return 511; }
             } else if (DefaultPlatformSelection.intersect(DefaultPlatformSelection.nameMask(word.text, false), this.targetedMask) != 0) { return 511; }
@@ -879,7 +891,13 @@ export class DefaultPlatformSelection {
 
     fun select(text: SourceText, parse: fun(SourceText): SyntaxTree): SourceText {
         PadChoice? selected = this.profile();
-        if ((selected == null || !selected.expected.containsKey(text.filePath)) && !DefaultPlatformSelection.mayHaveConstructs(text.toString())) { return text; }
+        if (selected != null && this.checks != null) {
+            String problem = selected.checkPath(text.filePath);
+            if (problem != "") {
+                (this.checks as PlatformChecks).reportIn(text, "FLET4129", problem, TextSpan(0, 0), 0, false);
+            }
+        }
+        if ((selected == null || (!selected.expected.containsKey(text.filePath) && !(selected.pad.roleAnnotations.length > 0 && text.toString().contains("@")))) && !DefaultPlatformSelection.mayHaveConstructs(text.toString())) { return text; }
         SyntaxTree tree = parse(text);
         if (tree.diagnostics.length > 0) { return text; }
         PlatformChecks? across = this.checks;
@@ -901,7 +919,7 @@ export class DefaultPlatformSelection {
             // Selection markers inside a block have no effect on its declarations.
             // Blank their text too, preserving the offsets of the selected source.
             if (node is AnnotationStatementSyntax marker) {
-                if ((marker.qualifiedName() == "platform" || marker.qualifiedName() == "target" || marker.qualifiedName() == "variant") &&
+                if ((marker.qualifiedName() == "platform" || marker.qualifiedName() == "target" || marker.qualifiedName() == "variant" || marker.qualifiedName() == "role") &&
                     !tree.root.statements.contains(marker)) {
                     blanks.add(marker.span());
                 }
@@ -942,10 +960,11 @@ export class DefaultPlatformSelection {
             } else if (declaration is VariableDeclarationSyntax variable) {
                 key = "var " + variable.identifier.text;
             } else {
-                if (declaration is ClassDeclarationSyntax || declaration is RecordDeclarationSyntax ||
+                if (declaration is IncludeDeclarationSyntax || declaration is ImportDeclarationSyntax ||
+                    declaration is ClassDeclarationSyntax || declaration is RecordDeclarationSyntax ||
                     declaration is EnumDeclarationSyntax || declaration is NewtypeDeclarationSyntax ||
                     declaration is InterfaceDeclarationSyntax) {
-                    if (member.mask != 0 && !member.matches(this.targetedMask)) { blanks.add(member.region); }
+                    if (member.markers.length > 0 && !member.matches(this.targetedMask)) { blanks.add(member.region); }
                 }
                 continue;
             }
@@ -957,7 +976,7 @@ export class DefaultPlatformSelection {
             groups[key].add(member);
         }
         for (orphan in pending) {
-            if (orphan.qualifiedName() == "platform" || orphan.qualifiedName() == "target" || orphan.qualifiedName() == "variant") { blanks.add(orphan.span()); }
+            if (orphan.qualifiedName() == "platform" || orphan.qualifiedName() == "target" || orphan.qualifiedName() == "variant" || orphan.qualifiedName() == "role") { blanks.add(orphan.span()); }
         }
         for (key in keys) {
             HostVariant.choose(groups[key], this.targetedMask, blanks);

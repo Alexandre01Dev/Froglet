@@ -45,6 +45,77 @@ project tickets {
 - Use `@platform(counter)`, `@variant(dev)` or both on a declaration. Use `when variant { dev => 1, _ => 0 }`
   and `when platform` for expressions and statements. A branch or declaration for another selection is left out.
 
+### Several programs in one project
+
+A role identifies the program to compile. It can run on different systems and in different editions.
+The names below belong to this example. The compiler supplies none of them.
+
+```froglet
+project notes {
+    include std
+    import std.platforms
+    role client { annotation = true }
+    role server { annotation = true }
+    role worker
+    family backend = [server, worker]
+    variant dev
+    variant prod
+    sources = "src"
+    entrypoints {
+        server = "src/service.flet"
+        client = "src/page.fletx"
+        worker = "src/sync.flet"
+    }
+    files {
+        backend = ["jobs/{module}.flet"]
+        server + dev = ["debug/Host_{module}.flet"]
+        linux + server + prod = ["deploy/{module}.flet"]
+    }
+    library system { backend = [jobs.queue] }
+}
+```
+
+```sh
+frog check --role server --platform linux --variant prod
+frog build --role client --platform web --variant prod -o web
+frog run --role worker --variant dev
+frog test --role server --variant dev tests/server
+```
+
+A role can use a project startup or an explicit source path when no role entry is configured. A configured
+entry can be shared by listing the same path under several roles. No role is selected implicitly. Only a
+concrete role is a valid command-line choice. `frog test` runs the specified tests for the chosen role.
+
+A header such as `role backend` restricts the whole file. In a shared file, mark individual imports,
+functions, variables, classes, interfaces, enums, newtypes or records. Use a separate line for each shorthand.
+
+```froglet
+@server
+include std.http;
+
+@role(backend)
+class Queue { }
+
+@server
+fun escape(text: String): String { return escapeHtml(text); }
+
+fun isPage(): Bool {
+    return when role { client => true, _ => false };
+}
+```
+
+Only `role server { annotation = true }` or a catalogue declaring it enables `@server`. A regular `role server`
+uses `@role(server)`. A declaration visible only to another role cannot be called. An import of a restricted
+file, even through a common module, fails. A role controls compilation, never network access or permissions.
+
+A library can publish `roles.pad` with role declarations and additive library rules. An application can write
+`import lilyframe.roles` for the whole catalogue of a direct `lilyframe` dependency, or
+`import lilyframe.roles.{server}` for just the definition. A project may choose its own bindings in either case.
+
+Rules accept all three axes in any order. More axes win. Among rules of equal length, role takes priority,
+then variant, then platform. A more specific role wins when both rules name a role. Overlapping families
+without a more specific winner are ambiguous. Library additions accumulate across all matches.
+
 ### Choosing a source module
 
 For `include reader;` on `counter + dev`, the example checks `bench/Simulated_reader.flet`, then

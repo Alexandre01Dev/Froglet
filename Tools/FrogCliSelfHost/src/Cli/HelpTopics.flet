@@ -240,6 +240,7 @@ fun referenceHelp(name: String): List<String>? {
     if (name == "test") {
         return [
             "frog test [file_test.flet | folder]… [--max-instructions <n>]",
+            "          [--role <name>] [--variant <name>] [--platform <local platform>]",
             "",
             "  Runs every *_test.flet file of the project (or the files and folders given).",
             "  In a test file, each function whose name starts with 'test' and that takes no",
@@ -820,6 +821,7 @@ fun helpBesides(name: String): List<String> {
             "--watch           check again on each save, only the changed files and those importing them",
             "--bytecode        for the bytecode backend, which refuses s[i] on a String and untyped lambdas",
             "--platform <name> check a platform or family declared in project.pad",
+            "--role <name>     select one project role and its optional entry point",
             "--variant <name>  select a project variant such as dev or prod",
             "--target <name>   as for another platform: web, windows, macos, linux, android or ios",
             "--format agent    one line per error, for an agent (or FROG_FORMAT=agent)",
@@ -827,7 +829,7 @@ fun helpBesides(name: String): List<String> {
     }
     if (name == "run") {
         return ["This frog runs programs natively, compiled by its own emitter: there is no virtual machine and no IL tier.",
-            "--platform <name> --variant <name>   choose a local platform and an optional project variant",
+            "--platform <name> --role <name> --variant <name>   select a local platform, role and edition",
             "--release   optimize as frog build does; --clang: have clang make the program",
             "--gc reference|auto|static  debug native graph elimination; static checks the ordinary path.",
             "--gc-warning on|off          show or hide only the possible cycle collection warning (default on).",
@@ -836,7 +838,7 @@ fun helpBesides(name: String): List<String> {
     }
     if (name == "build") {
         return ["--native [file]       a standalone executable (--dev: built faster; --chunks <n>; --keep-ir; --clang)",
-            "--platform <name> --variant <name>   choose a platform and an optional project variant independently of --dev",
+            "--platform <name> --role <name> --variant <name>   select a platform, role and edition independently of --dev",
             "--gc reference|auto|static  debug native graph elimination; static requires proof on the ordinary path.",
             "                      A quota or injected failure can still require the original code and collector.",
             "--lib --gc auto|reference  optimize proven private graphs (default) or keep the original functions.",

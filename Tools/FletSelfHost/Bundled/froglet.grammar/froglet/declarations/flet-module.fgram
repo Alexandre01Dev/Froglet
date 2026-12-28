@@ -6,7 +6,7 @@ tokens {
     keywords "var" "const" "using" "fun" "class" "struct" "abstract" "interface" "enum" as keyword
     keywords "=" as operator
     keywords "." "," ";" ":"
-    words "strict" "target" "platform" "variant" "internal" "store" "compute" "interop" "record" "type" "async" as keyword
+    words "strict" "target" "platform" "variant" "role" "internal" "store" "compute" "interop" "record" "type" "async" as keyword
 }
 rules {
     open TypeHead
@@ -17,7 +17,7 @@ rules {
     /// Put `strict;` before the other headers to request strict checking for this file.
     StrictHeader = "strict" ";" Separators?
     /// Limit the file to a comma-separated set of targets or platforms, for example `platform ios, android`.
-    FileHeader = ("target" / "platform" / "variant") names:Name % "," (Separators / &EOF)
+    FileHeader = ("target" / "platform" / "variant" / "role") names:Name % "," (Separators / &EOF)
     /// A declaration, directive or statement at file scope. A line break or semicolon separates consecutive items.
     ModuleItem = Interop / ModuleDeclaration / Statement
     /// Declarations with file-level modifiers, including `internal`, `store var` and `compute fun`.

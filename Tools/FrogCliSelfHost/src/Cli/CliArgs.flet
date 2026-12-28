@@ -53,7 +53,7 @@ fun isValueOption(name: String): Bool {
 }
 
 fun takesValue(command: String, name: String): Bool {
-    if ((name == "platform" || name == "variant") && ["check", "build", "run"].contains(command)) { return true; }
+    if ((name == "platform" || name == "variant" || name == "role") && ["check", "build", "run", "test"].contains(command)) { return true; }
     if (name == "gc" && (command == "build" || command == "run" || command == "bench")) { return true; }
     if ((name == "gc-warning" || name == "gc-preallocate") && (command == "build" || command == "run")) { return true; }
     if (command == "examples" && name == "transcripts") { return true; }

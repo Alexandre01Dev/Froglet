@@ -5053,10 +5053,10 @@ fileHeader       = ["target", targetName, {",", targetName}, NEWLINE], ["platfor
 
 `targets` was already a built-in manifest word (§15.1); `jvm` is a new value of it.
 
-#### 15.4.17 Project-defined platform and variant selection
+#### 15.4.17 Project-defined platform, role and variant selection
 
 In the self-hosted compiler, a project block using an imported platform catalogue, `platform`, `family`,
-`variant`, `files`, `module`, `library`, `libraries` or `requireHeader` uses explicit file selection. The implicit
+`variant`, `role`, `entrypoints`, `files`, `module`, `library`, `libraries` or `requireHeader` uses explicit file selection. The implicit
 suffixes of $15.4.4 remain available for older manifests. Physical system names and compiler targets retain
 their $15.4.1 and $15.4.16 meanings.
 
@@ -5065,19 +5065,27 @@ their $15.4.1 and $15.4.16 meanings.
   with `platform counter extends android` or `platform panel { target = web }`, a group with
   `family kiosks = [counter, panel]`, and an independent edition with `variant dev`. Names must be unique.
   Parents must be concrete. Family membership and inheritance must be acyclic.
-- The CLI selects one platform and at most one variant using `--platform` and `--variant`. No variant is active by
-  default. A check can name a family to check each of its shipped members. The normal check without a platform
-  also checks other shipped platforms. The chosen variant applies to each pass. A build or run names a concrete
-  platform supported by its toolchain.
-- The selector in a `files` block is a platform, family, variant or a platform or family followed by `+` and a
-  variant. A list of project source paths may contain any naming pattern with a single `{module}` placeholder per
-  path and the `.flet` extension. Each module name expands to its slash-separated path. An explicit path in
-  `module name { selector = "file.flet" }` replaces the patterns of that selector for that module.
-  The selection order is combination, variant, platform or family, then common module. In a tier, strict subsets
-  win and a concrete platform beats an equivalent family. Ambiguous files give FLET4128.
-- Selected files have matching `platform` and/or `variant` headers before imports. `requireHeader = false` permits
-  omission. A conflicting header gives FLET4129. A module keeps its common public contract. A declaration may
-  have `@variant(name)` in addition to `@platform`. `when variant` uses the arm syntax of $15.4.6.
+- A role identifies a program within the project. `role name` makes a concrete role available. A role family
+  uses the same `family` syntax and can contain other role families. Mixing roles and platforms is invalid.
+  No role or role annotation name is built in. `role name { annotation = true }` enables `@name` as a
+  zero-argument shorthand for `@role(name)` in that project. A role is independent of capabilities.
+- One compiler pass selects one platform, at most one role and at most one variant using `--platform`,
+  `--role` and `--variant`. No role or variant is active by default. A check can name a platform family to
+  check each of its shipped members. The normal check without a platform also checks other shipped platforms.
+  The chosen role and variant apply to each pass. A build or run names a concrete platform supported by its
+  toolchain. A named file takes precedence over `entrypoints { name = "src/file.flet" }`, then startup.
+  A file listed as an entry point is restricted to its listed roles, including when named explicitly.
+- Selectors in file and library rules combine at most one name per axis with `+`, in any order. A file pattern
+  has one `{module}` placeholder and a `.flet` or `.fletx` extension. Each module expands to its slash-separated
+  path. A literal `module name { selector = "file.flet" }` replaces the patterns of that selector for that module.
+  More axes take precedence. At equal length, prefer a role and then an edition. Where both rules name a role,
+  prefer a narrower role group before comparing other axes. A concrete name beats an equivalent family.
+  Ambiguous files give FLET4128. A module keeps its common public contract.
+- Selected files have matching `platform`, `role` and/or `variant` headers before imports. `requireHeader = false`
+  permits omission. A conflicting header gives FLET4129. A role-restricted file cannot be imported from a
+  different role, even transitively. Role annotations on declarations and imports select them before name
+  resolution. They can be combined with `@platform` and `@variant`. `when role` and `when variant` use the arm
+  syntax of $15.4.6. A selection does not generate a network endpoint.
 - Catalogue imports from local paths or direct dependencies read declarative `.pad` files. A selective import
   takes named definitions with their parents and members. A whole import also supplies library bindings.
   For `include ui;`, `library ui { mobile = [ui.touch] }` adds the named module's public exports on mobile systems.

@@ -251,6 +251,7 @@ export class FletHost {
     var platform: String = "";
     var requestedPlatform: String = "";
     var requestedVariant: String = "";
+    var requestedRole: String = "";
     /// Whether a module that does not exist on the platform is left out, so that its include is an error (FLET1725), rather
     /// than known and absent, so that only a use of it is (FLET4123). C# does not register such a module in the host of a
     /// web build; this host has one surface for every target. Set only by the self-hosted `frog`.

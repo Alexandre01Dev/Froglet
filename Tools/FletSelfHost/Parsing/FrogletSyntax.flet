@@ -627,7 +627,7 @@ class Builder {
         var open = this.token(at);
         at += 1;
         var tag = if (path.length == 1) path[0].text else "";
-        if (tag == "platform" || tag == "target" || tag == "variant") {
+        if (tag == "platform" || tag == "target" || tag == "variant" || tag == "role") {
             while (at < end - 1) {
                 var name = this.token(at);
                 args.add(AnnotationArgumentSyntax(name, SyntaxToken(SyntaxKind.EqualsToken, name.position, ""), NameExpressionSyntax(name)));

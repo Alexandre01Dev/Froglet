@@ -5,6 +5,7 @@ import Diagnostics.Diagnostic.{Diagnostic};
 import Text.TextPosition.{TextPosition};
 import Text.TextSpan.{TextSpan};
 import Hosting.FletHost.{FletHost};
+import ProjectSystem.PadPlatforms.{PadPlatforms};
 import ProjectSystem.FletProjectManifest.{FletProjectManifest, FletPackageMetadata, FletProjectStartup};
 import ProjectSystem.FletProjectManifestLoader.{FletProjectManifestLoader, FletProjectManifestResult};
 import ProjectSystem.FletManifestSyntax.{FletManifestSyntax, FletManifestEvaluation};
@@ -31,6 +32,7 @@ export class ProjectManifest {
     var description: String = "";
     var license: String = "";
     var startupFile: String? = null;
+    var entrypoints: Map<String, String> = {};
     var expressionProblem: Diagnostic? = null;
     var startupFunction: String? = null;
     var startupEvent: String? = null;
@@ -300,6 +302,7 @@ export fun loadProjectManifest(rootDir: String, forEntry: Bool = false): Project
     }
     if (manifest != null) {
         shown.gcWarning = manifest.gcWarning;
+        if (manifest.definitions != null) { shown.entrypoints = (manifest.definitions as PadPlatforms).entrypoints; }
         shown.gcPreallocate = manifest.gcPreallocate;
     }
     FletProjectStartup? startup = if (manifest == null) null else manifest.startup;
