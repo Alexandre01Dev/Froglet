@@ -57,8 +57,8 @@ for place in turns failure parameter returned field element map captured referen
 done
 
 timeout 300 "$frog" run --gc-warning off wrong.flet > "$work/wrong.out" 2>&1; echo "exit $?" >> "$work/wrong.out"
-grep -E '^(before$|FLET|exit)' "$work/wrong.out" > "$work/wrong.got"
-printf 'before\nFLET2401: Field access requires a Froglet object.\nexit 2\n' > "$work/wrong.want"
+grep -E '^(before$|error FLET|exit)' "$work/wrong.out" > "$work/wrong.got"
+printf 'before\nerror FLET2401: Field access requires a Froglet object.\nexit 2\n' > "$work/wrong.want"
 check wrong-type "$work/wrong.got" "$work/wrong.want"
 
 echo "$passed of $total checks passed"

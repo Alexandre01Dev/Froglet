@@ -29,9 +29,11 @@ check() { # check <name> <got file> <expected file>
 if [ -z "$fletvm" ]; then
     rm -rf "$work/vm" && mkdir "$work/vm" && cp -R "$root"/Tools/FletVm/{Bytecode,Host,Runtime,StandardLibrary,Driver.flet} "$work/vm/"
     rm -rf "$work"/vm/Host/{NativeTier,JitTier,HybridExport,TierEmitter}.flet "$work"/vm/Host/{native,jit}
-    printf 'project fletvm {\n    include std\n    native c\n}\n' > "$work/vm/project.pad"
+    # What Tools/FletVm/project.pad grants the machine itself (Host/Files.flet): the bytecode it reads, its settings.
+    printf 'project fletvm {\n    include std\n    capability fs "/"\n    capability env\n    native c\n}\n' > "$work/vm/project.pad"
     cat > "$work/vm/main.flet" <<'FLET'
-import Host.Files.{environmentVariable, writeErrorLine, exitProcess};
+import Host.Exit.{writeErrorLine, exitProcess};
+import Host.Files.{environmentVariable};
 import Driver.{runFileOutcome, FletVmOutcome};
 
 FletVmOutcome outcome = runFileOutcome(environmentVariable("FLETVM_FILE") ?? "", -1, null);

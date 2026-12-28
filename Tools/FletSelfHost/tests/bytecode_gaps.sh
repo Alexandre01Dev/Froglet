@@ -55,7 +55,7 @@ check refused-plain "$work/refused-plain.got" "$work/refused-plain.want"
 status=$?
 {
     grep -o '^error FLET[0-9]*' "$work/refused.out"
-    grep -o 'refused/main.flet:[0-9]*:[0-9]*' "$work/refused.out"
+    grep -o 'main.flet:[0-9]*:[0-9]*' "$work/refused.out"
     grep -c '= write: ' "$work/refused.out"
     echo "exit $status"
 } > "$work/refused.got"
@@ -63,9 +63,9 @@ cat > "$work/refused.want" <<'WANT'
 error FLET2503
 error FLET2005
 error FLET2006
-refused/main.flet:5:12
-refused/main.flet:23:13
-refused/main.flet:10:12
+main.flet:5:12
+main.flet:23:13
+main.flet:10:12
 3
 exit 1
 WANT

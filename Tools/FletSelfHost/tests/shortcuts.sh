@@ -51,12 +51,12 @@ check web "$work/web.out" "$example/expected.txt"
 status=$?
 {
     grep -m1 '^error' "$work/denied.out"
-    grep -m1 -o 'denied/main.flet:[0-9]*:[0-9]*' "$work/denied.out"
+    grep -m1 -o 'main.flet:[0-9]*:[0-9]*' "$work/denied.out"
     echo "exit $status"
 } > "$work/denied.got"
 cat > "$work/denied.want" <<'WANT'
 error FLET1759: Shortcut '"-" * 20' (shortcuts.repeat) is denied by line 3 of project.pad ('syntax.deny = [shortcuts.repeat]'). Write '"-".repeat(20)' or change the restriction.
-denied/main.flet:3:7
+main.flet:3:7
 exit 1
 WANT
 check denied "$work/denied.got" "$work/denied.want"

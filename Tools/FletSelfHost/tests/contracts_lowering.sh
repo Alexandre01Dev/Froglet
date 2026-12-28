@@ -22,6 +22,7 @@ if [ -n "$fletvm" ]; then fletvm=$(cd "$(dirname "$fletvm")" && pwd)/$(basename 
 mkdir -p "$work/home"; work=$(cd "$work" && pwd)
 export FROG_REPO_ROOT=$root HOME=$work/home
 unset FROG_FLETVM
+. "$(cd "$(dirname "$0")" && pwd)/plain_errors.sh"
 passed=0; total=0
 check() { # check <name> <got file> <expected file>
     total=$((total + 1))
@@ -31,12 +32,12 @@ check() { # check <name> <got file> <expected file>
 # run_all <name> <file in $work/p>: its output and exit status natively, on FletVm and on the web.
 run_all() {
     (cd "$work/p" && timeout 300 "$frog" run --gc-warning off "$2" > "$work/$1.llvm" 2>&1; echo "exit $?" >> "$work/$1.llvm")
-    sed -i 's/^error FLET/FLET/' "$work/$1.llvm"
+    plain_errors "$work/$1.llvm"
     if [ -n "$fletvm" ]; then
         (cd "$work/p" && timeout 300 "$frog" build --bytecode "$2" -o "$work/$1.fletbc" > "$work/$1.bclog" 2>&1)
         FLETVM_FILE=$work/$1.fletbc timeout 30 "$fletvm" > "$work/$1.fletvm" 2>&1 < /dev/null
         echo "exit $?" >> "$work/$1.fletvm"
-        sed -i 's/^error FLET/FLET/' "$work/$1.fletvm"
+        plain_errors "$work/$1.fletvm"
     fi
     # The web builds a project's startup file: the program is copied as main.flet of its own project.
     rm -rf "$work/$1-pw"; mkdir -p "$work/$1-pw/out"
@@ -127,7 +128,7 @@ print(clamp(1, 0, 3));
 print(clamp(1, 4, 2));
 FLET
 (cd "$work/p" && timeout 300 "$frog" run --gc-warning off uses_requires.flet > "$work/uses-requires.got" 2>&1; echo "exit $?" >> "$work/uses-requires.got")
-sed -i 's/^error FLET/FLET/' "$work/uses-requires.got"
+plain_errors "$work/uses-requires.got"
 cat > "$work/uses-requires.want" <<'WANT'
 1
 FLET2016: clamp(x = 1, low = 4, high = 2) breaks its requires: Within(result, low, high)

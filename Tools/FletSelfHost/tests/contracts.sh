@@ -21,6 +21,7 @@ mkdir -p "$work/home"; work=$(cd "$work" && pwd)
 export FROG_REPO_ROOT=$root HOME=$work/home
 unset FROG_FLETVM
 example=$root/Examples/Froglet/contracts
+. "$(cd "$(dirname "$0")" && pwd)/plain_errors.sh"
 passed=0; total=0
 check() { # check <name> <got file> <expected file>
     total=$((total + 1))
@@ -30,11 +31,12 @@ check() { # check <name> <got file> <expected file>
 # run_all <name> <file.flet in $work/p>: its output and exit status on each backend, in <name>.<backend>.
 run_all() {
     (cd "$work/p" && timeout 300 "$frog" run --gc-warning off "$2" > "$work/$1.llvm" 2>&1; echo "exit $?" >> "$work/$1.llvm")
+    plain_errors "$work/$1.llvm"
     if [ -n "$fletvm" ]; then
         (cd "$work/p" && timeout 300 "$frog" build --bytecode "$2" -o "$work/$1.fletbc" > "$work/$1.bclog" 2>&1)
         FLETVM_FILE=$work/$1.fletbc timeout 30 "$fletvm" > "$work/$1.fletvm" 2>&1 < /dev/null
         echo "exit $?" >> "$work/$1.fletvm"
-        sed -i 's/^error FLET/FLET/' "$work/$1.fletvm"
+        plain_errors "$work/$1.fletvm"
     fi
 }
 
