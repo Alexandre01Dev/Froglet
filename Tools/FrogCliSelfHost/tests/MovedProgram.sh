@@ -126,6 +126,11 @@ for (path in cli.args()) {
 T
 "$frog" build --native --dev "$work/asked/main.flet" -o "$work/asked/program" > "$work/asked.txt" 2>&1 || cat "$work/asked.txt"
 
+check "a file that is not beside it: it says in which folder it looked" \
+    "FLET3005 File cannot be read. It is 'data/none.txt' in $work/asked, the folder this program is in." "$(from "$work/else" "$work/asked/program" data/none.txt)"
+check "and not of a path that says it" "FLET3005 File cannot be read." "$(from "$work/else" "$work/asked/program" "$work/asked/data/none.txt")"
+check "nor in its project, which frog run gives it" "FLET3005 File cannot be read." "$(from "$work/else" "$frog" run "$work/asked/main.flet" -- data/none.txt)"
+
 # Two links, each to folders half as long as the system takes a path: what they lead to, whole, is too long to look at,
 # while the system opens the short path that goes through them.
 longest=$(getconf PATH_MAX /) half= name=$(printf 'f%.0s' $(seq 200))

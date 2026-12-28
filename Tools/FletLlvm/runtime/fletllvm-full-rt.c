@@ -464,6 +464,9 @@ FROGLET_SMALL static char *fletllvm_home_folder(void) {
 #endif
 }
 
+/* That folder once it is asked for; NULL for a program that has its project's. */
+static const char *fletllvm_home;
+
 static bool fletllvm_is_rooted(const char *path) {
 #if defined(_WIN32)
     if (path[0] == '\\' || (path[0] != '\0' && path[1] == ':' && (path[2] == '\\' || path[2] == '/')))
@@ -513,6 +516,7 @@ void fletllvm_program_grants(const char *text, int64_t length, FrogletStatus *st
                 froglet_fail(status, "FLET3005", "The folder this program is in cannot be told, and its files are looked for there.");
                 return;
             }
+            fletllvm_home = value[0] == '\0' ? grants.base_directory : NULL;
 #if !defined(__wasm__) /* whose "/" is what its host gives it */
             const char *own = grants.base_directory;
             at_root = value[0] == '\0' && (own[1] == '\0' || (own[1] == ':' && own[2] != '\0' && own[3] == '\0'));
@@ -542,9 +546,24 @@ void fletllvm_program_grants(const char *text, int64_t length, FrogletStatus *st
 
 typedef enum FletLlvmAsked { FLETLLVM_READS, FLETLLVM_WRITES, FLETLLVM_VARIABLE } FletLlvmAsked;
 
-/* A call the grants refused says which path or variable and the line that would grant it, as the virtual machine does. */
+/* A call the grants refused says which path or variable and the line that would grant it, as the virtual machine does. One
+ * that found no file says in which folder it looked, when it is the program's own: its files may have stayed in the project. */
 FROGLET_SMALL static void fletllvm_say_refusal(FrogletStatus *status, FrogletValue asked, FletLlvmAsked how) {
-    if (!froglet_failed(status) || strcmp(status->code, "FLET3006") != 0)
+    if (!froglet_failed(status))
+        return;
+    if (strcmp(status->code, "FLET3005") == 0 && fletllvm_home != NULL && status->message != NULL) {
+        char *path = froglet_text_to_cstr(froglet_as_text(asked));
+        FletLlvmText said = { NULL, 0 };
+        if (path != NULL && !fletllvm_is_rooted(path))
+            fletllvm_say(&said, "%s It is '%s' in %s, the folder this program is in.", status->message, path, fletllvm_home);
+        free(path);
+        if (said.text != NULL) {
+            status->code = status->message = NULL;
+            fletllvm_fail_with(status, "FLET3005", said.text);
+        }
+        return;
+    }
+    if (strcmp(status->code, "FLET3006") != 0)
         return;
     char *name = froglet_text_to_cstr(froglet_as_text(asked));
     char *message = name == NULL ? NULL : how == FLETLLVM_VARIABLE ? froglet_grants_env_refusal(name)

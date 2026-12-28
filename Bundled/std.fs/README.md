@@ -47,7 +47,8 @@ Failures, at run time:
 
 - FLET3006: the path is outside the folders granted (to read, or to write for `writeText`). The message names the
   line to add to the manifest.
-- FLET3005: the file cannot be read, written or listed, or is larger than 64 MiB.
+- FLET3005: the file cannot be read, written or listed, or is larger than 64 MiB. A program that `frog build` made says in
+  which folder it looked for a relative path.
 - FLET3002: the path is empty or holds a NUL character, or `writeText`'s text is not a String.
 
 ## Capabilities
