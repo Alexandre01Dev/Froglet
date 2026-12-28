@@ -274,7 +274,7 @@ export function scene(svg, { largeur = 5400, sol = 800, x = 3300, fondDecor = sv
   return {
     cadre(c) { largeur = c.largeur; x = c.x; eau = c.eau ?? eau; vide = c.vide ?? vide; gauche = c.gauche ?? gauche; plante(); dessine() }, get camera() { return e.cam }, tire(k, force = 0) { e.tire = k; e.pousse = force },
     fait(nom, arg) { return new Promise(r => { if (calme) { setTimeout(r, 350); return } if (mode?.quoi === 'action') mode.fin?.(); mode = { quoi: 'action', nom, arg, t: 0, fin: r } }) }, stop() { if (mode?.quoi === 'action') { const f = mode.fin; mode = null; e.fy = 0; e.tour = 1; f?.() } },
-    demarre() { if (calme) return; new IntersectionObserver(v => { vu = v[v.length - 1].isIntersecting; if (vu && !tourne) { tourne = true; requestAnimationFrame(t => { avant = t; boucle(t) }) } }, { rootMargin: '700px' }).observe(svg) },
+    demarre() { if (calme) return; new IntersectionObserver(v => { vu = v[v.length - 1].isIntersecting; if (vu && !tourne) { tourne = true; requestAnimationFrame(t => { avant = t; boucle(t) }) } }, { rootMargin: '60px' }).observe(svg) },
     /** L'element `noeud` (l sur h pixels, k fois plus grand dans la scene) prend la place du dessin de la roue ; sans rien, elle revient. */
     porte(noeud, l, h, k) {
       porte = noeud ? { k, serre } : null; boite.replaceChildren(...noeud ? [noeud] : []); met(porteur, 'display', noeud ? 'inline' : 'none'); for (const x of [poly, rayons, moyeu]) met(x, 'display', noeud ? 'none' : 'inline')
