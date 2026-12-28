@@ -58,3 +58,5 @@ for source in "$here"/lent_values/*.flet; do
     fi
     echo "lent values: $name"
 done
+# And programs made at random, of which what they have to print is worked out apart.
+python3 -B "$here/LentPrograms.py" "$frog" "$work" || exit $?
