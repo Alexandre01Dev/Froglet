@@ -404,25 +404,44 @@ static struct {
     const char *manifest;
 } fletllvm_net_grants;
 
-static const char *fletllvm_own_folder(void);
-
-/* The folder that a program `frog build` made is in, its file's links followed, or the one a library is in: its relative
- * paths start there, so that it can be moved with its files. It is the file the system runs, never the name the program was
- * started under. On the heap; NULL when it cannot be told. */
+/* The folder that a program `frog build` made is in, its file's links followed, or the one a library is in, never its
+ * host's: its relative paths start there, so that it can be moved with its files. It is the file the system runs, never
+ * the name the program was started under. On the heap; NULL when it cannot be told. */
 FROGLET_SMALL static char *fletllvm_home_folder(void) {
-    char file[4096] = "";
-#if defined(FLETLLVM_NO_MAIN)
-    snprintf(file, sizeof file, "%s", fletllvm_own_folder());
-    return file[0] == '\0' ? NULL : froglet_grants_folder(file, NULL);
-#elif defined(__wasm__)
+#if defined(__wasm__) && !defined(FLETLLVM_NO_MAIN)
     /* It has no file there: its host gives it the folders it may see, from the one it starts in. */
     return froglet_grants_folder(".", NULL);
 #else
+    char file[4096] = "";
 #if defined(_WIN32)
+    HMODULE module = NULL;
+#if defined(FLETLLVM_NO_MAIN)
+    if (!GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+            (LPCWSTR)(void *)&fletllvm_home_folder, &module))
+        return NULL;
+#endif
     wchar_t wide[2048];
-    DWORD length = GetModuleFileNameW(NULL, wide, 2048);
+    DWORD length = GetModuleFileNameW(module, wide, 2048);
     if (length > 0 && length < 2048)
         WideCharToMultiByte(CP_UTF8, 0, wide, -1, file, (int)sizeof file, NULL, NULL);
+#elif defined(FLETLLVM_NO_MAIN) && defined(__linux__)
+    /* The file its code was read from. dladdr would give the name its host asked for, "./libnote.so", from a folder that
+     * the host may have left since; and, for a library in the host's own file, the name the host was started under. */
+    FILE *maps = fopen("/proc/self/maps", "r");
+    char line[sizeof file + 128];
+    while (maps != NULL && file[0] == '\0' && fgets(line, sizeof line, maps) != NULL) {
+        unsigned long from, to, here = (unsigned long)(uintptr_t)&fletllvm_home_folder;
+        const char *name = strchr(line, '/');
+        if (name != NULL && sscanf(line, "%lx-%lx", &from, &to) == 2 && here >= from && here < to)
+            snprintf(file, sizeof file, "%.*s", (int)strcspn(name, "\n"), name);
+    }
+    if (maps != NULL)
+        fclose(maps);
+#elif defined(FLETLLVM_NO_MAIN)
+    Dl_info image;
+    if (dladdr((const void *)&fletllvm_home_folder, &image) != 0 && image.dli_fname != NULL && image.dli_fname[0] == '/' &&
+        strlen(image.dli_fname) < sizeof file)
+        strcpy(file, image.dli_fname);
 #elif defined(__APPLE__)
     uint32_t size = sizeof file;
     if (_NSGetExecutablePath(file, &size) != 0)
