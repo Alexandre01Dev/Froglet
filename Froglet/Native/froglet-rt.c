@@ -8118,7 +8118,8 @@ static char *froglet_posix_full_path(const char *path, const char *base_dir) {
 }
 
 /* `full` with every link among its parts followed, as opening it follows them: one that leads nowhere too, for writing
- * through it makes what it names. On the heap; NULL past 40 links. */
+ * through it makes what it names. On the heap; NULL past 40 links, and where a part cannot be looked at, for it may be a
+ * link: the system still opens it by a shorter path when this one is past PATH_MAX. */
 static char *froglet_posix_follow_links(const char *full) {
     size_t capacity = strlen(full) + 2;
     char *rest = strdup(full);
@@ -8162,7 +8163,10 @@ static char *froglet_posix_follow_links(const char *full) {
         length += size;
         out[length] = 0;
         struct stat info;
-        if (lstat(out, &info) != 0 || !S_ISLNK(info.st_mode)) {
+        bool there = lstat(out, &info) == 0;
+        if (!there && errno != ENOENT && errno != ENOTDIR)
+            goto failed;
+        if (!there || !S_ISLNK(info.st_mode)) {
             at = end;
             continue;
         }
@@ -8470,7 +8474,7 @@ FROGLET_RT_API char *froglet_grants_file_refusal(const char *path, bool write) {
         return froglet_joined("'", path, "' is a device or a network share, which is never granted.", NULL);
     char *resolved = froglet_path_resolved(path, grants->base_directory);
     if (resolved == NULL)
-        return froglet_joined("'", path, "' cannot be resolved: too many links.", NULL);
+        return froglet_joined("'", path, "' cannot be resolved: too many links, or a part of it that cannot be looked at.", NULL);
     char *said = NULL;
     bool written = false, read = false;
     for (size_t i = 0; i < grants->write_folder_count && !written; i++)

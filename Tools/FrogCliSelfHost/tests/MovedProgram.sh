@@ -114,6 +114,27 @@ T
     check "a library has the files of its own folder" "library" "$(cd "$work/else" && LD_LIBRARY_PATH="$work/library" "$work/host/host" 2>&1)"
 fi
 
+# A program that reads the files it is asked for.
+mkdir -p "$work/asked/data" "$work/outside" && printf secret > "$work/outside/key.txt"
+printf 'project asked {\n    include std\n    capability fs "data"\n}\n' > "$work/asked/project.pad"
+cat > "$work/asked/main.flet" <<'T'
+include std.fs as fs;
+include std.cli as cli;
+for (path in cli.args()) {
+    try { print(fs.readText(path)); } catch (e: Error) { print("${e.code} ${e.message}"); }
+}
+T
+"$frog" build --native --dev "$work/asked/main.flet" -o "$work/asked/program" > "$work/asked.txt" 2>&1 || cat "$work/asked.txt"
+
+# Two links, each to folders half as long as the system takes a path: what they lead to, whole, is too long to look at,
+# while the system opens the short path that goes through them.
+longest=$(getconf PATH_MAX /) half= name=$(printf 'f%.0s' $(seq 200))
+for i in $(seq $((longest / 402 + 1))); do half=$half$name/; done
+(cd "$work/asked/data" && mkdir -p "$half" && ln -s "$half" one && cd "$half" && mkdir -p "$half" && ln -s "$half" two && cd "$half" && ln -s "$work/outside" out)
+check "the system opens a link out of the folder past the longest path" "secret" "$(cat "$work/asked/data/one/two/out/key.txt")"
+check "and the program is refused it" "FLET3006" "$(from "$work/else" "$work/asked/program" data/one/two/out/key.txt | cut -d' ' -f1)"
+rm -rf "$work/asked/data/one" "$work/asked/data/$name"
+
 # The folder it is started in, for whom it was so.
 mkdir -p "$work/tool" "$work/else/data" && printf else > "$work/else/data/note.txt"
 sed 's/capability fs "data"/&, "."\n    capability froglet-native/; /fs-read/d; /sources/d; s#src/main#main#' "$work/project/project.pad" > "$work/tool/project.pad"
