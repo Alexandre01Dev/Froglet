@@ -1,0 +1,10 @@
+include std.http;
+
+HttpServer server = HttpServer();
+server.listen(0);
+try {
+    server.listen(0);
+} catch (e: Error) {
+    print(e.code);
+}
+server.stop();

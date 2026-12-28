@@ -1,13 +1,1 @@
-error FLET1103: Expected OpenParenthesisToken, found IdentifierToken.
-  --> main.flet:2:4
-  |
-2 | if lives > 0 {
-  |    ^^^^^
-
-error FLET1103: Expected CloseParenthesisToken, found OpenBraceToken.
-  --> main.flet:2:14
-  |
-2 | if lives > 0 {
-  |              ^
-error: Compilation failed: 2 errors
-  → frog explain FLET1103 shows why, with an example and its fix.
+still playing

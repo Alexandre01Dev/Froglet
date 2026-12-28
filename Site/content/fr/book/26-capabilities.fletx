@@ -1,4 +1,4 @@
-// from: 3dabd220
+// from: 8b51a830
 include std.dom;
 import site.{Page, Lead, Example, Code, Note, Warning, Recap, Exercise, Diag, Xref, Term};
 
@@ -91,11 +91,11 @@ export fun App(): Node {
             Supposons que le réveil soit honnête, et que son <code>project.pad</code> dise <code>capabilities fs</code>.
             C’est une demande, et Lily n’a pas encore dit oui.
         </p>
-        <Code text={"frog install\nerror: New capabilities need your approval\n  A package would reach more than frog.lock grants it:\n    • moss.clock 0.2.0 (not granted anything in frog.lock yet) wants fs (reading and writing files)\n  frog never grants a capability silently: a version that suddenly wants more is how a taken-over package\n  starts. Only 'frog add' grants without asking, and it prints what it grants.\n  → If you trust it, run the same command again with --allow-capability fs."}/>
+        <Code text={"frog install\nerror: New capabilities need your approval\n  A package would reach more than frog.lock grants it:\n    • moss.clock 0.2.0 wants fs (reading and writing files)\n  frog never grants a capability silently: a version that suddenly wants more is how a taken-over package\n  starts. Only 'frog add' grants without asking, and it prints what it grants.\n  → If you trust it, run the same command again with --allow-capability fs."}/>
         <p>
             Pourquoi un réveil voudrait-il des fichiers ? Posez-vous la question avant de taper la commande suivante.
         </p>
-        <Code text={"frog install --allow-capability fs\nInstalled\n  + moss.clock 0.2.0\n  1 package\n  granted: moss.clock 0.2.0 may use fs (reading and writing files)"}/>
+        <Code text={"frog install --allow-capability fs\nAlready up to date\n  1 package, all up to date\n  granted: moss.clock 0.2.0 may use fs (reading and writing files)"}/>
         <p>
             Son oui est écrit dans <code>frog.lock</code>, à côté du nom du paquet. Comme ce fichier est gardé avec les
             sources, ceux qui travaillent avec elle sur le projet le voient aussi.
@@ -106,7 +106,7 @@ export fun App(): Node {
             Le piège habituel consiste à voler le compte de quelqu’un qui écrit un paquet connu, et à publier une
             nouvelle version où quelque chose est caché.
         </p>
-        <Note>Pas encore dans <code>frog</code> : <code>frog update</code> et <code>frog add</code>.</Note>
+        <Note>Pas encore dans <code>frog</code> : <code>frog update</code> et <code>frog add</code> pour les paquets Froglet.</Note>
         <Code text={"frog update pinger\nerror: New capabilities need your approval\n  A package would reach more than frog.lock grants it:\n    • pinger 0.1.0 → 0.1.1 now wants process (starting programs)\n  frog never grants a capability silently. Only 'frog add' grants without asking, and it prints what it grants.\n  → If you trust it, run the same command again with --allow-capability process."}/>
         <p>
             Hier, <code>pinger</code> avait besoin du réseau. Aujourd’hui, il veut lancer des programmes. La mise à jour

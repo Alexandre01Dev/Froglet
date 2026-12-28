@@ -1,7 +1,7 @@
 for (day in 1..4) {
     print("day", day);
 }
-for (name in ["Kero", "Lily", "Moss"]) {
+for (name in ["Lily", "Mint", "Moss"]) {
     print("hello", name);
 }
 for (n in 3..0 step -1) {

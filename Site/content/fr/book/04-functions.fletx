@@ -1,11 +1,11 @@
-// from: 16da6c1c
+// from: a96afa56
 include std.dom;
 import site.{Page, Lead, Example, Margin, Recap, Exercise, Diag, Xref, Term};
 
 export fun App(): Node {
     return <Page needs={["book/03-values"]}>
         <Lead>
-            Quand Kero dit « par le raccourci », toute la mare sait de quels trois sauts il parle. Personne ne les réexplique.
+            Quand Lily dit « par le raccourci », toute la mare sait de quels trois sauts elle parle. Personne ne les réexplique.
             Dans un programme, c’est ce que fait une fonction : elle donne un nom à quelques lignes, et ensuite le nom suffit.
         </Lead>
 
@@ -23,7 +23,7 @@ export fun App(): Node {
 
         <h2>Lui dire avec quoi travailler</h2>
         <p>
-            Kero saute loin, Moss beaucoup moins. Ce qui change d’un appel à l’autre se met entre les parenthèses, avec son
+            Lily saute loin, Moss beaucoup moins. Ce qui change d’un appel à l’autre se met entre les parenthèses, avec son
             type.
         </p>
         <Example id="book/04-functions/jump"/>
@@ -54,10 +54,11 @@ export fun App(): Node {
         </p>
         <Example id="book/04-functions/lost-answer"/>
         <p>
-            Vous lisez bien <code>63</code>, mais le programme n’a rien à quoi ajouter dix. Une fonction qui se termine
-            sans <code>return</code> donne <code>null</code>, qui veut dire « pas de valeur ».
-            Écrivez <code>return frogs * days * 3;</code> à la place du <code>print</code> qui est dans la fonction, et le
-            programme affiche <code>73</code>.
+            Vous lisez bien <code>63</code>, puis le programme s’arrête (<Diag code="FLET2006"/>). <code>flies</code> promet
+            un <code>Int</code> et rend <code>null</code>, qui veut dire « pas de valeur ». Écrivez
+            la ligne <code>return frogs * days * 3;</code> à la place du <code>print</code> qui est dans la fonction, et le programme
+            affiche <code>73</code>. Une fonction qui ne dit rien de sa réponse peut finir sans <code>return</code> : elle donne
+            alors <code>null</code>.
         </p>
         <Margin kind="careful">
             Avec le <code>if</code> du prochain chapitre, une fonction peut se terminer à plusieurs endroits. Mettez
@@ -127,7 +128,7 @@ export fun App(): Node {
             <ul>
                 <li><code>fun</code> donne un nom à quelques lignes. Le nom avec ses parenthèses les exécute.</li>
                 <li>Les paramètres font entrer des valeurs, <code>return</code> en fait sortir une.</li>
-                <li>Sans <code>return</code>, un appel donne <code>null</code>.</li>
+                <li>Une fonction qui promet une réponse doit en rendre une avec <code>return</code>. Sans type et sans <code>return</code>, un appel donne <code>null</code>.</li>
                 <li>Un paramètre qui a une valeur par défaut est facultatif, et un argument peut porter son nom.</li>
             </ul>
         </Recap>

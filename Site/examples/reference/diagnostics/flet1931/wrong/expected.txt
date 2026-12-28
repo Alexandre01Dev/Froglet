@@ -1,0 +1,7 @@
+error FLET1931: 'count' is a state here: another variable or parameter cannot take its name.
+  --> view.fletx:3:11
+  |
+3 | fun label(count: Int): String { return "${count} clicks"; }
+  |           ^^^^^
+
+error: Compilation failed: 1 error(s)

@@ -1,0 +1,72 @@
+// from: dc000c9b
+// covers: toolchain-cli.host-modules std.where-modules-run
+include std.dom;
+import site.{Page, Example, Code, Note, Warning, Xref};
+
+export fun App(): Node {
+    return <Page>
+        <p>
+            La bibliothèque standard de Froglet est un ensemble de modules livrés avec <code>frog</code>. Son cœur, le
+            module <code>std</code>, est toujours là : on atteint ses fonctions et ses types par leur nom, sans import. Les
+            autres modules sont apportés par le fichier qui s’en sert, et certains demandent une permission dans le manifeste
+            du projet. Chaque page de cette partie donne toutes les fonctions, tous les types et tous les membres de son
+            module, avec ce qu’ils répondent en cas d’échec, où ils s’exécutent, la permission qu’il leur faut, et des
+            exemples qui tournent dans la page.
+        </p>
+
+        <h2>Atteindre un module</h2>
+        <table>
+            <thead><tr><th>Forme</th><th>Ce qu’elle fait</th></tr></thead>
+            <tbody>
+                <tr><td>rien</td><td>les fonctions et les types de <code>std</code> : <code>print</code>, <code>str</code>, <code>List</code>, <code>Map</code>…</td></tr>
+                <tr><td><code>include std.json;</code></td><td>tous les noms exportés du module, sans préfixe</td></tr>
+                <tr><td><code>include std.json as json;</code></td><td>les mêmes noms, avec préfixe : <code>json.parse</code></td></tr>
+                <tr><td><code>{"import std.sync.{ Channel, Semaphore };"}</code></td><td>les noms cités, sans nom de module devant</td></tr>
+            </tbody>
+        </table>
+        <p>
+            Le <code>project.pad</code> d’un projet contient la ligne <code>include std</code>, et une ligne <code>capability</code> pour chaque module qui sort du programme ; <Xref page="std/prelude">le prélude</Xref> explique la première, <Xref page="security/grants">les permissions à l’exécution</Xref> la seconde. Un module qui n’existe pas
+            donne <code>FLET1302</code> avant que le programme ne démarre.
+        </p>
+
+        <h2>Les modules</h2>
+        <table>
+            <thead><tr><th>Module</th><th>Atteint par</th><th>Dans un programme natif</th><th>Dans une page</th><th>Permission</th></tr></thead>
+            <tbody>
+                <tr><td><Xref page="std/prelude">prélude</Xref> : print, str, typeOf, range, assert, panic, now, sleep</td><td>global</td><td>oui</td><td>oui</td><td>aucune</td></tr>
+                <tr><td><Xref page="std/core">core</Xref> : textes, nombres, conversions, min, max, clamp</td><td>global</td><td>oui</td><td>oui</td><td>aucune</td></tr>
+                <tr><td><Xref page="std/collections">collections</Xref> : List, Map, Set, Deque, PriorityQueue, les persistantes et les ordonnées, SlotMap</td><td>global</td><td>oui</td><td>oui</td><td>aucune</td></tr>
+                <tr><td><Xref page="std/utf8">UTF-8</Xref> : du texte aux octets et retour</td><td>global</td><td>oui</td><td>oui</td><td>aucune</td></tr>
+                <tr><td><Xref page="std/clock">clock</Xref> : now, sleep, Duration</td><td>global</td><td>oui</td><td>oui</td><td>aucune</td></tr>
+                <tr><td><Xref page="std/math">std.math</Xref> : racines, puissances, sinus, arrondis</td><td><code>include</code></td><td>oui</td><td>oui</td><td>aucune</td></tr>
+                <tr><td><Xref page="std/json">std.json</Xref> : lire, décoder, encoder</td><td><code>include</code></td><td>oui</td><td>oui</td><td>aucune</td></tr>
+                <tr><td><Xref page="std/fs">std.fs, std.env</Xref> : les fichiers et l’environnement</td><td><code>include</code></td><td>oui</td><td>non</td><td><code>fs</code>, <code>fs-read</code>, <code>env</code></td></tr>
+                <tr><td><Xref page="std/cli">std.cli</Xref> : ce qui est tapé dans le terminal</td><td><code>include</code></td><td>oui</td><td>non</td><td>aucune</td></tr>
+                <tr><td><Xref page="std/process">std.process</Xref> : lancer un autre programme</td><td><code>include</code></td><td>oui</td><td>non</td><td><code>process</code></td></tr>
+                <tr><td><Xref page="std/http">std.http</Xref> : un serveur HTTP/1.1</td><td><code>include</code></td><td>oui</td><td>non</td><td><code>net</code></td></tr>
+                <tr><td><Xref page="std/sync">std.sync</Xref> : Semaphore, Channel</td><td><code>import</code></td><td>oui</td><td>oui</td><td>aucune</td></tr>
+                <tr><td><Xref page="std/streams">std.streams</Xref> : les flux asynchrones</td><td><code>import</code></td><td>oui</td><td>oui</td><td>aucune</td></tr>
+                <tr><td><Xref page="std/actors">std.actors</Xref> : les acteurs et les superviseurs</td><td><code>import</code></td><td>oui</td><td>oui</td><td>aucune</td></tr>
+                <tr><td><Xref page="std/workers">std.workers</Xref> : des fonctions sur d’autres threads</td><td>intégré (<code>Worker</code>) ; <code>import</code></td><td>oui</td><td>non</td><td>aucune</td></tr>
+                <tr><td><Xref page="std/parallel">std.parallel</Xref> : un calcul partagé entre les cœurs</td><td><code>include</code></td><td>oui</td><td>non</td><td>aucune</td></tr>
+                <tr><td><Xref page="std/memory">std.memory</Xref> : ramassage et comptes d’octets</td><td><code>include</code></td><td>oui</td><td>toujours 0 ou -1</td><td>aucune</td></tr>
+                <tr><td><Xref page="std/trace">std.trace</Xref> : repères et phases pour la boîte noire</td><td><code>include</code></td><td>oui, mais n’enregistre rien</td><td>dans le profileur du navigateur</td><td>aucune</td></tr>
+                <tr><td><Xref page="std/permissions">std.platform</Xref> : où tourne le programme</td><td><code>include</code></td><td>oui</td><td>oui</td><td>aucune</td></tr>
+                <tr><td><Xref page="std/system">std.system</Xref> : les processus de la machine</td><td><code>include</code></td><td>dans LilyFrame seulement</td><td>non</td><td><code>system</code>, accordée</td></tr>
+                <tr><td><Xref page="std/dom">std.dom</Xref> : le DOM d’une page</td><td><code>include</code></td><td>non</td><td>oui</td><td>aucune</td></tr>
+                <tr><td><Xref page="std/ui">std.ui</Xref> : ce en quoi <code>.fletx</code> se compile</td><td><code>include</code></td><td>non</td><td>oui</td><td>aucune</td></tr>
+                <tr><td><code>std.fory</code>, <code>std.codec</code> : Apache Fory XLang, JSON et octets bruts</td><td><code>include</code></td><td>oui</td><td>non</td><td>aucune</td></tr>
+            </tbody>
+        </table>
+        <p>
+            Un programme natif est ce que font <code>frog run</code> et <code>frog build</code> ; une page est ce que
+            fait <code>frog build --target web</code>. Ce qui arrive à un programme qui utilise un module là où il n’est pas
+            est dit à la page du module, et dans <Xref page="web/build">Ce qu’une page ne peut pas faire</Xref>. Ce qui est
+            annoncé et pas fait se trouve dans <Xref page="std/planned">les modules prévus</Xref>.
+        </p>
+        <p>
+            Un module est aussi un paquet livré avec <code>frog</code> :
+            voyez <Xref page="tools/packages/bundled">les paquets fournis</Xref>.
+        </p>
+    </Page>;
+}

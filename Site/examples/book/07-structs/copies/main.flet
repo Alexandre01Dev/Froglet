@@ -8,8 +8,8 @@ fun ahead(spot: Spot): Spot {
     return spot;
 }
 
-var lily = Spot();
-var kero = lily;
-kero.x = 5;
-print(lily, kero);
-print(ahead(lily), lily);
+var mint = Spot();
+var lily = mint;
+lily.x = 5;
+print(mint, lily);
+print(ahead(mint), mint);

@@ -1,0 +1,147 @@
+// from: d7a97037
+// covers: packages.registry-selection toolchain-cli.registry-selection toolchain-cli.registry-token
+include std.dom;
+import site.{Page, Code, Note, Warning, Xref};
+
+export fun App(): Node {
+    return <Page needs={["tools/frog/packages"]}>
+        <p>
+            Un registre est l’endroit où les paquets sont publiés et trouvés. C’est soit un dossier, qui marche hors
+            ligne et ne demande aucun serveur, soit un serveur HTTP comme frogpkg ou celui que fait
+            tourner <code>frog registry serve</code>. Cette page dit quel registre une commande utilise, et décrit la
+            commande <code>frog registry</code>, qui en sert un et gère ses jetons.
+        </p>
+        <Note>
+            Pas encore dans <code>frog</code>, comme les commandes qui utilisent un registre.
+        </Note>
+
+        <h2>Syntaxe</h2>
+        <Code text={"frog registry serve [--root <folder>] [--port 4873] [--host localhost]\n                    [--token <token>] [--read-token <token>]\nfrog registry token add <owner> [--scope publish|read|read,publish] [--packages a,acme.*] [--root <folder>]\nfrog registry token list [--root <folder>]\nfrog registry token remove <owner> [--root <folder>]\nfrog registry move <old> <owner.name> [--root <folder>]"}/>
+
+        <h2>Quel registre une commande utilise</h2>
+        <p>
+            Toute commande qui lit ou écrit des
+            paquets (<code>add</code>, <code>install</code>, <code>update</code>, <code>search</code>, <code>publish</code>, <code>yank</code>, <code>key register</code>, et
+            les commandes qui installent d’abord) prend le premier réglage renseigné dans cette liste :
+        </p>
+        <ol>
+            <li><code>--registry address</code> sur la ligne de commande ;</li>
+            <li>la variable d’environnement <code>FROG_REGISTRY</code> ;</li>
+            <li>l’entrée <code>registry</code> du manifeste du projet ; un dossier relatif est lu à partir du dossier du
+                manifeste ;</li>
+            <li>la ligne <code>registry</code> de <code>~/.frog/config</code> ;</li>
+            <li>le dossier <code>~/.frog/registry</code> (sous <code>FROG_HOME</code> quand elle est définie).</li>
+        </ol>
+        <p>
+            Une adresse est une URL (<code>https://…</code>) ou un dossier. Voici les trois endroits où écrire l’adresse de
+            votre registre, du plus étroit au plus large :
+        </p>
+        <Code text={"frog add json --registry https://your-registry/\n\nFROG_REGISTRY=https://your-registry/ frog install\n\n// project.pad\nproject app {\n    registry = \"https://your-registry/\"\n    …\n}"}/>
+        <p>
+            et, pour tous les projets de la machine, <code>~/.frog/config</code> :
+        </p>
+        <Code text={"# ~/.frog/config\nregistry = https://your-registry/"}/>
+        <p>
+            Sans aucun d’eux, c’est <code>~/.frog/registry</code> qui sert : un dossier.
+            Ainsi, <code>frog publish</code> dans un projet et <code>frog add</code> dans un autre marchent sur une même
+            machine sans serveur. Un registre-dossier n’a ni délai de 24 heures ni jetons.
+        </p>
+        <h3>Les jetons</h3>
+        <p>
+            Une commande qui écrit dans un registre HTTP envoie un jeton
+            : <code>--token</code>, sinon <code>FROG_TOKEN</code>. Le serveur lit son propre jeton partagé
+            dans <code>--token</code> ou <code>FROG_REGISTRY_TOKEN</code>. Un registre peut aussi exiger un jeton pour
+            la lecture : <code>frog login</code>, plus bas, enregistre le vôtre.
+        </p>
+
+        <h2>frog registry serve</h2>
+        <p>
+            Sert un registre-dossier par HTTP (<Xref page="tools/frogpkg/api">protocole v1</Xref>),
+            sur <code>localhost:4873</code> par défaut :
+        </p>
+        <table>
+            <thead><tr><th>Option</th><th>Ce qu’elle fait</th><th>Par défaut</th></tr></thead>
+            <tbody>
+                <tr><td><code>--root folder</code></td><td>le dossier des paquets, rangé comme un registre-dossier</td><td><code>~/.frog/registry</code></td></tr>
+                <tr><td><code>--port n</code></td><td>le port, de 0 à 65535 ; un port déjà pris est une erreur qui propose le suivant</td><td>4873</td></tr>
+                <tr><td><code>--host name</code></td><td>le nom sur lequel écouter</td><td><code>localhost</code></td></tr>
+                <tr><td><code>--token token</code></td><td>un jeton partagé qu’exige la publication</td><td><code>FROG_REGISTRY_TOKEN</code>, sinon aucun</td></tr>
+                <tr><td><code>--read-token token</code></td><td>un jeton partagé qu’exige toute requête, lecture comprise</td><td><code>FROG_REGISTRY_READ_TOKEN</code>, sinon aucun</td></tr>
+            </tbody>
+        </table>
+        <ul>
+            <li>La publication est ouverte à tous, sauf si un jeton partagé est donné ou si la racine contient
+                un <code>tokens.json</code> de propriétaires.</li>
+            <li>La lecture est ouverte à quiconque atteint le serveur, quoi qu’exige la
+                publication. <a href="#a-registry-that-needs-a-token-to-read">Fermez-la</a> quand les paquets ne sont
+                pas pour tout le monde.</li>
+            <li>Chaque requête est journalisée avec son heure, son statut, sa méthode et son chemin.</li>
+            <li>Chaque client peut tenter de publier 10 fois par minute ; au-delà, il reçoit HTTP 429.</li>
+            <li>Comme avec tout registre HTTP, les clients mettent de côté ses versions de moins de 24 heures.</li>
+        </ul>
+        <Warning>
+            Le serveur parle HTTP en clair. Pour le servir au-delà de votre machine, placez devant lui un proxy inverse avec
+            TLS. La page <Xref page="tools/frogpkg/server">Faire tourner un registre</Xref> décrit une vraie installation.
+        </Warning>
+
+        <h2>frog registry token</h2>
+        <p>
+            Les propriétaires publient avec leurs propres jetons, gardés dans <code>root/tokens.json</code>. Un propriétaire
+            possède les noms qu’il publie le premier : personne d’autre ne peut les publier, ni un nom qui n’en diffère que
+            d’une lettre.
+        </p>
+        <Code text={"frog registry token add alice --root reg\nfrog registry token list --root reg\nfrog registry token remove alice --root reg"}/>
+        <ul>
+            <li>Un jeton est <code>frog_</code> suivi de 256 bits aléatoires. Il est affiché une seule fois ; le fichier
+                n’en garde que le SHA-256 et le propriétaire, et lui seul peut le lire.</li>
+            <li><code>remove</code> révoque tous les jetons du propriétaire ; un propriétaire qui n’en a aucun est une
+                erreur.</li>
+            <li>Un serveur en marche voit les changements tout de suite.</li>
+        </ul>
+
+        <h2>Un registre qui exige un jeton pour la lecture</h2>
+        <p>
+            Démarrez le serveur avec <code>--read-token</code>, ou mettez dans son <code>tokens.json</code> un jeton qui
+            permet de lire. Toute requête demande alors un jeton :
+        </p>
+        <Code text={"frog registry token add ci --scope read --packages 'acme.*' --root reg"}/>
+        <p>
+            La portée est <code>publish</code> quand aucune n’est donnée, et un jeton qui publie lit aussi ce qu’il peut
+            publier. <code>--packages</code> limite un jeton à certains noms, <code>acme.*</code> désignant tous les paquets
+            du propriétaire <code>acme</code>. À son démarrage, le serveur dit si la lecture demande un jeton. Sinon,
+            n’importe qui peut lire tous les paquets.
+        </p>
+        <p>
+            Sur chaque machine qui lit, <code>frog login address</code> prend le jeton sur l’entrée standard, tapé sans
+            écho ou passé par un tube, et l’enregistre dans <code>~/.frog/credentials.json</code>, que vous seul pouvez
+            lire, pour cette adresse exacte. <code>frog logout address</code> l’enlève. Sans adresse, les deux visent le
+            registre du projet. <code>--token</code> et <code>FROG_TOKEN</code> ne sont envoyés qu’au registre que vous
+            nommez avec <code>--registry</code> ou <code>FROG_REGISTRY</code> ; tout autre registre, par exemple celui
+            que nomme un <code>project.pad</code>, ne reçoit que le jeton enregistré pour son adresse. La
+            page <Xref page="tools/frogpkg/private">Registres privés et jetons de lecture</Xref> donne la suite, avec
+            frogpkg.
+        </p>
+
+        <h2>frog registry move</h2>
+        <p>
+            Dans un registre-dossier, <code>frog registry move old owner.name</code> marque un ancien nom comme déplacé vers
+            un paquet qui existe : ses versions restent installables, et ceux qui installent l’ancien nom reçoivent le
+            nouveau, avec une note (<Xref page="tools/packages/names">noms des paquets</Xref>).
+        </p>
+
+        <h2>Les codes de sortie</h2>
+        <table>
+            <thead><tr><th>Code</th><th>Quand</th></tr></thead>
+            <tbody>
+                <tr><td>0</td><td>le serveur s’est arrêté par Ctrl+C ; un jeton ajouté, listé ou retiré</td></tr>
+                <tr><td>1</td><td>le port est pris, le propriétaire n’a pas de jeton</td></tr>
+                <tr><td>64</td><td>pas de sous-commande ou une inconnue, un port hors limites</td></tr>
+            </tbody>
+        </table>
+
+        <Note>
+            La modification de <code>~/.frog/config</code> est décrite avec les autres fichiers à la
+            page <Xref page="tools/frog/files">Fichiers et dossiers</Xref>.
+        </Note>
+    </Page>;
+}

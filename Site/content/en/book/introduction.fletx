@@ -12,16 +12,16 @@ export fun App(): Node {
             in <code>.flet</code>, are read as UTF-8, and are compiled before anything runs.
         </p>
 
-        <h2>Who this book is for</h2>
+        <h2>Who Learn is for</h2>
         <p>
-            You already program, in any language. The book does not explain what a variable or a loop is; it explains
+            You already program, in any language. Learn does not explain what a variable or a loop is; it explains
             what Froglet's variables and loops are, how they differ from the ones you know, and what the compiler
             says when you get them wrong. If you have never programmed, start at chapter 1 all the same: beside the text,
             the notes headed <em>New to programming</em> explain the words that a programmer takes for granted. If you
             come from Rust, Python, JavaScript, C#, C++ or Kotlin, look for the notes that name your language.
         </p>
         <p>
-            Froglet is designed for two audiences, and both are this book's readers:
+            Froglet is designed for two audiences, and both are readers of Learn:
         </p>
         <ul>
             <li>
@@ -65,7 +65,7 @@ export fun App(): Node {
             </li>
             <li>
                 <strong>Small.</strong> Froglet 0.1 deliberately leaves out what it cannot implement, test, measure and
-                document thoroughly. Some keywords are reserved for later; the book says which features are planned.
+                document thoroughly. Some keywords are reserved for later; Learn says which features are planned.
             </li>
         </ul>
         <p>
@@ -101,6 +101,9 @@ export fun App(): Node {
                 for any browser. A page has no files, no workers and no C libraries.
             </li>
             <li>
+                <strong>A jar</strong> (<code>frog build --target jvm</code>): for a machine that has Java.
+            </li>
+            <li>
                 <strong>A bytecode file</strong> (<code>frog build --bytecode</code>): the checked program itself, the same
                 on every system.
             </li>
@@ -128,11 +131,11 @@ export fun App(): Node {
             every tool the server offers.
         </p>
         <Note>
-            The language is the same for both audiences. Nothing in this book is a simplified dialect: the views of
+            The language is the same for both audiences. Nothing in Learn is a simplified dialect: the views of
             the editors show the same programs the compiler checks.
         </Note>
 
-        <h2>How the book is organized</h2>
+        <h2>How Learn is organized</h2>
         <p>
             Chapters 1 and 2 are a first program and a small game. Chapters 3 to 20 teach the language: values,
             functions, conditions and loops, records, structs and classes, enums, null, collections, lambdas, iterators,

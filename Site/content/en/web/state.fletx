@@ -27,7 +27,7 @@ export fun App(): Node {
         <Example id="web/state/basket"/>
         <p>
             A derived value is computed when something reads it, and kept until a state that it read changes. You never
-            assign it (<Diag code="FLET1932"/>). Give Lily 40 coins, in the condition and in the text.
+            assign it (<Diag code="FLET1932"/>). Give Mint 40 coins, in the condition and in the text.
         </p>
 
         <h2>Do something after a change</h2>

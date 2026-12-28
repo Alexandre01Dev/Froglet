@@ -1,0 +1,7 @@
+error FLET1386: Rings uses itself: Rings > Rings.
+  --> rings.dew:2:5
+  |
+2 |     Rings()
+  |     ^^^^^
+
+error: Compilation failed: 1 error(s)

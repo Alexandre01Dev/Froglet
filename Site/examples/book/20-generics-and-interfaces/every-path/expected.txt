@@ -3,5 +3,6 @@ error FLET1433: Constructor 'Tag.short' must initialize field 'name' on every pa
   |
 8 |     init short(name: String) {
   |                              ^
-error: Compilation failed: 1 error
-  → frog check lists every problem of the project without running it.
+
+error: Compilation failed: 1 error(s)
+help: Froglet's rules in one page: frog brief

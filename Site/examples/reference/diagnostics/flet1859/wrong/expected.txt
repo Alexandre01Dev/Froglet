@@ -1,0 +1,7 @@
+error FLET1859: A Java function exists only in the program of jvm:windows, jvm:macos, jvm:linux: put '@target(jvm)' before 'abs', or declare it in a file headed 'target jvm'.
+  --> main.flet:1:1
+  |
+1 | extern "java:java.lang.Math" fun abs(x: Int32): Int32;
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: Compilation failed: 1 error(s)

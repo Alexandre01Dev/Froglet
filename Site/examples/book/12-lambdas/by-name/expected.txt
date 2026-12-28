@@ -1,7 +1,7 @@
 error FLET1403: Class 'Frog' has no field 'jump'.
-  --> main.flet:15:17
+   --> main.flet:15:17
    |
-15 | threeTimes(kero.jump);
+15 | threeTimes(lily.jump);
    |                 ^^^^
 
 error: Compilation failed: 1 error(s)

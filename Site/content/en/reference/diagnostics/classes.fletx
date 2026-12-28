@@ -88,9 +88,9 @@ export fun App(): Node {
         </section>
         <section id="FLET1738">
             <h3><code>{"FLET1738"}</code></h3>
-            <p><code>{"Package '…' includes \"…\", which is outside the package folder; a package may only include its own files."}</code></p>
-            <p>{"A package includes a file from outside its own folder."}</p>
-            <p><strong>{"Fix."}</strong>{" "}{"Copy the file into the package, or depend on the package that holds it."}</p>
+            <ul><li><code>{"This file of a package is read by its path too, by a file of the program: import it by the name of the package alone."}</code></li><li><code>{"This package imports '…', which is outside the package folder; a package may only import its own files."}</code></li><li><code>{"'…' is a file of a package: import it by the name of the package, from Froglet."}</code></li><li><code>{"Package '…' includes \"…\", which is outside the package folder; a package may only include its own files."}</code></li></ul>
+            <p>{"A package includes a file from outside its own folder, or a program reaches a file of a package by its path."}</p>
+            <p><strong>{"Fix."}</strong>{" "}{"Inside a package, copy the file into it, or depend on the package that holds it. From a program, import the file by the name of the package."}</p>
             <p>{"See "}<Xref page="security/supply-chain">{"Supply chain: what stops a bad package"}</Xref>{"."}</p>
         </section>
         <section id="FLET1739">
@@ -172,7 +172,7 @@ export fun App(): Node {
         </section>
         <section id="FLET1718">
             <h3><code>{"FLET1718"}</code></h3>
-            <p><code>{"Syntax '…' from feature '…' expects … here."}</code></p>
+            <ul><li><code>{"Syntax '…' from feature 'std.parallel.pool' expects '(' and its closing ')' here."}</code></li><li><code>{"Syntax '…' from feature '…' expects … here."}</code></li></ul>
             <p>{"What follows a word that a package adds does not have the form that the package asks for."}</p>
             <p><strong>{"Fix."}</strong>{" "}{"Follow the message, and the documentation of the package."}</p>
         </section>
@@ -194,14 +194,15 @@ export fun App(): Node {
         </section>
         <section id="FLET1750">
             <h3><code>{"FLET1750"}</code></h3>
-            <ul><li><code>{"Syntax '…' of feature '…' is lowered by the package's own Froglet (froglet), which runs only where the project allows it: write 'features { … = [lowering-code] }' in its manifest, or generate the code instead."}</code></li><li><code>{"Syntax '…' of feature '…' is lowered by the package's own Froglet (froglet), which this host does not run."}</code></li></ul>
+            <ul><li><code>{"Syntax '…' of feature '…' is lowered by the package's own Froglet (froglet), which runs only where the project allows it: write 'features { … = [lowering-code] }' in its manifest, or generate the code instead."}</code></li><li><code>{"Syntax '…' of feature '…' is lowered by the package's own Froglet (froglet), which this host does not run."}</code></li><li><code>{"'….kernel' needs a single lowering-code grant"}</code></li><li><code>{"kernel '…' requires 'features { ….kernel = [lowering-code] }' in the project"}</code></li></ul>
+            <details><summary>{"1 more messages with this code"}</summary><ul><li><code>{"this host does not allow kernel '…' for this grammar; check the workspace and saved lowering-code grant"}</code></li></ul></details>
             <p>{"The syntax of a package is translated by code of that package, which runs when you compile. The project has to allow it."}</p>
             <p><strong>{"Fix."}</strong>{" "}{"Write "}<code>{"features { name = [lowering-code] }"}</code>{" in "}<code>{"project.pad"}</code>{", if you trust the package."}</p>
             <p>{"See "}<Xref page="reference/library-syntax">{"Turning syntax on and off"}</Xref>{", "}<Xref page="workbench/extension-packages">{"Add a word to Froglet"}</Xref>{"."}</p>
         </section>
         <section id="FLET1751">
             <h3><code>{"FLET1751"}</code></h3>
-            <ul><li><code>{"Syntax '…' of feature '…' could not be lowered: …."}</code></li><li><code>{"Syntax '…' of feature '…' is an expression: its Froglet lowering must answer one expression."}</code></li></ul>
+            <ul><li><code>{"Syntax '…' of feature '…' could not be lowered: …."}</code></li><li><code>{"Syntax '…' of feature '…' is an expression: its Froglet lowering must answer one expression."}</code></li><li><code>{"kernel '…':"}</code></li></ul>
             <p>{"A package writes several statements where a value is expected."}</p>
             <p><strong>{"Fix."}</strong>{" "}{"Report it to whoever wrote the package."}</p>
         </section>
@@ -339,10 +340,10 @@ export fun App(): Node {
         <section id="FLET1763">
             <h3><code>{"FLET1763"}</code></h3>
             <ul><li><code>{"Dataset '…' requires a mapped data language."}</code></li><li><code>{"Unknown language '…'. Expected one that is called, such as interop.c, or one of data, such as interop.yaml."}</code></li><li><code>{"Conflicting language selections for '…'."}</code></li><li><code>{"Unknown language '…'. Expected one that is called, such as interop.c."}</code></li></ul>
-            <details><summary>{"6 more messages with this code"}</summary><ul><li><code>{"Ambiguous module '…': …."}</code></li><li><code>{"Invalid or duplicate provider for '…'."}</code></li><li><code>{"Write disable followed by a feature or keyword."}</code></li><li><code>{"Write with disable(keyword) { ... }."}</code></li><li><code>{"Expected a provider module after 'from'."}</code></li><li><code>{"Invalid or duplicate '…' setting. Use languages { calc = \"calc.fgram\" }, datasets { stock = \"items.csv\" }, rename { si = if }, replace { allocator = arena } or profile = shader."}</code></li></ul></details>
+            <details><summary>{"11 more messages with this code"}</summary><ul><li><code>{"Ambiguous module '…': …."}</code></li><li><code>{"Invalid or duplicate provider for '…'."}</code></li><li><code>{"Write disable followed by a feature or keyword."}</code></li><li><code>{"'replace { ... }' at the head of a file is for the test file that frog test runs (*_test.flet). For the whole project, write it in project.pad; for one file, write 'use mailer fake_mailer;'."}</code></li><li><code>{"Write replace { mailer = fake_mailer }: each module once, then the one that stands for it."}</code></li><li><code>{"Write replace { mailer = fake_mailer }: its '}' is missing."}</code></li><li><code>{"'…' is replaced here, but no file of the project that these tests reach includes it."}</code></li><li><code>{"Write with disable(keyword) { ... }."}</code></li><li><code>{"Expected a provider module after 'from'."}</code></li><li><code>{"Invalid or duplicate 'languages' setting. Use an extension, \"*.calc\", \"src/**/*.calc\" or \"src/file.calc\" followed by = \"calc.fgram\"."}</code></li><li><code>{"Invalid or duplicate '…' setting. Use languages { calc = \"calc.fgram\" }, datasets { stock = \"items.csv\" }, rename { si = if }, replace { allocator = arena } or profile = shader."}</code></li></ul></details>
             <p>{"A rule that replaces a module, a word or a language names something that does not exist, or is written in the wrong form. The code is also that of an import whose end, "}<code>{"using interop.…"}</code>{", names a language that Froglet does not know."}</p>
             <p><strong>{"Fix."}</strong>{" "}{"Follow the message. "}<Xref page="workbench/modular">{"Replacing parts of the language"}</Xref>{" shows the forms."}</p>
-            <p>{"See "}<Xref page="workbench/modular">{"Renaming a word, replacing a module"}</Xref>{"."}</p>
+            <p>{"See "}<Xref page="tools/manifest/directives">{"Every project.pad directive"}</Xref>{", "}<Xref page="tools/manifest/project-pad">{"project.pad"}</Xref>{"."}</p>
         </section>
         <section id="FLET1764">
             <h3><code>{"FLET1764"}</code></h3>

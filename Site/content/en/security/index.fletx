@@ -23,7 +23,7 @@ export fun App(): Node {
                 <tr><td>that the project, and each of its packages, asked for what its code reaches: <Xref page="security/capabilities">capabilities</Xref></td><td>when it compiles</td></tr>
                 <tr><td>that you accepted what a package asks for: <Xref page="security/supply-chain">the supply chain</Xref></td><td>when the package is installed</td></tr>
                 <tr><td>that nobody reaches what the project refuses: <Xref page="security/forbid">forbid</Xref></td><td>when a package is installed, and when the program compiles</td></tr>
-                <tr><td>which files and which variables of the system a native program opens: <Xref page="security/grants">grants</Xref></td><td>while it runs</td></tr>
+                <tr><td>which files and variables of the system a native program opens, and where its server listens: <Xref page="security/grants">grants</Xref></td><td>while it runs</td></tr>
             </tbody>
         </table>
         <p>

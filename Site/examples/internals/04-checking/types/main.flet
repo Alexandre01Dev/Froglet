@@ -8,4 +8,4 @@ fun typeOf(tree: Tree): String {
     };
 }
 print(typeOf(Tree.Times(Tree.Number(40), Tree.Number(2))));
-print(typeOf(Tree.Times(Tree.Text("Kero"), Tree.Number(2))));
+print(typeOf(Tree.Times(Tree.Text("Lily"), Tree.Number(2))));

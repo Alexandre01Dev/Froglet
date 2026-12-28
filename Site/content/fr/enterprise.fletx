@@ -1,16 +1,22 @@
-// from: 784eee5c
+// from: 5b9d5cc7
 // covers: process.licences process.enterprise-offer
 include std.dom;
 import site.{Page, Xref, Lead};
 
 export fun App(): Node {
     return <Page>
-        <Lead>Toutes les entreprises peuvent utiliser Froglet gratuitement. LilyFrame Enterprise est une offre facultative qui réunit licence commerciale et support pour Froglet, LilyFrame et Unbound.</Lead>
+        <Lead>Froglet est gratuit pour tout le monde, entreprises de toutes tailles comprises. LilyFrame propose trois licences au choix.</Lead>
         <h2>Que livrez-vous avec votre logiciel ?</h2>
         <p>Le compilateur, la ligne de commande et les outils de développement sont sous MPL 2.0. Pour le moteur et les paquets que vous livrez avec votre programme, vous avez le choix entre MIT et Apache 2.0. Les autres dépendances conservent leurs licences.</p>
         <h2>Évaluer un projet avant de l’adopter</h2>
         <p>Vérifiez <Xref page="tools/packages/lock">les versions inscrites dans frog.lock</Xref>. Lancez <Xref page="tools/frog/audit">frog audit</Xref> pour repérer les décisions de confiance. Avant de lancer du code inconnu, consultez <Xref page="security/supply-chain">les contrôles des dépendances</Xref> et <Xref page="security/guarantees">les garanties du compilateur</Xref>.</p>
         <h2>Dans quel cas faut-il un contrat ?</h2>
-        <p>Froglet seul ne demande aucun abonnement. Si vous distribuez aussi LilyFrame ou Unbound, consultez <a href="https://lilyframe.dev/fr/enterprise.html">les conditions de mise en production de LilyFrame Enterprise</a>. Le tarif, le périmètre du support, les délais de réponse et l’adresse de contact restent à définir.</p>
+        <p>Froglet seul ne demande ni abonnement ni contrat. Les prochaines versions de LilyFrame proposent trois licences, au choix :</p>
+        <ul>
+            <li><b>AGPLv3</b>, quel que soit votre chiffre d’affaires.</li>
+            <li><b>Community</b> : gratuite en production tant que le chiffre d’affaires annuel de votre groupe reste sous 1 million d’euros.</li>
+            <li><b>Enterprise</b> : pour la production à partir de 1 million d’euros, hors des conditions de l’AGPL.</li>
+        </ul>
+        <p>Consultez <a href="https://lilyframe.dev/fr/enterprise.html">les conditions de mise en production de LilyFrame</a>. Pour une demande Enterprise, écrivez à <a href="mailto:ata@taillet.net">ata@taillet.net</a>.</p>
     </Page>;
 }

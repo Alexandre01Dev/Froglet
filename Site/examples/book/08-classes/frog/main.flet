@@ -11,7 +11,7 @@ class Frog {
     }
 }
 
-const kero = Frog("Kero");
-kero.jump();
-kero.jump();
-print(kero.name, "jumped", kero.jumps, "times");
+const lily = Frog("Lily");
+lily.jump();
+lily.jump();
+print(lily.name, "jumped", lily.jumps, "times");

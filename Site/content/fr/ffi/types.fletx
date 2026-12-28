@@ -1,0 +1,210 @@
+// from: e5df898d
+// covers: ffi.pointer-type ffi.ref-out-parameters ffi.type-mapping-lists ffi.type-mapping-records ffi.type-mapping-scalars
+// covers: ffi.clong
+include std.dom;
+import site.{Page, Example, Code, Note, Warning, Xref, Diag};
+
+export fun App(): Node {
+    return <Page needs={["ffi/extern-blocks", "reference/items/extern"]}>
+        <p>
+            Chaque paramètre et chaque résultat d’une fonction <code>extern</code> doit avoir une représentation C exacte. Un
+            paramètre sans type vaut <code>Any</code> et est refusé (<Diag code="FLET1852"/>), parce que le C n’a aucune
+            valeur étiquetée pour le recevoir. Cette page donne la correspondance complète pour appeler le C depuis Froglet.
+            L’autre sens (Froglet comme bibliothèque C) a la sienne, dans <Xref page="ffi/c-abi">L’ABI C d’une
+            bibliothèque Froglet</Xref>.
+        </p>
+
+        <h2>Le tableau des types</h2>
+        <table>
+            <thead>
+                <tr><th>Type Froglet</th><th>Paramètre C</th><th>Résultat C</th><th>Remarques</th></tr>
+            </thead>
+            <tbody>
+                <tr>
+                    <td><code>Bool</code></td>
+                    <td><code>bool</code></td>
+                    <td><code>bool</code></td>
+                    <td>tout octet rendu non nul devient <code>true</code></td>
+                </tr>
+                <tr>
+                    <td><code>Int8</code>, <code>Int16</code>, <code>Int32</code>, <code>Int</code> / <code>Int64</code></td>
+                    <td><code>int8_t</code>, <code>int16_t</code>, <code>int32_t</code>, <code>int64_t</code></td>
+                    <td>le même</td>
+                    <td>un argument hors limites échoue avec <Diag code="FLET2005"/>, et n’est jamais tronqué</td>
+                </tr>
+                <tr>
+                    <td><code>Byte</code> / <code>UInt8</code>, <code>UInt16</code>, <code>UInt32</code>, <code>UInt64</code></td>
+                    <td><code>uint8_t</code>, <code>uint16_t</code>, <code>uint32_t</code>, <code>uint64_t</code></td>
+                    <td>le même</td>
+                    <td>un résultat <code>UInt64</code> au-dessus du plus grand <code>Int</code> échoue avec <Diag code="FLET2003"/></td>
+                </tr>
+                <tr>
+                    <td><code>CLong</code>, <code>CULong</code></td>
+                    <td><code>long</code>, <code>unsigned long</code></td>
+                    <td>le même</td>
+                    <td>64 bits sous macOS et Linux, 32 bits sous Windows</td>
+                </tr>
+                <tr>
+                    <td><code>Float32</code></td>
+                    <td><code>float</code></td>
+                    <td><code>float</code></td>
+                    <td>jamais élargi en <code>double</code></td>
+                </tr>
+                <tr>
+                    <td><code>Float</code> / <code>Float64</code></td>
+                    <td><code>double</code></td>
+                    <td><code>double</code></td>
+                    <td>IEEE 754 binary64</td>
+                </tr>
+                <tr>
+                    <td><code>Void</code></td>
+                    <td>aucun</td>
+                    <td><code>void</code></td>
+                    <td>en résultat seulement ; vaut <code>null</code> dans Froglet</td>
+                </tr>
+                <tr>
+                    <td><code>String</code></td>
+                    <td><code>const char *</code></td>
+                    <td><code>const char *</code></td>
+                    <td>UTF-8, terminé par un NUL ; un résultat <code>NULL</code> donne <Diag code="FLET3105"/></td>
+                </tr>
+                <tr>
+                    <td><code>String?</code></td>
+                    <td><code>const char *</code> (peut être nul)</td>
+                    <td><code>const char *</code> (peut être nul)</td>
+                    <td><code>null</code> et <code>NULL</code> se correspondent</td>
+                </tr>
+                <tr>
+                    <td><code>Pointer</code></td>
+                    <td><code>void *</code></td>
+                    <td><code>void *</code></td>
+                    <td>adresse opaque ; un résultat <code>NULL</code> donne <Diag code="FLET3105"/></td>
+                </tr>
+                <tr>
+                    <td><code>Pointer?</code></td>
+                    <td><code>void *</code> (peut être nul)</td>
+                    <td><code>void *</code> (peut être nul)</td>
+                    <td><code>null</code> et <code>NULL</code> se correspondent</td>
+                </tr>
+                <tr>
+                    <td><code>{"List<T>"}</code> (<code>T</code> simple)</td>
+                    <td><code>T *, size_t</code></td>
+                    <td>aucun</td>
+                    <td>deux paramètres C ; en paramètre seulement</td>
+                </tr>
+                <tr>
+                    <td><code>{"ref xs: List<T>"}</code> (<code>T</code> simple)</td>
+                    <td><code>T *</code></td>
+                    <td>aucun</td>
+                    <td>le pointeur seul, sans nombre ; en paramètre seulement</td>
+                </tr>
+                <tr>
+                    <td><code>ref x: T</code> (valeur simple, <code>Pointer</code> ou <code>Pointer?</code>)</td>
+                    <td><code>T *</code> / <code>void **</code></td>
+                    <td>aucun</td>
+                    <td>paramètre de sortie ou d’entrée-sortie, réécrit au retour</td>
+                </tr>
+                <tr>
+                    <td><code>record</code> de valeurs simples</td>
+                    <td><code>struct</code> par valeur</td>
+                    <td><code>struct</code> par valeur</td>
+                    <td>champs dans l’ordre de déclaration, avec l’alignement et le remplissage du C</td>
+                </tr>
+                <tr>
+                    <td><code>handle H</code> / <code>H?</code></td>
+                    <td><code>T *</code></td>
+                    <td><code>T *</code></td>
+                    <td>pointeur <code>Disposable</code> dont on est propriétaire ; voyez <Xref page="ffi/handles">Poignées</Xref></td>
+                </tr>
+                <tr>
+                    <td><code>ref h: H</code></td>
+                    <td><code>T **</code></td>
+                    <td>aucun</td>
+                    <td>poignée en paramètre de sortie (on l’appelle sans <code>ref</code>)</td>
+                </tr>
+            </tbody>
+        </table>
+        <p>
+            Tout ce qui n’est pas dans ce tableau est refusé avec <Diag code="FLET1852"/> : une classe, une map, une fonction
+            prise comme valeur, une <code>List</code> de textes ou de pointeurs, un record imbriqué, un record vide ou un
+            record avec un champ <code>String</code>, <code>Pointer</code> ou une poignée. Un <code>ref String</code> ou un
+            record <code>ref</code> est refusé avec <Diag code="FLET1855"/>.
+        </p>
+
+        <h2>Les valeurs simples et les largeurs selon la plateforme</h2>
+        <p>
+            Les arguments numériques sont convertis selon les contrats à largeur exacte de Froglet : passer une valeur hors
+            des limites du type C visé lance <Diag code="FLET2005"/> avant l’appel, au lieu de tronquer sans rien dire. Dans
+            Froglet, un <code>Float32</code> garde tous les chiffres d’un <code>Float</code>, dans les limites de 32 bits. Il
+            est arrondi à 32 bits quand il passe au C.
+        </p>
+        <p>
+            Les <code>long</code> et <code>unsigned long</code> du C font 64 bits sous macOS et Linux, et 32 bits sous Windows
+            64 bits. Déclarez-les <code>CLong</code> et <code>CULong</code> (des alias d’<code>Int64</code>/<code>UInt64</code> sous
+            Unix et d’<code>Int32</code>/<code>UInt32</code> sous Windows). Passer une valeur qui demande 64 bits échoue alors avec <Diag code="FLET2005"/> sous Windows, et lire un <code>CULong</code> comme un <code>Int</code> fait une
+            conversion vérifiée. Le <code>size_t</code> du C correspond à <code>UInt64</code> ou à <code>Int</code> sur les
+            cibles 64 bits de Froglet.
+        </p>
+
+        <h2>Les paramètres de sortie avec ref</h2>
+        <p>
+            Un paramètre déclaré <code>ref x: T</code>, pour un type de nombre, <code>Bool</code>, <code>Pointer</code> ou <code>Pointer?</code>, devient <code>T *</code> en C (<code>ref n: Int</code> donne <code>int64_t *</code>, <code>ref p: Pointer?</code> donne <code>void **</code>). C reçoit
+            l’adresse d’une case qui contient la valeur de la variable, et la variable prend ce que la case contient au retour
+            de l’appel. Si C écrit un <code>UInt64</code> au-dessus du plus grand <code>Int</code>, l’appel échoue avec <Diag code="FLET2003"/> ; si C laisse <code>NULL</code> dans un <code>ref Pointer</code>, il échoue avec <Diag code="FLET3105"/>.
+        </p>
+        <Example id="ffi/types/scalars-and-ref"/>
+
+        <h2>Listes et tampons</h2>
+        <p>
+            Un paramètre <code>{"List<T>"}</code> dont le type d’élément <code>T</code> est simple devient toujours deux
+            arguments C : le pointeur vers les éléments, <code>T *</code>, puis leur nombre, <code>size_t</code>. Par exemple, <code>{"List<Float32>"}</code> donne <code>float *, size_t</code>, et une liste vide (nombre 0) peut passer <code>NULL</code> comme pointeur. Le pointeur n’est valable que le temps de l’appel. La bibliothèque peut
+            lire et écrire les éléments sur place, et Froglet voit ces écritures ensuite. Elle ne doit jamais garder,
+            redimensionner ni libérer le pointeur.
+        </p>
+        <p>
+            Quand une fonction C ne prend qu’un pointeur (ou prend le nombre à une autre place, comme <code>memset</code> ou le <code>compress2</code> de zlib), déclarez le paramètre <code>{"ref xs: List<T>"}</code> et
+            passez <code>ref xs</code> au moment de l’appel. Froglet passe <code>T *</code>, sans argument de nombre implicite.
+        </p>
+        <Example id="ffi/types/list-ref"/>
+        <p>
+            Une <code>{"List<UInt8>"}</code> est prêtée telle quelle, sans copie. Les éléments des autres listes sont copiés
+            dans un tableau C pour l’appel, puis recopiés dans la liste au retour. Un élément qui n’entre pas dans son type C
+            échoue avec <Diag code="FLET2005"/>, et la fonction n’est pas appelée.
+        </p>
+
+        <h2>Pointer et Pointer?</h2>
+        <p>
+            <code>Pointer</code> est un <code>void *</code> opaque que seule une fonction native peut produire (ou
+            une <code>const</code> spéciale dans un bloc extern). Il n’a ni littéral, ni constructeur, ni membre, ni
+            arithmétique de pointeurs : <code>Pointer p = 5</code>, <code>Int a = p</code> et <code>p + 1</code> sont des erreurs
+            de compilation. Vous pouvez comparer des pointeurs, les ranger dans des variables, des champs ou des
+            collections, et les rendre à la bibliothèque. Pendant l’exécution, un <code>Pointer</code> se réduit à son adresse
+            entière, que <code>str</code> affiche.
+        </p>
+        <p>
+            Un <code>NULL</code> rendu pour un <code>Pointer</code> qui ne peut pas être nul lance <Diag code="FLET3105"/>. Déclarez <code>Pointer?</code> dès que C peut rendre <code>NULL</code> ou accepter <code>NULL</code>. Prenez <code>Pointer</code>, et jamais une <Xref page="ffi/handles">poignée</Xref>, quand une fonction rend un pointeur prêté
+            qu’elle ne vous cède pas (comme <code>memset</code>, qui rend son premier argument).
+        </p>
+        <Example id="ffi/types/pointer-null"/>
+
+        <h2>Les records par valeur</h2>
+        <p>
+            Un <code>record</code> dont tous les champs sont des nombres simples ou des <code>Bool</code> traverse comme une <code>struct</code> C aux mêmes champs, dans l’ordre de déclaration, disposés selon les règles d’alignement et de
+            remplissage du C de la plateforme :
+        </p>
+        <Code text={"record Vec2 { x: Float, y: Float }\nextern \"physics\" fun integrate(position: Vec2, velocity: Vec2, dt: Float): Vec2"}/>
+        <p>
+            Les records se passent et se rendent par valeur selon l’ABI de la plateforme (par exemple, les agrégats
+            homogènes de nombres à virgule dans les registres FP sur arm64, les classes de huit octets sur SysV x64, ou un
+            pointeur de retour caché pour les grandes structs). Les noms des champs ne traversent pas ; une struct rendue
+            construit un nouveau record Froglet. Les contrats de largeur exacte des champs s’appliquent avant la
+            construction du record (<code>Color(r: 300)</code> échoue avec <Diag code="FLET2005"/>), et un
+            champ <code>UInt64</code> au-dessus du plus grand <code>Int</code> dans une struct rendue échoue avec <Diag code="FLET2003"/>.
+        </p>
+        <Warning>
+            Le compilateur C ne voit pas votre déclaration Froglet. Si l’ordre, les largeurs ou les signes des champs de
+            votre record diffèrent de ceux de la <code>struct</code> de l’en-tête C, l’appel lit de la mémoire abîmée.
+            Comparez chaque disposition avec l’en-tête.
+        </Warning>
+    </Page>;
+}

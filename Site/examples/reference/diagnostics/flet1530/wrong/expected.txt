@@ -1,0 +1,7 @@
+error FLET1530: 'jemalloc' is not an allocator: the allocator of native builds is auto, malloc or mimalloc (allocator = mimalloc).
+  --> project.pad:3:17
+  |
+3 |     allocator = jemalloc
+  |                 ^^^^^^^^
+
+error: Compilation failed: 1 error(s)

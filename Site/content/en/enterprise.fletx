@@ -4,12 +4,18 @@ import site.{Page, Xref, Lead};
 
 export fun App(): Node {
     return <Page>
-        <Lead>Companies of every size can use Froglet for free. LilyFrame Enterprise is an optional commercial licence and support agreement for Froglet, LilyFrame and Unbound.</Lead>
+        <Lead>Froglet is free for everyone, companies of every size included. LilyFrame offers a choice of three licences.</Lead>
         <h2>What ships with your software?</h2>
         <p>The compiler, command line and development tools use MPL 2.0. The runtime and packages you ship with a program offer a choice of MIT or Apache 2.0. Other dependencies keep their own licences.</p>
         <h2>Check a project before adopting it</h2>
         <p>Review <Xref page="tools/packages/lock">the versions recorded in frog.lock</Xref>. Run <Xref page="tools/frog/audit">frog audit</Xref> to find trust decisions. Read <Xref page="security/supply-chain">how dependencies are checked</Xref> and <Xref page="security/guarantees">what the compiler guarantees</Xref> before running unfamiliar code.</p>
         <h2>When do we need an agreement?</h2>
-        <p>Using Froglet alone never requires a subscription. If you also ship LilyFrame or Unbound, check <a href="https://lilyframe.dev/en/enterprise.html">the production terms for LilyFrame Enterprise</a>. The price, support scope, response times and contact address are still to be decided.</p>
+        <p>Using Froglet alone never requires a subscription or an agreement. The next releases of LilyFrame offer three licences, and you choose:</p>
+        <ul>
+            <li><b>AGPLv3</b>, whatever your revenue.</li>
+            <li><b>Community</b>: free in production while the annual revenue of your group is under 1 million euros.</li>
+            <li><b>Enterprise</b>: for production from 1 million euros on, outside the terms of the AGPL.</li>
+        </ul>
+        <p>Read <a href="https://lilyframe.dev/en/enterprise.html">the production terms for LilyFrame</a>. To ask about Enterprise, write to <a href="mailto:ata@taillet.net">ata@taillet.net</a>.</p>
     </Page>;
 }

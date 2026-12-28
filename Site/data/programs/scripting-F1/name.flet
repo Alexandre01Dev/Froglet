@@ -1,5 +1,5 @@
 fun nick(id: Int): String? {
-    if (id == 1) { return "Kero"; }
+    if (id == 1) { return "Lily"; }
     return null;
 }
 

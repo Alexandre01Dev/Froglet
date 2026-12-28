@@ -8,7 +8,7 @@ fun take(flies: Int, wanted: Int): Int {
 try {
     print(take(5, 2));
     print(take(5, 9));
-    print("Lily is full");
+    print("Mint is full");
 } catch (error) {
     print(error.code, error.message);
 }

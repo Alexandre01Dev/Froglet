@@ -1,5 +1,5 @@
 // Change a number, or add a frog.
-Map<String, Int> jumps = {"Kero": 5, "Lily": 3, "Moss": 1};
+Map<String, Int> jumps = {"Lily": 5, "Mint": 3, "Moss": 1};
 
 for (name, meters in jumps) {
     print("${name.padEnd(5)} ${"~".repeat(meters)} ${meters} m");

@@ -1,4 +1,4 @@
-// from: a7ce2592
+// from: 4362f6e0
 // covers: language.copies.clone language.copies.deep-clone language.copies.clone-parameter language.copies.readonly
 include std.dom;
 import site.{Page, Example, Note, Warning, Xref, Diag};
@@ -12,7 +12,7 @@ export fun App(): Node {
         </p>
         <Example id="reference/memory/copies/same-frog"/>
         <p>
-            <code>other</code>, c’est Kero sous un autre nom, et <code>twin</code> est une grenouille à part. Un
+            <code>other</code>, c’est Lily sous un autre nom, et <code>twin</code> est une grenouille à part. Un
             objet, une liste ou un dictionnaire n’est jamais copié si vous ne le demandez pas.
         </p>
 
@@ -41,12 +41,12 @@ export fun App(): Node {
             Écrivez plutôt <code>guests.toSet()</code>, qui fait un nouvel ensemble.
         </p>
         <p>
-            Quand deux champs contiennent la même liste, chacun a la sienne après <code>deepClone()</code>. Si Kero
-            est son propre ami, la copie ne finirait jamais, et le programme s’arrête après 1 000 niveaux.
+            Quand deux champs contiennent la même liste, chacun a la sienne après <code>deepClone()</code>. Si Lily
+            est sa propre amie, la copie ne finirait jamais, et le programme s’arrête après 1 000 niveaux.
         </p>
         <Example id="reference/memory/copies/cycle"/>
         <p>
-            Une classe peut avoir son propre <code>clone()</code>, et c’est lui que <code>kero.clone()</code> appelle
+            Une classe peut avoir son propre <code>clone()</code>, et c’est lui que <code>lily.clone()</code> appelle
             alors. <code>deepClone()</code> et le mot <code>clone</code>, plus bas, ne l’appellent pas. Dans une
             boucle, <code>deepClone()</code> reçoit l’avertissement <Diag code="FLET1625"/>, parce qu’il recopie tout
             à chaque tour.

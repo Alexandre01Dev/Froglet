@@ -1,4 +1,4 @@
-Deque[Lily, Kat, Mo] Lily Mo Kat
-serving Lily
+Deque[Mint, Kat, Mo] Mint Mo Kat
+serving Mint
 serving Kat
 serving Mo

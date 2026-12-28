@@ -65,9 +65,8 @@ export fun App(): Node {
                 Windows.</li>
             <li><strong>Dangling pointers and double-free:</strong> never declare a borrowed return as a <code>handle</code> (two handles over one pointer double-free it), and never let C store a pointer to a
                 Froglet <code>String</code> or <code>List</code> past the return of the call.</li>
-            <li><strong>Threading:</strong> in a Froglet C library (<code>frog build --lib</code>), the reference
-                counts are not atomic. Any thread may call the runtime, but only one thread at a time; concurrent calls
-                on the same runtime are a data race.</li>
+            <li><strong>Threading:</strong> in a Froglet C library (<code>frog build --lib</code>), any thread may
+                call. One call goes in at a time and the others wait, so a long call holds them all.</li>
         </ul>
 
         <h2>How to catch mistakes early</h2>

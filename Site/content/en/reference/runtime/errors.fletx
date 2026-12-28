@@ -19,14 +19,15 @@ export fun App(): Node {
         </p>
         <ul>
             <li>what was printed before stays printed, and nothing after runs: no other handler, no queued callback;</li>
-            <li>the error is written to the standard error stream, on one line: <code>CODE: message</code>. On a web page
-                it goes to the browser's console, as <code>froglet: CODE: message</code>;</li>
+            <li>the error is written to the standard error stream. A built program writes one line, such
+                as <code>CODE: message</code>; <code>frog run</code> also shows the file, the line and the code that threw
+                it. On a web page it goes to the browser's console, as <code>froglet: CODE: message</code>;</li>
             <li>the program exits with status 2 (status 1 is a compile error of <code>frog run</code>; 0 a run that
                 ended).</li>
         </ul>
         <Example id="reference/runtime/errors/uncaught"/>
         <p>
-            The line does not say where the error was thrown, and there is no stack trace. The handlers
+            There is no stack trace. The handlers
             of <code>runtime.error</code> observe the error before the program stops, without hiding it
             (<Xref page="reference/items/events">Events and handlers</Xref>).
         </p>
@@ -62,10 +63,6 @@ export fun App(): Node {
         </ul>
         <Example id="reference/runtime/errors/error-class"/>
         <Example id="reference/runtime/errors/error-class-init"/>
-        <Warning>
-            In a native program, the implicit constructor works for the first error class without an <code>init</code> only: that of another one, when it has fields, stops with <Diag code="FLET2401"/> when it is
-            called. Give each error class that has fields an <code>init</code>.
-        </Warning>
         <Example id="reference/runtime/errors/second-implicit"/>
 
         <h2>Errors the runtime raises</h2>
@@ -79,13 +76,15 @@ export fun App(): Node {
                 <tr><td><Diag code="FLET2001"/></td><td>an operator given operands of the wrong kinds, such as null</td></tr>
                 <tr><td><Diag code="FLET2002"/></td><td>a division or a remainder by zero, Int or Float</td></tr>
                 <tr><td><Diag code="FLET2003"/></td><td>an integer operation that overflows its type</td></tr>
-                <tr><td><Diag code="FLET2005"/></td><td>a value that does not fit the type written on a variable or on a record's field; in a native program, also a call to a value that is not a function, and a field that an object does not have</td></tr>
+                <tr><td><Diag code="FLET2005"/></td><td>a value that does not fit the type of a variable, a parameter or a record's field</td></tr>
+                <tr><td><Diag code="FLET2006"/></td><td>a value that does not fit the result type of a function</td></tr>
+                <tr><td><Diag code="FLET2028"/>, <Diag code="FLET2029"/></td><td>a call of a value that is not a function, or with the wrong count of arguments</td></tr>
                 <tr><td><Diag code="FLET2010"/></td><td><code>panic(message)</code></td></tr>
                 <tr><td><Diag code="FLET2011"/></td><td><code>assert(condition, message)</code> with a false condition</td></tr>
                 <tr><td><Diag code="FLET2012"/></td><td>an <code>as</code> cast that the value does not fit</td></tr>
                 <tr><td><Diag code="FLET2401"/></td><td>a field read on a value that is not an object, such as a null where a class was promised</td></tr>
                 <tr><td><Diag code="FLET2501"/>, <Diag code="FLET2502"/>, <Diag code="FLET2503"/></td><td>a list index out of range, a missing map key, an index on a value that has none</td></tr>
-                <tr><td><Diag code="FLET3004"/></td><td>a member that a dynamic value does not have, and a standard function given an argument it cannot take</td></tr>
+                <tr><td><Diag code="FLET3004"/></td><td>a built-in member, such as <code>length</code>, that a dynamic value does not have, and a standard function given an argument it cannot take</td></tr>
                 <tr><td><code>FLET4000</code></td><td><code>throw</code> of a value that is not an Error, and <code>Error(message)</code></td></tr>
             </tbody>
         </table>

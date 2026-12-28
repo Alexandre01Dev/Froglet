@@ -11,6 +11,6 @@ fun simulate(clone f: Frog): Int {
     return f.hp;
 }
 
-var hero = Frog("Kero");
+var hero = Frog("Lily");
 print(simulate(hero));
 print(hero.hp);

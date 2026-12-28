@@ -1,0 +1,62 @@
+// from: ea4194d3
+// covers:
+include std.dom;
+import site.{Page, Example, Warning, Xref};
+
+export fun App(): Node {
+    return <Page needs={["notes/classes"]}>
+        <p>
+            Le module <code>std.memory</code> répond à quatre questions : combien d’octets le programme occupe, s’il a
+            dépassé son seuil d’alerte, et ce que le ramasse-cycles peut libérer maintenant ou dans un temps donné. Froglet
+            compte les références vers chaque valeur, et ramasse les cycles lui-même. Dans une page, c’est le navigateur qui
+            fait ce travail, et il en dit peu de chose.
+        </p>
+
+        <h2>Mesurer une structure</h2>
+        <Example id="notes/memory/measure"/>
+        <p>
+            Deux lectures de <code>bytes()</code> autour du travail en donnent le coût.
+        </p>
+
+        <h2>Ce qu’une page ne peut pas mesurer</h2>
+        <Example id="notes/memory/not-measured"/>
+        <p>
+            Dans une page, <code>bytes()</code> répond -1, jamais un zéro qui aurait l’air vrai. Seul un programme avec un
+            quota peut manquer de mémoire : ici, la réponse est false.
+        </p>
+
+        <h2>Casser un cycle</h2>
+        <Example id="notes/memory/break-cycle"/>
+        <p>
+            Un objet est libéré quand sa dernière référence disparaît. Deux salles qui pointent l’une vers l’autre se
+            gardent en vie, et seul le ramasse-cycles les libère : 200 salles ici. Couper un lien avant d’oublier les salles
+            lui laisse la moitié du travail. Exécuté dans la page, le programme dit 0 deux fois.
+        </p>
+
+        <h2>Les appels profonds</h2>
+        <Example id="notes/memory/deep-recursion"/>
+        <p>
+            Chaque appel prend un peu de la pile que le système donne au programme. 100 000 appels y tiennent.
+        </p>
+        <Warning>
+            Dans un programme natif, une récursion sans fin remplit la pile, et le système arrête le programme sans message
+            de Froglet. Quand la profondeur dépend des données, prenez une boucle, avec une List de ce qui reste à faire.
+        </Warning>
+
+        <h2>L’exemple du dépôt</h2>
+        <Example id="notes/memory/repository-example"/>
+        <p>
+            Le programme <code>memory.flet</code>, cité dans la
+            page <Xref page="notes/structs">Structs et membres statiques</Xref>, construit 100 cycles de salles et utilise
+            les quatre fonctions aux moments où un jeu le ferait : un écran de chargement, la fin d’une image, une
+            vérification de la mémoire. Dans la page, <code>collected now</code> vaut 0.
+        </p>
+        <p>
+            Les réglages d’un programme natif (quotas, seuil du ramasse-cycles, rapports de fuites) sont
+            dans <Xref page="perf/memory">La mémoire en pratique</Xref>.
+        </p>
+        <p>
+            Pour aller plus loin : <Xref page="book/14-shared-or-copied">Valeurs, références et mémoire</Xref> dans Apprendre ; <Xref page="std/memory">std.memory</Xref> ; <Xref page="reference/memory/model">Le modèle de mémoire</Xref>, <Xref page="reference/memory/reference-counting">Compteurs de références et cycles</Xref> et <Xref page="reference/runtime/budgets">Limites de temps et de mémoire</Xref> dans la référence ; <Xref page="perf/memory">La mémoire en pratique</Xref>.
+        </p>
+    </Page>;
+}

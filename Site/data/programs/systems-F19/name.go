@@ -7,5 +7,5 @@ func greet(name string) string {
 }
 
 func main() {
-	fmt.Println(greet("Kero"))
+	fmt.Println(greet("Lily"))
 }

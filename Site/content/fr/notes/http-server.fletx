@@ -1,0 +1,77 @@
+// from: 425f08b0
+// covers:
+include std.dom;
+import site.{Page, Example, Code, Diag, Note, Xref};
+
+export fun App(): Node {
+    return <Page needs={["notes/http"]}>
+        <p>
+            Voici des recettes pour un serveur écrit avec le module <code>http</code>, qu’on fait entrer
+            avec <code>include http;</code>. Ses membres, les requêtes qu’il refuse de lui-même et ses limites sont
+            dans <Xref page="std/http">std.http</Xref>. Sous chaque programme, il y a ce qu’il affiche, puis ce que le serveur
+            répond à curl. Pendant qu’il tourne, <code>frog run</code> écrit aussi une ligne par requête,
+            comme <code>{"POST /notes -> 201 (0.5 ms)"}</code>. Un serveur tourne jusqu’à Ctrl+C.
+        </p>
+
+        <h2>Une API JSON sur des données en mémoire</h2>
+        <Example id="notes/http-server/notes"/>
+        <Code text={"\$ curl http://127.0.0.1:8090/notes\n[]\n\$ curl -i -X POST -d '{\"text\": \"feed the frogs\"}' http://127.0.0.1:8090/notes\nHTTP/1.1 201 Created\nLocation: /notes/1\nContent-Type: application/json; charset=utf-8\n…\n{\"id\":1,\"text\":\"feed the frogs\",\"done\":false}\n\$ curl -X POST -d '{\"text\": \"clean the pond\"}' http://127.0.0.1:8090/notes\n{\"id\":2,\"text\":\"clean the pond\",\"done\":false}\n\$ curl -X POST -d '{\"txt\": 1}' http://127.0.0.1:8090/notes\n{\"error\":\"json.decode: \$.text is missing (expected a String).\"}      (status 400)\n\$ curl http://127.0.0.1:8090/notes/9\n{\"error\":\"no note 9\"}                                            (status 404)\n\$ curl -X DELETE http://127.0.0.1:8090/notes/1\n                                                                 (status 204)\n\$ curl http://127.0.0.1:8090/notes\n[{\"id\":2,\"text\":\"clean the pond\",\"done\":false}]"}/>
+        <p>
+            Le corps arrive sous forme de String dans <code>request.body</code>, et <code>json.decode</code> le lit dans un
+            record. Un corps de la mauvaise forme lève <Diag code="FLET2010"/>, que la fonction de route change en un 400
+            avec le message du décodeur. <code>response.json</code> écrit en JSON un record, une liste de records ou une map.
+            Un paramètre du chemin arrive sous forme de texte dans <code>request.params</code>, et <code>idOf</code> en lit les
+            chiffres, puisque les chaînes n’ont pas encore de lecture des nombres. Toutes les fonctions de route s’exécutent
+            sur le seul thread du programme, une requête à la fois : la map et le compteur n’ont donc besoin d’aucun verrou.
+        </p>
+
+        <h2>Un formulaire, et ce que le visiteur a tapé</h2>
+        <Example id="notes/http-server/form"/>
+        <Code text={"\$ curl -i -d \"name=Ana&text=<b>hi</b> %26 bye\" http://127.0.0.1:8091/sign\nHTTP/1.1 303 See Other\nLocation: /\n…\nsigned\n\$ curl -d \"name=Bo\" http://127.0.0.1:8091/sign\n<!doctype html>…<p>A name and a message, please. <a href=\"/\">Back</a></p>      (status 422)\n\$ curl http://127.0.0.1:8091/\n<!doctype html>…<h1>Guest book</h1><ul><li>Ana: &lt;b&gt;hi&lt;/b&gt; &amp; bye</li></ul><form method=\"post\" …"}/>
+        <p>
+            <code>request.form</code> contient les champs d’un formulaire envoyé
+            en <code>application/x-www-form-urlencoded</code>, déjà décodés. Chaque message passe
+            par <code>escapeHtml</code> avant d’être placé dans la page : le balisage qu’un visiteur tape s’affiche ainsi
+            comme du texte, au lieu de s’exécuter. La réponse à un POST réussi est un 303 vers la page. Recharger la page la
+            redemande alors, sans envoyer le formulaire deux fois.
+        </p>
+        <Note>
+            Une longue expression ne peut continuer à la ligne suivante qu’après un opérateur. Une ligne qui commence
+            par <code>+</code> est lue comme une nouvelle instruction, même entre parenthèses (<Diag code="FLET1103"/>).
+            D’où le <code>+</code> à la fin de la ligne dans la première fonction de route.
+        </Note>
+
+        <h2>Envelopper chaque route</h2>
+        <Example id="notes/http-server/wrap"/>
+        <Code text={"\$ curl -i \"http://127.0.0.1:8092/hello?name=lily\"\nHTTP/1.1 200 OK\nX-Request-Number: 1\nContent-Type: text/plain; charset=utf-8\n…\nhello, lily\n\$ curl http://127.0.0.1:8092/hello\nhello, frog\n\$ curl http://127.0.0.1:8092/count\n{\"served\":3}"}/>
+        <p>
+            Une fonction de route est une valeur de type <code>{"fun(HttpRequest, HttpResponse): Void"}</code>. Une fonction
+            peut donc en prendre une et en rendre une autre qui fait quelque chose avant et après elle : compter, chronométrer,
+            poser un en-tête, refuser une requête. Les en-têtes se posent avant l’envoi du corps,
+            puisque <code>text</code>, <code>html</code> et <code>json</code> envoient la réponse. La durée est comparée à une
+            limite au lieu d’être affichée, car une mesure change d’une exécution à l’autre.
+        </p>
+
+        <h2>Laisser le système choisir le port</h2>
+        <Example id="notes/http-server/port"/>
+        <p>
+            <code>listen(0)</code> prend n’importe quel port libre, que <code>server.port</code> et <code>server.url</code> donnent
+            ensuite. C’est commode pour les tests et pour lancer plusieurs copies d’un serveur. Un port déjà pris
+            donne <code>FLET3201</code>.
+        </p>
+        <p>
+            Le serveur s’attache à 127.0.0.1, cette machine seulement. <code>listen(8080, "0.0.0.0")</code> l’ouvre au
+            réseau. Placez devant lui un proxy inverse avec TLS avant de l’exposer.
+        </p>
+        <p>
+            Dans un projet, <code>listen</code> vérifie l’adresse face à la ligne <code>capability net</code>,
+            comme <code>capability net "localhost:8090"</code>, et échoue avec <Diag code="FLET3006"/> en dehors d’elle.
+        </p>
+
+        <Note>
+            <Xref page="notes/web-server">Un serveur web à plusieurs threads</Xref> est un exemple plus grand. Appeler un
+            autre serveur depuis un programme est expliqué
+            dans <Xref page="notes/http-client">Appeler une API HTTP</Xref>.
+        </Note>
+    </Page>;
+}

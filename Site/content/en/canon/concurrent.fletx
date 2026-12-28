@@ -5,7 +5,7 @@ import site.{Page, Example, Note, Xref};
 export fun App(): Node {
     return <Page needs={["canon/index", "reference/concurrency/async"]}>
         <p>
-            Kero asks Moss a question, and Moss is slow to answer. <code>canon.concurrent</code> stops waiting when you say
+            Lily asks Moss a question, and Moss is slow to answer. <code>canon.concurrent</code> stops waiting when you say
             so. It also tries again after a failure, and waits for several things at once.
         </p>
         <Example id="canon/concurrent/limit"/>
@@ -27,7 +27,7 @@ export fun App(): Node {
         <h2>Hear from everybody</h2>
         <p>
             <code>settleAll</code> waits for the whole list and gives one answer for each, in the order of the list. A
-            failure is an answer too, so you still hear Kero and Lily when Moss is asleep:
+            failure is an answer too, so you still hear Lily and Mint when Moss is asleep:
         </p>
         <Example id="canon/concurrent/several"/>
 

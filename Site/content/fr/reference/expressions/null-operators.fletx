@@ -1,0 +1,79 @@
+// from: 53e93473
+// covers: lang.operators.null-coalescing language.null.safe-index
+include std.dom;
+import site.{Page, Example, Code, Note, Warning, Xref, Diag};
+
+export fun App(): Node {
+    return <Page needs={["reference/expressions/operators", "reference/types/nullable"]}>
+        <p>
+            Trois opérateurs travaillent avec les valeurs qui peuvent être null : <code>?.</code> lit à travers
+            elles, <code>??</code> donne une valeur de repli, et <code>??=</code> remplit un endroit qui est null. Les types qui
+            peuvent être null (<code>T?</code>) sont
+            dans <Xref page="reference/types/nullable">Types qui acceptent null</Xref>. Une visite guidée se trouve
+            dans <Xref page="book/10-null-and-optional">Null : quand il n’y a rien</Xref>.
+        </p>
+        <Code text={"safeAccess = postfix \"?.\" IDENT [ \"(\" [ arguments ] \")\" ] ;\nsafeIndex  = postfix \"?[\" expression \"]\" ;\ncoalesce   = orElse \"??\" { NL } and ;             (* the level of || *)\nfillNull   = ( IDENT | postfix \".\" IDENT | postfix \"[\" expression \"]\" ) \"??=\" expression ;"}/>
+
+        <h2>?. lit à travers une valeur qui peut être null</h2>
+        <ul>
+            <li><code>a?.name</code> vaut <code>null</code> quand <code>a</code> est null, et <code>a.name</code> sinon. <code>a?.method(args)</code> n’appelle
+                la méthode que si <code>a</code> n’est pas null. Sinon, les arguments ne sont pas évalués.</li>
+            <li>Le résultat peut être null : <code>T?</code> pour un membre de type <code>T</code>.</li>
+            <li><code>?.</code> ne couvre qu’un pas. Dans <code>o?.inner.v</code>, la lecture de <code>.v</code> porte sur
+                une valeur qui peut être null, ce qui donne <Diag code="FLET1245"/>. Écrivez <code>o?.inner?.v</code>.</li>
+            <li>Lire un membre avec <code>.</code> sur une valeur qui peut être null
+                donne <Diag code="FLET1245"/> : utilisez <code>?.</code>, ou comparez d’abord la valeur avec null, ce qui
+                rétrécit son type (<Xref page="reference/expressions/casts">Conversions et is</Xref>). Sur
+                une <code>const</code> dont le type n’est pas écrit, ce n’est pour l’instant qu’un avertissement,
+                que <code>frog check --warnings</code> montre.</li>
+            <li><code>a?[i]</code> vaut <code>null</code> quand <code>a</code> est null, et <code>a[i]</code> sinon.</li>
+        </ul>
+        <Example id="reference/expressions/null-operators/safe-access"/>
+        <Example id="reference/expressions/null-operators/chain-wrong"/>
+        <Example id="reference/expressions/null-operators/chain"/>
+        <Example id="reference/expressions/null-operators/member-on-nullable"/>
+
+        <h2>?? donne une valeur de repli</h2>
+        <ul>
+            <li><code>a ?? b</code> évalue <code>a</code> une fois. S’il n’est pas null, c’est le résultat,
+                et <code>b</code> n’est pas évalué. Seul <code>null</code> prend la valeur de
+                repli : <code>false</code>, <code>0</code> et <code>""</code> sont des valeurs.</li>
+            <li><code>??</code> a la priorité de <code>||</code> et groupe de gauche à
+                droite : <code>a ?? b ?? c</code> vaut <code>(a ?? b) ?? c</code> (<Xref page="reference/expressions/operators">Opérateurs et priorités</Xref>).</li>
+            <li>Pour un <code>a</code> de type <code>T?</code>, la valeur de repli doit convenir
+                à <code>T</code> (<Diag code="FLET1215"/>). Le résultat est un <code>T</code> quand la valeur de repli ne peut pas être
+                null, et un <code>T?</code> quand elle le peut.</li>
+            <li>Un côté gauche qui est le littéral <code>null</code> donne le type de la valeur de repli. Un côté gauche
+                d’un type connu qui ne peut pas être null donne <Diag code="FLET1236"/>. Un côté gauche sans type est
+                accepté.</li>
+            <li>La valeur de repli peut être un <code>throw</code> : <code>{"s ?? throw Error(\"SCORE\", \"…\")"}</code> est
+                la valeur de <code>s</code>, ou une erreur.</li>
+            <li>Un rétrécissement compte : après <code>if (s != null)</code>, <code>s ?? x</code> donne <Diag code="FLET1236"/>.</li>
+        </ul>
+        <Example id="reference/expressions/null-operators/coalesce"/>
+        <Example id="reference/expressions/null-operators/coalesce-types"/>
+        <Example id="reference/expressions/null-operators/coalesce-throw"/>
+        <Example id="reference/expressions/null-operators/coalesce-wrong"/>
+        <p>
+            Une expression <code>if</code> donne une valeur à partir d’un test qui n’est pas un test de null
+            (<Xref page="reference/statements/if">if et else</Xref>).
+        </p>
+
+        <h2>??= remplit un endroit null</h2>
+        <ul>
+            <li><code>x ??= v</code> n’évalue <code>v</code> et ne l’affecte que si <code>x</code> est null. Sa valeur est
+                la valeur qu’a <code>x</code> ensuite.</li>
+            <li><code>x</code> est une variable, un champ ou un élément d’une liste ou d’un dictionnaire, d’un type qui
+                peut être null (<Diag code="FLET1236"/>).</li>
+        </ul>
+        <Example id="reference/expressions/null-operators/assign-if-null"/>
+        <Example id="reference/expressions/null-operators/assign-if-null-wrong"/>
+
+        <h2>Afficher une valeur qui peut être null</h2>
+        <p>
+            <code>print</code> et <code>str</code> refusent une valeur dont le type statique peut être null
+            (<Diag code="FLET1216"/>). Interpolez-la, ce qui affiche <code>null</code>, ou donnez une valeur de repli
+            avec <code>??</code>.
+        </p>
+    </Page>;
+}

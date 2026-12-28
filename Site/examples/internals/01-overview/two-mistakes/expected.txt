@@ -1,7 +1,7 @@
 error FLET1103: Expected CloseParenthesisToken, found SemicolonToken.
   --> main.flet:2:32
   |
-2 | print("Kero jumps ${height} cm";
+2 | print("Lily jumps ${height} cm";
   |                                ^
 
 error: Compilation failed: 1 error(s)

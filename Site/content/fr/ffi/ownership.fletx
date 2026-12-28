@@ -1,0 +1,145 @@
+// from: 92dc9dab
+// covers: ffi.ownership-rules
+include std.dom;
+import site.{Page, Example, Note, Warning, Xref, Diag};
+
+export fun App(): Node {
+    return <Page needs={["ffi/types"]}>
+        <p>
+            Qui alloue chaque valeur qui traverse la frontière, qui la libère, et combien de temps un pointeur reste valable :
+            voici les règles.
+        </p>
+
+        <h2>La règle courte</h2>
+        <Note>
+            Froglet ne libère jamais ce qu’une bibliothèque native a alloué, avec deux exceptions que vous écrivez vous-même : un texte rendu et marqué <code>free "release"</code>, et une <Xref page="ffi/handles">poignée</Xref> que vous fermez avec <code>dispose()</code>, par sa fonction de libération. La bibliothèque native ne doit jamais libérer, redimensionner ni garder un pointeur que Froglet lui a prêté.
+            Tout pointeur que Froglet prête (les octets d’un texte, les éléments d’une liste, la case d’un <code>ref</code>) n’est
+            valable que jusqu’au retour de l’appel.
+        </Note>
+
+        <h2>La propriété selon la sorte de valeur</h2>
+        <table>
+            <thead>
+                <tr>
+                    <th>Ce qui traverse</th>
+                    <th>Type C</th>
+                    <th>Alloué par</th>
+                    <th>Libéré par</th>
+                    <th>Valable</th>
+                </tr>
+            </thead>
+            <tbody>
+                <tr>
+                    <td>nombre ou <code>Bool</code> en argument</td>
+                    <td><code>int32_t</code>, <code>double</code>, <code>bool</code>, …</td>
+                    <td>par valeur</td>
+                    <td>sans objet</td>
+                    <td>sans objet</td>
+                </tr>
+                <tr>
+                    <td><code>String</code> en argument</td>
+                    <td><code>const char *</code> (UTF-8, terminé par un NUL)</td>
+                    <td>Froglet (copie neuve)</td>
+                    <td>Froglet, au retour de l’appel</td>
+                    <td>le temps de l’appel</td>
+                </tr>
+                <tr>
+                    <td><code>String?</code> en argument</td>
+                    <td>le même, ou <code>NULL</code> pour <code>null</code></td>
+                    <td>Froglet</td>
+                    <td>Froglet</td>
+                    <td>le temps de l’appel</td>
+                </tr>
+                <tr>
+                    <td><code>{"List<T>"}</code> en argument</td>
+                    <td><code>T *</code>, <code>size_t</code></td>
+                    <td>Froglet</td>
+                    <td>jamais par la bibliothèque</td>
+                    <td>le temps de l’appel</td>
+                </tr>
+                <tr>
+                    <td><code>{"ref xs: List<T>"}</code> en argument</td>
+                    <td><code>T *</code> (sans nombre)</td>
+                    <td>Froglet</td>
+                    <td>jamais par la bibliothèque</td>
+                    <td>le temps de l’appel</td>
+                </tr>
+                <tr>
+                    <td><code>ref x: T</code> (valeur simple ou <code>Pointer</code>)</td>
+                    <td><code>T *</code> / <code>void **</code></td>
+                    <td>Froglet (case ou variable)</td>
+                    <td>Froglet</td>
+                    <td>le temps de l’appel</td>
+                </tr>
+                <tr>
+                    <td><code>record</code> de valeurs simples, en argument ou en résultat</td>
+                    <td><code>struct</code> C par valeur</td>
+                    <td>par valeur</td>
+                    <td>sans objet</td>
+                    <td>sans objet</td>
+                </tr>
+                <tr>
+                    <td><code>String</code> prêtée, en résultat</td>
+                    <td><code>const char *</code></td>
+                    <td>la bibliothèque</td>
+                    <td>la bibliothèque</td>
+                    <td>copiée dès le retour</td>
+                </tr>
+                <tr>
+                    <td><code>String</code> en résultat avec <code>free "release"</code></td>
+                    <td><code>char *</code></td>
+                    <td>la bibliothèque</td>
+                    <td>Froglet avec <code>release(ptr)</code>, une fois</td>
+                    <td>jusqu’à cet appel de libération</td>
+                </tr>
+                <tr>
+                    <td><code>Pointer</code> en résultat</td>
+                    <td><code>void *</code></td>
+                    <td>la bibliothèque</td>
+                    <td>votre programme, avec la fonction de libération de la bibliothèque</td>
+                    <td>jusqu’à la libération</td>
+                </tr>
+                <tr>
+                    <td>résultat d’un <code>handle H close release</code></td>
+                    <td><code>T *</code></td>
+                    <td>la bibliothèque</td>
+                    <td><code>dispose()</code> avec <code>release(ptr)</code>, une fois</td>
+                    <td>jusqu’à <code>dispose()</code></td>
+                </tr>
+                <tr>
+                    <td>poignée en argument</td>
+                    <td><code>T *</code></td>
+                    <td>le pointeur de la poignée</td>
+                    <td>jamais par la bibliothèque</td>
+                    <td>jusqu’à <code>dispose()</code></td>
+                </tr>
+            </tbody>
+        </table>
+
+        <h2>Les textes prêtés et les copies temporaires</h2>
+        <p>
+            Quand vous passez une <code>String</code> à C, Froglet en fait pour l’appel une copie UTF-8 terminée par un NUL,
+            et la libère avant de revenir, même quand l’appel échoue. Quand C rend un <code>const char *</code> prêté,
+            Froglet le décode aussitôt en une nouvelle <code>String</code> Froglet. La bibliothèque peut donc réutiliser ou
+            écraser son tampon interne dès l’appel suivant.
+        </p>
+        <Example id="ffi/ownership/borrowed-string"/>
+
+        <h2>Pointeurs, poignées et allocateurs</h2>
+        <p>
+            Libérez toujours un pointeur avec la bibliothèque et l’allocateur qui l’ont créé, surtout sous Windows, où des
+            DLL différentes peuvent être liées à des runtimes C différents, avec des tas séparés. Déclarez de préférence un
+            pointeur dont vous êtes propriétaire comme une <Xref page="ffi/handles">poignée</Xref> : <code>dispose()</code> et <code>using</code> garantissent
+            qu’il est libéré une fois et ne sert jamais après (<Diag code="FLET3107"/>). Gardez le <code>Pointer</code> brut
+            pour les pointeurs prêtés, qui restent à la bibliothèque.
+        </p>
+        <p>
+            Pour les fonctions qui prennent un nombre d’octets (<code>size_t</code>), déclarez le paramètre en <code>UInt64</code> ou en <code>Int</code> : Froglet ne vise que des plateformes 64 bits, et les deux correspondent à <code>size_t</code>.
+        </p>
+        <Warning>
+            Si une fonction C garde un pointeur vers une <code>String</code> ou une <code>List</code> de Froglet après le retour
+            de l’appel (en le rangeant dans une struct globale, par exemple), ce pointeur ne vaut plus rien dès que l’appel
+            revient. Copiez les octets dans la bibliothèque, ou allouez un tampon qui lui appartient et gérez-le avec une poignée.
+        </Warning>
+    </Page>;
+}

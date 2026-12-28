@@ -1,0 +1,148 @@
+// from: 42e2fa8a
+// covers: lang.lexical.contextual-words lang.lexical.identifiers lang.lexical.keywords lang.lexical.reserved-words
+include std.dom;
+import site.{Page, Example, Code, Diag, Note, Term, Xref};
+
+export fun App(): Node {
+    return <Page needs={["reference/lexical/source-files"]}>
+        <p>
+            Le compilateur découpe d’abord le texte d’un fichier en <Term id="token">mots</Term>, les « tokens » :
+            identificateurs, mots-clés, littéraux, ponctuation et sauts de ligne. Les espaces blancs et les commentaires
+            séparent les mots et sont abandonnés. À chaque endroit, c’est le mot le plus long possible qui est
+            pris : <code>??=</code> est donc un seul mot, et <code>a-=1</code> se
+            lit <code>a</code>, <code>-=</code>, <code>1</code>.
+        </p>
+
+        <h2>Les identificateurs</h2>
+        <Code text={"IDENT = ( letter | \"_\" ) { letter | digit | \"_\" } ;   (* not a keyword *)"}/>
+        <ul>
+            <li>Une lettre est n’importe quelle lettre Unicode (les catégories Lu, Ll, Lt, Lm et Lo), un chiffre
+                n’importe quel chiffre décimal Unicode. Les deux sont lus une unité de code UTF-16 à la fois : un
+                caractère hors du plan multilingue de base, un emoji ou une lettre mathématique, ne fait donc jamais
+                partie d’un identificateur. Il donne <Diag code="FLET1001"/>.</li>
+            <li>Les identificateurs tiennent compte des majuscules : <code>score</code> et <code>Score</code> sont deux
+                noms.</li>
+            <li>Un <code>_</code> seul est un identificateur, sauf là où un motif le lit comme le joker
+                (<Xref page="reference/patterns">Motifs</Xref>).</li>
+            <li>Les noms qui commencent par deux tirets bas sont utilisés par le code que produit le compilateur
+                (<code>__jd_…</code> pour les décodeurs JSON, <code>__measureBegin</code>, <code>__nodeKey</code>). Ils
+                compilent, mais un programme ne devrait pas en déclarer.</li>
+            <li>Par convention, les valeurs et les fonctions s’écrivent en <code>camelCase</code>, les types
+                en <code>PascalCase</code>, et les constantes globales en <code>UPPER_SNAKE_CASE</code> quand cela aide. Le
+                compilateur ne le vérifie pas.</li>
+        </ul>
+        <Example id="reference/lexical/tokens/identifiers"/>
+        <Example id="reference/lexical/tokens/emoji-name"/>
+
+        <h2>Les mots-clés</h2>
+        <p>
+            Ces 44 mots sont des <Term id="keyword">mots-clés</Term>. Un mot-clé n’est jamais un nom : il ne peut nommer
+            ni une variable, ni une fonction, ni un paramètre, ni un champ, ni un type.
+        </p>
+        <Code text={"var const ref if else while for in is break continue defer using\ntry catch finally throw fun return on event emit\nimport include use as exclude export\nabstract static override class struct interface enum extends init private readonly\nthis super true false null"}/>
+        <Example id="reference/lexical/tokens/keyword-name"/>
+        <p>
+            La spécification place <code>enum</code> parmi les mots réservés, mais le compilateur le lit comme un mot-clé.
+            Les mots-clés sont classés par usage dans <Xref page="book/appendix-a-keywords">l’annexe A</Xref>.
+        </p>
+
+        <h2>Les mots contextuels</h2>
+        <p>
+            Un <Term id="contextual-word">mot contextuel</Term> est un identificateur qu’une règle lit comme un mot du
+            langage à une seule position. Partout ailleurs, c’est un nom ordinaire : les programmes qui emploient ces mots
+            comme noms continuent donc de compiler. Les règles les écrivent entre apostrophes droites
+            (<Xref page="reference/notation">Notation</Xref>).
+        </p>
+        <table>
+            <thead><tr><th>Mot</th><th>Un mot du langage seulement</th><th>Page</th></tr></thead>
+            <tbody>
+                <tr><td><code>async</code></td><td>juste avant <code>fun</code>, ou après les paramètres d’un gestionnaire d’événement</td><td><Xref page="reference/concurrency/async">async</Xref></td></tr>
+                <tr><td><code>await</code></td><td>avant un opérande sur la même ligne, et dans <code>for await</code></td><td><Xref page="reference/expressions/await">await</Xref></td></tr>
+                <tr><td><code>match</code></td><td>dans <code>match (subject) {"{"}</code> dont le premier bras commence par un motif puis <code>=&gt;</code>. Une extension de syntaxe qui possède <code>match</code> passe avant</td><td><Xref page="reference/statements/match">match</Xref></td></tr>
+                <tr><td><code>record</code></td><td>suivi d’un nom de type et de <code>{"{"}</code></td><td><Xref page="reference/items/records">Records</Xref></td></tr>
+                <tr><td><code>with</code></td><td>après une expression, avant <code>{"{"}</code></td><td><Xref page="reference/expressions/with">with</Xref></td></tr>
+                <tr><td><code>type</code></td><td>au début d’une instruction, suivi d’un nom et de <code>=</code></td><td><Xref page="reference/items/type-aliases">Newtypes</Xref></td></tr>
+                <tr><td><code>internal</code></td><td>avant une déclaration au premier niveau d’un fichier</td><td><Xref page="reference/items/visibility">Visibilité</Xref></td></tr>
+                <tr><td><code>compute</code></td><td>juste avant <code>fun</code>, au premier niveau d’un fichier</td><td><Xref page="backends/wasm">WebAssembly</Xref></td></tr>
+                <tr><td><code>worker</code></td><td>avant <code>fun</code> dans un type</td><td><Xref page="reference/concurrency/pools">Les pools</Xref></td></tr>
+                <tr><td><code>key</code></td><td>après l’en-tête d’un <code>for</code> dans le balisage</td><td><Xref page="reference/expressions/markup">Le balisage</Xref></td></tr>
+                <tr><td><code>target</code>, <code>platform</code></td><td>comme en-têtes au début d’un fichier</td><td><Xref page="reference/lexical/source-files">Fichiers source</Xref></td></tr>
+                <tr><td><code>step</code></td><td>après l’intervalle d’un <code>for</code></td><td><Xref page="reference/statements/loops">Les boucles</Xref></td></tr>
+                <tr><td><code>move</code></td><td>suivi d’un nom, pour donner une valeur à un worker</td><td><Xref page="reference/concurrency/workers">Workers</Xref></td></tr>
+                <tr><td><code>extern</code></td><td>suivi d’une chaîne littérale</td><td><Xref page="reference/items/extern">extern</Xref></td></tr>
+                <tr><td><code>handle</code>, <code>close</code></td><td>dans un bloc <code>extern</code></td><td><Xref page="reference/items/extern">extern</Xref></td></tr>
+                <tr><td><code>free</code></td><td>après la signature d’une fonction extern</td><td><Xref page="reference/items/extern">extern</Xref></td></tr>
+                <tr><td><code>when</code></td><td>dans <code>when platform</code></td><td><Xref page="reference/platforms">Conditions de plateforme</Xref></td></tr>
+                <tr><td><code>state</code>, <code>derived</code>, <code>effect</code>, <code>store</code></td><td>au début d’une instruction, dans un fichier <code>.fletx</code></td><td><Xref page="web/state">L’état</Xref></td></tr>
+                <tr><td><code>strict</code></td><td>comme en-tête <code>strict;</code> d’un fichier</td><td><Xref page="reference/lexical/source-files">Fichiers source</Xref></td></tr>
+            </tbody>
+        </table>
+        <Example id="reference/lexical/tokens/contextual-names"/>
+        <p>
+            Certains identificateurs ne sont pas des mots du langage, mais des noms que le compilateur connaît : les
+            types <code>Future</code> et <code>Error</code> et les constructeurs
+            de <code>Result</code>, <code>Ok</code> et <code>Err</code>. Après <code>@</code>, un identificateur nomme une
+            annotation (<Xref page="reference/items/attributes">Attributs et annotations</Xref>).
+        </p>
+
+        <h2>Les mots réservés</h2>
+        <p>
+            La spécification réserve <code>yield task wait after every at budget persist state goto public</code> pour des
+            possibilités à venir. Le compilateur ne les réserve pas : chacun est un identificateur ordinaire. Évitez quand
+            même de les prendre comme noms, car ils peuvent devenir des mots du langage.
+        </p>
+        <Example id="reference/lexical/tokens/reserved-names"/>
+
+        <h2>Les littéraux</h2>
+        <p>
+            Un chiffre commence un nombre, ou un littéral avec unité comme <code>2s</code> ou <code>50%</code>, et
+            un <code>"</code> commence une chaîne. <code>true</code>, <code>false</code> et <code>null</code> sont des
+            mots-clés. Voyez <Xref page="reference/lexical/literals">Littéraux</Xref> et <Xref page="reference/lexical/strings">Chaînes
+            littérales et interpolation</Xref>.
+        </p>
+
+        <h2>La ponctuation et les opérateurs</h2>
+        <table>
+            <thead><tr><th>Mots</th><th>Servent à</th></tr></thead>
+            <tbody>
+                <tr><td><code>+ - * / %</code></td><td>l’arithmétique. <code>-</code> et <code>+</code> sont aussi préfixes</td></tr>
+                <tr><td><code>= += -= *= /= %= ??=</code></td><td>l’affectation</td></tr>
+                <tr><td><code>== != &lt; &lt;= &gt; &gt;=</code></td><td>la comparaison. <code>&lt;</code> et <code>&gt;</code> entourent aussi les arguments de type</td></tr>
+                <tr><td><code>&amp;&amp; || !</code></td><td>la logique</td></tr>
+                <tr><td><code>?? ?. ?[</code></td><td>les opérateurs de null (<Xref page="reference/expressions/null-operators">?. ?? et ??=</Xref>)</td></tr>
+                <tr><td><code>?</code></td><td>un type <code>T?</code> qui accepte null, le cast <code>as?</code>, la propagation postfixe d’un Result</td></tr>
+                <tr><td><code>( ) [ ] {"{ }"}</code></td><td>le groupement, les appels, les paramètres. Les listes et les index. Les blocs, les corps et les littéraux de dictionnaire</td></tr>
+                <tr><td><code>. :</code></td><td>l’accès à un membre et <code>.Variant</code>. Les annotations de type, les arguments nommés, les entrées de dictionnaire, les listes d’interfaces</td></tr>
+                <tr><td><code>, ;</code></td><td>les séparateurs. <code>;</code> termine aussi une instruction</td></tr>
+                <tr><td><code>-&gt;</code></td><td>la flèche d’une lambda, qui peut aussi s’écrire <code>=&gt;</code></td></tr>
+                <tr><td><code>=&gt;</code></td><td>les bras d’un match</td></tr>
+                <tr><td><code>..</code></td><td>les intervalles dans <code>for</code></td></tr>
+                <tr><td><code>@</code></td><td>les annotations</td></tr>
+            </tbody>
+        </table>
+        <Example id="reference/lexical/tokens/operators"/>
+        <p>
+            Tout autre caractère hors d’une chaîne ou d’un commentaire donne <Diag code="FLET1001"/> : il n’y a
+            ni <code>&amp;</code>, ni <code>|</code>, ni <code>^</code>, ni <code>~</code> (pas d’opérateurs sur les bits),
+            ni <code>#</code>, ni <code>$</code>, ni accent grave, ni apostrophe droite. Il n’y a pas non plus d’opérateur
+            d’incrémentation : <code>++</code> se lit comme deux <code>+</code>, et <code>count++</code> est une expression
+            inachevée.
+        </p>
+        <Example id="reference/lexical/tokens/not-a-token"/>
+        <Example id="reference/lexical/tokens/no-increment"/>
+        <p>
+            Dans un fichier <code>.fletx</code>, <code>&lt;</code> suivi d’un nom de balise commence du balisage, qui a
+            ses propres mots (<Xref page="reference/expressions/markup">Balisage dans une expression</Xref>).
+        </p>
+
+        <h2>Les sauts de ligne</h2>
+        <p>
+            Un saut de ligne est un mot. Une instruction s’arrête à la fin de sa ligne, sauf si l’expression n’est pas
+            terminée : après un opérateur binaire, à l’intérieur des parenthèses d’un appel, des crochets ou des
+            accolades, et à quelques autres endroits. Un point-virgule termine aussi une instruction, et n’est jamais
+            obligatoire en fin de ligne. La page <Xref page="reference/statements/overview">Instructions et blocs</Xref> donne
+            la règle exacte. Un commentaire de bloc qui s’étend sur plusieurs lignes n’est pas un saut de ligne
+            (<Xref page="reference/lexical/comments">Commentaires</Xref>).
+        </p>
+    </Page>;
+}

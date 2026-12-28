@@ -1,0 +1,131 @@
+// from: c36e717b
+// covers: perf.fast.typed-signatures perf.fast.functions-not-methods perf.fast.pure-core perf.fast.records
+// covers: perf.fast.float-places perf.fast.limits perf.fast.native-c
+include std.dom;
+import site.{Page, Lead, Example, Warning, Xref, Recap};
+
+export fun App(): Node {
+    return <Page needs={["perf/automatic"]}>
+        <Lead>
+            Un programme natif, celui que fait <code>frog run</code>, est compilé en entier. FletVm, la machine qui lit le
+            bytecode, n’accélère une fonction que s’il peut prouver que cela ne change rien. La preuve est facile pour certains
+            codes et impossible pour d’autres, et la différence tient surtout à la façon d’écrire une fonction chaude. Ces
+            règles valent pour FletVm. Les commentaires des exemples disent quelles fonctions il compile.
+        </Lead>
+
+        <h2>Déclarer Int, Float et Bool sur les fonctions chaudes</h2>
+        <p>
+            Le JIT et le niveau natif partent des types déclarés des paramètres et du résultat d’une fonction. Une fonction est
+            candidate quand chaque paramètre est un <code>Int</code>, un <code>Float</code> ou un <code>Bool</code>, sans <code>ref</code>,
+            et que son résultat est de l’un de ces types ou absent. Un paramètre sans type, ou de
+            type <code>Any</code>, la laisse sur l’interpréteur, aussi simple que soit son corps.
+        </p>
+        <Example id="perf/fast-code/scalar-kernel"/>
+        <p>
+            Les variables locales n’ont pas besoin de déclaration : leur sorte vient de ce qu’on y range. Une variable doit
+            pourtant garder une seule sorte. Une variable qui contient un Int sur un chemin et un Float sur un autre est
+            refusée.
+        </p>
+
+        <h2>Mettre le code chaud dans une fonction</h2>
+        <ul>
+            <li>Le code du niveau supérieur n’est jamais compilé : il s’exécute une fois, et une boucle qui s’y trouve reste
+            sur l’interpréteur. Placez la boucle dans une fonction et appelez-la.</li>
+            <li>FletVm compile les fonctions du niveau supérieur. Une lambda reste sur l’interpréteur. Une méthode n’est
+            compilée par le JIT que si sa classe est simple (voir plus bas) ; sinon, elle peut appeler une fonction du niveau
+            supérieur qui fait le travail.</li>
+            <li>Une variable locale capturée par une lambda laisse sa fonction dehors, puisque la lambda pourrait la changer.</li>
+        </ul>
+
+        <h2>Garder un cœur pur</h2>
+        <p>
+            Une fonction ne passe en code natif que si elle, et chaque fonction qu’elle appelle, ne touche à rien de partagé
+            avec le reste du programme : ni variable globale, ni <code>print</code>, ni horloge, ni <code>extern</code>, ni
+            future. Un appel qui échoue en natif peut alors être refait sur la machine, qui signale l’erreur. Coupez donc un
+            chemin chaud en deux : une fonction pure qui calcule, et une fonction appelante qui lit, écrit et affiche.
+        </p>
+        <Example id="perf/fast-code/pure-core"/>
+        <p>
+            Une seule écriture dans une variable globale suffit à garder une fonction sur la machine, et tout travail sur des
+            textes aussi. Une fonction qui prend une liste de nombres est compilée par le JIT, mais la machine n’entre dans le
+            code compilé que par des fonctions d’Int, de Float et de Bool : appelée depuis le niveau supérieur, comme ici, elle
+            tourne sur la machine, et ses appels à <code>square</code> sont compilés.
+        </p>
+        <Example id="perf/fast-code/stays-on-the-machine"/>
+        <p>
+            Faites donc en sorte que la fonction chaude la plus extérieure prenne et rende des nombres simples, et
+            construisez ses listes à l’intérieur. Ce qui doit rester simple, c’est ce qui entre et ce qui sort.
+        </p>
+
+        <h2>Garder simples les données des calculs chauds</h2>
+        <p>
+            Un record dont les champs sont des Int, des Float, des Bool ou d’autres records de ce genre, 16 valeurs au plus
+            une fois aplati, est pris par le JIT : chaque champ devient un registre ou une case, et aucun record n’est alloué.
+            Une fonction qui en prend ou en rend un n’est appelée que depuis du code compilé : la fonction extérieure doit donc
+            prendre et rendre des nombres simples.
+        </p>
+        <Example id="perf/fast-code/records"/>
+        <p>
+            Les listes de tels records sont prises aussi. De même un objet d’une classe simple : une classe qui n’est ni
+            abstraite, ni une interface, ni un struct, ni la base d’une autre classe, et dont les champs sont des Int, des
+            Float ou des Bool avec des valeurs par défaut de leur sorte. Le JIT le garde comme un bloc de ses champs et appelle
+            ses méthodes directement. Tout autre objet laisse sa fonction sur l’interpréteur.
+        </p>
+
+        <h2>Laisser les endroits Float être des Float</h2>
+        <p>
+            Un Int rangé dans un endroit déclaré <code>Float</code> y devient un Float : une variable locale Float garde donc
+            une seule sorte. Écrire <code>Float sum = 0</code> ou <code>Float sum = 0.0</code> revient au même.
+        </p>
+        <Example id="perf/fast-code/float-places"/>
+        <Warning>
+            Les éléments d’une collection ne sont pas convertis :
+            écrivez <code>[1.0, 2.0]</code> pour une <code>{"List<Float>"}</code>, pas <code>[1, 2]</code>.
+        </Warning>
+
+        <h2>Connaître les limites</h2>
+        <table>
+            <thead><tr><th>Refusé ou lent</th><th>Où</th><th>À la place</th></tr></thead>
+            <tbody>
+                <tr><td>un reste de Float, <code>a % b</code></td><td>JIT et niveau natif</td><td>sortez-le de la fonction la plus intérieure, ou travaillez en Int</td></tr>
+                <tr><td>plus de 8 paramètres Int ou 6 paramètres Float</td><td>JIT</td><td>passez un record</td></tr>
+                <tr><td>une constante de texte ou tout travail sur des textes</td><td>JIT et niveau natif</td><td>gardez le texte hors de la fonction chaude</td></tr>
+                <tr><td>un appel à la bibliothèque standard, comme <code>std.math</code></td><td>JIT et niveau natif</td><td>appelez-la hors de la fonction chaude</td></tr>
+                <tr><td>un processeur autre que x86-64</td><td>JIT</td><td>le niveau natif s’applique quand même</td></tr>
+            </tbody>
+        </table>
+        <p>
+            Une fonction qui appelle une fonction refusée est refusée aussi. Pour voir ce qui a été refusé et pourquoi, lancez
+            FletVm avec <code>FLETVM_JIT_VERBOSE=2</code> et <code>FLETVM_TIER_VERBOSE=1</code> (<Xref page="perf/automatic">Comment Froglet accélère votre code</Xref>).
+        </p>
+
+        <h2>Dans un programme natif</h2>
+        <p>
+            Les méthodes, les lambdas et le code du niveau supérieur sont compilés aussi : les règles ci-dessus changent donc
+            peu de chose. Deux points comptent encore dans une boucle chaude.
+        </p>
+        <ul>
+            <li>Les calculs sur des Int vérifient le dépassement, et une division vérifie que le diviseur n’est pas 0. Un
+            diviseur écrit en dur et différent de 0 et de -1 ne demande aucune vérification, et une addition ou une
+            multiplication n’en demande pas quand on sait que ses opérandes restent petits.</li>
+            <li>Un appel de méthode est direct quand une seule méthode peut être visée. Ailleurs, l’appel se souvient de la
+            classe du dernier objet rencontré : il reste peu coûteux tant que les objets ont la même classe.</li>
+        </ul>
+
+        <h2>Mesurer avant de changer</h2>
+        <p>
+            Les règles ci-dessus disent ce qui peut être compilé, pas ce qui est lent dans votre programme. Profilez d’abord
+            (<Xref page="perf/profiling">Profiler un programme</Xref>), et comparez deux versions en les lançant à tour de
+            rôle, plusieurs fois, sur une machine au calme.
+        </p>
+
+        <Recap>
+            <li>Un programme natif est compilé en entier. Le reste concerne FletVm.</li>
+            <li>Les fonctions chaudes déclarent des <code>Int</code>, des <code>Float</code> ou des <code>Bool</code> en entrée et en sortie.</li>
+            <li>Les boucles chaudes sont dans des fonctions du niveau supérieur, pas dans le code du niveau supérieur, une méthode ou une lambda.</li>
+            <li>Le cœur de calcul est pur ; la lecture, l’écriture et l’affichage se font autour de lui.</li>
+            <li>Les records, les listes et les classes simples de nombres restent natifs dans le JIT ; pas les autres objets.</li>
+            <li><code>FLETVM_JIT_VERBOSE=2</code> dit pourquoi une fonction est restée sur la machine.</li>
+        </Recap>
+    </Page>;
+}

@@ -2,4 +2,4 @@ fun greet(name: String): String {
     return "hello, ${name}";
 }
 
-print(greet("Lily"));
+print(greet("Mint"));

@@ -66,7 +66,7 @@ export fun App(): Node {
         <Code text={"frog run"}/>
 
         <p>
-            More: <Xref page="book/19-modules-and-projects">Modules</Xref> and <Xref page="book/19-modules-and-projects">Projects</Xref> in the Book; <Xref page="reference/names/modules">Modules</Xref> and <Xref page="reference/names/qualified">Qualified names</Xref> in the Reference; <Xref page="tools/manifest/project-pad">project.pad</Xref>.
+            More: <Xref page="book/19-modules-and-projects">Modules</Xref> and <Xref page="book/19-modules-and-projects">Projects</Xref> in Learn; <Xref page="reference/names/modules">Modules</Xref> and <Xref page="reference/names/qualified">Qualified names</Xref> in the Reference; <Xref page="tools/manifest/project-pad">project.pad</Xref>.
         </p>
     </Page>;
 }

@@ -5,12 +5,12 @@ fun keyFrom(secret: List<UInt8>): Result<List<UInt8>, CryptoError> {
 }
 
 fun talk(): Result<Bool, CryptoError> {
-    using (var kero = KeyExchange.create()?; var lily = KeyExchange.create()?) {
+    using (var lily = KeyExchange.create()?; var mint = KeyExchange.create()?) {
         // Each sends its public key.
         // Someone who listens learns nothing from them.
-        List<UInt8> forKero = kero.agree(lily.publicKey())?;
-        List<UInt8> forLily = lily.agree(kero.publicKey())?;
-        return Ok(equalConstantTime(keyFrom(forKero)?, keyFrom(forLily)?));
+        List<UInt8> forLily = lily.agree(mint.publicKey())?;
+        List<UInt8> forLily = mint.agree(lily.publicKey())?;
+        return Ok(equalConstantTime(keyFrom(forLily)?, keyFrom(forLily)?));
     }
 }
 

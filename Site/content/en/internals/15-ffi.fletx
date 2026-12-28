@@ -10,7 +10,7 @@ export fun App(): Node {
         </p>
 
         <h2>One call to C</h2>
-        <p>Somebody has written -40 for Kero. The function <code>abs</code> of C takes the sign away:</p>
+        <p>Somebody has written -40 for Lily. The function <code>abs</code> of C takes the sign away:</p>
         <Code text={"extern \"c\" fun abs(value: Int32): Int32;"}/>
         <p>For this line, frog writes a function in C:</p>
         <Code text={"static void call0(void *function, const FletLlvmSlot *in, FletLlvmSlot *out) {\n    out[0].whole = (int64_t)(int32_t)((uint32_t (*)(int32_t))function)((int32_t)in[0].whole);\n}"}/>

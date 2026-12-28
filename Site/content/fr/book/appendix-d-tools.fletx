@@ -1,0 +1,67 @@
+// from: 03d63357
+// covers:
+include std.dom;
+import site.{Page, Code, Note, Xref};
+
+export fun App(): Node {
+    return <Page needs={["book/appendix-c-tiers"]}>
+        <p>
+            Voici les outils de Froglet, réunis au même endroit. La plupart sont un seul programme, <code>frog</code> ; les éditeurs parlent au même compilateur par un serveur de langage et un adaptateur de débogage. <code>frog help &lt;command&gt;</code> affiche l’aide complète de chaque commande.
+        </p>
+
+        <h2>frog</h2>
+        <table>
+            <thead><tr><th>Commande</th><th>Ce qu’elle fait</th><th>Page</th></tr></thead>
+            <tbody>
+                <tr><td><code>frog new</code>, <code>frog init</code></td><td>un projet dans un nouveau dossier, ou dans celui où vous êtes</td><td><Xref page="tools/frog/new">new</Xref></td></tr>
+                <tr><td><code>frog migrate</code></td><td>fait passer un projet à une autre édition du langage</td><td><Xref page="tools/frog/migrate">migrate</Xref></td></tr>
+                <tr><td><code>frog run</code></td><td>fait un programme natif d’un fichier ou d’un projet, et le lance</td><td><Xref page="tools/frog/run">run</Xref></td></tr>
+                <tr><td><code>frog check</code></td><td>répare ce dont il est sûr, puis compile sans lancer et montre tous les problèmes</td><td><Xref page="tools/frog/check">check</Xref></td></tr>
+                <tr><td><code>frog fix</code></td><td>applique les réparations sûres à un fichier refusé</td><td><Xref page="tools/frog/check">check</Xref></td></tr>
+                <tr><td><code>frog test</code></td><td>lance les fichiers <code>*_test.flet</code></td><td><Xref page="tools/frog/test">test</Xref></td></tr>
+                <tr><td><code>frog explain</code></td><td>le sens d’un code de message, avec un exemple et sa correction</td><td><Xref page="tools/frog/explain">explain</Xref></td></tr>
+                <tr><td><code>frog build</code></td><td>un programme natif, à donner à quelqu’un</td><td><Xref page="tools/frog/build">build</Xref></td></tr>
+                <tr><td><code>frog build --lib</code></td><td>une bibliothèque C des fonctions exportées, avec son en-tête</td><td><Xref page="tools/frog/build-lib">build --lib</Xref></td></tr>
+                <tr><td><code>frog build --target web</code></td><td>une page ou un module pour un navigateur</td><td><Xref page="tools/frog/build-web">build --target web</Xref></td></tr>
+                <tr><td><code>frog lower</code></td><td>le Froglet que devient un fichier d’un langage d’atelier</td><td><Xref page="tools/frog/lower">lower</Xref></td></tr>
+                <tr><td><code>frog debug</code></td><td>l’adaptateur de débogage qu’un éditeur lance</td><td><Xref page="tools/frog/debug">debug</Xref></td></tr>
+                <tr><td><code>frog trace</code></td><td>le dernier rapport de la boîte noire du moteur</td><td><Xref page="tools/frog/trace">trace</Xref></td></tr>
+                <tr><td><code>frog install</code>, <code>frog list</code></td><td>les paquets qu’un projet prend dans des dossiers, et <code>frog.lock</code></td><td><Xref page="tools/frog/packages">paquets</Xref></td></tr>
+                <tr><td><code>frog search</code>, <code>add</code>, <code>remove</code>, <code>update</code></td><td>les paquets de Rust, Python, Java, C# et C</td><td><Xref page="ffi/foreign-files">autres langages</Xref></td></tr>
+                <tr><td><code>frog example</code>, <code>doc</code>, <code>brief</code></td><td>des exemples, les membres d’un type ou d’un paquet, les règles à lire avant d’écrire</td><td><Xref page="tools/for-ai-agents">pour les agents d’IA</Xref></td></tr>
+                <tr><td><code>frog mcp</code>, <code>frog ai skills</code></td><td>les outils de Froglet pour un agent d’IA, par MCP</td><td><Xref page="tools/frog/mcp">mcp</Xref></td></tr>
+                <tr><td><code>frog doctor</code></td><td>dit si tout est là pour construire un programme</td><td><Xref page="tools/frog/setup">doctor</Xref></td></tr>
+            </tbody>
+        </table>
+        <p>Chaque code de message a son explication :</p>
+        <Code text={"frog explain FLET1216\nFLET1216  Names and types · reported while compiling\n\n  An argument, or a parameter's default value, does not have the type the\n  parameter declares.\n\n  How to fix\n    Pass a value of the parameter's type.\n\n  Fails\n    1 | fun add(a: Int, b: Int): Int {\n    2 |     return a + b;\n    3 | }\n    4 | print(add(1, \"two\"));\n\n  Works\n    ..."}/>
+        <p>
+            Les codes de sortie sont les mêmes pour toutes les commandes qui compilent : 0 quand tout a marché, 1 quand le programme n’a pas compilé, 2 quand il a échoué pendant son exécution (<Xref page="tools/frog/exit-codes">codes de sortie</Xref>). Les variables d’environnement que lit frog, comme <code>FROGLET_CC</code> et <code>FROG_NO_CACHE</code>, sont dans <Xref page="tools/frog/env">environnement</Xref>.
+        </p>
+        <Note>
+            <code>frog fmt</code> répond qu’il n’est pas encore disponible : Froglet n’a pas de formateur, et quand le serveur de langage en aura un, <code>frog fmt</code> suivra les mêmes règles (<Xref page="tools/frog/fmt">fmt</Xref>).
+        </Note>
+        <h3>Pas encore dans frog</h3>
+        <ul>
+            <li><code>frog add</code>, <code>remove</code> et <code>update</code> pour les paquets Froglet d’un registre (<Xref page="tools/frog/packages">paquets</Xref>).</li>
+            <li><code>frog publish</code>, <code>yank</code> et <code>key</code>, pour publier une bibliothèque (<Xref page="tools/frog/publish">publish</Xref>), et <code>frog registry serve</code>, un registre sur votre propre machine (<Xref page="tools/frog/registry">registry</Xref>).</li>
+            <li><code>frog bind</code>, qui écrit des déclarations Froglet à partir de l’en-tête d’une bibliothèque C (<Xref page="tools/frog/bind">bind</Xref>), et <code>frog tool</code>, qui lance les commandes que fournissent des paquets (<Xref page="tools/frog/tool">tool</Xref>).</li>
+            <li><code>frog setup</code> et <code>frog update --self</code>, pour installer les éléments des éditeurs et un frog plus récent (<Xref page="tools/frog/setup">setup</Xref>).</li>
+        </ul>
+
+        <h2>Les éditeurs</h2>
+        <ul>
+            <li><strong>VS Code.</strong> L’extension Froglet apporte la coloration, des fragments de code, le serveur de langage, une commande pour lancer et le débogage : F5 sur un fichier <code>.flet</code> démarre une session sans configuration, avec des points d’arrêt (conditions, nombre de passages, messages de journal), le pas à pas et les variables (<Xref page="tools/editors/vscode">VS Code</Xref>).</li>
+            <li><strong>Les IDE JetBrains.</strong> Un greffon qui lance le serveur de langage ; pas encore de débogueur (<Xref page="tools/editors/jetbrains">JetBrains</Xref>).</li>
+            <li><strong>Neovim</strong> et tout éditeur qui a un client de serveur de langage (<Xref page="tools/editors/neovim">Neovim</Xref>, <Xref page="tools/editors/lsp">le serveur de langage</Xref>).</li>
+            <li><strong>Le débogueur</strong> est <code>frog debug</code>, un serveur du Debug Adapter Protocol sur l’entrée et la sortie standard : tout client DAP peut donc s’en servir. Le guide de débogage, avec toutes les options d’une configuration de lancement, est <Xref page="tools/editors/debugger">le débogueur</Xref>.</li>
+        </ul>
+
+        <h2>Les autres outils</h2>
+        <ul>
+            <li><Xref page="tools/frog-docs">frog-docs</Xref> construit les sites de documentation des bibliothèques en Froglet, C, Rust et C#.</li>
+            <li><Xref page="tools/installers">Les installateurs</Xref> placeront frog et ses éléments sur une machine. Ils ne sont pas encore publiés.</li>
+        </ul>
+        <p>La partie sur les outils commence à la page <Xref page="tools/index">Outils</Xref>.</p>
+    </Page>;
+}

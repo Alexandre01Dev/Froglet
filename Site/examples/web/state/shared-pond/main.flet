@@ -1,6 +1,6 @@
 // Who comes next. The screen is in main.fletx, the store in pond.fletx, the buttons in feeder.fletx.
-const names = ["Moss", "Kero", "Lily"];
+const names = ["Moss", "Lily", "Mint"];
 
 export fun next(guests: Int): String {
-    return if (guests < names.length) names[guests] else "a cousin of Kero";
+    return if (guests < names.length) names[guests] else "a cousin of Lily";
 }

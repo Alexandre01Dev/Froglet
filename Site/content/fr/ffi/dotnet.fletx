@@ -1,0 +1,200 @@
+// from: 8ee7a19a
+// covers: docs-tooling.guide.host-analyzers interop-dotnet.binding-exports interop-dotnet.fleti-interface-files
+// covers: interop-dotnet.fleti-realtime-allocation-metadata interop-dotnet.froglet-sdk-generator
+// covers: interop-dotnet.froglet-split interop-dotnet.generated-proxies-delivered interop-dotnet.low-level-api
+// covers: interop-dotnet.msbuild-task-assembly interop-dotnet.native-hosting-delivered interop-dotnet.native-modules
+// covers: interop-dotnet.native-static-members-primitive-apis interop-dotnet.preview-nuget
+// covers: interop-dotnet.reified-native-type-parameters interop-dotnet.safety-rules interop-dotnet.sdk-bindings
+// covers: interop-dotnet.source-generator-attributes process.packaging-nuget-preview types.native-object
+include std.dom;
+import site.{Page, Example, Code, Note, Diag, Xref};
+
+// Two files side by side where the page is wide enough for both, one under the other elsewhere. The letters are a little smaller
+// than in the other blocks, so that more pairs fit.
+fun Pair(children: List<Node>): Node {
+    return <div style="display: flex; flex-wrap: wrap; gap: 0 14px; zoom: .88">{children}</div>;
+}
+
+// A file with its name above it. Its text is copied from the program that was run.
+fun File(name: String, text: String): Node {
+    return <div style="flex: 1 1 auto; min-width: 0; max-width: 100%">
+        <p style="margin-bottom: -12px"><code>{name}</code></p>
+        <Code text={text}/>
+    </div>;
+}
+
+export fun App(): Node {
+    return <Page needs={["ffi/foreign-files"]}>
+        <p>
+            Un programme Froglet peut appeler vos fichiers C#, les types de .NET et les paquets de NuGet. Voici un fichier
+            C# à côté d’un programme :
+        </p>
+        <Pair>
+            <File name="Tools.cs" text={"public static class Tools\n{\n    /// <summary>The port a text says.</summary>\n    public static int ParsePort(string text) => int.Parse(text);\n}"}/>
+            <File name="main.flet" text={"using interop.csharp;\n\nimport Tools.{ParsePort}\n\nprint(ParsePort(\"8080\") + 1);\ntry {\n    ParsePort(\"80a\");\n} catch (error: Error) {\n    print(\"\${error.code}: \${error.message}\");\n}"}/>
+        </Pair>
+        <Code text={"$ frog run main.flet\n8081\nFormatException: The input string '80a' was not in a correct format."}/>
+        <p>
+            frog lit <code>Tools.cs</code> pour vérifier vos appels, et .NET démarre au premier d’entre eux, dans le même
+            processus. La classe qui porte le nom du fichier est le module, et on n’y trouve que ce qui est <code>public</code>.
+            Une exception est une <code>Error</code>, et son code est le nom de l’exception.
+        </p>
+        <p>
+            Dans l’autre sens, un programme C# peut <Xref page="ffi/dotnet#froglet-from-c">se servir d’une bibliothèque
+            écrite en Froglet</Xref>.
+        </p>
+        <Note>
+            Une page web ne peut pas lancer les programmes de cette page. Il leur faut le SDK de .NET, et Froglet sur votre machine. La première version installable de Froglet sera sur GitHub.
+        </Note>
+
+        <h2>Objets, événements et tâches</h2>
+        <p>
+            Ici, le C# a un objet qui dure d’un appel à l’autre. Il garde une fonction de votre programme et l’appelle à
+            chaque battement.
+        </p>
+        <Example id="ffi/dotnet/clock"/>
+        <p>
+            <code>Run</code> donne une <code>Task</code> : le programme attend qu’elle soit finie, et entend les battements
+            pendant ce temps. Pour faire autre chose en même temps, appelez-la dans un <Xref page="std/workers">worker</Xref>.
+        </p>
+        <p>
+            Un objet de C# est relâché quand votre programme ne s’en sert plus. S’il a un fichier ou une connexion à fermer,
+            appelez <code>dispose()</code>, ou écrivez <code>using</code> : cela appelle son propre <code>Dispose()</code>.
+            Sans l’un ni l’autre, rien ne le ferme.
+        </p>
+
+        <h2>Les types de .NET</h2>
+        <p>
+            Donnez le nom complet du type. Aucune ligne <code>using</code> n’est nécessaire : l’import dit que c’est du C#.
+        </p>
+        <Example id="ffi/dotnet/types"/>
+        <p>
+            Un type qui a des objets est une classe, comme <code>Regex</code>. <code>Path</code> n’en a pas : c’est donc un
+            module, et <code>as path</code> le nomme.
+        </p>
+
+        <h2>Les noms</h2>
+        <p>
+            Ils restent ceux du C#, majuscules comprises. Voici ce que Froglet écrit autrement :
+        </p>
+        <table>
+            <thead><tr><th>C#</th><th>Froglet</th></tr></thead>
+            <tbody>
+                <tr><td><code>new Counter(5)</code></td><td><code>Counter(5)</code></td></tr>
+                <tr><td><code>counter.Value</code>, <code>counter.Value = 3</code></td><td><code>counter.Value()</code>, <code>counter.set_Value(3)</code></td></tr>
+                <tr><td><code>list[2]</code>, <code>list[2] = x</code></td><td><code>list.get_Item(2)</code>, <code>list.set_Item(2, x)</code></td></tr>
+                <tr><td><code>counter.Changed += f</code></td><td><code>counter.add_Changed(f)</code></td></tr>
+                <tr><td><code>Tools.Version</code>, une propriété statique</td><td><code>Version()</code></td></tr>
+                <tr><td><code>TryParse("42", out value)</code></td><td><code>TryParse("42", ref value)</code></td></tr>
+            </tbody>
+        </table>
+        <p>
+            Plusieurs méthodes de même nom le gardent quand Froglet sait les distinguer. Quand seule la sorte de nombre
+            diffère, l’une garde le nom et l’autre dit ses types : <code>Add</code> et <code>Add_double_double</code>. Le
+            commentaire que montre votre éditeur dit de quelle méthode C# il s’agit.
+        </p>
+
+        <h2>Null</h2>
+        <p>
+            Froglet croit le type que le C# écrit : <code>string</code> est une <code>String</code>,
+            et <code>string?</code> une <code>String?</code>. Si null arrive là où le type dit qu’il n’arrive jamais, l’appel
+            échoue avec <code>FLET3111</code> et le nom de la méthode. Ajoutez le <code>?</code> dans le fichier C#.
+        </p>
+
+        <h2>Les paquets</h2>
+        <p>
+            <code>frog add csharp Humanizer.Core</code> ajoute au projet un paquet de NuGet. Ses types s’importent ensuite
+            comme ceux de .NET :
+        </p>
+        <Code text={"import csharp \"Humanizer.TimeSpanHumanizeExtensions\" as spans\n\nprint(spans.Humanize(1814400s));\n// 3 weeks"}/>
+        <p>
+            <code>frog.lock</code> garde l’empreinte du paquet, et un paquet au contenu différent est refusé. Vos fichiers C#
+            peuvent eux aussi se servir du paquet.
+        </p>
+
+        <h2>Ce que devient chaque type</h2>
+        <table>
+            <thead><tr><th>C#</th><th>Froglet</th></tr></thead>
+            <tbody>
+                <tr><td><code>int</code>, <code>long</code>, <code>short</code>, <code>byte</code></td><td><code>Int</code> ; un nombre qui n’y tient pas est une erreur</td></tr>
+                <tr><td><code>double</code>, <code>float</code>, <code>decimal</code></td><td><code>Float</code> ; un <code>decimal</code> garde 15 chiffres</td></tr>
+                <tr><td><code>bool</code>, <code>string</code>, <code>char</code></td><td><code>Bool</code>, <code>String</code>, une <code>String</code> d’un caractère</td></tr>
+                <tr><td>tableaux, <code>{"List<T>"}</code>, <code>{"IEnumerable<T>"}</code></td><td><code>List</code>, une copie. Ce que le C# y change reste dans le C#</td></tr>
+                <tr><td><code>byte[]</code></td><td><code>{"List<UInt8>"}</code></td></tr>
+                <tr><td><code>{"HashSet<T>"}</code>, <code>{"Dictionary<K, V>"}</code></td><td><code>Set</code>, <code>Map</code>, des copies</td></tr>
+                <tr><td>un record, une <code>struct</code> dont tous les champs sont publics, un enum</td><td>un record, un enum</td></tr>
+                <tr><td>une autre classe, une interface</td><td>une classe, une interface</td></tr>
+                <tr><td><code>Func</code>, <code>Action</code>, un <code>delegate</code></td><td>une fonction</td></tr>
+                <tr><td><code>{"Task<T>"}</code></td><td><code>T</code> : le programme attend</td></tr>
+                <tr><td><code>TimeSpan</code></td><td><code>Duration</code></td></tr>
+                <tr><td><code>DateTime</code>, <code>Guid</code>, <code>Uri</code></td><td><code>String</code>, comme <code>2026-12-22T18:00:00</code></td></tr>
+                <tr><td><code>object</code></td><td><code>Any</code></td></tr>
+            </tbody>
+        </table>
+        <p>
+            Les méthodes et les classes génériques, <code>{"Span<T>"}</code>, les pointeurs et les opérateurs ne traversent
+            pas. L’import d’un tel nom échoue avec <code>FLET1391</code>, qui dit pourquoi. Une classe écrite en Froglet n’est
+            pas un objet de C# : là où le C# en veut un, donnez des fonctions.
+        </p>
+
+        <h2>Quand un appel échoue</h2>
+        <table>
+            <thead><tr><th>Code</th><th>Ce qui s’est passé</th></tr></thead>
+            <tbody>
+                <tr><td>le nom d’une exception, <code>ArgumentException</code></td><td>le C# l’a lancée. Le message est celui de .NET</td></tr>
+                <tr><td><Diag code="FLET2005"/></td><td>une valeur n’a pas le type que le C# demande, ou n’y tient pas</td></tr>
+                <tr><td><Diag code="FLET3107"/></td><td>l’objet a servi après <code>dispose()</code></td></tr>
+                <tr><td><code>FLET3108</code></td><td>le C# a appelé une de vos fonctions depuis un autre thread, alors que le programme n’attendait pas une <code>Task</code></td></tr>
+                <tr><td><code>FLET3110</code></td><td>aucun .NET n’a été trouvé sur cette machine. Le message dit où frog a cherché</td></tr>
+                <tr><td><code>FLET1392</code></td><td>le SDK de .NET manque, ou un paquet n’est pas sur cette machine</td></tr>
+            </tbody>
+        </table>
+
+        <h2>Quel .NET</h2>
+        <p>
+            Construire demande le SDK de .NET, en version 10 ou plus récente. Il n’y a pas de fichier de projet à écrire, et
+            un <code>.csproj</code> n’est pas lu. Le programme contient vos fichiers C#, compilés, et cherche un runtime .NET
+            quand il s’exécute, lui aussi en version 10 ou plus récente : dans <code>DOTNET_ROOT</code> quand vous le donnez,
+            sinon là où il était à la construction du programme, puis dans le <code>PATH</code> et les dossiers habituels.
+        </p>
+        <p>
+            Démarrer .NET prend de 40 à 100 ms, une seule fois. Ensuite, un appel avec deux nombres prend de 30 à 70 ns, et un
+            appel avec un texte court de 0,5 à 1 µs. Mesuré en décembre 2026, sur un Apple M2 occupé à d’autres travaux.
+        </p>
+        <p>
+            Ces programmes ont été lancés sur un Mac à processeur Apple. Linux n’a pas été essayé, et sous Windows un
+            programme qui appelle du C# ne se construit pas encore.
+        </p>
+
+        <h2>Froglet depuis le C#</h2>
+        <p>
+            Ce module exporte un record, un enum, deux fonctions et une classe. <code>frog build --lib --for csharp</code> en
+            fait un projet .NET.
+        </p>
+        <File name="scoring.flet" text={"/// One jump, in centimetres.\nexport record Jump { distance: Int, height: Int, clean: Bool }\n\n/// What a player wins.\nexport enum Medal { Gold, Silver, Bronze }\n\n/// The points of a jump: twice as many when the frog lands well.\nexport fun score(jump: Jump): Int {\n    if (jump.distance < 0) {\n        throw Error(\"FOUL\", \"A frog does not jump backwards.\");\n    }\n    Int points = jump.distance + 2 * jump.height;\n    return if (jump.clean) points * 2 else points;\n}\n\n/// What a player did.\nexport class Card {\n    readonly player: String = \"\";\n    var points: Int = 0;\n\n    init(player: String) {\n        this.player = player;\n    }\n\n    /// Adds a jump, and gives its points.\n    fun add(jump: Jump): Int {\n        Int points = score(jump);\n        this.points += points;\n        return points;\n    }\n\n    /// The medal of these points, or null.\n    fun medal(): Medal? {\n        return if (this.points >= 300) Medal.Gold else if (this.points >= 200) Medal.Silver else if (this.points >= 100) Medal.Bronze else null;\n    }\n}\n\n/// The players, the best first.\nexport fun podium(cards: List<Card>): List<String> {\n    List<Card> ordered = cards[:];\n    ordered.sort(fun(a: Card, b: Card): Int => b.points - a.points);\n    return ordered.map(fun(card: Card): String => card.player);\n}"}/>
+        <File name="csharp/Program.cs" text={"using Scoring;\n\nusing var kim = new Card(\"Kim\");\nusing var lou = new Card(\"Lou\");\nConsole.WriteLine(\$\"{kim.Add(new Jump(120, 30, Clean: true))} points for {kim.Player} {kim.Medal()}\");\nlou.Add(new Jump(80, 5, Clean: false));\nConsole.WriteLine(\$\"the best first: {string.Join(\", \", ScoringLibrary.Podium([lou, kim]))}\");\ntry\n{\n    lou.Add(new Jump(-5, 0, Clean: false));\n}\ncatch (ScoringException foul)\n{\n    Console.WriteLine(\$\"{foul.Code}: {foul.Message}\");\n}"}/>
+        <Code text={"$ frog build --lib --for csharp scoring.flet\n$ dotnet run --project csharp\n360 points for Kim Gold\nthe best first: Kim, Lou\nFOUL: A frog does not jump backwards."}/>
+        <p>
+            <code>csharp/Contest.csproj</code> est un projet ordinaire, avec une ligne pour la bibliothèque :
+        </p>
+        <Code text={"<ProjectReference Include=\"../build/csharp/Scoring/Scoring.csproj\" />"}/>
+        <p>
+            Donnez à votre programme son propre dossier, comme ici : le C# prend tous les fichiers <code>.cs</code> d’un
+            projet, et prendrait aussi ceux de la bibliothèque. <code>dotnet pack</code> fait de la bibliothèque un paquet NuGet.
+        </p>
+        <ul>
+            <li>Les noms deviennent ceux du C# : <code>maxHeight</code> devient <code>MaxHeight</code>. Les fonctions sont dans une classe dont le nom finit par <code>Library</code>, ici <code>ScoringLibrary</code>.</li>
+            <li>Un <code>Int</code> est un <code>long</code>, une liste une <code>List</code>, une map un <code>Dictionary</code>, et <code>T?</code> reste <code>T?</code>. Un record est un record. Ils sont copiés.</li>
+            <li>Une classe est un objet <code>IDisposable</code>, et les deux côtés voient le même. <code>using</code> le relâche à la fin du bloc.</li>
+            <li>Une erreur est une <code>ScoringException</code>, dont le <code>Code</code> est le vôtre.</li>
+            <li>N’importe quel thread peut appeler. La bibliothèque fait une chose à la fois, et un second thread attend.</li>
+        </ul>
+        <p>
+            La bibliothèque est native : elle tourne sur le système qui l’a construite. Son projet demande .NET 10, et aucun réglage particulier.
+        </p>
+        <p>
+            À lire ensuite : les <Xref page="ffi/foreign-files">fichiers d’autres langages</Xref>,
+            ou <Xref page="notes/json">JSON</Xref>, pour garder les deux programmes séparés et les laisser s’échanger des textes.
+        </p>
+    </Page>;
+}

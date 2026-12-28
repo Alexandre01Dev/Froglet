@@ -2,6 +2,6 @@ error FLET1005: Unterminated multi-line comment.
   --> main.flet:1:1
   |
 1 | /* the score starts at zero
-  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
 error: Compilation failed: 1 error(s)

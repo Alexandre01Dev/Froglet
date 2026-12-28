@@ -5,7 +5,7 @@ import site.{Page, Lead, Example, Code, Margin, Note, Recap, Exercise, Diag, Xre
 export fun App(): Node {
     return <Page needs={["book/17-errors"]}>
         <Lead>
-            Kero says that he jumped 215 cm. At a contest nobody takes his word for it: a judge measures the jump, and
+            Lily says that she jumped 215 cm. At a contest nobody takes her word for it: a judge measures the jump, and
             measures the next one in the same way. A test is a judge for your program. You write it once, and it measures
             again each time you ask.
         </Lead>
@@ -56,13 +56,13 @@ export fun App(): Node {
             A test that has never failed may be checking nothing. In <code>contest.flet</code>,
             write <code>{"jump < longest"}</code> in place of <code>{"jump > longest"}</code>, and run the tests again.
         </p>
-        <Code text={"frog test\nFAIL  contest_test.flet › testThreeJumps\n      error FLET2011: Assertion failed\nok    contest_test.flet › testNoJump (1 ms)\nerror: 1 of 2 tests failed"}/>
+        <Code text={"frog test\nFAIL  contest_test.flet › testThreeJumps\n      error FLET2011: Assertion failed\n        --> contest_test.flet:4:5\n        |\n      4 |     assert(best([180, 215, 190]) == 215);\n        |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n\nok    contest_test.flet › testNoJump (1 ms)\nerror: 1 of 2 tests failed"}/>
         <p>
-            The name says which test failed, and little else. A message with the value that came out says more. So does
+            The name says which test failed, and the line. It does not say what came out. A message with that value does. So does
             a <code>print</code>: what a test prints is shown when it fails, and kept quiet when it passes.
         </p>
         <Code text={"fun testThreeJumps() {\n    const found = best([180, 215, 190]);\n    print(\"best jump:\", found);\n    assert(found == 215, \"expected 215, got \${found}\");\n}"}/>
-        <Code text={"frog test\nFAIL  contest_test.flet › testThreeJumps\n      error FLET2011: expected 215, got 0\n      printed:\n        best jump: 0\nok    contest_test.flet › testNoJump (1 ms)\nerror: 1 of 2 tests failed"}/>
+        <Code text={"frog test\nFAIL  contest_test.flet › testThreeJumps\n      error FLET2011: expected 215, got 0\n        --> contest_test.flet:6:5\n        |\n      6 |     assert(found == 215, \"expected 215, got \${found}\");\n        |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n      printed:\n        best jump: 0\n\nok    contest_test.flet › testNoJump (1 ms)\nerror: 1 of 2 tests failed"}/>
         <p>
             An error of any other kind that leaves the function fails the test too.
         </p>

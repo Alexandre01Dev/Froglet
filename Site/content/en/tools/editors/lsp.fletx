@@ -44,6 +44,7 @@ export fun App(): Node {
                 <tr><td><code>signatureHelp</code></td><td>the parameters of the function you are calling, on <code>(</code> and <code>,</code></td></tr>
                 <tr><td><code>definition</code>, <code>typeDefinition</code></td><td>the place where a name, or the type of a variable, is declared, in any file of the project</td></tr>
                 <tr><td><code>references</code>, <code>rename</code></td><td>every use of a name in the project; <code>prepareRename</code> refuses what cannot be renamed</td></tr>
+                <tr><td><code>documentHighlight</code></td><td>the other uses in the file of the name under the cursor</td></tr>
                 <tr><td><code>documentSymbol</code>, <code>foldingRange</code></td><td>the outline of a file, and the blocks that fold</td></tr>
                 <tr><td><code>semanticTokens/full</code></td><td>the colours of the names, by what they are</td></tr>
                 <tr><td><code>codeAction</code></td><td>the repair of an error that has one, such as <code>var</code> for <code>let</code></td></tr>
@@ -54,9 +55,12 @@ export fun App(): Node {
             the uses and the declaration, not the names between the braces of an import.
         </Note>
         <p>
-            It serves <code>.flet</code>, <code>.fletx</code> and <code>.fleti</code> files. A mistake in a shader file
-            (<code>.dew</code>) is shown in it while a Froglet file that imports it is open. The server does not
-            check <code>project.pad</code> nor style sheets: <code>frog check</code> and <code>frog build</code> do. It has no
+            It serves <code>.flet</code>, <code>.fletx</code> and <code>.fleti</code> files. A <code>.moss</code> style
+            sheet gets its errors as you type; a <code>.css</code> or <code>.html</code> file gets them once an open
+            Froglet file includes it. A mistake in a shader
+            file (<code>.dew</code>) is shown in it while a Froglet file that imports it is open. In a grammar
+            (a <code>.fgram</code> file), hover, definitions and uses work. The server does not
+            check <code>project.pad</code>: <code>frog check</code> does. It has no
             formatting, no search of symbols in the whole project, no inlay hints and no code lens.
         </p>
 

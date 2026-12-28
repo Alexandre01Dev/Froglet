@@ -1,0 +1,363 @@
+// from: 62a3574e
+// Written by Site/tools/diagnostics.mjs. Change coverage/diagnostics-text.fr.jsonl or diagnostics-pages.fr.jsonl, never this page.
+// covers: process.spec.diagnostic-ranges toolchain-cli.diagnostics.19 ui.fletx.diagnostics ui.moss.diagnostics
+include std.dom;
+import site.{Diag, Example, Page, Xref};
+
+export fun App(): Node {
+    return <Page needs={["reference/diagnostics/reading"]}>
+        <p>{"Ces codes portent sur les écrans, les fichiers "}<code>{".fletx"}</code>{" dont les fonctions renvoient du balisage, puis sur le code qui attend ("}<code>{"await"}</code>{") et sur le code qui tourne sur plusieurs cœurs à la fois (les workers)."}</p>
+        <h2>{"Éléments et attributs"}</h2>
+        <section id="FLET1910">
+            <h3><code>{"FLET1910"}</code></h3>
+            <p><code>{"A fragment (<>…</>) is not supported: give the markup one root element."}</code></p>
+            <p><code>{"<>…</>"}</code>{" met plusieurs éléments côte à côte. Froglet a besoin d’un élément autour d’eux."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Mettez-les dans une "}<code>{"<div>"}</code>{", ou renvoyez une "}<code>{"List<Node>"}</code>{"."}</p>
+            <Example id="reference/expressions/markup/fragment"/>
+            <p>{"Voir "}<Xref page="reference/expressions/markup">{"Balisage dans une expression (.fletx)"}</Xref>{"."}</p>
+        </section>
+        <section id="FLET1911">
+            <h3><code>{"FLET1911"}</code></h3>
+            <p><code>{"Markup is nested more than … levels deep."}</code></p>
+            <p>{"Les éléments sont imbriqués sur plus de 128 niveaux."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Déplacez une partie du balisage dans un composant à elle."}</p>
+            <p>{"Voir "}<Xref page="reference/expressions/markup">{"Balisage dans une expression (.fletx)"}</Xref>{"."}</p>
+        </section>
+        <section id="FLET1912">
+            <h3><code>{"FLET1912"}</code></h3>
+            <p><code>{"<…> is refused in markup: a component holds no script, style sheet, frame or document part."}</code></p>
+            <p><code>{"<script>"}</code>{", "}<code>{"<style>"}</code>{", "}<code>{"<iframe>"}</code>{" et les parties du document, comme "}<code>{"<head>"}</code>{", sont refusés dans le balisage."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Écrivez le code en Froglet. Mettez les styles dans un fichier "}<code>{".moss"}</code>{" ou "}<code>{".css"}</code>{" que l’écran inclut."}</p>
+            <Example id="reference/expressions/markup/refused-element"/>
+            <p>{"Voir "}<Xref page="reference/expressions/markup">{"Balisage dans une expression (.fletx)"}</Xref>{"."}</p>
+        </section>
+        <section id="FLET1913">
+            <h3><code>{"FLET1913"}</code></h3>
+            <ul><li><code>{"<…> is not an HTML… element. A component's name starts with an upper-case letter."}</code></li><li><code>{"Write <…>: an HTML element's name is lower-case."}</code></li><li><code>{"'…' is not a component's name."}</code></li></ul>
+            <p>{"Aucun élément de HTML ni de SVG ne porte ce nom."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Corrigez-le. Les noms de HTML s’écrivent en minuscules ; le nom d’un composant commence par une majuscule : "}<code>{"<Card/>"}</code>{"."}</p>
+            <Example id="reference/expressions/markup/unknown-element"/>
+            <p>{"Voir "}<Xref page="reference/expressions/markup">{"Balisage dans une expression (.fletx)"}</Xref>{"."}</p>
+        </section>
+        <section id="FLET1914">
+            <h3><code>{"FLET1914"}</code></h3>
+            <ul><li><code>{"<…> is not closed: expected '>' or '/>'."}</code></li><li><code>{"<…> has no content: write <…/>."}</code></li><li><code>{"<…> is not closed: expected </…>."}</code></li><li><code>{"Expected '>' to end </…>."}</code></li></ul>
+            <details><summary>{"Autres messages avec ce code : 4"}</summary><ul><li><code>{"</…> closes <…>: the names differ."}</code></li><li><code>{"This attribute value is not closed."}</code></li><li><code>{"onEvent(\"name\", listener) is not closed."}</code></li><li><code>{"The value of '…' is not closed: expected '}'."}</code></li></ul></details>
+            <p>{"Une balise, un attribut ou une valeur entre accolades n’est pas fermé, ou deux balises sont fermées dans le mauvais ordre."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Fermez ce que nomme le message. Un élément sans contenu s’écrit "}<code>{"<br/>"}</code>{"."}</p>
+            <Example id="reference/expressions/markup/not-closed"/>
+            <p>{"Voir "}<Xref page="reference/expressions/markup">{"Balisage dans une expression (.fletx)"}</Xref>{"."}</p>
+        </section>
+        <section id="FLET1915">
+            <h3><code>{"FLET1915"}</code></h3>
+            <ul><li><code>{"A '}' in text is written {\"}\"}."}</code></li><li><code>{"A '<' in text is written {\"<\"}."}</code></li><li><code>{"'&…;' is not a character reference markup knows (amp, lt, gt, quot, apos, nbsp, #number): write the character itself."}</code></li></ul>
+            <p>{"Le texte d’un élément contient un signe qui veut dire autre chose dans le balisage ("}<code>{"<"}</code>{", "}<code>{"{"}</code>{", "}<code>{"}"}</code>{"), ou une entité que Froglet ne connaît pas, comme "}<code>{"&copy;"}</code>{"."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Écrivez le caractère lui-même, ©. Pour les signes : "}<code>{"{\"<\"}"}</code>{", "}<code>{"{\"{\"}"}</code>{", "}<code>{"{\"}\"}"}</code>{"."}</p>
+            <Example id="reference/expressions/markup/text-brace"/>
+            <p>{"Voir "}<Xref page="reference/expressions/markup">{"Balisage dans une expression (.fletx)"}</Xref>{"."}</p>
+        </section>
+        <section id="FLET1916">
+            <h3><code>{"FLET1916"}</code></h3>
+            <ul><li><code>{"'…' needs a value between its braces."}</code></li><li><code>{"This hole is not closed: expected '}'."}</code></li><li><code>{"Expected '(' after for: {for (item in items) …}."}</code></li><li><code>{"Expected '(' after if: {if (condition) …}."}</code></li></ul>
+            <details><summary>{"Autres messages avec ce code : 7"}</summary><ul><li><code>{"Expected a name and in: {for (item in items) …}."}</code></li><li><code>{"Expected the items: {for (item in items) …}."}</code></li><li><code>{"Expected a condition: {if (condition) …}."}</code></li><li><code>{"Expected what the if shows: {if (condition) <b>…</b>}."}</code></li><li><code>{"Expected what the else shows: {if (condition) … else …}."}</code></li><li><code>{"Expected the key: {for (item in items) key(item.id) …}."}</code></li><li><code>{"Expected what each item shows: {for (item in items) <li>…</li>}."}</code></li></ul></details>
+            <p>{"Un "}<code>{"if"}</code>{", un "}<code>{"for"}</code>{" ou une valeur entre accolades n’est pas complet."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Écrivez "}<code>{"{if (done) <b>Done</b>}"}</code>{" et "}<code>{"{for (item in items) <li>{item}</li>}"}</code>{" : la condition ou la liste se met entre parenthèses."}</p>
+            <Example id="reference/diagnostics/flet1916/wrong"/>
+            <p>{"Voir "}<Xref page="reference/expressions/markup">{"Balisage dans une expression (.fletx)"}</Xref>{"."}</p>
+        </section>
+        <section id="FLET1917">
+            <h3><code>{"FLET1917"}</code></h3>
+            <ul><li><code>{"Unexpected '…' in a tag."}</code></li><li><code>{"The attribute '…' is written twice."}</code></li><li><code>{"An attribute's value is a string or an {expression}: …=\"…\" or …={…}."}</code></li><li><code>{"The argument '…' is given twice."}</code></li></ul>
+            <details><summary>{"Autres messages avec ce code : 2"}</summary><ul><li><code>{"An argument's value is a string or an {expression}."}</code></li><li><code>{"The argument 'children' is given twice: as an attribute and as content."}</code></li></ul></details>
+            <p>{"Un attribut est écrit deux fois, ou sa valeur n’est ni une chaîne ni une valeur entre accolades."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Écrivez "}<code>{"id=\"title\""}</code>{" ou "}<code>{"id={name}"}</code>{", une seule fois."}</p>
+            <Example id="reference/expressions/markup/attribute-twice"/>
+            <p>{"Voir "}<Xref page="reference/expressions/markup">{"Balisage dans une expression (.fletx)"}</Xref>{"."}</p>
+        </section>
+        <section id="FLET1918">
+            <h3><code>{"FLET1918"}</code></h3>
+            <p><code>{"onEvent takes the event's name as a string, then its listener: onEvent(\"my-event\", listener)."}</code></p>
+            <p><code>{"onEvent"}</code>{" écoute un événement à vous, et son nom doit être une chaîne."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Écrivez "}<code>{"onEvent(\"ready\", fun(e: Event) { … })"}</code>{"."}</p>
+            <Example id="reference/diagnostics/flet1918/wrong"/>
+            <p>{"Voir "}<Xref page="reference/expressions/markup">{"Balisage dans une expression (.fletx)"}</Xref>{"."}</p>
+        </section>
+        <section id="FLET1919">
+            <h3><code>{"FLET1919"}</code></h3>
+            <ul><li><code>{"'…' is an event: write it on…={listener}, with a function."}</code></li><li><code>{"… takes a function: …={listener}."}</code></li><li><code>{"… takes a function, not a string: …={listener}."}</code></li></ul>
+            <p>{"Un événement du navigateur prend une fonction, sous un nom comme "}<code>{"onClick"}</code>{"."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Écrivez "}<code>{"onClick={fun(e: Event) { … }}"}</code>{"."}</p>
+            <Example id="reference/expressions/markup/event-string"/>
+            <p>{"Voir "}<Xref page="reference/expressions/markup">{"Balisage dans une expression (.fletx)"}</Xref>{"."}</p>
+        </section>
+        <section id="FLET1920">
+            <h3><code>{"FLET1920"}</code></h3>
+            <ul><li><code>{"Write class, not className."}</code></li><li><code>{"<…> has no attribute '…'."}</code></li><li><code>{"Write …: an attribute's name is lower-case."}</code></li></ul>
+            <p>{"Cet élément n’a pas cet attribut. Les noms sont ceux de HTML, "}<code>{"class"}</code>{" et non "}<code>{"className"}</code>{"."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Corrigez le nom. Vos propres données vont dans un attribut qui commence par "}<code>{"data-"}</code>{"."}</p>
+            <Example id="reference/expressions/markup/class-name"/>
+            <p>{"Voir "}<Xref page="reference/expressions/markup">{"Balisage dans une expression (.fletx)"}</Xref>{", "}<Xref page="notes/gpu">{"Fonctions @gpu"}</Xref>{"."}</p>
+        </section>
+        <section id="FLET1921">
+            <h3><code>{"FLET1921"}</code></h3>
+            <ul><li><code>{"A … cannot be a javascript: address."}</code></li><li><code>{"A style written in markup holds no url(), no @import and no escape: put the picture in the page's style sheet."}</code></li></ul>
+            <p>{"Un lien ou un style pourrait exécuter du code ou charger un fichier venu d’ailleurs : "}<code>{"javascript:"}</code>{" dans une adresse, "}<code>{"url(…)"}</code>{" dans un style."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Répondez au clic avec "}<code>{"onClick"}</code>{", et mettez l’image dans la feuille de style."}</p>
+            <Example id="reference/expressions/markup/script-address"/>
+            <p>{"Voir "}<Xref page="reference/expressions/markup">{"Balisage dans une expression (.fletx)"}</Xref>{", "}<Xref page="notes/gpu">{"Fonctions @gpu"}</Xref>{"."}</p>
+        </section>
+        <h2>{"Ce qu’un écran montre"}</h2>
+        <section id="FLET1922">
+            <h3><code>{"FLET1922"}</code></h3>
+            <ul><li><code>{"The type of … is not known here: …. Give the value a type."}</code></li><li><code>{"A '…' cannot be …: …."}</code></li></ul>
+            <p>{"Le balisage ne sait pas montrer cette valeur. Il montre une "}<code>{"String"}</code>{", un "}<code>{"Int"}</code>{", un "}<code>{"Float"}</code>{", un élément, une liste d’éléments, ou rien pour null."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Changez la valeur en texte, ou chacune en un élément : "}<code>{"{for (n in numbers) <li>{n}</li>}"}</code>{". Si son type n’est pas connu, déclarez-le."}</p>
+            <Example id="reference/expressions/markup/hole-types"/>
+            <p>{"Voir "}<Xref page="reference/expressions/markup">{"Balisage dans une expression (.fletx)"}</Xref>{"."}</p>
+        </section>
+        <section id="FLET1935">
+            <h3><code>{"FLET1935"}</code></h3>
+            <ul><li><code>{"'…' exports '…', which '….fletx' does not: a variant replaces what its file exports, with the same names."}</code></li><li><code>{"'…' of '…' does not keep the contract of '….fletx': it is …, the original is …."}</code></li></ul>
+            <p>{"Un fichier fait pour une sorte d’écran, comme "}<code>{"card.phone.fletx"}</code>{", n’exporte pas les mêmes choses que "}<code>{"card.fletx"}</code>{", dont il prend la place."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Exportez les mêmes noms dans les deux, avec les mêmes paramètres et les mêmes résultats."}</p>
+            <p>{"Voir "}<Xref page="web/components">{"Composants"}</Xref>{"."}</p>
+        </section>
+        <section id="FLET1936">
+            <h3><code>{"FLET1936"}</code></h3>
+            <p><code>{"This screen's 'App' is not exported, so the build writes no page."}</code></p>
+            <p>{"La fonction "}<code>{"App"}</code>{" de l’écran n’est pas exportée : la construction n’écrirait aucune page."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Écrivez "}<code>{"export fun App(): Node"}</code>{". "}<code>{"frog fix"}</code>{" le fait."}</p>
+            <Example id="reference/diagnostics/flet1936/wrong"/>
+            <p>{"Voir "}<Xref page="reference/expressions/markup">{"Balisage dans une expression (.fletx)"}</Xref>{", "}<Xref page="web/components">{"Composants"}</Xref>{"."}</p>
+        </section>
+        <section id="FLET1937">
+            <h3><code>{"FLET1937"}</code></h3>
+            <p><code>{"This markup is built and not returned: its value is thrown away."}</code></p>
+            <p>{"Du balisage se trouve seul, comme une instruction : il est construit puis jeté."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Écrivez "}<code>{"return"}</code>{" devant, ou gardez-le dans une variable. "}<code>{"frog fix"}</code>{" ajoute le "}<code>{"return"}</code>{" quand c’est la dernière ligne d’une fonction."}</p>
+            <Example id="reference/diagnostics/flet1937/wrong"/>
+            <p>{"Voir "}<Xref page="reference/expressions/markup">{"Balisage dans une expression (.fletx)"}</Xref>{"."}</p>
+        </section>
+        <h2>{"L’état"}</h2>
+        <section id="FLET1931">
+            <h3><code>{"FLET1931"}</code></h3>
+            <p><code>{"'…' is a state here: another variable or parameter cannot take its name."}</code></p>
+            <p>{"Un paramètre ou une variable porte le nom d’un "}<code>{"state"}</code>{" du fichier."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Renommez l’un des deux."}</p>
+            <Example id="reference/diagnostics/flet1931/wrong"/>
+            <p>{"Voir "}<Xref page="web/state">{"L’état : ce qu’un écran retient"}</Xref>{"."}</p>
+        </section>
+        <section id="FLET1932">
+            <h3><code>{"FLET1932"}</code></h3>
+            <p><code>{"'…' is a derived value: it is computed, never assigned."}</code></p>
+            <p>{"Une valeur "}<code>{"derived"}</code>{" se calcule à partir d’autres. On ne peut pas lui donner de valeur."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Changez le "}<code>{"state"}</code>{" à partir duquel elle est calculée."}</p>
+            <Example id="reference/diagnostics/flet1932/wrong"/>
+            <p>{"Voir "}<Xref page="web/state">{"L’état : ce qu’un écran retient"}</Xref>{"."}</p>
+        </section>
+        <section id="FLET1933">
+            <h3><code>{"FLET1933"}</code></h3>
+            <p><code>{"The state '…' is assigned inside an expression: assign it in a statement of its own (a function written with '=>' takes a block: fun(e: Event) { … = …; })."}</code></p>
+            <p>{"Un "}<code>{"state"}</code>{" est changé au milieu d’une expression, le plus souvent dans une fonction écrite avec "}<code>{"=>"}</code>{"."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Donnez un bloc à la fonction : "}<code>{"onClick={fun(e: Event) { count += 1; }}"}</code>{"."}</p>
+            <Example id="reference/diagnostics/flet1933/wrong"/>
+            <p>{"Voir "}<Xref page="web/state">{"L’état : ce qu’un écran retient"}</Xref>{"."}</p>
+        </section>
+        <section id="FLET1934">
+            <h3><code>{"FLET1934"}</code></h3>
+            <ul><li><code>{"This effect is not closed: expected '}'."}</code></li><li><code>{"A … is given its value where it is declared: … … = …;"}</code></li><li><code>{"A store holds fields: name: Type = value, one per line."}</code></li><li><code>{"The store's field '…' needs its type and its first value: …: Type = value."}</code></li></ul>
+            <p>{"Un "}<code>{"state"}</code>{", un "}<code>{"derived"}</code>{", un "}<code>{"store"}</code>{" ou un "}<code>{"effect"}</code>{" n’est pas complet : il manque une valeur, un type ou une accolade fermante."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Écrivez "}<code>{"state count = 0;"}</code>{", "}<code>{"derived twice = count * 2;"}</code>{", "}<code>{"effect { … }"}</code>{". Chaque champ d’un "}<code>{"store"}</code>{" a son type et sa première valeur : "}<code>{"store { dark: Bool = false }"}</code>{"."}</p>
+            <Example id="reference/diagnostics/flet1934/wrong"/>
+            <p>{"Voir "}<Xref page="web/state">{"L’état : ce qu’un écran retient"}</Xref>{"."}</p>
+        </section>
+        <section id="FLET1945">
+            <h3><code>{"FLET1945"}</code></h3>
+            <p><code>{"A store field is written with its type and its first value: store var …: Type = value."}</code></p>
+            <p>{"Un champ d’un "}<code>{"store"}</code>{" est écrit sans son type ou sans sa première valeur."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Écrivez "}<code>{"store var total: Int = 0;"}</code>{"."}</p>
+            <Example id="reference/diagnostics/flet1945/wrong"/>
+        </section>
+        <h2>{"await et Future"}</h2>
+        <section id="FLET1960">
+            <h3><code>{"FLET1960"}</code></h3>
+            <ul><li><code>{"await needs a Future, but this value is '…', which may be null."}</code></li><li><code>{"await needs a Future<T>, but found '…'."}</code></li></ul>
+            <p><code>{"await"}</code>{" attend le résultat d’une fonction "}<code>{"async"}</code>{". Cette valeur est déjà là, ou elle peut être null."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Retirez "}<code>{"await"}</code>{". Si la valeur peut être null, testez-la d’abord."}</p>
+            <Example id="notes/async/await-non-future-oops"/>
+            <p>{"Voir "}<Xref page="reference/expressions/await">{"await"}</Xref>{", "}<Xref page="notes/async">{"async et await"}</Xref>{"."}</p>
+        </section>
+        <section id="FLET1961">
+            <h3><code>{"FLET1961"}</code> <small>{"erreur ou avertissement"}</small></h3>
+            <p><code>{"This Future is ignored: nothing awaits it, so its result and any error are lost. Await it, call then or detach on it, or keep it in a variable."}</code></p>
+            <p>{"Une fonction "}<code>{"async"}</code>{" est appelée et personne ne l’attend : son résultat est perdu, et si elle échoue, le programme finit avec "}<Diag code="FLET2032"/>{". Un avertissement, ou une erreur dans un fichier strict. "}<code>{"frog check"}</code>{" montre les avertissements avec "}<code>{"--warnings"}</code>{"."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Écrivez "}<code>{"await save();"}</code>{". Pour continuer sans attendre, "}<code>{"save().detach();"}</code>{"."}</p>
+            <Example id="reference/expressions/await/ignored"/>
+            <p>{"Voir "}<Xref page="reference/editions">{"Éditions"}</Xref>{", "}<Xref page="reference/expressions/await">{"await"}</Xref>{"."}</p>
+        </section>
+        <section id="FLET1962">
+            <h3><code>{"FLET1962"}</code></h3>
+            <p><code>{"await is only valid inside a function, which then becomes async; top-level code and field initializers cannot await. Wrap the code in a function and call it."}</code></p>
+            <p><code>{"await"}</code>{" se trouve hors de toute fonction, au premier niveau du fichier ou dans la valeur d’un champ."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Mettez le code dans une fonction, "}<code>{"async fun main() { … }"}</code>{", et lancez-la avec "}<code>{"main().detach();"}</code>{"."}</p>
+            <Example id="book/22-async/top-level-await"/>
+            <p>{"Voir "}<Xref page="reference/expressions/await">{"await"}</Xref>{", "}<Xref page="std/parallel">{"std.parallel"}</Xref>{"."}</p>
+        </section>
+        <section id="FLET1963">
+            <h3><code>{"FLET1963"}</code></h3>
+            <ul><li><code>{"await cannot be used inside a trailing child block; await the value before the call."}</code></li><li><code>{"This await is inside an expression the async lowering cannot split, such as a trailing child block; await the value first and use the result."}</code></li></ul>
+            <p><code>{"await"}</code>{" se trouve dans le bloc passé à un appel, là où la fonction ne peut pas s’arrêter."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Attendez avant l’appel : "}<code>{"const name = await load();"}</code>{", puis utilisez "}<code>{"name"}</code>{" dans le bloc."}</p>
+            <Example id="reference/diagnostics/flet1963/wrong"/>
+            <p>{"Voir "}<Xref page="reference/expressions/await">{"await"}</Xref>{"."}</p>
+        </section>
+        <section id="FLET1965">
+            <h3><code>{"FLET1965"}</code></h3>
+            <p><code>{"Event handler '…' awaits, so it must be declared async: on …(...) async { ... }."}</code></p>
+            <p>{"Un gestionnaire attend quelque chose, et ne le dit pas."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Écrivez "}<code>{"on ready() async { … }"}</code>{"."}</p>
+            <Example id="book/12-lambdas/async-missing"/>
+            <p>{"Voir "}<Xref page="reference/concurrency/async">{"Fonctions async et futures"}</Xref>{", "}<Xref page="reference/expressions/await">{"await"}</Xref>{"."}</p>
+        </section>
+        <section id="FLET1966">
+            <h3><code>{"FLET1966"}</code></h3>
+            <p><code>{"A constructor cannot await: it must return the new object, not a Future of it. Move the asynchronous work into an async method."}</code></p>
+            <p><code>{"init"}</code>{" attend quelque chose. L’objet doit être là dès que l’appel revient."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Chargez d’abord les données, dans une fonction "}<code>{"async"}</code>{" qui construit ensuite l’objet."}</p>
+            <Example id="reference/diagnostics/flet1966/wrong"/>
+            <p>{"Voir "}<Xref page="reference/expressions/await">{"await"}</Xref>{"."}</p>
+        </section>
+        <section id="FLET1967">
+            <h3><code>{"FLET1967"}</code></h3>
+            <p><code>{"Event '…' runs in real time, so its handler cannot be async: a real-time handler finishes within its frame."}</code></p>
+            <p>{"L’événement est émis à chaque image, et son gestionnaire ne peut pas attendre."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Lancez le travail avec une fonction que l’on n’attend pas : "}<code>{"load().detach();"}</code>{"."}</p>
+        </section>
+        <section id="FLET1970">
+            <h3><code>{"FLET1970"}</code></h3>
+            <p><code>{"Future.failed needs an Error, but found '…'."}</code></p>
+            <p><code>{"Future.failed"}</code>{" prend l’erreur à donner, et ceci n’est pas une "}<code>{"Error"}</code>{"."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Écrivez "}<code>{"Future.failed(Error(\"LOAD\", \"no answer\"))"}</code>{"."}</p>
+            <Example id="reference/concurrency/async/failed-not-error"/>
+            <p>{"Voir "}<Xref page="reference/concurrency/async">{"Fonctions async et futures"}</Xref>{"."}</p>
+        </section>
+        <section id="FLET1971">
+            <h3><code>{"FLET1971"}</code></h3>
+            <p><code>{"Future.from needs a function that receives the completer, '…', but found '…'."}</code></p>
+            <p><code>{"Future.from"}</code>{" prend une fonction qui en reçoit une autre, à appeler quand le résultat est là."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Suivez le type que donne le message."}</p>
+            <Example id="reference/concurrency/async/executor"/>
+            <p>{"Voir "}<Xref page="reference/concurrency/async">{"Fonctions async et futures"}</Xref>{"."}</p>
+        </section>
+        <section id="FLET1972">
+            <h3><code>{"FLET1972"}</code></h3>
+            <ul><li><code>{"then needs a callback of type '…', but this function does not accept a '…'."}</code></li><li><code>{"then needs a callback of type '…', but found '…'."}</code></li></ul>
+            <p>{"La fonction donnée à "}<code>{"then"}</code>{" ne prend pas ce que donne le "}<code>{"Future"}</code>{" : un "}<code>{"Result"}</code>{", avec la valeur ou l’erreur."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Écrivez "}<code>{"load().then(fun(result) { match (result) { Ok(v) => { … }, Err(e) => { … } } })"}</code>{", ou "}<code>{"await"}</code>{"."}</p>
+            <Example id="reference/concurrency/async/then-callback"/>
+            <p>{"Voir "}<Xref page="reference/concurrency/async">{"Fonctions async et futures"}</Xref>{"."}</p>
+        </section>
+        <h2>{"Les workers"}</h2>
+        <section id="FLET1980">
+            <h3><code>{"FLET1980"}</code></h3>
+            <ul><li><code>{"A WorkerChannel cannot carry '…': …. A channel carries immutable values, and mutable collections or objects given up with 'move'."}</code></li><li><code>{"… is '…': …, which cannot cross to another worker. Give it up with 'move' (the worker then owns it, without a copy), or send an immutable copy."}</code></li><li><code>{"… is '…': …, which cannot cross to another worker. Send an immutable value instead: a record, an enum, a String, a PersistentList."}</code></li></ul>
+            <p>{"Une valeur qui peut changer est envoyée à un worker. Les workers ne partagent aucune mémoire que l’un d’eux pourrait changer : il faudrait au worker une copie, ou la valeur elle-même."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Cédez-la avec "}<code>{"move"}</code>{" : "}<code>{"Worker.spawn(total, move list)"}</code>{". Ou envoyez une valeur qui ne change jamais : un nombre, une chaîne, un record, une "}<code>{"PersistentList"}</code>{"."}</p>
+            <Example id="reference/diagnostics/flet1980/wrong"/>
+            <Example id="reference/diagnostics/flet1980/fixed"/>
+            <p>{"Voir "}<Xref page="reference/concurrency/workers">{"Workers"}</Xref>{", "}<Xref page="std/workers">{"Workers"}</Xref>{"."}</p>
+        </section>
+        <section id="FLET1981">
+            <h3><code>{"FLET1981"}</code></h3>
+            <ul><li><code>{"Parameter '…' takes a list written in the call, '[fun() { ... }, …]', of functions declared at module scope or lambdas, so the compiler can check what each one captures; a list held in a variable could hold any function."}</code></li><li><code>{"Parameter '…' runs on another worker: it takes a function declared at module scope or a lambda written in the call, so the compiler can check what it captures and which statics it reaches; a function held in a variable, or a method, could carry anything."}</code></li><li><code>{"A worker is started with Worker.spawn(entry, arguments…), which checks what crosses to it; Worker(…) cannot be called directly."}</code></li><li><code>{"Worker.spawn runs a function declared at module scope or a lambda; a method would carry its object with it."}</code></li></ul>
+            <details><summary>{"Autres messages avec ce code : 1"}</summary><ul><li><code>{"Worker.spawn needs a function declared at module scope or a lambda written in the call, so the compiler can check what the worker captures and which statics it reaches; a function held in a variable could capture anything."}</code></li></ul></details>
+            <p>{"La fonction qu’un worker exécute doit être connue là où elle est écrite, pour que frog vérifie tout ce qu’elle touche. Une variable, ou une méthode, pourrait contenir n’importe quoi."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Passez le nom d’une fonction du fichier, ou écrivez la lambda dans l’appel même."}</p>
+            <Example id="reference/concurrency/workers/entry-value"/>
+            <p>{"Voir "}<Xref page="reference/concurrency/pools">{"pool : boucles parallèles"}</Xref>{", "}<Xref page="reference/concurrency/workers">{"Workers"}</Xref>{"."}</p>
+        </section>
+        <section id="FLET1982">
+            <h3><code>{"FLET1982"}</code></h3>
+            <ul><li><code>{"The function given to … cannot take a ref parameter: a reference would reach into the memory of the runtime that wrote it."}</code></li><li><code>{"The function given to … captures '…', a variable the spawning code can still change: the worker would run on a copy that silently diverges. Copy it into a const first ('const …Now = …;'), or pass it as an argument."}</code></li><li><code>{"The function given to … captures '…', which is '…': …. A worker shares nothing mutable with its parent; pass the value as an argument, with 'move' if the worker should own it."}</code></li><li><code>{"A worker's function cannot take a ref parameter: a reference would reach into the spawning runtime's memory."}</code></li></ul>
+            <p>{"La fonction donnée à un worker utilise une variable que le programme peut encore changer, ou prend un paramètre avec "}<code>{"ref"}</code>{". Les deux travailleraient sur des copies différentes sans rien dire."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Passez la valeur en argument. Ou copiez-la d’abord dans un "}<code>{"const"}</code>{", et utilisez celui-ci."}</p>
+            <Example id="reference/concurrency/workers/capture-var"/>
+            <p>{"Voir "}<Xref page="reference/concurrency/pools">{"pool : boucles parallèles"}</Xref>{", "}<Xref page="reference/concurrency/workers">{"Workers"}</Xref>{"."}</p>
+        </section>
+        <section id="FLET1983">
+            <h3><code>{"FLET1983"}</code></h3>
+            <ul><li><code>{"… … '…', a variable of the program's statics. A worker has statics of its own and sees none of its parent's mutable ones, so it would read a copy, or write one nobody else sees. Pass the value as an argument, send results back on a WorkerChannel or as the worker's result, or make it a const."}</code></li><li><code>{"… reads '…', a const that holds '…': …. A worker gets copies of the consts it reads, and only immutable values can be copied; pass this one as an argument with 'move'."}</code></li></ul>
+            <p>{"Le code qu’un worker exécute lit ou écrit une variable du programme. Un worker a sa propre mémoire : il verrait une copie, ou changerait une chose que personne d’autre ne voit."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Passez la valeur en argument, et renvoyez le résultat : "}<code>{"await worker.join()"}</code>{" le donne. Un "}<code>{"const"}</code>{" qui ne change jamais peut être lu."}</p>
+            <Example id="reference/diagnostics/flet1983/wrong"/>
+            <Example id="reference/diagnostics/flet1983/fixed"/>
+            <p>{"Voir "}<Xref page="reference/concurrency/workers">{"Workers"}</Xref>{", "}<Xref page="book/23-workers-and-actors">{"Workers et acteurs"}</Xref>{"."}</p>
+        </section>
+        <section id="FLET1984">
+            <h3><code>{"FLET1984"}</code></h3>
+            <ul><li><code>{"trySend may refuse the value, and a value given up with 'move' would then be lost: write 'await channel.send(move x)', which waits for room."}</code></li><li><code>{"'move' hands a value to another worker, so it is written only where a value crosses: an argument of Worker.spawn, or the value of a WorkerChannel's send or sendBlocking. Here it would change nothing; drop it."}</code></li></ul>
+            <p><code>{"move"}</code>{" cède une valeur à un worker, et ici rien ne va à un worker. Ou il se trouve devant "}<code>{"trySend"}</code>{", qui peut refuser la valeur : elle serait alors perdue."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Retirez "}<code>{"move"}</code>{". Avec un canal, écrivez "}<code>{"await channel.send(move x)"}</code>{"."}</p>
+            <Example id="reference/concurrency/workers/move-elsewhere"/>
+            <p>{"Voir "}<Xref page="reference/concurrency/workers">{"Workers"}</Xref>{"."}</p>
+        </section>
+        <section id="FLET1985">
+            <h3><code>{"FLET1985"}</code></h3>
+            <ul><li><code>{"'…' is a top-level variable, which every function of the program can reach, so it is never held by one reference: move a local of a function (fun main() { … })."}</code></li><li><code>{"'move' gives up a local variable, and … is '…': move the variable that holds it, or send a copy."}</code></li><li><code>{"'…' is not a local variable of this function: it is a static, or belongs to an enclosing function, so other code can reach it. Move a local declared in this function."}</code></li></ul>
+            <p><code>{"move"}</code>{" cède une variable locale, et ceci est autre chose : une variable du fichier, un champ, un appel."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Mettez d’abord la valeur dans une variable de la fonction, puis cédez celle-là."}</p>
+            <Example id="reference/diagnostics/flet1985/wrong"/>
+            <p>{"Voir "}<Xref page="reference/concurrency/workers">{"Workers"}</Xref>{"."}</p>
+        </section>
+        <section id="FLET1986">
+            <h3><code>{"FLET1986"}</code></h3>
+            <ul><li><code>{"'…' cannot move: …."}</code></li><li><code>{"'…' is '…', an immutable value that crosses by copy: drop 'move'."}</code></li></ul>
+            <p>{"Cette valeur n’a pas besoin de "}<code>{"move"}</code>{", parce qu’elle ne change jamais et qu’on la copie ; ou elle contient une chose qui ne peut pas quitter la fonction."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Retirez "}<code>{"move"}</code>{", ou envoyez les données dont la valeur est faite."}</p>
+            <Example id="reference/concurrency/workers/move-what"/>
+            <p>{"Voir "}<Xref page="reference/concurrency/workers">{"Workers"}</Xref>{"."}</p>
+        </section>
+        <section id="FLET1987">
+            <h3><code>{"FLET1987"}</code></h3>
+            <p><code>{"'…' cannot move: …. A value moves only from a local this function created (a literal, a constructor, a slice, a value received from a worker) and has not stored, passed or captured since: move such a value, …."}</code></p>
+            <p><code>{"move"}</code>{" donne le seul accès à une valeur, et celle-ci est encore tenue ailleurs : elle a été rangée, passée à une fonction, ou vient de l’extérieur."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Cédez une copie : "}<code>{"var copy = values[:];"}</code>{", puis "}<code>{"move copy"}</code>{"."}</p>
+            <Example id="reference/diagnostics/flet1987/wrong"/>
+            <Example id="reference/diagnostics/flet1987/fixed"/>
+            <p>{"Voir "}<Xref page="reference/concurrency/workers">{"Workers"}</Xref>{", "}<Xref page="notes/workers">{"Workers"}</Xref>{"."}</p>
+        </section>
+        <section id="FLET1988">
+            <h3><code>{"FLET1988"}</code></h3>
+            <p><code>{"'…' was moved to another worker on line … and is … here. After 'move' the variable holds nothing until it is assigned again; read what you need before moving it, or assign it a new value."}</code></p>
+            <p>{"Une variable est lue après que sa valeur a été cédée à un worker. Elle ne contient plus rien."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Lisez ce qu’il vous faut avant le "}<code>{"move"}</code>{", ou donnez à la variable une nouvelle valeur."}</p>
+            <Example id="reference/diagnostics/flet1988/wrong"/>
+            <Example id="reference/diagnostics/flet1988/fixed"/>
+            <p>{"Voir "}<Xref page="reference/concurrency/workers">{"Workers"}</Xref>{", "}<Xref page="std/workers">{"Workers"}</Xref>{"."}</p>
+        </section>
+        <section id="FLET1989">
+            <h3><code>{"FLET1989"}</code></h3>
+            <p><code>{"'…' may already have been moved, on line …: a value moves once. Assign the variable a new value before moving it again."}</code></p>
+            <p>{"Une valeur est cédée deux fois : une fois dans une branche ou un tour de boucle, puis de nouveau."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Donnez à la variable une nouvelle valeur avant le second "}<code>{"move"}</code>{", ou ne la cédez qu’à un seul endroit."}</p>
+            <Example id="reference/diagnostics/flet1989/wrong"/>
+            <p>{"Voir "}<Xref page="reference/concurrency/workers">{"Workers"}</Xref>{"."}</p>
+        </section>
+        <section id="FLET1991">
+            <h3><code>{"FLET1991"}</code></h3>
+            <p><code>{"A worker's result crosses back to the runtime that joins it, and '…' is …: return the data it is built from instead."}</code></p>
+            <p>{"Un worker renvoie une chose qui ne peut pas en sortir : une fonction, un "}<code>{"Future"}</code>{", ou un objet du programme qui exécute Froglet."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Renvoyez les données dont elle est faite : un nombre, une chaîne, une liste, un record."}</p>
+            <Example id="reference/concurrency/workers/result-function"/>
+            <p>{"Voir "}<Xref page="reference/concurrency/workers">{"Workers"}</Xref>{", "}<Xref page="notes/workers">{"Workers"}</Xref>{"."}</p>
+        </section>
+        <section id="FLET1992">
+            <h3><code>{"FLET1992"}</code></h3>
+            <p><code>{"'worker' marks the type of a parameter that takes a function another worker may run: 'f: worker fun(Int): Int' or 'tasks: List<worker fun(): Int>'. A variable, a field, a result or another type argument cannot hold one."}</code></p>
+            <p><code>{"worker fun"}</code>{" n’est que le type d’un paramètre. Ailleurs, frog perdrait la trace de l’endroit où la fonction a été écrite."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Déclarez-le en paramètre, "}<code>{"fun run(job: worker fun(): Int)"}</code>{", et passez la fonction dans l’appel."}</p>
+            <Example id="reference/diagnostics/flet1992/wrong"/>
+            <p>{"Voir "}<Xref page="reference/concurrency/pools">{"pool : boucles parallèles"}</Xref>{"."}</p>
+        </section>
+    </Page>;
+}

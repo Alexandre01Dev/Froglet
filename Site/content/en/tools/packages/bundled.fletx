@@ -35,6 +35,7 @@ export fun App(): Node {
                 <tr><td><code>std</code></td><td>what every file has: print, str, conversions, collections, text, futures, the clock, workers</td></tr>
                 <tr><td><code>std.actors</code></td><td>actors with typed mailboxes, supervisors, a registry by name</td></tr>
                 <tr><td><code>std.cli</code></td><td>a terminal program's arguments, standard input and standard error</td></tr>
+                <tr><td><code>std.codec</code>, <code>std.fory</code></td><td>values as bytes and back: JSON, Apache Fory or raw bytes</td></tr>
                 <tr><td><code>std.csv</code>, <code>std.dotenv</code>, <code>std.ini</code>, <code>std.kdl</code>, <code>std.toml</code>, <code>std.xml</code>, <code>std.yaml</code></td><td>text in these formats as JSON values, both ways</td></tr>
                 <tr><td><code>std.dataset</code></td><td>rows of data indexed by their unique id</td></tr>
                 <tr><td><code>std.dom</code></td><td>a page's elements, text, attributes and events</td></tr>
@@ -48,6 +49,7 @@ export fun App(): Node {
                 <tr><td><code>std.permissions</code></td><td>asking the system, while running, for a capability of the device</td></tr>
                 <tr><td><code>std.platform</code></td><td>what the program was built to run on</td></tr>
                 <tr><td><code>std.process</code></td><td>running a program and reading its output; needs <code>process</code></td></tr>
+                <tr><td><code>std.project</code></td><td>what the project window of <code>frog</code> uses to create and change a project; needs <code>process</code></td></tr>
                 <tr><td><code>std.store</code></td><td>the state that a reload carries over, and its migration</td></tr>
                 <tr><td><code>std.streams</code></td><td>typed streams over bounded channels</td></tr>
                 <tr><td><code>std.sync</code></td><td>Semaphore, Permit and Channel</td></tr>
@@ -60,9 +62,12 @@ export fun App(): Node {
             <code>frog bundled list</code> prints the list in a terminal, and <code>frog doc std.http</code> shows the guide
             of a package.
         </p>
+        <p>
+            <code>froglet.lowering</code>, <code>froglet.workbench</code> and <code>interop.jvm</code> ship with <code>frog</code> too.
+        </p>
         <Note>
-            <code>std.codec</code>, <code>std.fory</code> and <code>std.plugins</code> are not in <code>frog</code> yet: a file
-            that includes one of them is refused with <Diag code="FLET1725"/>.
+            <code>std.plugins</code> is not in <code>frog</code> yet: a native program that includes it is refused
+            with <Diag code="FLET1725"/>.
         </Note>
     </Page>;
 }

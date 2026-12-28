@@ -1,0 +1,118 @@
+// from: ca3cb5d8
+// covers: std.http std.http-server std.http~d
+include std.dom;
+import site.{Page, Example, Code, Warning, Xref};
+
+export fun App(): Node {
+    return <Page needs={["std/index"]}>
+        <p>
+            <code>std.http</code> est un serveur HTTP/1.1 dont les routes sont des fonctions Froglet. Un fichier le fait venir
+            avec <code>include std.http;</code>, et ses noms s’emploient alors sans préfixe. La forme courte <code>include
+            http;</code> veut dire la même chose. <Xref page="notes/http-server">Servir en HTTP</Xref> construit un serveur pas à pas.
+        </p>
+        <Code text={"include std.http;"}/>
+
+        <h2>Un serveur</h2>
+        <Example id="std/http/server"/>
+        <Code text={"\$ curl \"http://127.0.0.1:8080/api/frogs?color=green\"\n{\"count\":1,\"frogs\":[{\"name\":\"treefrog\",\"color\":\"green\"}]}\n\$ curl \"http://127.0.0.1:8080/frogs/lily%20pad\"\nHello, lily pad\n\$ curl -d \"name=Ana\" http://127.0.0.1:8080/echo\ngot Ana (application/x-www-form-urlencoded)        (status 201)\n\$ curl http://127.0.0.1:8080/nowhere\nNo page at /nowhere                                (status 404)"}/>
+        <p>
+            Le code du niveau supérieur met les routes en place et appelle <code>listen</code> ; ensuite, <code>frog run</code> garde
+            le programme en vie et répond aux requêtes jusqu’à Ctrl+C ou SIGTERM. La commande <code>frog run --port 9000 main.flet</code> le
+            fait écouter sur ce port au lieu de celui que demande le programme.
+        </p>
+
+        <h2>HttpServer</h2>
+        <table>
+            <thead><tr><th>Membre</th><th>Ce qu’il fait</th></tr></thead>
+            <tbody>
+                <tr><td><code>HttpServer()</code></td><td>un serveur sans routes</td></tr>
+                <tr><td><code>{"get(path: String, handler)"}</code></td><td>répond à GET, et à HEAD, sur ce chemin</td></tr>
+                <tr><td><code>{"post(path: String, handler)"}</code></td><td>répond à POST sur ce chemin</td></tr>
+                <tr><td><code>{"route(method: String, path: String, handler)"}</code></td><td>répond à n’importe quelle méthode (PUT, DELETE… ; la casse ne compte pas)</td></tr>
+                <tr><td><code>{"notFound(handler)"}</code></td><td>répond à ce qu’aucune route ne prend ; la réponse part avec l’état 404</td></tr>
+                <tr><td><code>{"listen(port: Int, address?: String)"}</code></td><td>commence à accepter les connexions ; le port 0 prend n’importe quel port libre ; <code>FLET3201</code> quand c’est impossible</td></tr>
+                <tr><td><code>stop()</code></td><td>cesse d’accepter les connexions ; une réponse en cours d’écriture part quand même</td></tr>
+                <tr><td><code>listening: Bool</code>, <code>port: Int</code>, <code>url: String</code></td><td>s’il accepte les connexions, le port pris (0 avant), l’URL de base (vide avant)</td></tr>
+            </tbody>
+        </table>
+        <p>
+            Une fonction de route est une <code>{"fun(HttpRequest, HttpResponse): Void"}</code>. Un chemin peut contenir des
+            paramètres entre accolades, <code>{"/frogs/{name}"}</code>, que la fonction lit dans <code>request.params</code>. Le
+            serveur écoute sur 127.0.0.1 sauf si une adresse est donnée : <code>0.0.0.0</code> l’ouvre au réseau.
+        </p>
+        <Example id="std/http/routes"/>
+
+        <h2>HttpRequest</h2>
+        <table>
+            <thead><tr><th>Membre</th><th>Valeur</th></tr></thead>
+            <tbody>
+                <tr><td><code>method: String</code></td><td>GET, POST…</td></tr>
+                <tr><td><code>path: String</code></td><td>le chemin, décodé de ses %, sans la requête</td></tr>
+                <tr><td><code>query: Map</code></td><td>les paramètres de requête décodés ; pour un nom répété, la première valeur l’emporte</td></tr>
+                <tr><td><code>params: Map</code></td><td>les paramètres du chemin de la route</td></tr>
+                <tr><td><code>headers: Map</code></td><td>les en-têtes, par nom en minuscules ; les champs répétés sont joints par <code>", "</code></td></tr>
+                <tr><td><code>{"header(name: String): String?"}</code></td><td>un en-tête, quelle que soit la casse de son nom, ou null</td></tr>
+                <tr><td><code>body: String</code></td><td>le corps décodé en UTF-8</td></tr>
+                <tr><td><code>form: Map</code></td><td>les champs d’un corps <code>application/x-www-form-urlencoded</code> ; vide sinon</td></tr>
+            </tbody>
+        </table>
+
+        <h2>HttpResponse</h2>
+        <table>
+            <thead><tr><th>Membre</th><th>Ce qu’il fait</th></tr></thead>
+            <tbody>
+                <tr><td><code>{"status(code: Int): HttpResponse"}</code></td><td>fixe l’état, de 200 à 599 ; rend la réponse, pour enchaîner les appels</td></tr>
+                <tr><td><code>{"header(name: String, value: String): HttpResponse"}</code></td><td>fixe un en-tête (ASCII visible seulement) ; les en-têtes de découpage appartiennent au serveur</td></tr>
+                <tr><td><code>{"text(body: String)"}</code></td><td>envoie du <code>text/plain</code> en UTF-8</td></tr>
+                <tr><td><code>{"html(body: String)"}</code></td><td>envoie du <code>text/html</code> en UTF-8</td></tr>
+                <tr><td><code>{"json(value: Any)"}</code></td><td>envoie la valeur en JSON : une Map ou un record devient un objet, une List un tableau, les valeurs simples restent telles quelles</td></tr>
+            </tbody>
+        </table>
+        <p>
+            Une requête et sa réponse ne sont valables que dans leur fonction de route : en garder une et s’en servir après le
+            retour de la fonction donne <code>FLET3202</code>. Les réponses portent <code>X-Content-Type-Options: nosniff</code>.
+        </p>
+
+        <h2>escapeHtml</h2>
+        <p>
+            <code>{"escapeHtml(text: String): String"}</code> remplace <code>{"&"}</code>, <code>{"<"}</code>, <code>{">"}</code>, <code>"</code> et <code>'</code> par leurs entités : un texte envoyé par un visiteur
+            peut alors être placé dans du HTML sans en changer le sens. <code>html</code> envoie ce qu’on lui donne tel quel :
+            échappez d’abord.
+        </p>
+        <Example id="std/http/escape"/>
+
+        <h2>Ce que le serveur refuse</h2>
+        <p>
+            Le serveur parle le HTTP/1.1 strict (et répond en HTTP/1.0), avec keep-alive et <code>100-continue</code>. Il répond
+            de lui-même, sans appeler de fonction de route, à une requête qu’il refuse : mal formée, ou sans exactement un
+            en-tête Host (400) ; un corps annoncé de plus de 1 Mio (413) ; une tête de plus de 16 Kio ou de 100 champs (431) ;
+            un corps envoyé avec <code>Transfer-Encoding</code> au lieu de <code>Content-Length</code> (501) ; une autre version
+            de HTTP (505) ; une tête qui n’est pas arrivée en 10 secondes, ou un corps en 30 (408) ; plus de 512 requêtes en
+            attente du programme, ou une fonction de route qui n’a pas répondu en 30 secondes (503). Il sert 256 connexions à la
+            fois, 1 000 requêtes par connexion gardée ouverte, et ferme celle qui reste inactive 5 secondes. Il n’écrit aucun
+            en-tête qu’une fonction de route pourrait couper en deux.
+        </p>
+
+        <h2>Les threads</h2>
+        <p>
+            Toutes les fonctions de route s’exécutent sur un seul thread, le même que le reste du programme, une à la fois :
+            elles n’ont donc pas besoin de verrous, mais une fonction qui calcule pendant une seconde fait attendre les autres.
+            Dans un programme natif, ce même thread lit aussi les connexions : rien n’est lu pendant ce temps.
+        </p>
+
+        <h2>Où il tourne</h2>
+        <p>
+            Dans les programmes que font <code>frog run</code> et <code>frog build</code>, sans autre runtime à installer. Une
+            page web n’a pas de serveur. Une bibliothèque C n’en a pas non plus : <code>listen</code> y échoue
+            avec <code>FLET3201</code>.
+        </p>
+
+        <h2>La permission</h2>
+        <p>
+            <code>std.http</code> représente la permission <code>net</code> : un paquet qui l’atteint la déclare.
+            Dans une application, <code>listen</code> compare l’adresse à la ligne <code>capability net</code>, par
+            exemple <code>capability net "localhost:8080"</code>, et échoue avec <code>FLET3006</code> en dehors. Un projet sans
+            cette ligne ne se compile pas (<code>FLET4202</code>). Les deux messages disent quoi ajouter (<Xref page="security/grants">permissions</Xref>).
+        </p>
+    </Page>;
+}

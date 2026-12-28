@@ -1,3 +1,5 @@
 {
-  "id": "reference/diagnostics/flet1625/wrong"
+  "id": "reference/diagnostics/flet1625/wrong",
+  "run": false,
+  "reason": "A warning: the program runs all the same, and only frog check --warnings and an editor show it."
 }

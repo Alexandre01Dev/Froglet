@@ -10,10 +10,10 @@ fun eat(frog: String) {
 }
 
 fun lunch() {
-    const kero = eat("Kero");
     const lily = eat("Lily");
-    await kero;
+    const mint = eat("Mint");
     await lily;
+    await mint;
 }
 
 lunch().detach();

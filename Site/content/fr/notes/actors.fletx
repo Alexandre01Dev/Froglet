@@ -1,0 +1,96 @@
+// from: c100363f
+// covers: examples.actors-workers
+include std.dom;
+import site.{Page, Example, Diag, Code, Xref};
+
+export fun App(): Node {
+    return <Page needs={["notes/async", "notes/enums"]}>
+        <p>
+            Un acteur est une boucle async qui lit une boîte aux lettres, avec un état que rien d’autre ne touche. Sa
+            fonction de traitement reçoit l’état et un message, puis rend l’état suivant. Les acteurs
+            de <code>std.actors</code> tournent sur un seul thread, et les programmes ci-dessous s’exécutent donc dans la
+            page. Le chapitre <Xref page="book/23-workers-and-actors">Workers, acteurs et threads</Xref> commence par un
+            compteur supervisé. Voici des cas plus grands.
+        </p>
+
+        <h2>Une salle de jeu supervisée</h2>
+        <Example id="notes/actors/supervised-room"/>
+        <p>
+            C’est le programme <code>actors/supervised_room.flet</code> du dépôt, avec le
+            module <code>game_room</code> à côté. L’état de la salle est un record qui ne change pas, et sa fonction de
+            traitement fait un match sur l’enum RoomMsg. Le message <code>Glitch</code> lève une erreur. Le superviseur
+            redémarre alors la salle à partir de son état de départ : les joueurs ont disparu, mais la
+            poignée <code>lobby</code> marche toujours.
+        </p>
+
+        <h2>Chaque message est traité</h2>
+        <Example id="notes/actors/missing-variant-oops"/>
+        <p>
+            Le <code>match</code> de la fonction de traitement doit couvrir toutes les variantes du type des messages. Un
+            message que l’acteur ne comprendrait pas donne <Diag code="FLET1254"/> à la compilation, au lieu d’une surprise
+            pendant l’exécution.
+        </p>
+
+        <h2>Une salle alimentée par un flux</h2>
+        <Example id="notes/actors/debounced-room"/>
+        <p>
+            C’est le programme <code>actors/debounced_room.flet</code> du dépôt, avec des délais plus longs pour que sa
+            sortie ne dépende pas de la machine. Le client envoie une position toutes les 20 ms pendant qu’on fait glisser
+            une pièce, et <code>debounce(positions, 150ms)</code> ne laisse passer que la dernière position de chaque
+            rafale. La salle traite deux déplacements au lieu de sept.
+        </p>
+
+        <h2>Un acteur qui en appelle un autre</h2>
+        <Example id="notes/actors/actor-calls-actor"/>
+        <p>
+            Une fonction de traitement peut utiliser await, ici sur un <code>call</code> vers l’acteur des prix. Le panier
+            ne traite aucun autre message avant le retour de cet appel. Une fonction qui rend une lambda async donne à la
+            fonction de traitement la poignée dont elle a besoin.
+        </p>
+
+        <h2>Une boîte aux lettres pleine</h2>
+        <Example id="notes/actors/mailbox-full"/>
+        <p>
+            La boîte aux lettres garde deux messages. L’acteur prend le premier tout de suite : trois sont donc acceptés,
+            et <code>trySend</code> répond false pour les autres, là où <code>send</code> aurait attendu. La
+            fonction <code>stop</code> laisse l’acteur finir les messages en attente.
+        </p>
+
+        <h2>Les erreurs sans superviseur</h2>
+        <Example id="notes/actors/exited"/>
+        <p>
+            Un acteur sans superviseur s’arrête à sa première erreur. Le Future de <code>exited(jobs)</code> échoue avec
+            cette erreur, et un <code>try</code> autour de son <code>await</code> la reçoit.
+        </p>
+
+        <h2>Redémarrer toute l’équipe</h2>
+        <Example id="notes/actors/one-for-all"/>
+        <p>
+            Avec <code>Strategy.OneForAll</code>, un seul échec redémarre tous les acteurs du superviseur, à partir de leur
+            état de départ. La fonction donnée à <code>onEvent</code> voit chaque démarrage, redémarrage et arrêt.
+        </p>
+
+        <h2>Les workers du dépôt</h2>
+        <p>
+            Les programmes du dossier <code>workers</code>, à côté des acteurs, ont besoin de threads. Ils ne sont donc pas
+            exécutés ici. Le programme <code>noise.flet</code> dessine une image de bruit par bandes, avec un worker par
+            bande. La List de chaque bande part vers son worker et revient remplie, et une somme de contrôle montre que
+            les bandes redonnent bien l’image qu’un seul thread dessine. Le programme <code>move.flet</code> déplace une
+            List de 100 nombres vers un worker, et explique en commentaires les
+            erreurs <Diag code="FLET1987"/> et <Diag code="FLET1988"/>.
+        </p>
+        <Code text={"frog run move.flet\nsum of 1..100 computed by a worker: 5050"}/>
+        <p>
+            Leurs règles sont prises une par une dans la page <Xref page="notes/workers">Workers</Xref>.
+        </p>
+
+        <p>
+            Toutes les fonctions du module, le registre et les limites du superviseur sont
+            dans <Xref page="std/actors">std actors</Xref>. Les superviseurs imbriqués, un budget de redémarrages par
+            acteur, les liens, les moniteurs et les acteurs sur d’autres machines ne sont pas faits.
+        </p>
+        <p>
+            Pour aller plus loin : <Xref page="book/23-workers-and-actors">Workers, acteurs et threads</Xref> dans Apprendre ; <Xref page="std/actors">Acteurs</Xref> et <Xref page="std/streams">Flux</Xref> dans std ; <Xref page="reference/concurrency/actors">Acteurs et messages</Xref> dans la référence.
+        </p>
+    </Page>;
+}

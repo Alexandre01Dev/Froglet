@@ -1,0 +1,7 @@
+error FLET1420: Type 'Egg' participates in an inheritance cycle.
+  --> main.flet:1:19
+  |
+1 | class Egg extends Frog { }
+  |                   ^^^^
+
+error: Compilation failed: 1 error(s)

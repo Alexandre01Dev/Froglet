@@ -1,0 +1,64 @@
+// from: d7c6a88b
+// covers: ffi.strings
+include std.dom;
+import site.{Page, Example, Code, Note, Warning, Xref, Diag};
+
+export fun App(): Node {
+    return <Page needs={["ffi/ownership"]}>
+        <p>
+            Les fonctions C passent du texte de deux façons : en chaînes <code>const char *</code> terminées par un NUL, ou en
+            tampons d’octets bruts avec une longueur explicite. Froglet fait les deux.
+        </p>
+
+        <h2>Les arguments String et String?</h2>
+        <p>
+            Un argument <code>String</code> traverse sous la forme d’une copie UTF-8 neuve, terminée par un NUL, que Froglet
+            libère dès le retour de l’appel. Un substitut UTF-16 isolé dans la chaîne Froglet est encodé en U+FFFD (les trois octets <code>EF BF BD</code>).
+        </p>
+        <p>
+            Les chaînes C s’arrêtent au premier octet nul. Passer une <code>String</code> qui contient <code>U+0000</code> échoue donc pendant l’exécution avec <Diag code="FLET2005"/>, pour que la bibliothèque ne lise jamais sans le dire une
+            chaîne tronquée. Prenez <code>{"List<UInt8>"}</code> quand les octets nuls sont des données valables.
+        </p>
+        <p>
+            <code>String?</code> fait passer <code>null</code> en <code>NULL</code>, et <code>NULL</code> revient en <code>null</code>. Un résultat <code>String</code> qui ne peut pas être nul et reçoit <code>NULL</code> lance <Diag code="FLET3105"/>. Déclarer <code>ref s: String</code> (pour un paramètre de sortie <code>char **</code>) est
+            refusé avec <Diag code="FLET1855"/>.
+        </p>
+
+        <h2>Les textes rendus, prêtés ou cédés</h2>
+        <p>
+            Par défaut, un résultat <code>String</code> ou <code>String?</code> est considéré comme prêté : Froglet décode
+            aussitôt les octets UTF-8 en une nouvelle <code>String</code> (chaque suite d’octets mal formée devient un seul
+            U+FFFD) et ne libère jamais le pointeur C.
+        </p>
+        <p>
+            Quand la bibliothèque alloue une chaîne neuve que l’appelant doit libérer, ajoutez une
+            clause <code>free "release"</code> après le type de retour :
+        </p>
+        <Code text={"extern \"c\" fun strdup(text: String): String free \"free\"\nextern \"curl\" fun curl_easy_escape(handle: Pointer, text: String, length: Int32): String? free \"curl_free\""}/>
+        <ul>
+            <li>Froglet copie la chaîne rendue, puis appelle une seule fois <code>void release(void *)</code> de la même
+            bibliothèque ; un résultat <code>NULL</code> ne lui est jamais passé.</li>
+            <li>Seuls les résultats <code>String</code> et <code>String?</code> acceptent une clause <code>free</code> (<Diag code="FLET1857"/> pour tout autre type de retour).</li>
+            <li>Le symbole de libération est cherché en même temps que l’extern : une fonction de libération absente échoue avec <Diag code="FLET3103"/> avant que l’appel ne se fasse.</li>
+            <li>Si le même symbole de libération est aussi déclaré comme extern dans le module, sa signature doit être <code>void (Pointer)</code> (<Diag code="FLET1856"/>).</li>
+        </ul>
+
+        <h2>Pointeur et longueur, tampons d’octets</h2>
+        <p>
+            Aux fonctions C ou Rust qui prennent <code>(const char *text, size_t length)</code>, passez la chaîne avec <code>text.utf8Length</code>, qui vaut exactement la longueur en octets de la copie UTF-8 que passe Froglet
+            (trois octets compris pour chaque substitut isolé).
+        </p>
+        <p>
+            Pour des données binaires, ou des tampons de sortie dans lesquels C écrit, convertissez avec les fonctions de la
+            page <Xref page="std/utf8">UTF-8</Xref> (<code>toUtf8</code> et <code>fromUtf8</code>). Donnez sa taille au tampon de sortie
+            avec <code>resize</code> avant l’appel, passez-le en <code>{"ref bytes: List<UInt8>"}</code> quand la fonction
+            prend un pointeur sans nombre implicite, puis raccourcissez-le avec <code>truncate</code>.
+            Des exemples réels avec zlib et Rust sont dans <Xref page="notes/call-c">Appeler une bibliothèque C</Xref>.
+        </p>
+        <Example id="ffi/strings-buffers/utf8-bytes"/>
+        <Note>
+            Contrairement à un argument <code>String</code>, <code>toUtf8(text)</code> garde un <code>U+0000</code> du texte
+            sous la forme d’un octet nul dans la <code>{"List<UInt8>"}</code> obtenue.
+        </Note>
+    </Page>;
+}

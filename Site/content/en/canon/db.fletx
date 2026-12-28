@@ -46,11 +46,11 @@ export fun App(): Node {
 
         <h2>All or nothing</h2>
         <p>
-            Kero gives three flies to Lily, twice. He has five, and the table refuses a number under zero:
+            Lily gives three flies to Mint, twice. She has five, and the table refuses a number under zero:
         </p>
         <Example id="canon/db/transaction"/>
         <p>
-            The second time, Lily has already received her flies when Kero runs out of them. The transaction
+            The second time, Mint has already received her flies when Lily runs out of them. The transaction
             gives <code>Err</code>, so both changes are undone. Without it, three flies would come from nowhere.
         </p>
 

@@ -1,4 +1,4 @@
-// from: 248c5568
+// from: c2237d5c
 // covers: canon.crypto
 include std.dom;
 import site.{Page, Example, Warning, Xref};
@@ -6,7 +6,7 @@ import site.{Page, Example, Warning, Xref};
 export fun App(): Node {
     return <Page needs={["canon/index"]}>
         <p>
-            <code>canon.crypto</code> sert pour les mots de passe, pour les lettres que seule Lily doit pouvoir lire, et pour
+            <code>canon.crypto</code> sert pour les mots de passe, pour les lettres que seule Mint doit pouvoir lire, et pour
             être sûr qu’un fichier est bien celui qui a été envoyé. Sa fonction la plus simple donne l’empreinte d’un texte :
         </p>
         <Example id="canon/crypto/fingerprint"/>
@@ -75,7 +75,7 @@ export fun App(): Node {
 
         <h2>Convenir d’une clé</h2>
         <p>
-            Kero et Lily n’ont pas encore de clé, et tout le monde peut les entendre. Chacun envoie une clé publique, et tous les
+            Lily et Mint n’ont pas encore de clé, et tout le monde peut les entendre. Chacun envoie une clé publique, et tous les
             deux calculent le même secret :
         </p>
         <Example id="canon/crypto/agree"/>
@@ -84,7 +84,7 @@ export fun App(): Node {
             de <code>"chat"</code>, il en fait une autre. Un <code>KeyExchange</code> ne sert qu’une fois.
         </p>
         <Warning>
-            Rien ici ne dit à Kero que la réponse vient de Lily. Faites signer chaque clé publique avec une clé que l’autre
+            Rien ici ne dit à Lily que la réponse vient de Mint. Faites signer chaque clé publique avec une clé que l’autre
             connaît déjà, sinon quelqu’un placé entre les deux peut convenir d’une clé avec chacun.
         </Warning>
 

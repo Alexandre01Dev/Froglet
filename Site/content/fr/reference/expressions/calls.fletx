@@ -1,0 +1,114 @@
+// from: a295a984
+// covers: lang.functions.named-default-arguments lang.functions.trailing-child-blocks language.child-builder-blocks
+// covers: language.default-named-arguments language.grammar.child-blocks language.grammar.postfix-call-index-slice
+include std.dom;
+import site.{Page, Example, Code, Note, Warning, Xref, Diag};
+
+export fun App(): Node {
+    return <Page needs={["reference/expressions/overview", "reference/items/functions"]}>
+        <p>
+            Un appel exécute une fonction, une méthode, un constructeur ou une valeur de fonction avec des arguments.
+            Cette page dit comment les arguments sont liés aux paramètres, et décrit le bloc d’enfants placé après
+            l’appel. La déclaration des paramètres et de leurs valeurs par défaut est
+            dans <Xref page="reference/items/functions">Les fonctions</Xref>, ainsi que la façon dont un nom surchargé
+            choisit sa fonction.
+        </p>
+        <Code text={"call       = postfix \"(\" { NL } [ arguments ] { NL } \")\" [ childBlock ] ;\narguments  = argument { { NL } \",\" { NL } argument } ;\nargument   = [ IDENT \":\" ] [ \"ref\" ] expression ;\nchildBlock = \"{\" { childItem SEP } \"}\" ;                (* \"{\" on the line of \")\" *)\nchildItem  = expression\n           | ( \"var\" | \"const\" ) IDENT [ \":\" typeRef ] \"=\" expression\n           | \"if\" \"(\" expression \")\" childBlock [ \"else\" ( childItem | childBlock ) ]\n           | \"for\" \"(\" IDENT \"in\" forValue \")\" childBlock ;"}/>
+
+        <h2>Ce que l’on peut appeler</h2>
+        <table>
+            <thead><tr><th>Ce que l’on appelle</th><th>Arguments</th></tr></thead>
+            <tbody>
+                <tr><td>une fonction de premier niveau ou locale</td><td>par position et par nom, avec valeurs par défaut</td></tr>
+                <tr><td>une méthode, une méthode statique, <code>super.method</code></td><td>par position et par nom, avec valeurs par défaut</td></tr>
+                <tr><td>un constructeur de classe ou de struct, nommé ou non</td><td>par position et par nom, avec valeurs par défaut</td></tr>
+                <tr><td>un record, construit à partir de ses champs</td><td>ses champs par leur nom (<Xref page="reference/items/records">Les records</Xref>)</td></tr>
+                <tr><td>une valeur de fonction, une lambda</td><td>par position seulement, tous</td></tr>
+                <tr><td>une fonction ou une méthode intégrée à Froglet, <code>Error(…)</code></td><td>par position seulement</td></tr>
+            </tbody>
+        </table>
+        <p>
+            Les arguments de type peuvent s’écrire après un nom
+            générique : <code>{"List<Int>()"}</code>, <code>{"first<Float>(xs)"}</code> (<Xref page="reference/types/generics">Génériques et contraintes</Xref>).
+        </p>
+        <Example id="reference/expressions/calls/kinds"/>
+
+        <h2>La liaison des arguments</h2>
+        <p>
+            Pour une fonction, une méthode ou un constructeur Froglet connu à la compilation, le compilateur lie
+            chaque argument quand le programme compile. Un argument nommé ne coûte donc rien pendant l’exécution.
+        </p>
+        <ul>
+            <li>Les arguments par position viennent d’abord et remplissent les paramètres dans l’ordre. Un argument par
+                position placé après un argument nommé donne <Diag code="FLET1292"/>.</li>
+            <li>Un argument nommé <code>name: value</code> remplit le paramètre de ce nom, dans n’importe quel ordre. Un
+                nom inconnu donne <Diag code="FLET1290"/>, avec une suggestion. Un paramètre donné deux fois, par
+                position et par nom ou deux fois par nom, donne <Diag code="FLET1291"/>.</li>
+            <li>Un paramètre obligatoire oublié donne <Diag code="FLET1293"/>. Trop ou trop peu d’arguments par position
+                donnent <Diag code="FLET1205"/>, dont le message dit les nombres acceptés.</li>
+            <li>Un paramètre omis prend sa valeur par défaut. Les valeurs par défaut sont des constantes, et une liste
+                ou un dictionnaire par défaut est neuf à chaque appel.</li>
+            <li>Les arguments sont évalués une fois chacun, dans l’ordre où ils sont écrits. Leurs valeurs sont ensuite
+                passées dans l’ordre des paramètres, et les valeurs par défaut des paramètres omis viennent après
+                eux.</li>
+            <li>Un paramètre <code>ref</code> reçoit <code>ref variable</code>. Sans ce mot, l’appel
+                donne <Diag code="FLET1233"/> (<Xref page="reference/memory/safety">La sûreté des références</Xref>).</li>
+            <li>On peut aller à la ligne après <code>(</code>, autour de chaque virgule et
+                avant <code>)</code>.</li>
+        </ul>
+        <Example id="reference/expressions/calls/binding"/>
+        <Example id="reference/expressions/calls/named-errors"/>
+        <p>
+            Les fonctions et les méthodes intégrées à Froglet, <code>Error(…)</code> et les constructeurs implicites des
+            classes d’erreur ne prennent que des arguments par position (<Diag code="FLET1294"/>). Partout ailleurs, un
+            argument nommé qui ne peut pas lier de noms, sur une méthode de collection ou
+            un <code>emit</code>, donne <Diag code="FLET1297"/>.
+        </p>
+        <Example id="reference/expressions/calls/named-native"/>
+
+        <h2>Les appels par une valeur de fonction</h2>
+        <p>
+            Une valeur de fonction oublie les noms et les valeurs par défaut de la fonction dont elle vient : un appel
+            qui passe par elle donne tous les arguments par position. Un argument nommé y
+            donne <Diag code="FLET1294"/>. Avec un type de fonction, le nombre et les types des arguments sont vérifiés
+            quand le programme compile. À travers une valeur sans type, ils sont vérifiés quand l’appel s’exécute. Un
+            mauvais nombre arrête le programme avec <Diag code="FLET2029"/>, l’appel d’une valeur qui n’est pas une
+            fonction avec <Diag code="FLET2028"/>, et un argument du mauvais type avec <Diag code="FLET2005"/>.
+        </p>
+        <Example id="reference/expressions/calls/indirect"/>
+        <Example id="reference/expressions/calls/indirect-runtime"/>
+        <Example id="reference/expressions/calls/not-a-function"/>
+
+        <h2>Les blocs d’enfants après un appel</h2>
+        <p>
+            Un bloc écrit juste après la <code>)</code> d’un appel est passé comme l’argument
+            nommé <code>children</code>, une liste. On peut construire ainsi un écran, comme un arbre d’appels
+            (<Xref page="web/components">Composants</Xref>).
+        </p>
+        <ul>
+            <li>Les parenthèses sont obligatoires, et la <code>{"{"}</code> doit être sur la même ligne que
+                la <code>)</code>. Une accolade à la ligne suivante ouvre un bloc ordinaire.</li>
+            <li>Les accolades qui suivent l’en-tête
+                d’un <code>if</code>, d’un <code>while</code>, d’un <code>for</code> ou d’un <code>using</code>, et le corps
+                d’une déclaration, ne sont jamais un bloc d’enfants.</li>
+            <li>Le bloc se lie comme tout argument nommé. Une fonction appelée qui n’a pas de
+                paramètre <code>children</code> donne <Diag code="FLET1290"/>, et une qui reçoit
+                aussi <code>children:</code> par son nom donne <Diag code="FLET1291"/>. Les autres arguments sont évalués
+                d’abord.</li>
+            <li>À l’intérieur, chaque instruction qui est une expression ajoute sa valeur. Une <code>var</code> ou
+                une <code>const</code> avec une valeur déclare un nom pour le reste du bloc et n’ajoute rien.
+                Un <code>if</code> ajoute ce qu’ajoute la branche choisie (rien s’il est faux et
+                sans <code>else</code>), et un <code>for</code> ajoute ce que chaque tour ajoute. Toute autre instruction
+                donne <Diag code="FLET1110"/>, et <code>await</code> donne <Diag code="FLET1963"/>.</li>
+            <li>Le résultat est une nouvelle liste. Une valeur qui est une liste y est versée élément par élément,
+                récursivement. <code>null</code> est ignoré. Toute autre valeur est un enfant. Une liste qui se contient
+                elle-même donne <Diag code="FLET2027"/>.</li>
+            <li>Un bloc d’enfants n’est pas une fermeture et s’exécute tout de suite. Une fonction qui veut exécuter du
+                code plus tard prend une lambda : <code>{"trace.measure(\"load\", fun() { … })"}</code>.</li>
+        </ul>
+        <Example id="reference/expressions/calls/child-block"/>
+        <Example id="reference/expressions/calls/child-block-statement"/>
+        <Example id="reference/expressions/calls/child-block-next-line"/>
+        <Example id="reference/expressions/calls/child-block-cycle"/>
+    </Page>;
+}

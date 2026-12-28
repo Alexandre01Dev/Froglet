@@ -1,0 +1,29 @@
+async fun fetch(wait: Duration, name: String): String {
+    try {
+        await sleep(wait);
+        return name;
+    } finally {
+        print("end of ${name}");
+    }
+}
+
+async fun main() {
+    const first = await Future.race([fetch(30ms, "Lily"), fetch(5ms, "Mint")]);
+    print("first: ${first}");
+
+    try {
+        await Future.withTimeout(fetch(60min, "slow"), 5ms);
+    } catch (e: Error) {
+        print(e.code);
+    }
+
+    const work = fetch(60min, "stopped");
+    print(work.cancel());
+    try {
+        await work;
+    } catch (e: Error) {
+        print(e.code);
+    }
+}
+
+main();

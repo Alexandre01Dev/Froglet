@@ -1,0 +1,7 @@
+error FLET1706: Package file 'rules.json' is unsafe or could not be read: Could not find file 'rules.json'.
+  --> main.flet:1:1
+  |
+1 | print("ready");
+  | ^
+
+error: Compilation failed: 1 error(s)

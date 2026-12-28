@@ -3,5 +3,6 @@ error FLET1215: Cannot assign a value of type 'Rock' to variable 'n' of type 'Na
   |
 9 | Named n = Rock()
   |           ^^^^^^
-error: Compilation failed: 1 error
-  → frog explain FLET1215 shows why, with an example and its fix.
+
+error: Compilation failed: 1 error(s)
+help: Froglet's rules in one page: frog brief

@@ -1,0 +1,7 @@
+error FLET1533: Use parallel = on or parallel = off for the project.
+  --> project.pad:3:16
+  |
+3 |     parallel = auto
+  |                ^^^^
+
+error: Compilation failed: 1 error(s)

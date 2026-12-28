@@ -1,0 +1,54 @@
+// from: 41e58e1e
+// covers: lang.lexical.comments
+include std.dom;
+import site.{Page, Example, Code, Diag, Note, Xref};
+
+export fun App(): Node {
+    return <Page needs={["reference/lexical/tokens"]}>
+        <p>
+            Un commentaire est un texte destiné aux personnes. Le compilateur le saute comme un espace blanc : il peut se
+            placer entre deux mots quelconques, et il ne change jamais ce que fait un programme.
+        </p>
+        <Code text={"lineComment  = \"//\" { any character but a line break } ;\nblockComment = \"/*\" { any character } \"*/\" ;   (* ends at the first */ *)\ndocComment   = \"///\" { any character but a line break } ;   (* a line comment, read by tools *)"}/>
+
+        <h2>Les commentaires de ligne</h2>
+        <ul>
+            <li><code>//</code> commence un commentaire qui s’arrête avant le prochain saut de
+                ligne (<code>LF</code>, <code>CR LF</code> ou <code>CR</code>).</li>
+            <li>Le saut de ligne lui-même est conservé : il termine donc toujours une instruction, ou ne la termine pas
+                quand l’expression n’est pas finie.</li>
+            <li>Dans une chaîne littérale, <code>//</code> et <code>/*</code> sont du texte ordinaire.</li>
+        </ul>
+
+        <h2>Les commentaires de bloc</h2>
+        <ul>
+            <li><code>/*</code> commence un commentaire qui s’arrête au premier <code>*/</code>, sur la même ligne ou
+                plus loin.</li>
+            <li>Les commentaires de bloc ne s’imbriquent pas : un <code>/*</code> placé dans un commentaire est du texte,
+                et le premier <code>*/</code> le ferme.</li>
+            <li>Un commentaire de bloc jamais fermé donne <Diag code="FLET1005"/>, signalé là où il commence.</li>
+            <li>Les sauts de ligne contenus dans un commentaire de bloc sont sautés avec lui : un commentaire de bloc qui
+                s’étend sur plusieurs lignes ne termine pas l’instruction qui le précède.</li>
+        </ul>
+        <Example id="reference/lexical/comments/kinds"/>
+        <Example id="reference/lexical/comments/not-nested"/>
+        <Example id="reference/lexical/comments/unterminated"/>
+        <Example id="reference/lexical/comments/block-not-line-break"/>
+
+        <h2>Les commentaires de documentation</h2>
+        <p>
+            Les lignes qui commencent par <code>///</code>, juste avant une déclaration, la documentent. Pour le
+            compilateur, ce sont des commentaires de ligne. Les outils les lisent : le serveur de langage les montre au
+            survol et dans la complétion, et <code>frog doc --json</code> les écrit dans la référence de l’API d’une
+            bibliothèque. La première ligne est le résumé, et la description vient après une ligne <code>///</code> vide.
+            Les lignes <code>@param name</code> et <code>@returns</code> sont des conventions gardées telles
+            quelles. <code>/** … */</code> est un commentaire de bloc ordinaire, pas de la documentation.
+        </p>
+        <Example id="reference/lexical/comments/doc-comment"/>
+        <p>
+            La façon dont les commentaires de documentation deviennent les pages d’un paquet est
+            dans <Xref page="tools/packages/docs">Documenter un paquet</Xref>. Une introduction avec des exemples est
+            dans <Xref page="book/04-functions">Les commentaires et les commentaires de documentation</Xref>.
+        </p>
+    </Page>;
+}

@@ -1,0 +1,65 @@
+// from: 9e517bcc
+// covers: packages.bundled-std packages.bundled-list packages.bundled-in-frog
+include std.dom;
+import site.{Page, Example, Note, Xref, Diag};
+
+export fun App(): Node {
+    return <Page needs={["tools/packages/overview"]}>
+        <p>
+            La bibliothèque standard est livrée avec <code>frog</code>, sous la forme de paquets nommés <code>std.…</code>. Un projet ne les déclare jamais et ne les installe jamais : ils ne sont ni dans <code>dependencies</code> ni dans <code>frog.lock</code>. Un fichier inclut celui dont il a besoin :
+        </p>
+        <Example id="tools/packages/bundled/no-dependency"/>
+        <p>
+            La <Xref page="std/index">bibliothèque standard</Xref> décrit chaque module. Cette page dit quels sont leurs liens avec les paquets.
+        </p>
+
+        <h2>Les règles</h2>
+        <ul>
+            <li>Tout fichier peut les inclure, dans le projet comme dans ses paquets. Une entrée de <code>dependencies</code> dont le nom commence par <code>std.</code> ou <code>froglet.</code> est une erreur.</li>
+            <li>Leur version est celle de <code>frog</code>. La ligne <code>froglet</code> du manifeste dit de quelle version du langage le projet a besoin (<Xref page="tools/manifest/directives">directives</Xref>).</li>
+            <li>Un module qui atteint l’extérieur du programme a besoin de sa permission : dans un manifeste qui a une ligne <code>capabilities</code>, <code>include std.http</code> sans <code>net</code> donne <Diag code="FLET1736"/>.</li>
+            <li><code>http</code> est une forme courte de <code>std.http</code>.</li>
+            <li>Personne d’autre ne peut publier un paquet sous <code>std</code> ou <code>froglet</code> : ces propriétaires appartiennent au langage (<Xref page="tools/packages/names">noms de paquets</Xref>).</li>
+        </ul>
+
+        <h2>La liste</h2>
+        <table>
+            <thead><tr><th>Paquet</th><th>Ce qu’il apporte</th></tr></thead>
+            <tbody>
+                <tr><td><code>std</code></td><td>ce que tout fichier a : print, str, les conversions, les collections, le texte, les futures, l’horloge, les workers</td></tr>
+                <tr><td><code>std.actors</code></td><td>des acteurs avec des boîtes aux lettres typées, des superviseurs, un registre par nom</td></tr>
+                <tr><td><code>std.cli</code></td><td>les arguments d’un programme de terminal, son entrée standard et sa sortie d’erreur</td></tr>
+                <tr><td><code>std.codec</code>, <code>std.fory</code></td><td>des valeurs transformées en octets et retour : JSON, Apache Fory ou octets bruts</td></tr>
+                <tr><td><code>std.csv</code>, <code>std.dotenv</code>, <code>std.ini</code>, <code>std.kdl</code>, <code>std.toml</code>, <code>std.xml</code>, <code>std.yaml</code></td><td>le texte de ces formats sous forme de valeurs JSON, dans les deux sens</td></tr>
+                <tr><td><code>std.dataset</code></td><td>des lignes de données indexées par leur identifiant unique</td></tr>
+                <tr><td><code>std.dom</code></td><td>les éléments d’une page, son texte, ses attributs et ses événements</td></tr>
+                <tr><td><code>std.env</code></td><td>les variables d’environnement du processus ; demande <code>env</code></td></tr>
+                <tr><td><code>std.fs</code></td><td>les fichiers et les dossiers ; demande <code>fs</code></td></tr>
+                <tr><td><code>std.http</code></td><td>un petit serveur HTTP/1.1 dont les routes sont des fonctions Froglet ; demande <code>net</code></td></tr>
+                <tr><td><code>std.json</code></td><td>les valeurs JSON, et des records lus depuis elles ou écrits vers elles</td></tr>
+                <tr><td><code>std.math</code></td><td>racines carrées, trigonométrie, exponentielles, arrondis, PI et E</td></tr>
+                <tr><td><code>std.memory</code></td><td>la collecte des cycles, les octets qu’occupe un programme, la pression mémoire</td></tr>
+                <tr><td><code>std.parallel</code></td><td>des boucles sur des données, réparties sur un pool de workers</td></tr>
+                <tr><td><code>std.permissions</code></td><td>demander au système, pendant l’exécution, une permission de l’appareil</td></tr>
+                <tr><td><code>std.platform</code></td><td>ce pour quoi le programme a été construit</td></tr>
+                <tr><td><code>std.process</code></td><td>lancer un programme et lire sa sortie ; demande <code>process</code></td></tr>
+                <tr><td><code>std.project</code></td><td>ce qu’utilise la fenêtre de projet de <code>frog</code> pour créer et modifier un projet ; demande <code>process</code></td></tr>
+                <tr><td><code>std.store</code></td><td>l’état qu’un rechargement conserve, et sa migration</td></tr>
+                <tr><td><code>std.streams</code></td><td>des flux typés sur des canaux bornés</td></tr>
+                <tr><td><code>std.sync</code></td><td>Semaphore, Permit et Channel</td></tr>
+                <tr><td><code>std.system</code></td><td>les processus de la machine et leur mémoire, en lecture seule ; demande <code>system</code></td></tr>
+                <tr><td><code>std.trace</code></td><td>des repères et des mesures pour la boîte noire de l’hôte</td></tr>
+                <tr><td><code>std.workers</code></td><td>l’affinité que demande un worker, et une plage découpée en bandes</td></tr>
+            </tbody>
+        </table>
+        <p>
+            <code>frog bundled list</code> affiche la liste dans un terminal, et <code>frog doc std.http</code> montre le guide d’un paquet.
+        </p>
+        <p>
+            <code>froglet.lowering</code>, <code>froglet.workbench</code> et <code>interop.jvm</code> sont aussi livrés avec <code>frog</code>.
+        </p>
+        <Note>
+            <code>std.plugins</code> n’est pas encore dans <code>frog</code> : un programme natif qui l’inclut est refusé avec <Diag code="FLET1725"/>.
+        </Note>
+    </Page>;
+}

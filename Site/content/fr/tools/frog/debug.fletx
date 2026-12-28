@@ -1,0 +1,111 @@
+// from: 189e4138
+// covers: toolchain-cli.debug toolchain-cli.debug.froglet
+include std.dom;
+import site.{Page, Example, Code, Warning, Xref};
+
+export fun App(): Node {
+    return <Page needs={["tools/frog/run"]}>
+        <p>
+            <code>frog debug</code> est l’adaptateur de débogage de Froglet. Un éditeur le lance et parle avec lui le
+            Debug Adapter Protocol (DAP), sur son entrée et sa sortie standard, pour exécuter un programme, l’arrêter à
+            des points d’arrêt, l’avancer pas à pas et lire ses variables. Vous ne le lancez pas à la main : la
+            page <Xref page="tools/editors/debugger">Le débogueur</Xref> montre comment s’en servir depuis un éditeur.
+            Celle-ci dit ce que la commande reçoit et répond, pour qui veut y brancher un autre éditeur.
+        </p>
+
+        <h2>Syntaxe</h2>
+        <Code text={"frog debug"}/>
+        <p>
+            La commande ne prend aucun argument : le programme arrive dans la requête de lancement de l’éditeur. Avec un
+            argument, elle affiche son mode d’emploi et sort avec 2.
+        </p>
+        <p>
+            Chaque message est un objet JSON précédé d’un en-tête <code>Content-Length</code>, comme le veut le protocole.
+            Rien d’autre ne peut être écrit sur la sortie standard une fois la session commencée. Ce que le programme
+            affiche arrive donc sous forme d’événements <code>output</code>, comme les messages de l’adaptateur.
+        </p>
+
+        <h2>Le lancement</h2>
+        <p>
+            Une session commence par <code>initialize</code>, puis <code>launch</code>, dont les arguments sont :
+        </p>
+        <table>
+            <thead><tr><th>Attribut</th><th>Ce que c’est</th><th>Par défaut</th></tr></thead>
+            <tbody>
+                <tr><td><code>program</code></td><td>un fichier <code>.flet</code>, un <code>project.pad</code>, ou un dossier qui en contient un (ou qui contient un <code>main.flet</code>) ; obligatoire</td><td></td></tr>
+                <tr><td><code>cwd</code></td><td>le dossier d’où part un <code>program</code> relatif</td><td>le dossier courant de l’adaptateur</td></tr>
+                <tr><td><code>args</code></td><td>les arguments du programme, une liste de chaînes</td><td>aucun</td></tr>
+                <tr><td><code>stopOnEntry</code></td><td>arrêter avant la première instruction</td><td><code>false</code></td></tr>
+                <tr><td><code>noDebug</code></td><td>exécuter sans le débogueur : les points d’arrêt sont ignorés</td><td><code>false</code></td></tr>
+                <tr><td><code>maxInstructions</code></td><td>le budget d’instructions de chaque exécution ; 0 pour aucun</td><td>0</td></tr>
+            </tbody>
+        </table>
+        <p>
+            Pour un projet, le fichier que nomme son <code>startup</code> s’exécute, sinon son <code>main.flet</code>, et
+            une fonction <code>startup</code> s’exécute après le code de premier niveau, comme avec <code>frog run</code>.
+            Quand le programme ne compile pas, le lancement échoue
+            avec <code>'main.flet' did not compile (1 error(s)): see the debug console.</code> et les erreurs sont envoyées
+            sur la sortie <code>stderr</code>.
+        </p>
+        <p>
+            <code>frog debug</code> confie le programme à <Xref page="backends/vm">FletVm</Xref>, qui lit son bytecode pas à
+            pas. Il est donc plus lent qu’avec <code>frog run</code>, et un programme qui se sert d’une chose que FletVm n’a
+            pas, comme les workers ou <code>std.http</code>, est refusé au lancement.
+        </p>
+        <Warning>
+            Sous le débogueur, les <Xref page="security/grants">permissions</Xref> de <code>project.pad</code> ne sont pas
+            appliquées : le programme peut ouvrir tous les fichiers que vous pouvez ouvrir.
+        </Warning>
+
+        <h2>Une session</h2>
+        <p>
+            Ce programme est débogué avec un point d’arrêt dans sa boucle :
+        </p>
+        <Example id="tools/frog/debug/totals"/>
+        <p>
+            Les messages échangés, abrégés (<code>{">>"}</code> vient de
+            l’éditeur, <code>{"<<"}</code> de <code>frog debug</code>) :
+        </p>
+        <Code text={">> initialize {\"adapterID\":\"froglet\",\"linesStartAt1\":true,\"columnsStartAt1\":true}\n<< response initialize {\"supportsConfigurationDoneRequest\":true,\"supportsEvaluateForHovers\":true,\n     \"supportsConditionalBreakpoints\":true,\"supportsHitConditionalBreakpoints\":true,\"supportsLogPoints\":true,\n     \"supportsTerminateRequest\":true,\"supportsExceptionInfoRequest\":true,\"supportTerminateDebuggee\":true,\n     \"exceptionBreakpointFilters\":[{\"filter\":\"uncaught\",…,\"default\":true},{\"filter\":\"all\",…,\"default\":false}]}\n>> launch {\"program\":\"…/main.flet\"}\n<< output console \"Froglet: main.flet runs under the debugger, on the bytecode machine: slower than frog run.\"\n<< response launch\n<< event initialized\n>> setBreakpoints {\"source\":{\"path\":\"…/main.flet\"},\"breakpoints\":[{\"line\":4}]}\n<< response setBreakpoints {\"breakpoints\":[{\"id\":1,\"verified\":true,\"line\":4}]}\n>> configurationDone\n<< event stopped {\"reason\":\"breakpoint\",\"threadId\":1,\"allThreadsStopped\":true,\"hitBreakpointIds\":[1]}\n>> stackTrace {\"threadId\":1}\n<< response stackTrace {\"stackFrames\":[{\"id\":1,\"name\":\"total\",\"line\":4,\"column\":9,…},\n     {\"id\":2,\"name\":\"(module)\",\"line\":9,\"column\":7,…}],\"totalFrames\":2}\n>> scopes {\"frameId\":1}\n<< response scopes {\"scopes\":[{\"name\":\"Locals\",\"variablesReference\":3,…},{\"name\":\"Globals\",\"variablesReference\":4,…}]}\n>> variables {\"variablesReference\":3}\n<< response variables {\"variables\":[{\"name\":\"prices\",\"value\":\"[3, 4, 5]\",\"type\":\"List<Int>\",\"indexedVariables\":3,…},\n     {\"name\":\"sum\",\"value\":\"0\",\"type\":\"Int\",…},{\"name\":\"price\",\"value\":\"3\",\"type\":\"Int\",…}]}\n>> evaluate {\"expression\":\"sum + price\",\"frameId\":1,\"context\":\"watch\"}\n<< response evaluate {\"result\":\"3\",\"type\":\"Int\"}\n>> continue {\"threadId\":1}\n<< event stopped {\"reason\":\"breakpoint\",…}\n>> setBreakpoints {\"source\":{\"path\":\"…/main.flet\"},\"breakpoints\":[]}\n>> continue {\"threadId\":1}\n<< output stdout \"12\"\n<< output console \"The program exited with code 0.\"\n<< event exited {\"exitCode\":0}\n<< event terminated\n>> disconnect\n<< response disconnect"}/>
+        <p>
+            Le programme attend <code>configurationDone</code> : un point d’arrêt sur ses premières lignes est ainsi posé
+            avant qu’il s’exécute.
+        </p>
+
+        <h2>Les requêtes</h2>
+        <table>
+            <thead><tr><th>Requête</th><th>Ce qu’elle fait</th></tr></thead>
+            <tbody>
+                <tr><td><code>initialize</code></td><td>répond avec les capacités ci-dessus</td></tr>
+                <tr><td><code>launch</code></td><td>compile le programme et le lance, en attendant la configuration</td></tr>
+                <tr><td><code>setBreakpoints</code></td><td>les points d’arrêt d’un fichier, avec conditions, nombres de passages et messages de journal</td></tr>
+                <tr><td><code>setExceptionBreakpoints</code></td><td><code>uncaught</code> (activé par défaut) arrête sur une erreur qu’aucun <code>catch</code> ne traite ; <code>all</code> aussi sur une erreur qu’un <code>catch</code> va traiter</td></tr>
+                <tr><td><code>configurationDone</code></td><td>laisse le programme s’exécuter</td></tr>
+                <tr><td><code>threads</code></td><td>un seul thread, d’id 1</td></tr>
+                <tr><td><code>stackTrace</code>, <code>scopes</code>, <code>variables</code></td><td>la pile d’appels ; les variables locales et globales de chaque niveau ; les valeurs, avec les listes, les dictionnaires et les objets dépliés sur demande</td></tr>
+                <tr><td><code>evaluate</code></td><td>une expression dans un niveau de la pile, pour la liste de surveillance, la console de débogage et le survol</td></tr>
+                <tr><td><code>exceptionInfo</code></td><td>le code et le message de l’erreur sur laquelle le programme s’est arrêté</td></tr>
+                <tr><td><code>continue</code>, <code>next</code>, <code>stepIn</code>, <code>stepOut</code>, <code>pause</code></td><td>exécuter et avancer pas à pas ; <code>pause</code> arrête aussi une boucle sans fin</td></tr>
+                <tr><td><code>source</code></td><td>toujours refusée : chaque source est un fichier que l’éditeur peut ouvrir</td></tr>
+                <tr><td><code>terminate</code>, <code>disconnect</code></td><td>arrêter le programme ; terminer la session</td></tr>
+            </tbody>
+        </table>
+        <p>
+            Toute autre requête reçoit pour réponse une erreur qui la nomme. Un événement <code>stopped</code> donne la
+            raison
+            : <code>entry</code>, <code>breakpoint</code>, <code>step</code>, <code>pause</code> ou <code>exception</code>, avec
+            le code de l’erreur pour la dernière.
+        </p>
+
+        <h2>Les codes de sortie</h2>
+        <p>
+            Le code de sortie du programme est dans l’événement <code>exited</code> : 0 quand il se termine, 2 quand une
+            erreur l’arrête, 137 quand c’est le débogueur qui l’a arrêté. <code>frog debug</code> sort avec 0 quand la
+            session se termine, quoi qu’ait fait le programme.
+        </p>
+        <p>
+            Dans VS Code, le type de débogueur est <code>froglet</code>, et les attributs ci-dessus vont
+            dans <code>launch.json</code>. La page <Xref page="tools/editors/vscode">VS Code</Xref> décrit l’extension.
+        </p>
+    </Page>;
+}

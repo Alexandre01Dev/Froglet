@@ -1,0 +1,98 @@
+// from: 9f2ed846
+// covers:
+include std.dom;
+import site.{Page, Code, Note, Warning, Xref};
+
+export fun App(): Node {
+    return <Page needs={["tools/frogpkg/server", "tools/packages/git"]}>
+        <p>
+            Une bibliothèque pour votre équipe n’a pas besoin d’un registre public. Vous pouvez la partager par un dossier,
+            par un registre que vous servez vous-même, par un dépôt Git privé ou, tant que vous l’écrivez, depuis le dossier
+            à côté de votre projet.
+        </p>
+        <Note>
+            Pas encore dans <code>frog</code>, sauf le dossier à côté de votre
+            projet : <code>{"mylib { path = \"../mylib\" }"}</code> sous <code>dependencies</code>,
+            puis <code>frog install</code>.
+        </Note>
+
+        <h2>Partager des paquets par un registre en dossier</h2>
+        <p>
+            Un registre en dossier ne demande aucun serveur et marche hors ligne ou sur un disque réseau partagé. Faites
+            pointer <code>FROG_REGISTRY</code> (ou <code>--registry</code>, ou la
+            ligne <code>registry</code> de <code>project.pad</code>) vers le dossier :
+        </p>
+        <Code text={"export FROG_REGISTRY=\"/path/to/team-registry\"\n\n# Dans le dossier de la bibliothèque\nfrog publish\n\n# Dans un projet qui l'utilise\nfrog add units\nfrog install"}/>
+        <p>
+            Les versions ne changent jamais (<code>packages/&lt;name&gt;/&lt;version&gt;.zip</code> à côté
+            de <code>index.json</code>). Les signatures, quand il y en a, sont vérifiées et enregistrées. Aucun délai de 24
+            heures ne s’applique, parce qu’écrire demande l’accès au disque.
+        </p>
+
+        <h2>Faire tourner un registre HTTP d’équipe, avec un jeton par propriétaire</h2>
+        <p>
+            Quand vos coéquipiers ne partagent pas un système de fichiers, servez un dossier en HTTP
+            avec <code>frog registry serve</code> et créez un jeton de publication par propriétaire
+            dans <code>tokens.json</code> :
+        </p>
+        <Code text={"# Créer un jeton de publication (montré une seule fois ; seul son SHA-256 est gardé)\nfrog registry token add core-team --root /srv/frog-registry\n\n# Servir le dossier sur localhost, derrière un proxy inverse TLS\nfrog registry serve --root /srv/frog-registry --port 4873"}/>
+        <p>
+            Les personnes qui publient pointent vers l’adresse de votre registre et donnent leur jeton
+            avec <code>FROG_TOKEN</code> ou <code>--token</code>. Pour des essais rapides en local (comme
+            dans <code>Examples/FrogPackages/run-sample.sh</code>), un seul jeton partagé suffit aussi :
+        </p>
+        <Code text={"frog registry serve --root /tmp/reg --port 4873 --token \"<shared-token>\" --plain\nexport FROG_REGISTRY=\"http://localhost:4873\"\nexport FROG_TOKEN=\"<shared-token>\"\nfrog publish\nfrog add units --allow-new"}/>
+        <p>
+            <code>--allow-new</code> est nécessaire pour installer depuis un registre HTTP une version publiée depuis moins
+            de 24 heures.
+        </p>
+        <Warning>
+            Des jetons de ce genre ne protègent que la publication : quiconque atteint le serveur peut lire tous les
+            paquets. La section suivante ferme aussi la lecture. Le serveur parle en HTTP simple,
+            sur <code>localhost</code> : placez devant lui un proxy inverse avec TLS.
+        </Warning>
+
+        <h2>Demander aussi un jeton pour lire</h2>
+        <p>
+            Donnez à chaque lecteur un jeton dont la portée est <code>read</code>. Dès que <code>tokens.json</code> en
+            contient un, toute requête demande un jeton :
+        </p>
+        <Code text={"# Sur le serveur : ci peut lire les paquets d'acme et rien d'autre\nfrog registry token add ci --root /srv/frog-registry --scope read --packages 'acme.*'\nfrog registry serve --root /srv/frog-registry --port 4873\n\n# Sur chaque machine qui lit : collez le jeton, il ne s'affiche pas\nfrog login <your registry's address>"}/>
+        <p>
+            Les premières lignes qu’affiche le serveur doivent contenir <code>Reading</code> et <code>token required</code>.
+            Demandez ensuite quelque chose sans jeton, et attendez-vous à un 401 :
+        </p>
+        <Code text={"curl -i \"<your registry's address>/v1/search?q=\"\nHTTP/1.1 401 Unauthorized"}/>
+        <p>
+            Ne comptez pas sur une option nommée <code>--private</code> : <code>frog registry serve</code> la refuse, et
+            frogpkg ne la prend que sous la forme <code>--private true</code>. La
+            page <Xref page="tools/frogpkg/private">Registres privés</Xref> dit pourquoi, et comment vérifier frogpkg.
+        </p>
+
+        <h2>Dépendre d’un dépôt Git privé</h2>
+        <p>
+            Si votre équipe héberge déjà son code sur un serveur Git privé, dépendez directement d’un tag ou d’un commit
+            dans <code>project.pad</code>. L’outil <code>frog</code> confie l’authentification aux clés SSH de Git ou à son
+            gestionnaire d’identifiants, et verrouille le commit exact et le hachage du contenu
+            dans <code>frog.lock</code> :
+        </p>
+        <Code text={"project app {\n    version = \"0.1.0\"\n    dependencies {\n        metrics = \"git+ssh://git@<your-git-host>/team/metrics.git@v1.2.0\"\n    }\n}"}/>
+
+        <h2>Prendre des paquets à plusieurs endroits</h2>
+        <p>
+            Un même projet peut prendre les paquets publics dans son registre habituel, ceux de l’équipe dans un registre
+            privé, et une bibliothèque que vous êtes en train d’écrire dans le dossier d’à côté :
+        </p>
+        <Code text={"project app {\n    registry = \"<your usual registry's address>\"\n    registries {\n        work = \"<your private registry's address>\"\n    }\n    dependencies {\n        json   = \"^1.2.0\"\n        secret { version = \"^1.0.0\", registry = work }\n        mylib  { path = \"../mylib\" }\n    }\n}"}/>
+        <p>
+            Chaque nom vient du seul endroit que donne sa ligne. Quand <code>work</code> n’a pas de <code>secret</code>,
+            l’installation échoue, et un paquet public du même nom n’est jamais pris à sa place.
+        </p>
+
+        <Note>
+            Pour aller plus loin : <Xref page="notes/publish">publier un paquet</Xref>, le signer et retirer une
+            version ; <Xref page="tools/frogpkg/server">faire tourner un registre</Xref> ; <Xref page="tools/packages/git">les
+            sources Git</Xref>.
+        </Note>
+    </Page>;
+}

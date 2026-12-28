@@ -22,8 +22,7 @@ export fun App(): Node {
             <li>A member read with <code>.</code> on a nullable value is <Diag code="FLET1245"/>: use <code>?.</code>, or
                 test the value against null first, which narrows it
                 (<Xref page="reference/expressions/casts">Casts and is</Xref>). On a <code>const</code> whose type is not
-                written, this is only a warning for now, which <code>frog check --warnings</code> shows; on
-                a <code>var</code> whose type is not written, nothing is said.</li>
+                written, this is only a warning for now, which <code>frog check --warnings</code> shows.</li>
             <li><code>a?[i]</code> is <code>null</code> when <code>a</code> is null, and <code>a[i]</code> otherwise.</li>
         </ul>
         <Example id="reference/expressions/null-operators/safe-access"/>

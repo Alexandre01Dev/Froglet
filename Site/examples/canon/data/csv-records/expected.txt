@@ -1,1 +1,1 @@
-[Frog(Kero, 60), Frog(Lily, the small, 25)]
+[Frog(Lily, 60), Frog(Mint, the small, 25)]

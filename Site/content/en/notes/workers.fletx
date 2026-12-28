@@ -19,8 +19,9 @@ export fun App(): Node {
         <Example id="notes/workers/lambda-entry"/>
         <p>
             The function a worker runs may be a lambda written in the call. Give it what it needs as arguments:
-            they are copied to the worker. It may also read the constants of the file. A <code>const</code> of the
-            function around it compiles, and then the program stops with <Diag code="FLET2040"/>.
+            they are copied to the worker. It may also read the constants of the
+            file, and a <code>const</code> of the function around it when the value cannot change: a number, a String, a
+            record. A <code>const</code> list is refused (<Diag code="FLET1982"/>).
         </p>
         <Example id="notes/workers/capture-mutable-oops"/>
         <p>
@@ -87,7 +88,7 @@ export fun App(): Node {
             attached to a worker is in <Xref page="perf/frog-memory">A memory budget</Xref>.
         </p>
         <p>
-            More: <Xref page="book/23-workers-and-actors">Workers, actors and threads</Xref> in the Book; <Xref page="std/workers">Workers</Xref> in std; <Xref page="reference/concurrency/workers">Workers</Xref> in the Reference; <Xref page="notes/concurrency">Do work in parallel</Xref>.
+            More: <Xref page="book/23-workers-and-actors">Workers, actors and threads</Xref> in Learn; <Xref page="std/workers">Workers</Xref> in std; <Xref page="reference/concurrency/workers">Workers</Xref> in the Reference; <Xref page="notes/concurrency">Do work in parallel</Xref>.
         </p>
     </Page>;
 }

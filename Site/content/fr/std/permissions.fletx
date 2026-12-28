@@ -1,0 +1,69 @@
+// from: e12a272d
+// covers: platforms.permissions platforms.platform platforms.std-platform-module std.permissions std.permissions~b std.platform
+include std.dom;
+import site.{Page, Example, Code, Note, Warning, Xref};
+
+export fun App(): Node {
+    return <Page needs={["std/index"]}>
+        <p>
+            Deux petits modules disent à un programme où il tourne et ce que l’appareil le laisse
+            utiliser. <code>std.platform</code> dit quelle cible, quel système et quelle forme d’appareil ; <code>std.permissions</code> demande
+            au système une permission d’appareil que le manifeste réclame. Ni l’un ni l’autre n’a besoin d’une permission à
+            lui. Choisir du code selon la plateforme à la compilation, c’est <Xref page="platforms/when-platform">when platform</Xref>.
+        </p>
+
+        <h2>std.platform</h2>
+        <Code text={"include std.platform as platform;"}/>
+        <table>
+            <thead><tr><th>Fonction</th><th>Ce qu’elle rend</th></tr></thead>
+            <tbody>
+                <tr><td><code>target(): String</code></td><td><code>"native"</code> ou <code>"web"</code> : la cible pour laquelle le programme a été construit, une constante</td></tr>
+                <tr><td><code>isNative(): Bool</code>, <code>isWeb(): Bool</code></td><td>la même chose sous forme de test</td></tr>
+                <tr><td><code>name(): String</code></td><td><code>"web"</code> dans un navigateur ; en natif <code>"windows"</code>, <code>"macos"</code>, <code>"linux"</code> ou <code>"android"</code></td></tr>
+                <tr><td><code>form(): String</code></td><td><code>"mobile"</code>, <code>"tablet"</code> ou <code>"desktop"</code></td></tr>
+                <tr><td><code>isMobile()</code>, <code>isTablet()</code>, <code>isDesktop()</code></td><td>la forme sous forme de test</td></tr>
+            </tbody>
+        </table>
+        <p>
+            Un programme natif dit le système pour lequel il a été compilé, et sa forme est toujours <code>"desktop"</code>.
+            Sur le web, <code>form</code> interroge le navigateur : un pointeur grossier qui ne peut pas survoler est un
+            téléphone, ou une tablette quand le petit côté de l’écran fait au moins 600 pixels CSS.
+        </p>
+        <Example id="std/permissions/platform"/>
+        <Example id="std/permissions/platform-branch"/>
+        <Note>
+            Dans un manifeste, <code>mobile</code> comme nom de plateforme désigne la famille Android et iOS, tablettes comprises ; <code>form()</code> est la forme de l’appareil sur lequel tourne le programme. La différence est
+            expliquée dans <Xref page="platforms/support">les plateformes prises en charge</Xref>.
+        </Note>
+
+        <h2>std.permissions</h2>
+        <Code text={"include std.permissions as permissions;"}/>
+        <table>
+            <thead><tr><th>Signature</th><th>Ce qu’elle fait</th></tr></thead>
+            <tbody>
+                <tr><td><code>{"status(name: String): String"}</code></td><td>ce que le système dit de la permission</td></tr>
+                <tr><td><code>{"request(name: String, done: fun(String): Void): Void"}</code></td><td>demande au système quand il le faut, puis appelle <em>done</em> une fois avec le nouvel état</td></tr>
+            </tbody>
+        </table>
+        <p>
+            Un état est l’un de <code>"granted"</code>, <code>"limited"</code> (une partie seulement : quelques photos, une
+            position approximative), <code>"denied"</code>, <code>"prompt"</code> (le système n’a pas encore demandé)
+            et <code>"unavailable"</code> (l’appareil ou le système n’en a pas).
+        </p>
+        <p>
+            Le nom est un texte écrit en dur qui désigne une permission d’appareil réclamée par le manifeste : ce qu’un
+            programme peut demander est ainsi écrit dans son manifeste. Tout autre nom donne <code>FLET4205</code> à la
+            compilation, avec la ligne à ajouter. La ligne de la permission donne la raison que le système montre à
+            l’utilisateur, en 1 000 caractères au plus (<code>FLET4206</code> au-delà). <Xref page="platforms/manifest">Le
+            manifeste des plateformes</Xref> donne la liste des permissions d’appareil (appareil photo, micro, position,
+            photos, notifications, bluetooth, contacts…) et leurs options.
+        </p>
+        <Code text={"project weather {\n    include std\n    capability location \"Shows the weather where you are.\"\n}"}/>
+        <Example id="std/permissions/status-request"/>
+        <Example id="std/permissions/not-requested"/>
+        <Warning>
+            Rien ne demande encore au système : <code>status</code> répond <code>"granted"</code> partout,
+            et <code>request</code> appelle aussitôt <em>done</em> avec cette valeur.
+        </Warning>
+    </Page>;
+}

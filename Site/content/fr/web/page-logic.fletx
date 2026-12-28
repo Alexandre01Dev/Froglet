@@ -1,4 +1,4 @@
-// from: f36b9a80
+// from: 5b949fdf
 include std.dom;
 import site.{Page, Example, Code, Warning, Diag, Xref};
 
@@ -10,8 +10,8 @@ export fun App(): Node {
         </p>
         <Code text={"<script type=\"application/froglet\" src=\"logic.flet\"></script>"}/>
         <p>
-            Dans ce petit site, un script ouvre le menu et l’autre répond au formulaire. Un visiteur qui écrit Kero dans le
-            formulaire lit « Kero, your lily pad is waiting. » La commande ci-dessous, lancée dans le dossier du site,
+            Dans ce petit site, un script ouvre le menu et l’autre répond au formulaire. Un visiteur qui écrit Lily dans le
+            formulaire lit « Lily, your lily pad is waiting. » La commande ci-dessous, lancée dans le dossier du site,
             fabrique la page.
         </p>
         <Code text={"frog build --target web . -o out"}/>
@@ -61,7 +61,7 @@ export fun App(): Node {
         <Example id="web/page-logic/who-jumps"/>
         <p>
             Il n’y a pas de page autour du bloc, et les grenouilles vont donc dans <code>document.body</code>. Dans votre
-            page, choisissez l’endroit : <code>{"document.getElementById(\"pond\").append(<Frog name=\"Kero\"/>);"}</code>.
+            page, choisissez l’endroit : <code>{"document.getElementById(\"pond\").append(<Frog name=\"Lily\"/>);"}</code>.
         </p>
         <p>
             Le HTML de vos balises est gardé dans la page elle-même, dans des éléments <code>{"<template>"}</code> placés

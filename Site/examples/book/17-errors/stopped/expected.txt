@@ -1,2 +1,7 @@
 first jump: 12
-FLET2501: List index must be an Int within bounds.
+error FLET2501: List index must be an Int within bounds.
+  --> main.flet:4:23
+  |
+4 | print("eighth jump:", jumps[7]);
+  |                       ^^^^^^^^
+error: Runtime error

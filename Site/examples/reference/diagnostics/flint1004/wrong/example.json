@@ -1,3 +1,7 @@
 {
-  "id": "reference/diagnostics/flint1004/wrong"
+  "id": "reference/diagnostics/flint1004/wrong",
+  "expectCodes": [
+    "FLINT1004"
+  ],
+  "expectExit": 1
 }

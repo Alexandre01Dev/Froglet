@@ -1,4 +1,4 @@
-// from: 302ec0db
+// from: c555116a
 // covers: installers.code-signing installers.download-token installers.frog installers.homebrew
 // covers: installers.install-ps1 installers.install-sh installers.musl installers.overview
 // covers: installers.release-manifest installers.releases installers.standalone-frog installers.windows-setup

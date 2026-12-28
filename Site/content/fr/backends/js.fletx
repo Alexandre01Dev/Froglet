@@ -1,4 +1,4 @@
-// from: a65d843e
+// from: 3b9ee3b7
 include std.dom;
 import site.{Page, Example, Code, Xref, Diag};
 
@@ -23,14 +23,14 @@ export fun App(): Node {
 
         <h2>Ce qu’il y a dans les scripts</h2>
         <p>
-            Prenez le programme de <Xref page="backends/index">la page sur les backends</Xref>, celui où Kero saute 15 mètres.
+            Prenez le programme de <Xref page="backends/index">la page sur les backends</Xref>, celui où Lily saute 15 mètres.
             Voici le script que frog écrit pour lui, sous une première ligne de commentaire.
         </p>
-        <Code text={"import {run} from \"./froglet-vm.js\";\nexport const {call} = run({\"ops\":[\"LoadConstant\",\"CallFlet\",\"CallNative\",\"Add\",\"Pop\",\"Halt\",\"LoadLocal\",\"Multiply\",\"Return\"],\n\"globals\":0,\"top\":0,\"topLocals\":1,\"app\":-1,\"start\":-1,\n\"natives\":{\"1\":\"std.str\",\"0\":\"std.print\"},\n\"records\":[],\n\"enums\":[[\"Result\",[\"Ok\",\"Err\"],[1,1]]],\n\"classes\":[],\n\"consts\":[\"Kero jumps \",5,\" meters.\",3,null],\n\"types\":[\"Int\"],\n\"funcs\":[\n[\"jump\",10,1,1,[],[],[0],0]],\n\"code\":[0,0,0,0,1,0,1,0,1,2,1,1,3,0,0,0,2,0,3,0,0,2,0,1,4,0,0,5,0,0,6,0,0,0,3,0,7,0,0,8,0,0,0,4,0,8,0,0]});"}/>
+        <Code text={"import {run} from \"./froglet-vm.js\";\nexport const {call} = run({\"ops\":[\"LoadConstant\",\"CallFlet\",\"CallNative\",\"Add\",\"Pop\",\"Halt\",\"LoadLocal\",\"Multiply\",\"Return\"],\n\"globals\":0,\"top\":0,\"topLocals\":1,\"app\":-1,\"start\":-1,\n\"natives\":{\"1\":\"std.str\",\"0\":\"std.print\"},\n\"records\":[],\n\"enums\":[[\"Result\",[\"Ok\",\"Err\"],[1,1]]],\n\"classes\":[],\n\"consts\":[\"Lily jumps \",5,\" meters.\",3,null],\n\"types\":[\"Int\"],\n\"funcs\":[\n[\"jump\",10,1,1,[],[],[0],0]],\n\"code\":[0,0,0,0,1,0,1,0,1,2,1,1,3,0,0,0,2,0,3,0,0,2,0,1,4,0,0,5,0,0,6,0,0,0,3,0,7,0,0,8,0,0,0,4,0,8,0,0]});"}/>
         <p>
             <code>ops</code> nomme les étapes dont ce programme se sert, et <code>consts</code> contient ses textes et ses
             nombres. <code>code</code> est le programme : trois nombres par étape, et le premier est sa place
-            dans <code>ops</code>. Ainsi, <code>0,0,0</code> prend la première constante, les mots <code>Kero jumps</code>,
+            dans <code>ops</code>. Ainsi, <code>0,0,0</code> prend la première constante, les mots <code>Lily jumps</code>,
             et <code>7,0,0</code> multiplie.
         </p>
         <p>

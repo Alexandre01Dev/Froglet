@@ -6,11 +6,11 @@ class Frog {
     }
 }
 
-const kero = Frog();
-const champion = kero;
-champion.jump();
-print(kero.jumps);
-
 const lily = Frog();
-lily.jump();
-print(kero == champion, kero == lily);
+const champion = lily;
+champion.jump();
+print(lily.jumps);
+
+const mint = Frog();
+mint.jump();
+print(lily == champion, lily == mint);

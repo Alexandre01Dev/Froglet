@@ -1,6 +1,6 @@
 import canon.text.{base64Encode, base64Decode, hexEncode};
 
-List<UInt8> bytes = toUtf8("Kero & Lily");
+List<UInt8> bytes = toUtf8("Lily & Mint");
 String safe = base64Encode(bytes);
 print(safe, hexEncode(bytes));
 match (base64Decode(safe)) {

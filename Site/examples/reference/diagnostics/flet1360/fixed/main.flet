@@ -1,0 +1,5 @@
+using interop.typescript;
+
+import price.{double}
+
+print(double(21.0));

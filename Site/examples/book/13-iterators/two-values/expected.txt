@@ -1,2 +1,2 @@
-[1 Kero, 2 Lily, 3 Moss]
-[Kero, Lily]
+[1 Lily, 2 Mint, 3 Moss]
+[Lily, Mint]

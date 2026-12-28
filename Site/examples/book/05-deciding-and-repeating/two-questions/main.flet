@@ -3,7 +3,7 @@ const hungry = true;
 const flies = 4;
 
 if (hungry && !raining) {
-    print("Lily goes out");
+    print("Mint goes out");
 }
 if (raining || flies == 0) {
     print("nobody hunts");

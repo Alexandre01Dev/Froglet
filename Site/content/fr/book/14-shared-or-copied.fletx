@@ -1,4 +1,4 @@
-// from: 430ff868
+// from: 33da2cfe
 include std.dom;
 import site.{Page, Lead, Example, Margin, Recap, Exercise, Diag, Xref};
 
@@ -28,8 +28,8 @@ export fun App(): Node {
         </p>
         <Example id="book/14-shared-or-copied/coach"/>
         <p>
-            Kero s’entraîne deux fois, une fois sous chaque nom, et les deux séances comptent.
-            Écrivez <code>const champion = Frog();</code>, et il y a deux grenouilles : Kero n’a plus que 3 sauts.
+            Lily s’entraîne deux fois, une fois sous chaque nom, et les deux séances comptent.
+            Écrivez <code>const champion = Frog();</code>, et il y a deux grenouilles : Lily n’a plus que 3 sauts.
         </p>
 
         <h2>Votre nombre reste à vous</h2>
@@ -39,7 +39,7 @@ export fun App(): Node {
         </p>
         <Example id="book/14-shared-or-copied/your-number"/>
         <p>
-            Dans <code>grow</code>, <code>size</code> est passé à 31, et <code>kero</code> vaut toujours 30. La marque sur la
+            Dans <code>grow</code>, <code>size</code> est passé à 31, et <code>lily</code> vaut toujours 30. La marque sur la
             porte est restée, car <code>marks</code> et <code>door</code> sont épinglées sur la même liste. Quand une fonction
             doit changer votre nombre, on le dit avec <Xref page="book/15-ref"><code>ref</code></Xref>, au chapitre suivant.
         </p>
@@ -66,12 +66,12 @@ export fun App(): Node {
 
         <h2>Un record ne change jamais</h2>
         <p>
-            Lily s’est entraînée et saute plus loin. Son <Xref page="book/06-records">record</Xref> reste comme il est.
+            Mint s’est entraînée et saute plus loin. Son <Xref page="book/06-records">record</Xref> reste comme il est.
             Avec <code>with</code>, vous en faites un nouveau à partir de lui.
         </p>
         <Example id="book/14-shared-or-copied/record"/>
         <p>
-            <code>lily</code> et <code>same</code> montrent toujours 31. Comme rien ne peut changer un record, peu
+            <code>mint</code> et <code>same</code> montrent toujours 31. Comme rien ne peut changer un record, peu
             importe que deux noms le partagent ou en aient chacun une copie. C’est pareil pour un <code>String</code> et
             pour la valeur d’un <Xref page="book/09-enums-and-match">enum</Xref>.
         </p>

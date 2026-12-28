@@ -1,0 +1,161 @@
+// from: 44959705
+// covers: docs-tooling.docs-package docs-tooling.frogdoc.anchors docs-tooling.frogdoc.archive
+// covers: docs-tooling.frogdoc.callouts docs-tooling.frogdoc.conformance docs-tooling.frogdoc.images
+// covers: docs-tooling.frogdoc.language-tabs docs-tooling.frogdoc.links docs-tooling.frogdoc.markdown
+// covers: docs-tooling.frogdoc.package docs-tooling.frogdoc.tested-code docs-tooling.runnable-fences
+// covers: packages.doc-conventions packages.doc-examples packages.documentation-package toolchain-cli.doc
+include std.dom;
+import site.{Page, Code, Note, Xref};
+
+export fun App(): Node {
+    return <Page needs={["tools/packages/overview"]}>
+        <p>
+            Un paquet emporte sa documentation : son README, des pages écrites en Markdown, et une référence de l’API lue dans ses commentaires <code>///</code>. <code>frog publish</code> les range sous <code>docs/</code> dans l’archive, sous la forme d’un paquet de documentation, et le registre les affiche avec son propre thème (<Xref page="tools/frogpkg/using">les pages de frogpkg</Xref>).
+        </p>
+        <Note>
+            <code>frog publish</code> n’est pas encore dans <code>frog</code>. <code>frog doc</code> y est : il écrit le paquet de documentation d’une bibliothèque dans <code>.frog/doc</code> (<code>--output</code> choisit un autre dossier), pour que vous puissiez lire ce qui serait publié.
+        </Note>
+
+        <h2>Ce qu’écrit un auteur</h2>
+        <Code text={"pond/\n  project.pad\n  pond.flet              /// des commentaires sur toute déclaration publique\n  README.md              la première page\n  docs/\n    guide.md             d’autres pages, dans n’importe quel sous-dossier\n    examples/\n      two_ponds.flet     des exemples, montrés comme du texte\n    frogdoc.json         facultatif : l’ordre des pages"}/>
+        <Code text={"// pond.flet\n/// A pond and the frogs in it.\nexport record Pond { name: String, frogs: Int }\n\n/// The total number of frogs in several ponds.\nexport fun total(ponds: List<Pond>): Int { … }"}/>
+        <Code text={"# pond\n\nCounting frogs in ponds. [`total`] adds up several ponds; the [guide](docs/guide.md) says more.\n\n```froglet run\nimport pond.{Pond, grow, total};\nvar north = grow(Pond(name: \"north\", frogs: 3), 2);\nprint(total([north, Pond(name: \"south\", frogs: 4)]));\n```\n\n```output\n9\n```"}/>
+        <ul>
+            <li>Le README devient la page <code>index.md</code>, sauf si le paquet écrit lui-même <code>docs/index.md</code>.</li>
+            <li>Chaque <code>docs/**/*.md</code> est une page, titrée par son premier <code># heading</code>, sinon par le nom du fichier. Sans <code>docs/frogdoc.json</code>, les pages viennent dans l’ordre de leurs chemins, après l’index.</li>
+            <li>Chaque fichier sous <code>docs/examples/</code> est un exemple, montré comme du texte.</li>
+            <li>Un symbole se lie avec <code>[`total`]</code> ou <code>[`json.quote`]</code> ; un lien relatif ne peut atteindre que les pages, les exemples et les images du paquet.</li>
+            <li>Un bloc <code>froglet run</code> suivi d’un bloc <code>output</code> est un exemple exécutable : <code>frog publish</code> l’exécute et compare la sortie, et le registre le montre avec un bouton Run (<Xref page="tools/frogpkg/runnable">exemples exécutables</Xref>). Un bloc <code>froglet</code> ordinaire est seulement montré.</li>
+        </ul>
+
+        <h2>Les paramètres et les résultats</h2>
+        <p>
+            Dans un commentaire <code>///</code>, <code>@param</code>, <code>@returns</code> et <code>@example</code> donnent un paramètre, le résultat et un exemple. Une ligne en retrait continue celle du dessus. L’éditeur les montre au survol, et <code>api.json</code> garde chaque paramètre à part :
+        </p>
+        <Code text={"/// Computes a subtotal.\n///\n/// @param cents Price of one item in cents.\n///   Use 150 for a price of 1.50.\n/// @param count Number of items.\n/// @returns Total in cents.\nexport fun subtotal(cents: Int, count: Int): Int {\n    return cents * count;\n}"}/>
+
+        <h2>Un paquet pour frogpkg</h2>
+        <p>
+            <code>frog doc --frogpkg</code> ajoute des pages pour les langages propres au projet : une référence, des exemples, et les exemples du README traduits dans chacun d’eux. Il n’en exécute aucun. L’option <code>--language-bundle</code> ajoute un langage public pris dans un autre dossier. Utilisez le dossier qu’il écrit comme <code>docs/</code> dans une copie du paquet.
+        </p>
+
+        <h2>frog doc --json</h2>
+        <p>
+            Dans le dossier d’une bibliothèque, <code>frog doc --json</code> affiche <code>api.json</code>, selon le modèle <code>frog-docs-model/1</code> : le paquet, ses modules, et une liste à plat d’éléments, chacun avec un identifiant comme <code>froglet:pond.total</code>, son genre, sa signature, son résumé, ses paramètres, son type de retour, ses enfants et sa ligne dans les sources. Rien n’est compilé ni exécuté : les symboles sont lus par l’analyseur syntaxique. La page <Xref page="tools/frog-docs">frog-docs</Xref> montre la sortie de cette bibliothèque, et frog-docs la prend telle quelle.
+        </p>
+        <h2>Ce que contient l’archive</h2>
+        <p>
+            Sous <code>docs/</code>, <code>frog doc</code> écrit <code>frogdoc.json</code> au format <code>frogdoc/0</code>, le seul qu’un registre lise aujourd’hui : le paquet, ses pages dans l’ordre de navigation, <code>api.json</code> et les exemples.
+        </p>
+        <table>
+            <thead><tr><th>Quoi</th><th>Au plus</th></tr></thead>
+            <tbody>
+                <tr><td><code>frogdoc.json</code></td><td>256 KiB</td></tr>
+                <tr><td>pages</td><td>500, chaque titre 200 caractères</td></tr>
+                <tr><td>exemples</td><td>200, de 64 KiB chacun</td></tr>
+                <tr><td><code>api.json</code></td><td>8 MiB et 20 000 symboles</td></tr>
+                <tr><td>images</td><td>200, de 2 MiB chacune ; jamais de SVG</td></tr>
+                <tr><td>le tout</td><td>24 MiB</td></tr>
+            </tbody>
+        </table>
+
+        <h2>Le format frogdoc/1</h2>
+        <p>
+            <Xref page="tools/frog-docs">frog-docs</Xref>, l’outil de documentation des bibliothèques C, Rust, C# et Froglet, écrit ses propres paquets en <code>frogdoc/1</code>, sous la forme d’un dossier ou d’une archive <code>.frogdoc</code>. Un registre refuse aujourd’hui ce format (<code>FD003</code>).
+        </p>
+        <Code text={"frogdoc.json             le manifeste (obligatoire)\nindex.md, guide/*.md …   les pages\napi.json                 la référence de l’API (facultative), frog-docs-model/1\n_assets/….png            les images des pages (facultatives)"}/>
+        <table>
+            <thead><tr><th>Champ de frogdoc.json</th><th>Règle</th></tr></thead>
+            <tbody>
+                <tr><td><code>format</code></td><td>exactement <code>frogdoc/1</code></td></tr>
+                <tr><td><code>package.name</code>, <code>package.version</code></td><td>obligatoires, de 1 à 100 caractères</td></tr>
+                <tr><td><code>package.summary</code></td><td>facultatif, une phrase de texte brut, 300 caractères au plus</td></tr>
+                <tr><td><code>package.license</code></td><td>facultatif, une expression SPDX, 100 caractères au plus</td></tr>
+                <tr><td><code>package.repository</code></td><td>facultatif, une adresse <code>http(s)</code> seulement</td></tr>
+                <tr><td><code>languages</code></td><td>facultatif : <code>c</code>, <code>rust</code>, <code>csharp</code>, <code>froglet</code>, <code>cpp</code></td></tr>
+                <tr><td><code>entry</code></td><td>facultatif : la page d’accueil, l’une des <code>pages</code> ; la première par défaut</td></tr>
+                <tr><td><code>pages</code></td><td>de 1 à 500, dans l’ordre de navigation : <code>path</code>, <code>title</code> (de 1 à 200 caractères), un titre <code>group</code> facultatif dont les pages se suivent</td></tr>
+                <tr><td><code>api</code></td><td>facultatif : <code>api.json</code></td></tr>
+                <tr><td><code>generator</code></td><td>facultatif, à titre d’information</td></tr>
+            </tbody>
+        </table>
+        <ul>
+            <li>Aucun autre champ, à aucun niveau. Les chemins sont relatifs, séparés par <code>/</code>, chaque segment étant <code>[A-Za-z0-9._-]+</code> sans commencer par <code>.</code>, sans <code>..</code>, sur 200 octets au plus ; deux chemins égaux à la casse près sont refusés, pour qu’un paquet s’ouvre de la même façon sur tous les systèmes.</li>
+            <li>Les pages sont en UTF-8 sans marque d’ordre des octets, de 512 KiB au plus chacune, et de 8 MiB pour tout le paquet.</li>
+            <li>Une archive <code>.frogdoc</code> est un zip, sans compression ou en deflate, avec <code>frogdoc.json</code> à sa racine : pas de dossier englobant, pas de lien symbolique, 2 000 entrées et 12,25 MiB décompressés au plus, comptés sur les octets lus. frog-docs écrit les entrées triées, avec une date fixe : le même contenu donne les mêmes octets, et passer des sources au paquet, à l’archive puis de nouveau au paquet donne des octets identiques.</li>
+        </ul>
+
+        <h3>Les pages</h3>
+        <p>
+            Du CommonMark, avec les tableaux, le texte barré, les listes de tâches, les notes de bas de page et les alertes de GFM, et les extensions ci-dessous. Pas de HTML brut : une balise est montrée comme du texte échappé, avec un avertissement. La ponctuation n’est jamais rendue typographique : le texte de l’auteur est gardé.
+        </p>
+        <Code text={"> [!NOTE]\n> Handles are integers.\n\n> [!WARNING]\n> Never call this from a releaser."}/>
+        <p>
+            Les encadrés prennent les genres <code>NOTE</code>, <code>TIP</code>, <code>IMPORTANT</code>, <code>WARNING</code> et <code>CAUTION</code> ; le lecteur écrit leur titre dans sa propre langue. Des blocs de code qui se suivent et dont la ligne d’information porte <code>tab</code> forment un groupe d’onglets, étiquetés par leur langage ; un lecteur sans onglets les montre l’un sous l’autre :
+        </p>
+        <Code text={"```c tab\nfm_account_add(images, 4096);\n```\n```rust tab\nimages.add(4096)?;\n```\n```froglet tab\nimages.add(4096)\n```"}/>
+        <table>
+            <thead><tr><th>Drapeau de la ligne d’information</th><th>Sens</th></tr></thead>
+            <tbody>
+                <tr><td><code>tested</code></td><td>l’outil qui a écrit le paquet a compilé le bloc</td></tr>
+                <tr><td><code>tested=run</code></td><td>il l’a compilé et exécuté</td></tr>
+                <tr><td><code>ignore</code></td><td>jamais compilé</td></tr>
+                <tr><td><code>compile</code></td><td>compilé même s’il n’est pas un programme entier</td></tr>
+            </tbody>
+        </table>
+        <p>
+            frog-docs n’écrit <code>tested</code> qu’après une compilation réussie ; un auteur ne l’écrit jamais à la main. C’est la déclaration de celui qui publie : un registre qui veut une garantie recompile. Les exemples de <code>api.json</code> portent la même chose, dans <code>tested</code> : <code>no</code>, <code>compiled</code> ou <code>run</code>.
+        </p>
+        <table>
+            <thead><tr><th>Lien</th><th>Mène à</th></tr></thead>
+            <tbody>
+                <tr><td><code>[text](other.md)</code>, <code>[text](../guide/x.md#anchor)</code></td><td>une autre page du paquet</td></tr>
+                <tr><td><code>https</code>, <code>http</code>, <code>mailto</code></td><td>l’extérieur</td></tr>
+                <tr><td><code>[text](sym:c:fm_account_add)</code></td><td>un symbole de <code>api.json</code>, par son identifiant</td></tr>
+                <tr><td><code>[`name`]</code> sans définition</td><td>un symbole, par son nom qualifié, puis son nom, puis son identifiant ; <code>::</code> et <code>.</code> sont équivalents</td></tr>
+                <tr><td>du code en ligne qui est exactement le nom d’un symbole</td><td>ce symbole, sauf si c’est un champ ou une propriété</td></tr>
+            </tbody>
+        </table>
+        <p>
+            Tout autre schéma, comme <code>javascript:</code>, <code>data:</code> ou <code>file:</code>, est supprimé et son texte conservé. Un lien vers une page absente ou un symbole inconnu reste du texte, avec un avertissement.
+        </p>
+        <ul>
+            <li>Les ancres des titres : le titre en ASCII minuscule, sans accents, les lettres, les chiffres, <code>_</code> et <code>.</code> gardés (pas en tête), toute autre suite remplacée par un seul <code>-</code>, les bords nettoyés, 80 caractères au plus ; les doublons reçoivent <code>-2</code>, <code>-3</code> ; un titre vide donne <code>section</code> ; un identifiant qui commence par <code>fd-</code> reçoit le préfixe <code>x-</code>. Les pages de symboles réservent <code>parameters</code>, <code>returns</code>, <code>errors</code>, <code>examples</code> et <code>members</code>.</li>
+            <li>Les images : <code>![text](_assets/diagram.png)</code>, à l’intérieur du paquet, en png, jpg, jpeg, gif, webp ou avif, de 1 MiB au plus, avec un texte de remplacement ; jamais de SVG et jamais d’adresse extérieure.</li>
+        </ul>
+        <p>
+            Les erreurs font refuser le paquet (les <Xref page="reference/diagnostics/docs">messages de documentation</Xref> donnent leurs codes) et les avertissements le laissent passer : FDW01 HTML brut, FDW02 un lien supprimé ou cassé, FDW03 un symbole inconnu, FDW04 un fichier ignoré, FDW05 une image sans texte de remplacement. <code>frog-docs validate</code> vérifie un dossier ou une archive. Son corpus de conformité contient des paquets et des archives valides et invalides (un chemin qui s’échappe, une marque d’ordre des octets, deux chemins égaux à la casse près, une image SVG, un champ inconnu, un format futur…), chaque cas invalide avec le code qu’un lecteur doit donner.
+        </p>
+
+        <h2>Les blocs exécutables</h2>
+        <p>
+            Le bloc <code>froglet run</code> (ou <code>flet run</code>) accepte des options :
+        </p>
+        <ul>
+            <li><code>surface=name</code> : où va la sortie de l’exemple ; <code>console</code> par défaut, et la seule qui existe. Une autre surface, comme <code>native</code>, est gardée, non vérifiée, et montrée sans Run, avec un avertissement de <code>frog publish</code>.</li>
+            <li><code>values=off</code> : après une exécution, la page ne montre pas la valeur calculée par chaque ligne.</li>
+        </ul>
+        <Code text={"```froglet run surface=native\nimport pond.{Pond};\n```"}/>
+
+        <h2>Les habitudes des paquets du dépôt</h2>
+        <p>
+            Les paquets de Froglet lui-même se documentent de cette façon et servent de modèle pour une bibliothèque (<Xref page="notes/build-library">écrire une bibliothèque</Xref>) :
+        </p>
+        <table>
+            <thead><tr><th>Page</th><th>Dit</th></tr></thead>
+            <tbody>
+                <tr><td><code>README.md</code></td><td>ce qu’est le paquet, un exemple exécutable, ses membres</td></tr>
+                <tr><td><code>docs/how-it-works.md</code></td><td>les octets sur le disque, le chemin d’une écriture et d’une lecture, ce qui est en mémoire, les décisions, les limites</td></tr>
+                <tr><td><code>docs/design.md</code>, <code>docs/guarantees.md</code></td><td>pour les paquets de stockage : les décisions en entier, et ce qui arrive aux fichiers abîmés, lors d’un arrêt brutal, en usage concurrent</td></tr>
+                <tr><td><code>docs/packages.md</code></td><td>la famille : quel paquet repose sur lequel, lequel choisir</td></tr>
+                <tr><td><code>docs/examples.md</code></td><td>un court exemple par déclaration publique, tiré des commentaires <code>///</code></td></tr>
+            </tbody>
+        </table>
+        <p>
+            Chaque classe et fonction publique porte un court exemple dans son commentaire <code>///</code>, chaque ligne qui affiche se terminant par un commentaire qui donne ce qu’elle affiche. Un script les recopie dans <code>docs/examples.md</code> sous forme de blocs exécutables, et <code>frog publish</code> les exécute donc tous. Un exemple qui a besoin d’un vrai dossier est montré sans Run et vérifié par les tests du paquet.
+        </p>
+        <Note>
+            Le registre rend les pages, construit les pages de l’API et l’index de recherche dans une tâche de fond (<Xref page="tools/frogpkg/operating">exploiter frogpkg</Xref>).
+        </Note>
+    </Page>;
+}

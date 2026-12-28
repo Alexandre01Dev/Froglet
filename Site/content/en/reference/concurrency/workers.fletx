@@ -27,9 +27,7 @@ export fun App(): Node {
                 value held in a variable, nor a method, which would carry its object (<Diag code="FLET1981"/>). Its
                 arguments are checked against its parameters.</li>
             <li>A spawned lambda captures only <code>const</code> locals holding immutable values (<Diag code="FLET1982"/>):
-                a <code>var</code> would diverge from the worker's copy. Such a <code>const</code> compiles, but the
-                program stops with <Diag code="FLET2040"/> when the worker starts: for now, give the value to the
-                lambda as an argument.</li>
+                a <code>var</code> would diverge from the worker's copy.</li>
             <li>The code a worker runs, its entry and all it can call or build, reads only constants holding immutable
                 values; reading or writing another static is <Diag code="FLET1983"/>. The methods it calls are found by their
                 name and their number of parameters, whatever the object: if the error names a method that the worker
@@ -44,7 +42,7 @@ export fun App(): Node {
             <thead><tr><th>Value</th><th>Crosses</th></tr></thead>
             <tbody>
                 <tr><td><code>null</code>, Bool, numbers, String, Duration, Angle, Length, Error; records and enums of such values; Result and optionals; PersistentList and PersistentMap of such values; channels and worker handles</td><td>by copy</td></tr>
-                <tr><td>a mutable List, Map or Set whose elements are immutable; an object of a self-contained class</td><td>by <code>move</code> only: the receiver owns it</td></tr>
+                <tr><td>a mutable List, Map, Set, Deque, PriorityQueue, SortedSet, SortedMap or SlotMap whose elements are immutable; an object of a self-contained class</td><td>by <code>move</code> only: the receiver owns it</td></tr>
                 <tr><td>a worker's result, whatever it is, but for the last row</td><td>handed back, without <code>move</code>: the worker has ended</td></tr>
                 <tr><td>a function, a Future, a native object, a struct, a record with a mutable field, a mutable value without <code>move</code></td><td>never (<Diag code="FLET1980"/>)</td></tr>
             </tbody>
@@ -56,8 +54,6 @@ export fun App(): Node {
             <li>A result that is a function, a Future, a reference or a native object is <Diag code="FLET1991"/> when the
                 entry's return type says so. A mutable result belongs to the first runtime that joins
                 (<Diag code="FLET2044"/> for another); a worker cannot join itself (<Diag code="FLET2045"/>).</li>
-            <li>A Deque, a PriorityQueue, a SortedSet, a SortedMap or a SlotMap does not move yet: the program stops
-                with <Diag code="FLET2043"/>. Send its items in a List.</li>
             <li>A value typed <code>Any</code> is checked when it crosses: one that cannot is <Diag code="FLET2040"/>,
                 one written <code>move x</code> that cannot move is <Diag code="FLET2043"/>.</li>
         </ul>

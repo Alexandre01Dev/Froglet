@@ -1,0 +1,7 @@
+error FLET1360: Expected ')' after this value, found ';'.
+  --> price.ts:2:22
+  |
+2 |     return (value * 2;
+  |                      ^
+
+error: Compilation failed: 1 error(s)

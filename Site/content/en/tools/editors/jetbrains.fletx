@@ -15,7 +15,7 @@ export fun App(): Node {
             puts in its commercial IDEs, so the Community editions and Android Studio cannot load it.
         </p>
         <Note>
-            Froglet cannot be installed yet. The release will come on GitHub.
+            The first installable release of Froglet will be on GitHub.
         </Note>
 
         <h2>The language server</h2>

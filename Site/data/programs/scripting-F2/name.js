@@ -1,5 +1,5 @@
 function nick(id) {
-    if (id === 1) return "Kero";
+    if (id === 1) return "Lily";
     return null;
 }
 

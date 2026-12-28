@@ -6,7 +6,7 @@ fun swim(frog: String, time: Duration): String {
 }
 
 fun race() {
-    const swims = [swim("Moss", 2s), swim("Kero", 1s), swim("Lily", 1500ms)];
+    const swims = [swim("Moss", 2s), swim("Lily", 1s), swim("Mint", 1500ms)];
     const frogs = await Future.all(swims);
     print("all there:", frogs);
 }

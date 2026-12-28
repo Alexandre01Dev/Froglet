@@ -1,0 +1,7 @@
+error FLET1375: This return is inside a try with a catch, in 'size', which has ensures: the catch would intercept a failed ensures. Keep the value in a variable and return it after the try.
+  --> main.flet:6:11
+  |
+6 |     try { return text.length; } catch (e: Error) { return 0; }
+  |           ^^^^^^
+
+error: Compilation failed: 1 error(s)

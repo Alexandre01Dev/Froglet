@@ -1,0 +1,7 @@
+error FLET1432: Method 'area' marked override must be declared inside a class.
+  --> main.flet:1:1
+  |
+1 | override fun area(): Float { return 0.0; }
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: Compilation failed: 1 error(s)

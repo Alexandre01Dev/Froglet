@@ -11,7 +11,7 @@ export fun App(): Node {
 
         <h2>The short rule</h2>
         <Note>
-            Froglet never frees what a native library allocated — except a string result marked with <code>free "release"</code>. The native library must never free, resize or keep a pointer Froglet lent it.
+            Froglet never frees what a native library allocated, with two exceptions that you write yourself: a string result marked with <code>free "release"</code>, and a <Xref page="ffi/handles">handle</Xref> that you dispose, through its release function. The native library must never free, resize or keep a pointer Froglet lent it.
             Every pointer Froglet lends (a string's bytes, a list's elements, a <code>ref</code> cell) is valid only
             until the call returns.
         </Note>

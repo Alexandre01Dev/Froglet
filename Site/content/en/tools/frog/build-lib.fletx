@@ -13,7 +13,7 @@ export fun App(): Node {
         </p>
 
         <h2>Synopsis</h2>
-        <Code text={"frog build --lib [file.flet] [--static | --shared] [-o | --output <folder>] [--name <name>]\n                 [--cc <compiler>] [--dev]"}/>
+        <Code text={"frog build --lib [file.flet] [--static | --shared] [-o | --output <folder>] [--name <name>]\n                 [--cc <compiler>] [--dev] [--for <language,…>]"}/>
 
         <h2>What it makes</h2>
         <p>
@@ -26,6 +26,7 @@ export fun App(): Node {
                 <tr><td><code>name.h</code></td><td>the header: one C function per exported function, and the types they use</td></tr>
                 <tr><td><code>libname.a</code> (Windows: <code>name_static.lib</code>)</td><td>the static library</td></tr>
                 <tr><td><code>libname.dylib</code>, <code>libname.so</code>, <code>name.dll</code></td><td>the shared library of macOS, Linux, Windows</td></tr>
+                <tr><td><code>name.api.json</code></td><td>what the library exports, for tools</td></tr>
                 <tr><td><code>src/</code></td><td>what builds the library elsewhere: the module's LLVM code, the C wrappers and the runtime's C sources</td></tr>
             </tbody>
         </table>
@@ -40,10 +41,6 @@ export fun App(): Node {
         </p>
         <Code text={"#include \"scoring.h\"\n#include <stdio.h>\n\nint main(void) {\n    scoring_runtime *rt = NULL;\n    int64_t points = 0;\n    if (scoring_runtime_create(&rt) == SCORING_OK && scoring_score(rt, 7, 2, &points) == SCORING_OK)\n        printf(\"%lld\\n\", (long long)points);\n    scoring_runtime_destroy(rt);\n    return 0;\n}"}/>
         <Code text={"clang -std=c11 -I build main.c build/libscoring.dylib -Wl,-rpath,build -o scores\n./scores\n64"}/>
-        <Warning>
-            On macOS, the static library needs <code>llvm-ar</code> on the <code>PATH</code>: the system's <code>ar</code> refuses
-            the options <code>frog</code> gives it, and the build stops. Without it, pass <code>--shared</code>.
-        </Warning>
 
         <h2>Options</h2>
         <table>
@@ -54,6 +51,7 @@ export fun App(): Node {
                 <tr><td><code>-o</code>, <code>--output folder</code></td><td>where the files go</td><td><code>build/</code> beside the module</td></tr>
                 <tr><td><code>--name name</code></td><td>the prefix of every symbol and the files' name: letters, digits and <code>_</code></td><td>the project's or the file's name as a C identifier</td></tr>
                 <tr><td><code>--cc compiler</code></td><td>the clang to use; one named that does not exist is an error</td><td><code>FROGLET_CC</code>, <code>CC</code>, then clang</td></tr>
+                <tr><td><code>--for language</code></td><td>also writes a package as that language expects a library: <code>cpp</code>, <code>csharp</code>, <code>dart</code>, <code>go</code>, <code>java</code>, <code>javascript</code>, <code>lua</code>, <code>nim</code>, <code>php</code>, <code>python</code>, <code>ruby</code>, <code>rust</code>, <code>swift</code>, <code>zig</code>, <code>all</code>, or several with commas</td><td>the C library alone</td></tr>
                 <tr><td><code>--dev</code></td><td>builds faster (<code>-O1</code>); the library runs a little slower</td><td><code>-O2</code></td></tr>
             </tbody>
         </table>

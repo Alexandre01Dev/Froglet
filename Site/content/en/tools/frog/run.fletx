@@ -7,7 +7,7 @@ export fun App(): Node {
     return <Page needs={["tools/frog/overview"]}>
         <p>
             <code>frog run</code> compiles a Froglet program and runs it, in a project or as a loose file. It is the
-            command the book's first chapter uses (<Xref page="book/01-hello">Hello, world</Xref>).
+            command the first chapter of Learn uses (<Xref page="book/01-hello">Hello, world</Xref>).
         </p>
 
         <h2>Synopsis</h2>
@@ -49,6 +49,7 @@ export fun App(): Node {
                 <tr><td><code>--cc compiler</code></td><td>the clang to use</td><td><code>FROGLET_CC</code>, <code>CC</code>, then clang</td></tr>
                 <tr><td><code>--clang</code></td><td>on Windows x86-64, where frog makes the program itself, has clang make it</td><td></td></tr>
                 <tr><td><code>--allow-capability c</code></td><td>lets the packages installed first have this <Xref page="security/capabilities">capability</Xref></td><td></td></tr>
+                <tr><td><code>--port n</code></td><td>the port of every server that the program starts; 0 picks a free one</td><td>the port the program asks for</td></tr>
                 <tr><td><code>--verbose</code></td><td>says what was compiled and what was used again</td><td></td></tr>
                 <tr><td><code>-- argument…</code></td><td>the program's own arguments: <code>cli.args()</code> of <Xref page="std/cli">std.cli</Xref></td><td></td></tr>
             </tbody>

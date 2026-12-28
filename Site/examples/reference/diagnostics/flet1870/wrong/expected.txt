@@ -1,0 +1,7 @@
+error FLET1870: Froglet imports from no language named 'ruby': it knows c, rust, python, java, csharp.
+  --> main.flet:1:8
+  |
+1 | import ruby "json"
+  |        ^^^^
+
+error: Compilation failed: 1 error(s)

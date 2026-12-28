@@ -1,7 +1,7 @@
 import canon.path.{join, normalize, relativeTo};
 
 for (typed in [
-    "kero.txt", "old/../lily.txt", "../../secret.txt", "/etc/hosts"
+    "lily.txt", "old/../lily.txt", "../../secret.txt", "/etc/hosts"
 ]) {
     String path = normalize(join("saves", typed));
     String place = relativeTo(path, "saves") ?? "..";

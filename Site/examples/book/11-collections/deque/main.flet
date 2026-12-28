@@ -1,7 +1,7 @@
 var line = Deque<String>()
 line.pushBack("Kat")
 line.pushBack("Mo")
-line.pushFront("Lily")
+line.pushFront("Mint")
 print(line, line.front, line.back, line[1])
 
 while (line.length > 0) {

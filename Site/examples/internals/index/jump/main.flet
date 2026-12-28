@@ -1,4 +1,4 @@
 fun jump(name: String, cm: Int): String {
     return "${name} jumps ${cm} cm";
 }
-print(jump("Kero", 40));
+print(jump("Lily", 40));

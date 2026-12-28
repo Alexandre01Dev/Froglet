@@ -1,4 +1,4 @@
-// from: 84dfb976
+// from: 5ffeca45
 include std.dom;
 import site.{Page, Example, Code, Note, Diag, Xref};
 
@@ -52,9 +52,14 @@ export fun App(): Node {
             ligne <code>forbid</code>. Seules les lignes de votre propre projet comptent. Celles d’un paquet valent
             quand on construit ce paquet tout seul.
         </p>
+        <p>
+            <code>forbid ffi</code> refuse aussi tout paquet d’un autre langage : <code>frog add rust regex</code> s’arrête
+            et nomme la ligne.
+        </p>
         <Note>
             Pas encore
-            dans <code>frog</code> : <code>frog add</code>, <code>frog update</code> et <code>frog search</code>.
+            dans <code>frog</code> : <code>frog add</code>, <code>frog update</code> et <code>frog search</code> pour les
+            paquets Froglet.
         </Note>
         <p>
             Ces commandes lisent la ligne, elles aussi. <code>frog add</code> refuse un nom interdit avant de rien

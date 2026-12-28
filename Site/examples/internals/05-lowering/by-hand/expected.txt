@@ -1,2 +1,2 @@
 The pond is calm.
-Ok(Kero jumps 40 cm)
+Ok(Lily jumps 40 cm)

@@ -3,5 +3,6 @@ error FLET1416: Interface method 'Named.greet' cannot declare a body.
   |
 3 |     fun greet(): String { return "hello " + this.name() }
   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-error: Compilation failed: 1 error
-  → frog check lists every problem of the project without running it.
+
+error: Compilation failed: 1 error(s)
+help: Froglet's rules in one page: frog brief

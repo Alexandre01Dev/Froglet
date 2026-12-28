@@ -1,0 +1,71 @@
+// from: d0814bf0
+// covers:
+include std.dom;
+import site.{Page, Example, Xref};
+
+export fun App(): Node {
+    return <Page needs={["notes/web-server"]}>
+        <p>
+            Froglet a 44 mots-clés, qui ne peuvent jamais servir de nom, et une série de mots contextuels. Ceux-là ne sont des mots-clés que là où commence et finit leur construction, et des noms ordinaires partout ailleurs. Chaque liste ci-dessous a été vérifiée en compilant <code>var word = 1</code> pour chaque mot : les mots-clés sont refusés, tous les autres compilent.
+        </p>
+
+        <h2>Les mots-clés</h2>
+        <table>
+            <thead><tr><th>Groupe</th><th>Mots-clés</th></tr></thead>
+            <tbody>
+                <tr><td>Liaisons</td><td><code>var</code> <code>const</code> <code>ref</code></td></tr>
+                <tr><td>Déroulement</td><td><code>if</code> <code>else</code> <code>while</code> <code>for</code> <code>in</code> <code>break</code> <code>continue</code> <code>return</code></td></tr>
+                <tr><td>Types et tests</td><td><code>is</code> <code>as</code></td></tr>
+                <tr><td>Erreurs et ménage</td><td><code>try</code> <code>catch</code> <code>finally</code> <code>throw</code> <code>defer</code> <code>using</code></td></tr>
+                <tr><td>Fonctions et événements</td><td><code>fun</code> <code>on</code> <code>event</code> <code>emit</code></td></tr>
+                <tr><td>Modules</td><td><code>import</code> <code>include</code> <code>use</code> <code>exclude</code> <code>export</code></td></tr>
+                <tr><td>Déclarations</td><td><code>class</code> <code>struct</code> <code>interface</code> <code>enum</code> <code>extends</code> <code>init</code></td></tr>
+                <tr><td>Modificateurs</td><td><code>abstract</code> <code>static</code> <code>override</code> <code>private</code> <code>readonly</code></td></tr>
+                <tr><td>Valeurs</td><td><code>this</code> <code>super</code> <code>true</code> <code>false</code> <code>null</code></td></tr>
+            </tbody>
+        </table>
+        <p>Un mot-clé employé comme nom arrête la compilation à ce mot :</p>
+        <Example id="book/appendix-a-keywords/refused"/>
+        <p>
+            La première erreur nomme le mot-clé (<code>InKeyword</code>) ; les autres en découlent. La référence du langage liste les mêmes mots avec leurs jetons dans <Xref page="reference/lexical/tokens">les jetons</Xref>.
+        </p>
+
+        <h2>Les mots contextuels</h2>
+        <p>
+            Ces mots ne commencent une construction qu’à un seul endroit, et restent des noms ordinaires ailleurs. Un programme qui en utilisait un comme nom avant que la construction existe compile donc toujours :
+        </p>
+        <Example id="book/appendix-a-keywords/contextual"/>
+        <table>
+            <thead><tr><th>Mot</th><th>Mot-clé quand</th></tr></thead>
+            <tbody>
+                <tr><td><code>async</code></td><td>il précède immédiatement <code>fun</code>, ou avant le corps d’un gestionnaire d’événement</td></tr>
+                <tr><td><code>await</code></td><td>un opérande le suit sur la même ligne</td></tr>
+                <tr><td><code>match</code></td><td>un sujet entre parenthèses est suivi d’accolades qui contiennent les cas</td></tr>
+                <tr><td><code>record</code></td><td>il commence la déclaration d’un record (<code>{"record Point { … }"}</code>)</td></tr>
+                <tr><td><code>type</code></td><td><code>type Name = …</code>, la déclaration d’un newtype</td></tr>
+                <tr><td><code>with</code></td><td>il est après une valeur et avant une accolade : <code>{"p with { x: 1 }"}</code></td></tr>
+                <tr><td><code>move</code></td><td>il est avant une variable donnée à un worker (<code>move items</code>)</td></tr>
+                <tr><td><code>step</code></td><td>il est après une plage dans l’en-tête d’un <code>for</code> (<code>0..10 step 2</code>)</td></tr>
+                <tr><td><code>when</code>, <code>platform</code></td><td><code>{"when platform { … }"}</code>, et <code>platform</code> dans <code>@platform(…)</code></td></tr>
+                <tr><td><code>extern</code></td><td>il est avant un nom de bibliothèque entre guillemets</td></tr>
+                <tr><td><code>handle</code>, <code>close</code></td><td>ils sont dans un bloc <code>extern</code> : <code>handle Block close free</code></td></tr>
+                <tr><td><code>free</code></td><td>il est après le type de retour d’une fonction externe : <code>free "free"</code></td></tr>
+                <tr><td><code>strict</code></td><td><code>strict;</code> est la première instruction d’un fichier</td></tr>
+                <tr><td><code>state</code>, <code>derived</code>, <code>effect</code>, <code>store</code></td><td>ils commencent une instruction dans un fichier <code>.fletx</code></td></tr>
+            </tbody>
+        </table>
+
+        <h2>Les mots réservés pour plus tard</h2>
+        <p>
+            La spécification réserve <code>yield</code>, <code>task</code>, <code>wait</code>, <code>after</code>, <code>every</code>, <code>at</code>, <code>budget</code>, <code>persist</code>, <code>state</code>, <code>goto</code> et <code>public</code> pour de futures constructions. frog les accepte tous comme noms. Évitez-les pourtant : le langage en aura peut-être besoin un jour.
+        </p>
+        <p>
+            Un paquet qui ajoute de la syntaxe au langage ne peut la faire commencer ni par un mot-clé, ni par <code>async</code>, <code>await</code>, <code>extern</code>, <code>match</code>, <code>record</code>, <code>step</code>, <code>strict</code>, <code>type</code>, <code>with</code>, ni par les mots <code>native</code>, <code>module</code>, <code>package</code>, <code>feature</code>, <code>new</code>, <code>let</code>, <code>yield</code>, <code>case</code>, <code>default</code>, <code>switch</code> et <code>do</code> (<code>FLET1744</code>).
+        </p>
+
+        <h2>Ce qui n’est pas un mot-clé</h2>
+        <p>
+            Des mots qui sont des mots-clés ailleurs sont des noms ordinaires en Froglet : <code>new</code> (on crée un objet en appelant sa classe, <code>Point(1, 2)</code>), <code>let</code>, <code>switch</code>, <code>case</code>, <code>default</code> et <code>public</code> (ce qui n’est pas <code>private</code> est public), <code>protected</code>, <code>self</code>, ainsi que <code>print</code>, <code>assert</code> et <code>panic</code>, qui sont des fonctions de <code>std</code>.
+        </p>
+    </Page>;
+}

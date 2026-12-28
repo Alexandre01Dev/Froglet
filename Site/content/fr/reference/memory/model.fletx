@@ -1,0 +1,73 @@
+// from: d57c71e2
+// covers: perf-memory.memory-model
+include std.dom;
+import site.{Page, Example, Code, Note, Warning, Planned, Xref, Diag};
+
+export fun App(): Node {
+    return <Page needs={["reference/types/overview"]}>
+        <p>
+            Un programme Froglet ne libère jamais de mémoire et ne dit jamais comment elle est récupérée. Une valeur vit
+            tant que quelque chose peut l’atteindre. Quand plus rien ne le peut, elle est récupérée. Le langage est défini
+            pour qu’un programme natif le fasse sans ramasse-miettes à traçage. Dans une page, c’est le navigateur qui le
+            fait. Cette page donne le modèle. Les suivantes donnent le comptage, ce qui est copié et ce qui est partagé,
+            et les règles de <code>ref</code>.
+        </p>
+
+        <h2>Ce sur quoi un programme peut compter</h2>
+        <ul>
+            <li>Ni <code>free</code>, ni <code>delete</code>, ni destructeur, ni finaliseur. Une ressource qui doit être
+                rendue à un moment connu implémente <code>Disposable</code> et est tenue par <code>using</code>, ou rendue
+                par <code>defer</code> (<Xref page="reference/statements/using">using</Xref>). Abandonner la dernière
+                référence n’exécute aucun code.</li>
+            <li>Pas de référence faible, et aucun mot-clé pour en faire une.</li>
+            <li>Aucune référence ne survit à ce qu’elle désigne : <code>ref</code> est vérifié
+                (<Xref page="reference/memory/safety">Sûreté des références</Xref>), un élément de liste s’atteint par un
+                index vérifié, et une valeur ne peut pas être utilisée après sa récupération.</li>
+            <li>Aucune valeur que l’on peut changer n’est partagée entre les threads : les workers se passent des valeurs
+                par copie ou par <code>move</code> (<Xref page="reference/concurrency/workers">Workers</Xref>).</li>
+            <li>La récupération de la mémoire ne change jamais ce qu’un programme calcule.</li>
+        </ul>
+        <Example id="reference/memory/model/lifetime"/>
+        <Example id="reference/memory/model/no-weak"/>
+
+        <h2>Le tas, partagé selon le type</h2>
+        <p>
+            Le type de chaque valeur dit comment un programme natif la récupère. Aucune syntaxe ne nomme ce partage, ne
+            permet d’y entrer ou de le contourner : le compilateur le lit dans les types.
+        </p>
+        <table>
+            <thead><tr><th>Valeurs</th><th>Récupérées par</th><th>Pourquoi cela suffit</th></tr></thead>
+            <tbody>
+                <tr><td>records, enums, collections persistantes</td><td>les compteurs de références seuls</td><td>elles ne peuvent pas former de cycle entre elles (<Xref page="reference/memory/reference-counting">Comptage de références et cycles</Xref>)</td></tr>
+                <tr><td>les objets (leurs champs <code>var</code>), les collections que l’on peut changer, les cases des variables capturées</td><td>les compteurs de références et un ramasseur de cycles</td><td>la seule partie du tas qui peut contenir un cycle</td></tr>
+                <tr><td>les nombres, les Bool, les structs dans des variables locales</td><td>rien : ils vivent dans le cadre de pile ou la case qui les contient</td><td>copiés, jamais partagés</td></tr>
+            </tbody>
+        </table>
+        <p>
+            La sémantique de valeur et de référence, l’autre face des mêmes types, est
+            dans <Xref page="reference/memory/value-semantics">Valeurs et références</Xref>.
+        </p>
+
+        <h2>Ce que prend une valeur</h2>
+        <p>
+            Dans un programme natif, une valeur dont la sorte est connue prend 8 octets, et 16 quand elle peut être de
+            plusieurs sortes, comme un élément d’une <code>{"List<Any>"}</code>. Un objet ou un record est une case comptée
+            à côté : 8 octets, puis ses champs. Dans une page, les valeurs sont celles de JavaScript, et le navigateur
+            décide de ce qu’elles prennent.
+        </p>
+
+        <h2>Lire et régler la mémoire</h2>
+        <p>
+            <Xref page="std/memory">std.memory</Xref> ramasse les cycles tout de suite ou pendant une durée limitée, lit
+            le nombre d’octets détenus, et dit si le seuil de pression d’un quota a été franchi. Une page ne peut pas
+            mesurer les octets détenus, et répond -1.
+        </p>
+        <Planned>
+            Un espace de noms <code>Memory</code> avec <code>Memory.stats()</code> (les octets détenus, les octets alloués
+            pendant cette image, le nombre de ramassages et la dernière pause, chacun null là où il n’est pas
+            mesuré), <code>Memory.snapshot(name)</code> et <code>Memory.collect()</code>, qui rend un Result. Des tampons
+            qui appartiennent à l’appelant (<code>Buffer(capacity: 128)</code>, des API qui prennent <code>into:</code>) et
+            des réserves d’objets dont l’épuisement est une erreur et non une croissance sont prévus avec lui.
+        </Planned>
+    </Page>;
+}

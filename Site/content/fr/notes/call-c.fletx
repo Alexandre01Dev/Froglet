@@ -1,0 +1,95 @@
+// from: b8f24c64
+// covers: examples.frog-foreign-libraries examples.interop-libraries ffi.real-libraries
+include std.dom;
+import site.{Page, Example, Code, Diag, Note, Warning, Xref};
+
+export fun App(): Node {
+    return <Page needs={["notes/ffi"]}>
+        <p>
+            Une déclaration <code>extern</code> appelle une fonction d’une bibliothèque C : le nom de la bibliothèque, puis
+            le prototype C de la fonction écrit avec des types Froglet. Un projet inscrit chaque bibliothèque qu’il a le
+            droit de charger dans une ligne <code>native</code> de <code>project.pad</code>, sinon l’extern
+            donne <Diag code="FLET1851"/>. Toutes les règles de la déclaration sont
+            dans <Xref page="reference/items/extern">les blocs extern</Xref>, et leurs raisons
+            dans <Xref page="ffi/extern-blocks">les blocs extern</Xref> de la partie FFI. Les deux premières recettes
+            appellent la bibliothèque C présente sur tous les systèmes. Une page n’en a pas : lancez-les
+            avec <code>frog run</code>.
+        </p>
+
+        <h2>Lire un nombre, et recevoir une valeur par un paramètre de sortie</h2>
+        <Example id="notes/call-c/numbers"/>
+        <p>
+            Les chaînes de Froglet ne savent pas encore lire un nombre à virgule. La fonction <code>strtod</code> de la
+            bibliothèque C le sait. Elle s’arrête au premier caractère qui ne fait pas partie d’un
+            nombre : <code>"2.5 kg"</code> donne 2.5 et <code>"frog"</code> donne 0. Vérifiez donc le texte d’abord quand
+            cela compte. Une fonction C qui écrit un deuxième résultat à travers un pointeur se déclare avec un
+            paramètre <code>ref</code>, et l’appel passe <code>ref exponent</code>, une variable que la fonction remplit.
+        </p>
+
+        <h2>Laisser C remplir un tampon</h2>
+        <Example id="notes/call-c/blocks"/>
+        <p>
+            Une <code>List</code> d’un type à largeur fixe passe comme un pointeur vers ses éléments. Déclarée
+            telle quelle, elle devient deux arguments C, le pointeur puis le nombre d’éléments, ce qui convient à une
+            fonction comme <code>hash(const int64_t *values, size_t count)</code>. <code>fread</code> ne prend que le
+            pointeur : son paramètre est donc <code>ref</code>, et l’appel passe <code>ref buffer</code>. Sans <code>ref</code>, une
+            List à cette place décalerait tous les arguments suivants. <code>resize</code> donne sa taille au
+            tampon avant chaque appel, et <code>truncate</code> garde ce que C a écrit
+            (<Xref page="std/utf8">tampons d’octets</Xref>). Un bloc peut finir au milieu d’un caractère UTF-8 : pour un
+            autre texte, décodez des fichiers entiers, ou des lignes entières, et non des blocs.
+        </p>
+        <Warning>
+            C ne vérifie rien. Une déclaration qui ne correspond pas au prototype C, un tampon plus petit que le nombre
+            annoncé ou un pointeur gardé après sa libération ne sont pas détectés, et peuvent faire tomber le processus.
+            Vérifiez chaque déclaration face à l’en-tête de la bibliothèque.
+        </Warning>
+
+        <h2>Envelopper une bibliothèque dans une classe sûre</h2>
+        <Example id="notes/call-c/sqlite"/>
+        <p>
+            Le bloc extern est l’API de SQLite, mot pour mot, et rien ne la voit hors de la classe. <code>handle
+            Db close sqlite3_close_v2</code> fait de <code>Db</code> un type <code>Disposable</code> qui possède le
+            pointeur C, et <code>using</code> le libère. Une poignée que la bibliothèque remplit est passée à son
+            paramètre <code>ref</code> sans le mot <code>ref</code> à l’appel, qu’une poignée refuse
+            (<Diag code="FLET1233"/>). Les valeurs sont liées aux places <code>?</code> d’une requête préparée : le nom
+            fait pour casser le SQL est rangé comme un nom ordinaire. <code>SQLITE_TRANSIENT</code> demande à SQLite de
+            copier le texte avant la fin de l’appel. Le message de SQLite revient dans une Error.
+        </p>
+        <p>
+            Le dossier <code>Examples/Froglet/interop</code> du dépôt contient de telles façades pour SQLite (deux
+            poignées, des constantes, des paramètres liés), zlib (un tampon de sortie <code>ref</code> et une
+            longueur <code>ref CULong</code>, CRC-32), libcurl (des chaînes allouées par libcurl, libérées
+            avec <code>free "curl_free"</code>), une bibliothèque C++ derrière une couche <code>extern "C"</code> qui
+            attrape ses exceptions, et une crate Rust construite en cdylib et en staticlib.
+        </p>
+
+        <h2>Livrer une bibliothèque C sous forme de paquet</h2>
+        <Note>Pas encore dans <code>frog</code>.</Note>
+        <p>
+            Un paquet peut emporter le code source C de sa bibliothèque : <code>frog add</code> la construit sur la machine
+            qui installe, pour cette machine seulement. Le paquet déclare la permission <code>ffi</code>, que
+            l’application accorde en l’ajoutant, et une ligne <code>upstream</code>, obligatoire avec des sources natives.
+            Voici <code>Examples/FrogForeignLibraries/fnv</code> :
+        </p>
+        <Code text={"// project.pad du paquet\nproject fnv {\n    version     = \"1.0.0\"\n    froglet     = \"0.1\"\n    description = \"FNV-1a hashing, in C, built from source by frog\"\n    license     = \"MIT\"\n    upstream { url = \"https://example.org/froglet-samples/fnv\", version = \"1.0.0\" }\n    capabilities ffi\n    include std\n    native fnv {\n        source = \"csrc\"\n        files  = [\"fnv1a.c\"]\n    }\n}"}/>
+        <Code text={"// csrc/fnv1a.c\nFNV_EXPORT int64_t fnv1a64(const int64_t *values, size_t count) { … }\n\n// fnv.flet : l’API Froglet du paquet, par-dessus\nextern \"fnv\" fun fnv1a64(values: List<Int>): Int\n\nexport fun hash(values: List<Int>): Int {\n    return fnv1a64(values)\n}"}/>
+        <p>
+            Le paramètre <code>{"List<Int>"}</code> seul donne le pointeur et le nombre que la fonction C attend. Le même
+            dossier montre une bibliothèque C++ faite d’en-têtes, derrière une couche, dont les exceptions reviennent comme
+            des erreurs Froglet (<code>STATS_INVALID</code>), et une bibliothèque déjà compilée, téléchargée et fixée par
+            son SHA-256 : <code>{"native adler <platform> <url> sha256:<hex>"}</code>. Construire depuis les sources demande
+            un compilateur C ou C++ sur la machine qui installe. Les cinq formes d’une bibliothèque native et la façon dont
+            l’auteur d’un paquet écrit sa façade sont
+            dans <Xref page="tools/packages/native">les bibliothèques natives dans les paquets</Xref>.
+        </p>
+
+        <Note>
+            Pas encore possible : les fonctions C à nombre d’arguments variable
+            (<code>printf</code>, <code>curl_easy_setopt</code>), les structs passés par pointeur, et un appel de C vers
+            Froglet par un pointeur de fonction (<Xref page="ffi/callbacks">fonctions de rappel</Xref>). L’autre sens, C
+            qui appelle Froglet, est dans <Xref page="notes/expose-c">Appeler Froglet depuis le C</Xref>. La
+            correspondance entre types C et types Froglet est
+            dans <Xref page="ffi/types">la correspondance des types</Xref>.
+        </Note>
+    </Page>;
+}

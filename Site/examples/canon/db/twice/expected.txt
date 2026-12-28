@@ -1,4 +1,4 @@
-Kero is number 1
-Lily is number 2
-Kero is already there (UNIQUE constraint failed: frogs.name)
+Lily is number 1
+Mint is number 2
+Lily is already there (UNIQUE constraint failed: frogs.name)
 done

@@ -1,10 +1,10 @@
 import canon.net.{NetError, TcpServer, TcpStream, describeError};
 
 fun ask(port: Int): Result<String, NetError> {
-    using var kero = TcpStream.connect("127.0.0.1", port, 1000)? {
-        kero.setTimeouts(200, 200)?;
-        kero.writeText("anybody there?\n")?;
-        return Ok(kero.readLine()? ?? "the line was closed");
+    using var lily = TcpStream.connect("127.0.0.1", port, 1000)? {
+        lily.setTimeouts(200, 200)?;
+        lily.writeText("anybody there?\n")?;
+        return Ok(lily.readLine()? ?? "the line was closed");
     }
 }
 

@@ -13,7 +13,7 @@ export fun App(): Node {
             options and its token commands are in <Xref page="tools/frog/registry">frog registry</Xref>.
         </p>
 
-        <Note>frogpkg is not published yet, and <code>frog</code> does not speak to a registry yet.</Note>
+        <Note>frogpkg is not published yet, and <code>frog registry</code> is not in <code>frog</code> yet.</Note>
 
         <h2>The folder registry</h2>
         <Code text={"registry/\n  packages/\n    words/\n      index.json      every version, as the protocol serves it\n      0.1.0.zip       the archives, by version\n  tokens.json         only for frog registry serve with owners"}/>

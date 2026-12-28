@@ -1,0 +1,136 @@
+// from: 21a65098
+// covers: language.error-model-details types.error types.error.class-without-init
+include std.dom;
+import site.{Page, Example, Code, Note, Warning, Planned, Xref, Diag};
+
+export fun App(): Node {
+    return <Page needs={["reference/statements/try"]}>
+        <p>
+            Une erreur est une valeur de type <code>Error</code>, ou d’une classe qui l’étend. Elle est lancée
+            par <code>throw</code>, ou par l’exécution quand une opération est impossible. Cette page décrit le type <code>Error</code>, les
+            classes d’erreurs, les erreurs que l’exécution lance, et ce que devient une erreur que rien n’attrape. La
+            façon de les attraper est décrite dans <Xref page="reference/statements/try">try, catch, finally et throw</Xref>. Le
+            type <code>Result</code>, pour les échecs que l’appelant est censé traiter, est décrit
+            dans <Xref page="reference/types/optional-result">Optional et Result</Xref>.
+        </p>
+
+        <h2>Une erreur que rien n’attrape</h2>
+        <p>
+            Une erreur qui sort du code de premier niveau, d’une fonction d’entrée, d’un gestionnaire d’événement ou
+            d’un rappel programmé sans avoir été attrapée arrête le programme :
+        </p>
+        <ul>
+            <li>ce qui a été affiché avant reste affiché, et plus rien ne s’exécute ensuite : ni un autre gestionnaire, ni
+                un rappel en attente ;</li>
+            <li>l’erreur est écrite sur la sortie d’erreur. Un programme construit écrit une ligne,
+                comme <code>CODE: message</code>. La commande <code>frog run</code> montre aussi le fichier, la ligne et le code qui l’a
+                lancée. Sur une page web, elle va dans la console du navigateur, sous la forme <code>froglet: CODE: message</code> ;</li>
+            <li>le programme se termine avec le code de sortie 2 (1 est une erreur de compilation de <code>frog run</code>, et 0
+                une exécution arrivée au bout).</li>
+        </ul>
+        <Example id="reference/runtime/errors/uncaught"/>
+        <p>
+            Il n’y a pas de trace de la pile d’appels. Les gestionnaires de <code>runtime.error</code> voient l’erreur avant
+            que le programme s’arrête, sans la cacher
+            (<Xref page="reference/items/events">Événements et gestionnaires</Xref>).
+        </p>
+
+        <h2>Le type Error</h2>
+        <Code text={"Error(message: String)                 // code FLET4000\nError(code: String, message: String)\n\nerror.code: String\nerror.message: String"}/>
+        <ul>
+            <li>Le constructeur ne prend que des arguments dans l’ordre, sans nom (<Diag code="FLET1294"/>). Avec un seul
+                argument, le code est <code>FLET4000</code>.</li>
+            <li>Une <code>Error</code> s’affiche sous la forme <code>Error(code): message</code>. Une instance d’une classe d’erreur s’affiche
+                comme n’importe quel objet.</li>
+            <li>Les champs <code>code</code> et <code>message</code> peuvent être affectés par une classe d’erreur dans son constructeur.</li>
+            <li>Les valeurs d’erreur se comparent par identité. Le test <code>is</code> et un <code>catch</code> avec un type testent la
+                classe.</li>
+        </ul>
+        <Example id="reference/runtime/errors/error-values"/>
+        <Example id="reference/runtime/errors/named-arguments"/>
+        <Planned>
+            La spécification décrit les erreurs comme des valeurs qui ne changent pas, avec un <code>kind</code>,
+            un <code>context</code>, une <code>cause</code>, une place dans le code source et une pile d’appels, et des sortes
+            comme <code>FileError</code>, <code>FormatError</code>, <code>AssetError</code>, <code>RealtimeViolation</code> ou <code>PoolExhausted</code>. Rien de cela
+            n’existe : une erreur a son code et son message, et les erreurs de l’exécution se distinguent par leurs
+            codes <code>FLET</code>.
+        </Planned>
+
+        <h2>Les classes d’erreurs</h2>
+        <ul>
+            <li>La forme <code>class Name extends Error {"{"} … {"}"}</code> déclare une classe d’erreur, attrapée
+                par <code>catch (e: Name)</code> et par tout <code>catch</code> sans type.</li>
+            <li>Une classe qui ne déclare pas de constructeur en reçoit un qui prend ses champs dans l’ordre. Son code est
+                le nom de la classe. Son message est la valeur de son premier champ <code>String</code>, ou le nom de la classe
+                quand elle n’en a pas.</li>
+            <li>Une classe qui déclare <code>init</code> pose elle-même <code>this.code</code> et <code>this.message</code>. Sinon, les deux sont le
+                nom de la classe.</li>
+            <li>Une erreur garde sa classe d’un appel à l’autre.</li>
+        </ul>
+        <Example id="reference/runtime/errors/error-class"/>
+        <Example id="reference/runtime/errors/error-class-init"/>
+        <Example id="reference/runtime/errors/second-implicit"/>
+
+        <h2>Les erreurs lancées par l’exécution</h2>
+        <p>
+            Une opération impossible lance une <code>Error</code> avec un code, que l’on attrape comme les autres. Les plus
+            courantes :
+        </p>
+        <table>
+            <thead><tr><th>Code</th><th>Lancée par</th></tr></thead>
+            <tbody>
+                <tr><td><Diag code="FLET2001"/></td><td>un opérateur qui reçoit des opérandes de la mauvaise sorte, comme null</td></tr>
+                <tr><td><Diag code="FLET2002"/></td><td>une division ou un reste par zéro, en Int ou en Float</td></tr>
+                <tr><td><Diag code="FLET2003"/></td><td>une opération entière qui dépasse les bornes de son type</td></tr>
+                <tr><td><Diag code="FLET2005"/></td><td>une valeur qui ne convient pas au type d’une variable, d’un paramètre ou d’un champ de record</td></tr>
+                <tr><td><Diag code="FLET2006"/></td><td>une valeur qui ne convient pas au type du résultat d’une fonction</td></tr>
+                <tr><td><Diag code="FLET2028"/>, <Diag code="FLET2029"/></td><td>l’appel d’une valeur qui n’est pas une fonction, ou avec le mauvais nombre d’arguments</td></tr>
+                <tr><td><Diag code="FLET2010"/></td><td><code>panic(message)</code></td></tr>
+                <tr><td><Diag code="FLET2011"/></td><td><code>assert(condition, message)</code> avec une condition fausse</td></tr>
+                <tr><td><Diag code="FLET2012"/></td><td>une conversion <code>as</code> à laquelle la valeur ne convient pas</td></tr>
+                <tr><td><Diag code="FLET2401"/></td><td>la lecture d’un champ sur une valeur qui n’est pas un objet, comme un null là où une classe était promise</td></tr>
+                <tr><td><Diag code="FLET2501"/>, <Diag code="FLET2502"/>, <Diag code="FLET2503"/></td><td>un indice de liste hors des bornes, une clé absente d’un dictionnaire, un indice sur une valeur qui n’en a pas</td></tr>
+                <tr><td><Diag code="FLET3004"/></td><td>un membre prédéfini, comme <code>length</code>, qu’une valeur dynamique n’a pas, et une fonction standard qui reçoit un argument qu’elle ne peut pas prendre</td></tr>
+                <tr><td><code>FLET4000</code></td><td><code>throw</code> d’une valeur qui n’est pas une Error, et <code>Error(message)</code></td></tr>
+            </tbody>
+        </table>
+        <Example id="reference/runtime/errors/runtime-codes"/>
+        <p>
+            Les fonctions <code>panic</code> et <code>assert</code> sont dans <Xref page="std/prelude">le prélude</Xref>. Pour le vérificateur,
+            le type de <code>panic</code> convient à tout type attendu : on peut donc la mettre dans une branche
+            de <code>if</code> ou après <code>??</code>.
+        </p>
+        <Example id="reference/runtime/errors/panic"/>
+        <p>
+            La liste complète des codes, avec la raison et la correction de chacun, se trouve
+            dans <Xref page="reference/diagnostics/runtime">FLET20xx-33xx</Xref> et <Xref page="reference/diagnostics/platforms">FLET40xx-42xx</Xref>.
+        </p>
+
+        <h2>Les erreurs qu’aucun gestionnaire n’attrape</h2>
+        <ul>
+            <li>Une récursion sans fin épuise la pile : le système met fin au programme, sans message et sans code.</li>
+            <li>Un Future qui a échoué, et que rien n’a attendu avec <code>await</code> ni observé avec <code>then</code>, fait échouer
+                l’exécution avec <Diag code="FLET2032"/> une fois la file vide, même s’il a été gardé dans une variable ou
+                passé à <code>detach</code>. Une erreur lancée dans un rappel de <code>then</code> arrête l’exécution comme toute erreur
+                non attrapée.</li>
+            <li>Une erreur dans un worker parvient à celui qui le rejoint avec <code>join</code>. Si rien ne le rejoint,
+                l’exécution échoue avec <Diag code="FLET2041"/> (<Xref page="reference/concurrency/workers">Workers</Xref>).</li>
+        </ul>
+        <Example id="reference/runtime/errors/unobserved-future"/>
+
+        <h2>Dans une bibliothèque C</h2>
+        <p>
+            Une bibliothèque fabriquée par <code>frog build --lib</code> rend une erreur à son hôte sous la forme d’un état, avec
+            un code et un message (<Xref page="ffi/c-abi">L’ABI C d’une bibliothèque Froglet</Xref>).
+        </p>
+
+        <h2>Le nettoyage</h2>
+        <p>
+            Les formes <code>finally</code>, <code>defer</code> et <code>using</code> s’exécutent quand une erreur sort de leur portée,
+            avant qu’elle continue (<Xref page="reference/statements/try">try</Xref>, <Xref page="reference/statements/using">using</Xref>).
+            L’instruction <code>using</code> prend une valeur dont la classe implémente l’interface prédéfinie <code>Disposable</code>,
+            soit une méthode <code>dispose()</code> sans paramètre (sinon, <Diag code="FLET1243"/>). Le mot <code>free</code> est réservé à
+            une future API de mémoire native, et n’est lu comme un mot qu’à l’intérieur d’un bloc <code>extern</code>.
+        </p>
+    </Page>;
+}

@@ -3,6 +3,6 @@ fun inOrder(names: List<String>): String {
     return names.join(", ");
 }
 
-const arrived = ["Moss", "Lily", "Kero"];
+const arrived = ["Moss", "Mint", "Lily"];
 print(inOrder(arrived));
 print("first to arrive:", arrived[0]);

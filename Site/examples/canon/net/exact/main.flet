@@ -15,11 +15,11 @@ fun receive(from: TcpStream): Result<String, NetError> {
 
 fun talk(): Result<List<String>, NetError> {
     using var server = TcpServer.listen("127.0.0.1", 0)? {
-        using var kero = TcpStream.connect("127.0.0.1", server.port(), 5000)? {
-            using var lily = server.accept(5000)? {
-                send(kero, "two lines\nin one message")?;
-                send(kero, "and another")?;
-                return Ok([receive(lily)?, receive(lily)?]);
+        using var lily = TcpStream.connect("127.0.0.1", server.port(), 5000)? {
+            using var mint = server.accept(5000)? {
+                send(lily, "two lines\nin one message")?;
+                send(lily, "and another")?;
+                return Ok([receive(mint)?, receive(mint)?]);
             }
         }
     }

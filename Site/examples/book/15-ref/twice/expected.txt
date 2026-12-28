@@ -4,5 +4,6 @@ error FLET1232: 'ref x' is passed twice: a call cannot receive two references to
 8 | swap(ref x, ref x);
   |             ^^^^^
   = help: A call cannot receive two references that may alias: pass one of them by value, or copy one into a local, make the call, and write the local back.
-error: Compilation failed: 1 error
-  → frog check lists every problem of the project without running it.
+
+error: Compilation failed: 1 error(s)
+help: Froglet's rules in one page: frog brief

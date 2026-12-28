@@ -3,22 +3,22 @@ import ends.{Ends, openEnds};
 
 fun talk(): Result<String, WsError> {
     Ends ends = openEnds()?;
-    WebSocket kero = ends.client;
-    WebSocket lily = ends.server;
+    WebSocket lily = ends.client;
+    WebSocket mint = ends.server;
 
-    kero.send("how is the water?")?;
-    Message question = lily.receive()?;
-    print("Lily reads:", question.text());
+    lily.send("how is the water?")?;
+    Message question = mint.receive()?;
+    print("Mint reads:", question.text());
 
-    lily.send("cold")?;
-    lily.send("and full of flies")?;
+    mint.send("cold")?;
+    mint.send("and full of flies")?;
     for (i in 0..2) {
-        Message answer = kero.receive()?;
-        print("Kero reads:", answer.text());
+        Message answer = lily.receive()?;
+        print("Lily reads:", answer.text());
     }
 
-    kero.close(1000, "good night")?;
-    Message last = lily.receive()?;
+    lily.close(1000, "good night")?;
+    Message last = mint.receive()?;
     return Ok("closed with ${last.code}: ${last.text()}");
 }
 

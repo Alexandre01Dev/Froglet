@@ -1,0 +1,7 @@
+error FLET1340: app.css does not parse as CSS: this `{` is never closed: the file ends before its `}`.
+  --> app.css:1:7
+  |
+1 | .card { color: red;
+  |       ^
+
+error: Compilation failed: 1 error(s)

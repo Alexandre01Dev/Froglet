@@ -8,7 +8,7 @@ export fun App(): Node {
             An <code>extern</code> declaration calls a function of a C library: the library's name in quotes,
             then the function's signature in Froglet types. Each example below is a project whose <code>project.pad</code> allows the library with a <code>native</code> line. They call the C library of
             the system the program runs on: <code>"c"</code> for the C runtime and <code>"m"</code> for its
-            mathematics. The Book's chapter <Xref page="book/25-calling-c">Calling C</Xref> declares the first
+            mathematics. The chapter <Xref page="book/25-calling-c">Calling C</Xref> declares the first
             functions; here are the cases after them.
         </p>
 
@@ -71,7 +71,7 @@ export fun App(): Node {
             libraries installed, so they are not run here.
         </p>
         <p>
-            More: <Xref page="book/25-calling-c">Calling C</Xref> in the Book; <Xref page="reference/items/extern">extern blocks</Xref> in the Reference; <Xref page="notes/call-c">Call a C library</Xref> and <Xref page="notes/expose-c">Expose Froglet to C</Xref>.
+            More: <Xref page="book/25-calling-c">Calling C</Xref> in Learn; <Xref page="reference/items/extern">extern blocks</Xref> in the Reference; <Xref page="notes/call-c">Call a C library</Xref> and <Xref page="notes/expose-c">Expose Froglet to C</Xref>.
         </p>
     </Page>;
 }

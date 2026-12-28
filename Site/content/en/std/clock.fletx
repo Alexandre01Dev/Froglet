@@ -46,7 +46,8 @@ export fun App(): Node {
         <p>
             <code>{"Future.cancel(): Bool"}</code> stops what a pending Future waits for, and the Future then never
             completes, and answers whether it stopped one. A sleep, a parallel call and a stream can be
-            cancelled; an async function and a worker cannot. A cancelled sleep no longer holds the program open.
+cancelled; a worker cannot. An async function gets the error <code>Cancelled</code> where
+it is waiting, so that what it wrote after <code>defer</code> and in <code>finally</code> still runs. A cancelled sleep no longer holds the program open.
         </p>
         <Example id="std/clock/cancel"/>
         <p>

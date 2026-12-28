@@ -1,7 +1,7 @@
-// from: 4cf33a60
+// from: 62d337b0
 // covers: history.changelog
 include std.dom;
-import site.{Page, Xref, Lead};
+import site.{Page, Xref, Lead, Note};
 
 export fun App(): Node {
     return <Page>
@@ -10,6 +10,7 @@ export fun App(): Node {
         <p>Le nom d’une classe CSS générée dépend de ses déclarations. Donnez à la partie testée un attribut stable <code>data-part</code> et sélectionnez-la par cet attribut. Le nom généré d’une animation dépend lui aussi de ses images clés. Testez le mouvement de l’élément sans comparer le nom produit.</p>
         <h2>0.1.2</h2>
         <p>La fenêtre de projet permet de créer un projet, de le configurer et d’installer des paquets avec <code>--gui</code>. Voir <Xref page="tools/frog/new">la création d’un projet</Xref>.</p>
+        <Note>La fenêtre de projet n’est pas encore dans <code>frog</code>.</Note>
         <h2>0.1.1</h2>
         <p><code>frog new --ui</code> crée une page et sa feuille de style. Cette version inclut le module MOSS pour <Xref page="web/moss">les styles de la page</Xref>.</p>
         <h2>0.1.0</h2>

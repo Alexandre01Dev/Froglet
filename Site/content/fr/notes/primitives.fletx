@@ -1,0 +1,89 @@
+// from: ba864b9a
+// covers:
+include std.dom;
+import site.{Page, Example, Xref};
+
+export fun App(): Node {
+    return <Page needs={["notes/hello"]}>
+        <p>
+            Les valeurs simples sont les nombres, les booléens, les chaînes et les quantités avec une unité. Cette page
+            montre les nombres, les booléens et les unités. Les chaînes ont leur propre page.
+        </p>
+
+        <h2>Les entiers</h2>
+        <Example id="notes/primitives/integers"/>
+        <p>
+            Un littéral entier est un Int, un entier signé sur 64 bits. Diviser deux Int donne un Int, tronqué vers zéro, et
+            le reste prend le signe de l’opérande de gauche.
+        </p>
+
+        <h2>Les Float</h2>
+        <Example id="notes/primitives/floats"/>
+        <p>
+            Un littéral avec un point est un Float, un nombre à virgule flottante binaire sur 64 bits, et un Int mêlé à un
+            Float donne un Float. L’affichage supprime une partie décimale nulle et passe à un exposant pour les grandes
+            valeurs.
+        </p>
+
+        <h2>Des littéraux en décimal seulement</h2>
+        <Example id="notes/primitives/decimal-only"/>
+        <p>
+            Les littéraux de nombres s’écrivent en chiffres décimaux, avec un point et des chiffres des deux côtés pour un
+            Float. Il n’y a ni forme hexadécimale, ni binaire, ni octale, ni exposant comme <code>1e3</code>, ni séparateur
+            de chiffres, ni suffixe de type. Les règles complètes sont dans la page de la référence sur
+            les <Xref page="reference/lexical/literals">littéraux</Xref>.
+        </p>
+
+        <h2>Les booléens</h2>
+        <Example id="notes/primitives/bools"/>
+        <p>
+            Un Bool vaut <code>true</code> ou <code>false</code>. Les comparaisons donnent des Bool, et un Int est égal à un
+            Float de même valeur.
+        </p>
+
+        <h2>Les largeurs exactes</h2>
+        <Example id="notes/primitives/widths"/>
+        <p>
+            Des types comme Int8, Byte (8 bits non signés), UInt16 et Int32 contiennent une plage d’entiers. Un littéral
+            prend le type déclaré : aucun suffixe n’est donc nécessaire. Pendant l’exécution, toutes les largeurs sont des
+            Int pour la fonction <code>typeOf</code>, et les calculs donnent un Int.
+        </p>
+        <Example id="notes/primitives/width-literal-oops"/>
+        <p>
+            Un littéral hors de la plage déclarée est refusé avant que le programme ne s’exécute. Une valeur calculée pendant
+            l’exécution est vérifiée quand on la range :
+        </p>
+        <Example id="notes/primitives/width-overflow"/>
+
+        <h2>Le dépassement</h2>
+        <Example id="notes/primitives/int-overflow"/>
+        <p>
+            Les calculs sur les Int ne repassent jamais à l’autre bout : dépasser le plus grand Int arrête le programme avec
+            une erreur.
+        </p>
+
+        <h2>Number</h2>
+        <Example id="notes/primitives/number"/>
+        <p>
+            Une variable de type Number contient n’importe quel nombre, Int ou Float, et garde la sorte qu’on lui a donnée.
+        </p>
+
+        <h2>Les unités</h2>
+        <Example id="notes/primitives/units"/>
+        <p>
+            Un nombre suivi d’une unité est une Duration (<code>ms</code>, <code>s</code>, <code>min</code>, gardée en
+            secondes), un Angle (<code>deg</code>, <code>rad</code>, <code>turn</code>, gardé en radians) ou une Length
+            (<code>px</code>, <code>em</code>, <code>%</code> et les autres unités de CSS, qui gardent leur unité). Les
+            durées s’ajoutent aux durées et se multiplient par des nombres ordinaires.
+        </p>
+        <Example id="notes/primitives/unit-mismatch"/>
+        <p>
+            Une Duration est un Float pendant l’exécution, mais le compilateur la garde à part de Float, de Number et
+            d’Angle.
+        </p>
+
+        <p>
+            Pour aller plus loin : <Xref page="book/03-values">Les types de données</Xref> dans Apprendre ; <Xref page="reference/types/numbers">Nombres</Xref>, <Xref page="reference/types/bool">Bool</Xref> et <Xref page="reference/types/units">Unités</Xref> dans la référence.
+        </p>
+    </Page>;
+}

@@ -1,0 +1,80 @@
+// from: e516d611
+// covers:
+include std.dom;
+import site.{Page, Example, Diag, Note, Xref};
+
+export fun App(): Node {
+    return <Page needs={["notes/data-structures"]}>
+        <p>
+            Un cache garde des réponses qui coûtent quelque chose à obtenir, et les oublie avant qu’elles ne deviennent
+            trop nombreuses ou trop vieilles. Les trois premières recettes tiennent en quelques lignes de Froglet autour
+            d’une Map et s’exécutent dans la page. Les deux dernières utilisent des paquets du dépôt de
+            Froglet : <code>bounded_cache</code>, un dossier de fichiers limité en taille et en âge,
+            et <code>append_log</code>, un journal auquel on ne fait qu’ajouter. Les deux sont décrits, avec les
+            collections paginées dont ils font partie,
+            dans <Xref page="perf/paged-collections">Des collections gardées sur le disque</Xref>, avec ce qu’ils
+            garantissent après un plantage ou sur un fichier abîmé.
+        </p>
+        <Note>
+            <code>frog install</code> ne prend pas encore de paquets dans un registre
+            (<Xref page="tools/frog/packages">paquets</Xref>). Les deux derniers programmes ont été exécutés avec une copie
+            des leurs dans des dossiers.
+        </Note>
+
+        <h2>Garder les entrées utilisées le plus récemment</h2>
+        <Example id="notes/caching/lru"/>
+        <p>
+            Une Map garde ses clés dans l’ordre où elles ont été ajoutées, et une clé retirée puis remise passe à la fin.
+            La première clé est donc toujours celle qui n’a pas servi depuis le plus longtemps. <code>put</code> la retire
+            quand le cache dépasse sa capacité, et <code>get</code> déplace à la fin ce qu’il trouve.
+            Ici, on a lu <code>a</code> après <code>b</code> : ajouter <code>d</code> fait donc sortir <code>b</code>.
+            Chaque opération prend un temps constant.
+        </p>
+
+        <h2>Retenir les réponses d’une fonction</h2>
+        <Example id="notes/caching/memo"/>
+        <p>
+            Les arguments forment la clé, et la première réponse pour une clé est gardée. Cela ne vaut que pour une
+            fonction dont la réponse dépend seulement de ses arguments. La map grandit à chaque nouvelle question.
+            Limitez-la comme dans la recette précédente quand les questions n’ont pas de fin.
+        </p>
+
+        <h2>Des entrées qui expirent</h2>
+        <Example id="notes/caching/ttl"/>
+        <p>
+            Chaque entrée garde la valeur de <code>now()</code> au moment où elle a été rangée, et une lecture au-delà de
+            l’âge maximal la retire. Une valeur qui peut être null est interpolée dans une String pour être affichée,
+            car <code>print</code> la refuse.
+        </p>
+
+        <h2>Un dossier limité en taille et en âge</h2>
+        <Example id="notes/caching/bounded"/>
+        <p>
+            <code>BoundedCache</code> garde des fichiers nommés dans un stockage. Quand un <code>put</code> fait
+            dépasser <code>maxBytes</code>, les fichiers écrits depuis le plus longtemps sortent.
+            À <code>open</code> et à <code>close</code>, les fichiers plus vieux que <code>maxAgeSeconds</code> sortent
+            aussi, et <code>close</code> rend le nombre de fichiers partis. <code>get</code> copie un fichier dans la liste
+            qu’on lui donne et rend sa taille, ou -1 pour un fichier absent. Le <code>clock</code> du stockage est réglé à
+            la main ici, pour que les âges soient ceux de l’exemple. Un vrai dossier utilise l’horloge du système.
+        </p>
+
+        <h2>Un journal en ajout seul, relu par date</h2>
+        <Example id="notes/caching/applog"/>
+        <p>
+            <code>AppendLog</code> écrit des enregistrements d’octets dans des blocs compressés et protégés par une somme de
+            contrôle. Chacun peut porter une clé qui ne diminue pas, comme une date. <code>seekKey</code> trouve le
+            premier enregistrement dont la clé vaut au moins celle qu’on donne, et <code>readRange</code> lit à partir de
+            là. Rouvert, le journal retrouve ses enregistrements dans le stockage. Un octet abîmé fait échouer la lecture,
+            au lieu de rendre un enregistrement faux. Un tel journal est la bonne forme pour un historique qui ne fait que
+            grandir. Réécrire un fichier entier à chaque fois (<Xref page="notes/working-with-files">fichiers</Xref>) ne
+            l’est pas.
+        </p>
+
+        <Note>
+            Les collections qui répartissent leur contenu en pages dans le stockage sont
+            dans <Xref page="notes/paged-data">Garder de grandes données sur le disque</Xref>. Pour choisir entre Map,
+            SortedMap et les autres,
+            voyez <Xref page="notes/data-structures">Choisir une structure de données</Xref>.
+        </Note>
+    </Page>;
+}

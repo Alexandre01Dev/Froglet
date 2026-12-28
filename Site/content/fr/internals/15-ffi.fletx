@@ -1,4 +1,4 @@
-// from: 0dae79d9
+// from: b531cc80
 include std.dom;
 import site.{Page, Example, Code, Xref, Diag};
 
@@ -10,7 +10,7 @@ export fun App(): Node {
         </p>
 
         <h2>Un appel à C</h2>
-        <p>Quelqu’un a écrit -40 pour Kero. La fonction <code>abs</code> de C enlève le signe :</p>
+        <p>Quelqu’un a écrit -40 pour Lily. La fonction <code>abs</code> de C enlève le signe :</p>
         <Code text={"extern \"c\" fun abs(value: Int32): Int32;"}/>
         <p>Pour cette ligne, frog écrit une fonction en C :</p>
         <Code text={"static void call0(void *function, const FletLlvmSlot *in, FletLlvmSlot *out) {\n    out[0].whole = (int64_t)(int32_t)((uint32_t (*)(int32_t))function)((int32_t)in[0].whole);\n}"}/>

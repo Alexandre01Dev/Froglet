@@ -1,6 +1,6 @@
 // covers: editors.feature.dialogue-workbench editors.language.dialogue editors.language.package-languages lsp.analyzer.workbench lsp.workbench-languages workbench.corpus-testing workbench.layout-hints workbench.lsp-features workbench.node-annotations workbench.registry-entry
 include std.dom;
-import site.{Page, Code, Note, Planned, Xref, Diag};
+import site.{Page, Code, Planned, Xref, Diag};
 
 export fun App(): Node {
     return <Page needs={["workbench/grammars", "tools/editors/overview"]}>
@@ -16,10 +16,7 @@ export fun App(): Node {
         </p>
 
         <h2>Where each thing comes from</h2>
-        <Note>
-            Not in <code>frog</code> yet, except the mistakes. You can write these words in a grammar now: frog accepts
-            them.
-        </Note>
+        <p>The grammar says what the editor can do with your files:</p>
         <table>
             <thead><tr><th>In the editor</th><th>In the grammar</th></tr></thead>
             <tbody>

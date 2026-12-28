@@ -5,13 +5,13 @@ import site.{Page, Lead, Example, Nodes, Margin, Recap, Exercise, Diag, Xref, Te
 export fun App(): Node {
     return <Page needs={["book/02-guessing-game"]}>
         <Lead>
-            It is jumping day at the pond, and Lily writes everything down: who jumps, how far, how many flies there are to
+            It is jumping day at the pond, and Mint writes everything down: who jumps, how far, how many flies there are to
             share, who fell in the water. A program keeps such things too. It gives each one a name, to find it again.
         </Lead>
 
         <h2>var can change, const cannot</h2>
         <p>
-            Kero keeps his name all day, so it is a <code>const</code>. His jumps go up, so they are a <code>var</code>.
+            Lily keeps her name all day, so it is a <code>const</code>. Her jumps go up, so they are a <code>var</code>.
         </p>
         <Example id="book/03-values/change"/>
         <p>
@@ -20,13 +20,13 @@ export fun App(): Node {
             and only the name after that. A name whose value can change is a variable, the other one is a constant.
         </p>
         <p>
-            Try <code>name = "Lily"</code>: it is refused (<Diag code="FLET1206"/>). A name that you mistype, such
+            Try <code>name = "Mint"</code>: it is refused (<Diag code="FLET1206"/>). A name that you mistype, such
             as <code>jumsp = 5</code>, is refused too (<Diag code="FLET1202"/>), and frog shows you the nearest one it knows.
         </p>
 
         <h2>Four kinds of values</h2>
         <p>
-            A name, a number of flies, a distance, a yes or a no: most of what Lily writes is one of these.
+            A name, a number of flies, a distance, a yes or a no: most of what Mint writes is one of these.
         </p>
         <Nodes id="book/03-values/kinds"/>
         <p>
@@ -38,7 +38,7 @@ export fun App(): Node {
 
         <h2>Seven flies for two frogs</h2>
         <p>
-            Kero and Lily share seven flies. Each gets three, and one is left.
+            Lily and Mint share seven flies. Each gets three, and one is left.
         </p>
         <Example id="book/03-values/share"/>
         <p>
@@ -78,7 +78,7 @@ export fun App(): Node {
         </p>
         <Example id="book/03-values/text-and-numbers"/>
         <p>
-            Put the number inside the text, with a dollar sign and braces: <code>{"print(\"Kero jumped \${meters} meters\");"}</code>.
+            Put the number inside the text, with a dollar sign and braces: <code>{"print(\"Lily jumped \${meters} meters\");"}</code>.
             Between these braces you can write a calculation as well, such as <code>{"\${meters * 2}"}</code>.
         </p>
         <p>
@@ -117,8 +117,8 @@ export fun App(): Node {
             also come after the name: <code>var jumps: Int = 3</code> says the same.
         </p>
         <p>
-            Functions have a gap here. When frog cannot tell what <code>anything</code> holds, a function that takes
-            an <code>Int</code> lets the text in without a word. The program stops further on, or not at all.
+            A function that takes an <code>Int</code> watches too: hand it <code>anything</code> while it holds a text, and
+            the program stops at the call (<Diag code="FLET2005"/>).
         </p>
         <Margin kind="csharp">
             <code>var jumps = 3</code> does not make <code>jumps</code> an <code>Int</code> for good. Write <code>Int jumps =
@@ -131,9 +131,9 @@ export fun App(): Node {
         </p>
         <Example id="book/03-values/block"/>
         <p>
-            Kero won a fly, and it is lost at the end. The second <code>var</code> made another <code>prize</code>, which
+            Lily won a fly, and it is lost at the end. The second <code>var</code> made another <code>prize</code>, which
             hides the first one until the brace. Take that <code>var</code> away, and the line changes the
-            first <code>prize</code>: Kero keeps his fly.
+            first <code>prize</code>: Lily keeps her fly.
         </p>
 
         <h2>For later</h2>
@@ -157,7 +157,7 @@ export fun App(): Node {
             </ul>
         </Recap>
         <Exercise id="book/03-values/try-sentence">
-            Each frog jumps twice. Make <code>result</code> give back a sentence such as <code>Lily jumped 3.75 meters</code>,
+            Each frog jumps twice. Make <code>result</code> give back a sentence such as <code>Mint jumped 3.75 meters</code>,
             with the name of the frog and the sum of its two jumps.
         </Exercise>
     </Page>;

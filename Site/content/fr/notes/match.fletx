@@ -1,0 +1,88 @@
+// from: 94efea01
+// covers:
+include std.dom;
+import site.{Page, Example, Xref};
+
+export fun App(): Node {
+    return <Page needs={["notes/enums"]}>
+        <p>
+            Un match compare une valeur, la valeur examinée, à une liste de motifs, et exécute la première branche qui
+            convient. Il sert d’instruction ou donne une valeur.
+        </p>
+
+        <h2>Les motifs littéraux</h2>
+        <Example id="notes/match/literals"/>
+        <p>
+            Les nombres, négatifs compris, les chaînes, <code>true</code>, <code>false</code> et null sont des motifs,
+            et <code>_</code> convient à tout. Les branches sont séparées par des virgules ou des retours à la ligne. La page
+            de la référence sur <Xref page="reference/statements/match">match</Xref> donne l’instruction complète.
+        </p>
+        <Example id="notes/match/needs-wildcard"/>
+        <p>
+            Les chaînes et les nombres ont des valeurs possibles sans fin : leur match a donc besoin de la
+            branche <code>_</code>.
+        </p>
+        <Example id="notes/match/bool-exhaustive"/>
+        <p>
+            Un Bool a deux valeurs : les couvrir toutes les deux suffit.
+        </p>
+
+        <h2>Les branches comme instructions</h2>
+        <Example id="notes/match/statement-arms"/>
+        <p>
+            Dans un match utilisé comme instruction, une branche peut être un bloc. Seule la première branche qui convient
+            s’exécute.
+        </p>
+        <Example id="notes/match/duplicate-arm-oops"/>
+        <p>
+            Une branche qu’une branche précédente couvre déjà ne pourrait jamais s’exécuter, et elle est refusée.
+        </p>
+
+        <h2>Les motifs imbriqués</h2>
+        <Example id="notes/match/nested-patterns"/>
+        <p>
+            Les motifs s’imbriquent : un cas dans un cas, un littéral dans une charge. La dernière branche donne un nom à la
+            forme entière.
+        </p>
+        <Example id="notes/match/nested-not-exhaustive-oops"/>
+        <p>
+            On vérifie que rien ne manque cas par cas, sur l’enum extérieur. Un cas ne compte comme couvert que par une
+            branche dont la charge est faite de noms ou de <code>_</code>. Des branches imbriquées qui couvrent ensemble tous
+            les cas intérieurs ne comptent pas : la dernière branche doit donc prendre le cas entier.
+        </p>
+
+        <h2>Les motifs de record</h2>
+        <Example id="notes/match/record-patterns"/>
+        <p>
+            Un motif de record cite quelques champs : <code>age: 0</code> teste un champ, et un champ écrit seul lui donne un
+            nom. Les champs non cités ne sont pas testés. La branche sans test couvre toutes les Person, et elle termine
+            donc le match.
+        </p>
+        <Example id="notes/match/record-in-payload"/>
+        <p>
+            Un motif de record peut se trouver dans la charge d’un enum.
+        </p>
+
+        <h2>null</h2>
+        <Example id="notes/match/null-arm"/>
+        <p>
+            Après une branche pour null, les branches suivantes savent que la valeur examinée n’est pas null : l’appel
+            de <code>name.toUpper()</code> se compile donc.
+        </p>
+
+        <h2>La valeur examinée n’est évaluée qu’une fois</h2>
+        <Example id="notes/match/subject-once"/>
+
+        <h2>Des branches d’un même type</h2>
+        <Example id="notes/match/arm-types-oops"/>
+        <p>
+            Quand un match donne une valeur, toutes ses branches doivent donner des valeurs d’un type commun. Les motifs de
+            type, qui testent la classe d’une valeur, sont dans la
+            page <Xref page="notes/casts">Conversions de type</Xref>.
+        </p>
+
+        <p>
+            Pour aller plus loin : <Xref page="book/09-enums-and-match">match</Xref> dans Apprendre ; <Xref page="reference/statements/match">match</Xref> et <Xref page="reference/patterns">Motifs</Xref> dans la référence.
+        </p>
+    </Page>;
+}

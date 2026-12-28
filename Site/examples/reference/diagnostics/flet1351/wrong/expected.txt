@@ -1,0 +1,7 @@
+error FLET1351: sum() adds numbers, but this chain yields 'String' values; map them to numbers first, or fold them.
+  --> main.flet:2:39
+  |
+2 | print(words.filter(w -> w.length > 3).sum());
+  |                                       ^^^
+
+error: Compilation failed: 1 error(s)

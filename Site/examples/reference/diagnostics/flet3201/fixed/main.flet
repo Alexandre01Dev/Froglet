@@ -1,0 +1,7 @@
+include std.http;
+
+HttpServer server = HttpServer();
+server.listen(0);
+if (!server.listening) { server.listen(0); }
+print("listening: ${server.listening}");
+server.stop();

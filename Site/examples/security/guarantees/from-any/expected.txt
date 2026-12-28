@@ -1,2 +1,7 @@
-three flies, then three more
-FLET2005: Expected a value of type 'Int', found 'String'.
+in the list: [1, three]
+error FLET2005: Expected a value of type 'Int', found 'String'.
+  --> main.flet:5:5
+  |
+5 | Int last = flies[1];
+  |     ^^^^
+error: Runtime error

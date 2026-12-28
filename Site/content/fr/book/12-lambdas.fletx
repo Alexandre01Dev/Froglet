@@ -1,4 +1,4 @@
-// from: b5890ccd
+// from: a09d7e51
 include std.dom;
 import site.{Page, Lead, Example, Margin, Note, Recap, Exercise, Diag, Xref, Term};
 
@@ -26,13 +26,13 @@ export fun App(): Node {
 
         <h2>La confier à une fonction</h2>
         <p>
-            Moss entraîne Kero, et chaque exercice se fait deux fois. La fonction <code>train</code> ne sait pas quel exercice
+            Moss entraîne Lily, et chaque exercice se fait deux fois. La fonction <code>train</code> ne sait pas quel exercice
             elle recevra, alors elle en demande un. Le type <code>{"fun(Int): Int"}</code> dit ce qui convient : une fonction
             qui prend un <code>Int</code> et qui rend un <code>Int</code>.
         </p>
         <Example id="book/12-lambdas/train"/>
         <p>
-            Donnez-lui un troisième exercice, <code>{"(jump: Int) -> jump - 1"}</code>, pour un jour où Kero est fatigué.
+            Donnez-lui un troisième exercice, <code>{"(jump: Int) -> jump - 1"}</code>, pour un jour où Lily est fatiguée.
         </p>
         <p>
             À la dernière ligne, <code>filter</code> appelle la lambda une fois pour chaque saut, et garde ceux pour lesquels
@@ -65,10 +65,10 @@ export fun App(): Node {
         </p>
         <Example id="book/12-lambdas/counter"/>
         <p>
-            <code>makeCounter</code> a fini depuis longtemps, et le <code>count</code> de Kero est toujours là, parce que sa
-            lambda le garde. Celle de Lily en garde un autre. Rien d’autre dans le programme ne peut y toucher. Une fonction
+            <code>makeCounter</code> a fini depuis longtemps, et le <code>count</code> de Lily est toujours là, parce que sa
+            lambda le garde. Celle de Mint en garde un autre. Rien d’autre dans le programme ne peut y toucher. Une fonction
             qui garde ainsi des variables s’appelle une <Term id="closure">fermeture</Term>, « closure » en anglais.
-            Appelez <code>lily()</code> plusieurs fois avant la dernière ligne : le nombre de Kero ne change pas.
+            Appelez <code>mint()</code> plusieurs fois avant la dernière ligne : le nombre de Lily ne change pas.
         </p>
 
         <h2>Elle lit la variable au moment où elle s’exécute</h2>
@@ -91,13 +91,13 @@ export fun App(): Node {
 
         <h2>Confier une méthode</h2>
         <p>
-            Kero doit sauter trois fois. Ce programme confie <code>kero.jump</code>, et frog le refuse.
+            Lily doit sauter trois fois. Ce programme confie <code>lily.jump</code>, et frog le refuse.
         </p>
         <Example id="book/12-lambdas/by-name"/>
         <p>
-            Sans ses parenthèses, <code>kero.jump</code> demande un champ qui s’appellerait <code>jump</code>, et une
+            Sans ses parenthèses, <code>lily.jump</code> demande un champ qui s’appellerait <code>jump</code>, et une
             grenouille n’en a pas. Écrivez une lambda qui fait
-            l’appel : <code>{"threeTimes(() -> kero.jump());"}</code>. Une fonction à vous, écrite hors d’une classe,
+            l’appel : <code>{"threeTimes(() -> lily.jump());"}</code>. Une fonction à vous, écrite hors d’une classe,
             peut se confier par son seul nom. Dans <code>{"fun(): Void"}</code>, <code>Void</code> dit que l’action ne
             rend rien.
         </p>
@@ -112,7 +112,7 @@ export fun App(): Node {
         <p>
             Tous les <code>on</code> de cet événement s’exécutent, dans l’ordre du fichier, et <code>emit</code> attend que le
             dernier ait fini. Ils sont tous prêts avant la première ligne du programme : mettez le premier <code>emit</code> tout
-            en haut, et Lily saute quand même.
+            en haut, et Mint saute quand même.
         </p>
         <p>
             Si l’un d’eux s’arrête sur une <Xref page="book/17-errors">erreur</Xref>, les suivants ne s’exécutent pas, et
@@ -136,8 +136,8 @@ export fun App(): Node {
             </ul>
         </Recap>
         <Exercise id="book/12-lambdas/try-counter">
-            Lily avale les mouches par poignées. Donnez à <code>makeCounter</code> un paramètre <code>step</code>,
-            un <code>Int</code>, et faites que chaque appel ajoute <code>step</code> au lieu de 1. Kero compte alors
+            Mint avale les mouches par poignées. Donnez à <code>makeCounter</code> un paramètre <code>step</code>,
+            un <code>Int</code>, et faites que chaque appel ajoute <code>step</code> au lieu de 1. Lily compte alors
             avec <code>makeCounter(1)</code>.
         </Exercise>
     </Page>;

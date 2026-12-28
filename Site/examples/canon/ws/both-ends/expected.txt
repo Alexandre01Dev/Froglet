@@ -1,4 +1,4 @@
-Lily reads: how is the water?
-Kero reads: cold
-Kero reads: and full of flies
+Mint reads: how is the water?
+Lily reads: cold
+Lily reads: and full of flies
 Ok(closed with 1000: good night)

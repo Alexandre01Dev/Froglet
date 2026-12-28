@@ -1,0 +1,58 @@
+// from: 522e31d7
+// covers: installers.frog-setup-doctor-update toolchain-cli.doctor toolchain-cli.setup toolchain-cli.update-self
+// covers: tools.frog-setup-editors
+include std.dom;
+import site.{Page, Code, Note, Xref};
+
+export fun App(): Node {
+    return <Page needs={["tools/frog/overview"]}>
+        <p>
+            La première version installable de Froglet sera disponible sur GitHub.
+        </p>
+        <p>
+            Trois commandes s’occupent de ce qui entoure <code>frog</code>. <code>frog doctor</code> dit si votre machine
+            peut construire un programme. <code>frog setup</code> installera les éléments qui accompagnent frog,
+            et <code>frog update --self</code> mettra frog lui-même à jour.
+        </p>
+
+        <h2>frog doctor</h2>
+        <Code text={"frog doctor [--cc <compiler>] [--clang]"}/>
+        <p>
+            <code>frog run</code>, <code>frog test</code> et <code>frog build</code> fabriquent un programme natif, et il
+            leur faut clang pour cela, sauf sous Windows x86-64. <code>frog doctor</code> le cherche comme elles. La commande
+            affiche le compilateur trouvé avec sa version, les dossiers du runtime de Froglet et le dossier où frog garde ce
+            qu’il a compilé. La dernière ligne est <code>Status: OK</code>.
+        </p>
+        <p>
+            Sans compilateur, elle dit comment en obtenir un :
+        </p>
+        <Code text={"No C compiler found: frog run, frog test and frog build compile your program with clang, and `clang` is not on PATH (frog check and frog build --bytecode need none). Install it, then run `frog doctor`:\n  Linux:   sudo apt install clang   (Fedora: sudo dnf install clang)\n  macOS:   xcode-select --install\n  Windows: winget install LLVM.LLVM, and the Visual Studio Build Tools (C++ workload) for the linker and headers"}/>
+        <p>
+            <code>--cc</code> essaie un autre compilateur que celui que frog prendrait. <code>--clang</code> demande clang
+            sous Windows x86-64 aussi. <code>frog diagnose</code> est un autre nom de la même commande.
+        </p>
+        <table>
+            <thead><tr><th>Code de sortie</th><th>Quand</th></tr></thead>
+            <tbody>
+                <tr><td>0</td><td>tout ce qu’il faut est là</td></tr>
+                <tr><td>1</td><td>il manque quelque chose, et le message dit quoi</td></tr>
+                <tr><td>64</td><td>une option inconnue</td></tr>
+            </tbody>
+        </table>
+
+        <h2>frog setup et frog update --self</h2>
+        <Note>
+            Pas encore dans <code>frog</code>.
+        </Note>
+        <p>
+            <code>frog setup</code> demandera votre accord avant d’installer chaque élément : le registre d’où viennent vos
+            paquets, et l’extension pour VS Code. <code>--only</code> nomme les éléments que vous voulez,
+            et <code>--yes</code> répond oui à toutes les questions. <code>frog update --self</code> prendra la version la
+            plus récente, comparera chaque fichier au SHA-256 que donne cette version, et alors seulement remplacera le frog
+            que vous avez.
+        </p>
+        <p>
+            Ensuite : <Xref page="tools/editors/overview">Éditeurs</Xref>.
+        </p>
+    </Page>;
+}

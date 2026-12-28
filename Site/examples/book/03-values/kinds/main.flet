@@ -1,4 +1,4 @@
-const frog = "Kero";
+const frog = "Lily";
 const flies = 7;
 const meters = 2.5;
 const wet = true;

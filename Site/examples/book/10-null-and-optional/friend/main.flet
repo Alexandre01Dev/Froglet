@@ -11,7 +11,7 @@ fun company(frog: Frog): String {
     return "${frog.name} is with ${friend.name}";
 }
 
-const kero = Frog("Kero");
-print(company(kero));
-kero.friend = Frog("Lily");
-print(company(kero));
+const lily = Frog("Lily");
+print(company(lily));
+lily.friend = Frog("Mint");
+print(company(lily));

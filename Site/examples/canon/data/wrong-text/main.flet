@@ -3,15 +3,15 @@ include canon.data.toml as toml;
 include canon.data.csv as csv;
 import canon.data.{describeError};
 
-match (json.parse("{\"frog\": \"Kero\",}")) {
+match (json.parse("{\"frog\": \"Lily\",}")) {
     Ok(value) => print(value),
     Err(error) => print("JSON", describeError(error))
 }
-match (toml.parse("name = \"Lily\"\nname = \"Moss\"\n")) {
+match (toml.parse("name = \"Mint\"\nname = \"Moss\"\n")) {
     Ok(value) => print(value),
     Err(error) => print("TOML", describeError(error))
 }
-match (csv.parseWithHeader("name,jumps\nKero,60,blue\n")) {
+match (csv.parseWithHeader("name,jumps\nLily,60,blue\n")) {
     Ok(table) => print(table.length()),
     Err(error) => print("CSV", describeError(error))
 }

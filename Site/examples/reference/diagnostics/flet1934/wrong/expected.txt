@@ -1,0 +1,55 @@
+error FLET1934: A store holds fields: name: Type = value, one per line.
+  --> view.fletx:3:9
+  |
+3 | store { dark }
+  |         ^^^^
+
+error FLET1934: A store holds fields: name: Type = value, one per line.
+  --> view.fletx:4:1
+  |
+4 | export fun Panel(): Node { return <p>{if (wide) "wide" else "narrow"}</p>; }
+  | ^^^^^^
+
+error FLET1934: A store holds fields: name: Type = value, one per line.
+  --> view.fletx:4:8
+  |
+4 | export fun Panel(): Node { return <p>{if (wide) "wide" else "narrow"}</p>; }
+  |        ^^^
+
+error FLET1934: A store holds fields: name: Type = value, one per line.
+  --> view.fletx:4:12
+  |
+4 | export fun Panel(): Node { return <p>{if (wide) "wide" else "narrow"}</p>; }
+  |            ^^^^^
+
+error FLET1934: A store holds fields: name: Type = value, one per line.
+  --> view.fletx:4:18
+  |
+4 | export fun Panel(): Node { return <p>{if (wide) "wide" else "narrow"}</p>; }
+  |                  ^
+
+error FLET1934: A store holds fields: name: Type = value, one per line.
+  --> view.fletx:4:19
+  |
+4 | export fun Panel(): Node { return <p>{if (wide) "wide" else "narrow"}</p>; }
+  |                   ^
+
+error FLET1934: A store holds fields: name: Type = value, one per line.
+  --> view.fletx:4:21
+  |
+4 | export fun Panel(): Node { return <p>{if (wide) "wide" else "narrow"}</p>; }
+  |                     ^^^^
+
+error FLET1934: A store holds fields: name: Type = value, one per line.
+  --> view.fletx:4:26
+  |
+4 | export fun Panel(): Node { return <p>{if (wide) "wide" else "narrow"}</p>; }
+  |                          ^^^^^
+
+error FLET1934: A store holds fields: name: Type = value, one per line.
+  --> view.fletx:4:76
+  |
+4 | export fun Panel(): Node { return <p>{if (wide) "wide" else "narrow"}</p>; }
+  |                                                                            ^
+
+error: Compilation failed: 9 error(s)

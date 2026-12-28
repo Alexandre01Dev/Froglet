@@ -1,4 +1,4 @@
-// from: cfc47140
+// from: f992b0dc
 include std.dom;
 import site.{Page, Example, Code, Xref, Diag};
 
@@ -13,7 +13,7 @@ export fun App(): Node {
         <p>Voici la première moitié du travail, en quelques lignes.</p>
         <Example id="internals/03-lexing-parsing/words"/>
         <p>
-            Mettez un espace au milieu de <code>Kero</code>. Le nom est coupé en deux, parce que ce petit programme ne sait rien
+            Mettez un espace au milieu de <code>Lily</code>. Le nom est coupé en deux, parce que ce petit programme ne sait rien
             des guillemets. Le vrai lecteur les connaît, avec les commentaires, les nombres qui ont une unité
             comme <code>100ms</code>, et les signes faits de deux caractères comme <code>==</code>.
         </p>
@@ -21,7 +21,7 @@ export fun App(): Node {
             Un mot, une fois lu, s’appelle un token. Voici ceux de la dernière de <Xref page="internals/index">nos quatre
             lignes</Xref>. Chacun a une sorte, la place où il commence, sa longueur et son texte.
         </p>
-        <Code text={"IdentifierToken 81 5 \"print\"\nOpenParenthesisToken 86 1 \"(\"\nIdentifierToken 87 4 \"jump\"\nOpenParenthesisToken 91 1 \"(\"\nStringToken 92 6 \"\\\"Kero\\\"\"\nCommaToken 98 1 \",\"\nNumberToken 100 2 \"40\"\nCloseParenthesisToken 102 1 \")\"\nCloseParenthesisToken 103 1 \")\"\nSemicolonToken 104 1 \";\""}/>
+        <Code text={"IdentifierToken 81 5 \"print\"\nOpenParenthesisToken 86 1 \"(\"\nIdentifierToken 87 4 \"jump\"\nOpenParenthesisToken 91 1 \"(\"\nStringToken 92 6 \"\\\"Lily\\\"\"\nCommaToken 98 1 \",\"\nNumberToken 100 2 \"40\"\nCloseParenthesisToken 102 1 \")\"\nCloseParenthesisToken 103 1 \")\"\nSemicolonToken 104 1 \";\""}/>
         <p>
             La fin d’une ligne est aussi un token, comme la fin du fichier. En tout, nos quatre lignes en donnent 33.
         </p>
@@ -60,7 +60,7 @@ export fun App(): Node {
             Un programme entier est un arbre comme celui-là. Voici la branche de la dernière ligne : un appel
             à <code>print</code>, qui contient un appel à <code>jump</code>, qui contient deux valeurs.
         </p>
-        <Code text={"ExpressionStatement      print(jump(\"Kero\", 40))\n  CallExpression         print(jump(\"Kero\", 40))\n    NameExpression       print\n    CallExpression       jump(\"Kero\", 40)\n      NameExpression     jump\n      LiteralExpression  \"Kero\"\n      LiteralExpression  40"}/>
+        <Code text={"ExpressionStatement      print(jump(\"Lily\", 40))\n  CallExpression         print(jump(\"Lily\", 40))\n    NameExpression       print\n    CallExpression       jump(\"Lily\", 40)\n      NameExpression     jump\n      LiteralExpression  \"Lily\"\n      LiteralExpression  40"}/>
 
         <h2>Quand le texte est faux</h2>
         <p>

@@ -55,7 +55,7 @@ export fun App(): Node {
             function has a time limit: the call waits until the program ends.
         </p>
         <p>
-            More: <Xref page="book/26-capabilities">Capabilities</Xref> in the Book; <Xref page="notes/several-platforms">Writing for several platforms</Xref>; <Xref page="std/process">std.process</Xref>; <Xref page="notes/processes">Run another program</Xref>; <Xref page="platforms/when-platform">when platform</Xref>.
+            More: <Xref page="book/26-capabilities">Capabilities</Xref> in Learn; <Xref page="notes/several-platforms">Writing for several platforms</Xref>; <Xref page="std/process">std.process</Xref>; <Xref page="notes/processes">Run another program</Xref>; <Xref page="platforms/when-platform">when platform</Xref>.
         </p>
     </Page>;
 }

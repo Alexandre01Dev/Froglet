@@ -1,0 +1,73 @@
+// from: 43caf948
+// covers: toolchain-cli.trace tracing.frog-trace tracing.frog-trace-cli
+include std.dom;
+import site.{Page, Code, Note, Xref};
+
+export fun App(): Node {
+    return <Page needs={["tools/frog/run"]}>
+        <p>
+            <code>frog trace</code> affiche le rapport de la boîte noire. Le moteur garde en mémoire les 30 dernières
+            secondes de chaque thread, et les écrit dans un dossier de rapport quand une image est lente, quand le programme
+            plante, sur Ctrl+Alt+F12, ou quand le programme appelle <code>trace.report()</code>.
+        </p>
+
+        <h2>Syntaxe</h2>
+        <Code text={"frog trace [app] [--list]"}/>
+
+        <h2>Lire le dernier rapport</h2>
+        <p>
+            Sans argument, <code>frog trace</code> affiche le chemin du rapport le plus récent et son <code>resume.md</code>,
+            le résumé à lire en premier. Avec le nom d’une application, comparé sans tenir compte de la casse, la commande
+            prend le rapport le plus récent de cette application.
+        </p>
+        <Code text={"frog trace app\n…/traces/app-20261223-190253\n# Black box: app — slow frame\n\n- Reason: slow frame — frame of 166.1 ms (threshold 50 ms)\n- End of the buffer: 2026-12-23 19:02:53.170; window 30.0 s\n- Frames: 2057, median 0.1 ms, p95 0.2 ms, max 764.7 ms (threshold 50 ms)\n…"}/>
+        <p>
+            <code>--list</code> affiche les cinq rapports les plus récents, chacun avec son nom et son heure :
+        </p>
+        <Code text={"frog trace --list\napp-20261223-190253  2026-12-23 19:02:53\neditor-20261206-111000  2026-12-06 11:10:00"}/>
+        <p>
+            Seuls les dossiers qui contiennent un repère <code>.frog-trace-report</code> comptent comme rapports. Un rapport
+            contient aussi <code>trace.json</code> (les événements de chaque thread, pour Perfetto)
+            et <code>logs.txt</code> ; quand son <code>resume.md</code> ne peut pas être lu, l’erreur y renvoie :
+        </p>
+        <Code text={"frog trace editor\n…/traces/editor-20261206-111000\nerror: The report editor-20261206-111000 has no readable resume.md\n  Could not find file '…/traces/editor-20261206-111000/resume.md'.\n  → Its logs.txt and trace.json are in …/traces/editor-20261206-111000."}/>
+        <Code text={"frog trace\nerror: No black box report in …/traces.\n  Only folders holding .frog-trace-report count. The engine writes one on a slow frame,\n  a crash, Ctrl+Alt+F12 or trace.report(), unless the project says 'blackbox off'.\n  → FROG_TRACE_DIR sets the folder the engine writes to and frog trace reads."}/>
+        <p>
+            Une application à la fois : <code>frog trace a b</code> est une faute d’usage.
+        </p>
+
+        <h2>Où sont les rapports</h2>
+        <table>
+            <thead><tr><th>Système</th><th>Dossier</th></tr></thead>
+            <tbody>
+                <tr><td>tous</td><td><code>FROG_TRACE_DIR</code>, quand elle est définie</td></tr>
+                <tr><td>Windows</td><td><code>%LOCALAPPDATA%\FrogEngine\traces</code></td></tr>
+                <tr><td>macOS</td><td><code>~/Library/Logs/FrogEngine/traces</code></td></tr>
+                <tr><td>Linux</td><td><code>$XDG_STATE_HOME/FrogEngine/traces</code>, sinon <code>~/.local/state/FrogEngine/traces</code></td></tr>
+            </tbody>
+        </table>
+        <p>
+            Le moteur écrit là où <code>frog trace</code> lit : définir <code>FROG_TRACE_DIR</code> pour les deux déplace
+            donc les rapports. Les rapports faits sur un appareil Android sont rapatriés sur l’ordinateur avec les
+            scripts <code>frog-trace-pull</code> du moteur. Un projet désactive la boîte noire, ou change la durée à partir
+            de laquelle une image est lente, avec le réglage <code>blackbox</code> de son manifeste
+            (<Xref page="tools/manifest/directives">Toutes les directives de project.pad</Xref>). Ce que contient un rapport
+            relève de LilyFrame, dont l’hôte l’écrit : voyez <a href="https://lilyframe.dev/">lilyframe.dev</a>.
+        </p>
+
+        <h2>Les codes de sortie</h2>
+        <table>
+            <thead><tr><th>Code</th><th>Quand</th></tr></thead>
+            <tbody>
+                <tr><td>0</td><td>un rapport a été affiché ou listé</td></tr>
+                <tr><td>1</td><td>aucun rapport, ou aucun de cette application, ou son <code>resume.md</code> ne peut pas être lu</td></tr>
+                <tr><td>64</td><td>plus d’une application</td></tr>
+            </tbody>
+        </table>
+        <Note>
+            <code>frog diagnose</code> n’a rien à voir avec ces rapports : c’est un autre nom
+            de <Xref page="tools/frog/setup">frog doctor</Xref>, qui vérifie ce qu’il faut à <code>frog</code> pour
+            construire un programme.
+        </Note>
+    </Page>;
+}

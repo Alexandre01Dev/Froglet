@@ -1,0 +1,131 @@
+// from: 43fc326d
+// covers: std.workers std.workers~d std.workers.close-when-idle std.workers.captures
+include std.dom;
+import site.{Page, Example, Code, Note, Warning, Xref};
+
+export fun App(): Node {
+    return <Page needs={["std/sync"]}>
+        <p>
+            Un worker est un thread du système qui fait tourner un runtime Froglet à lui (son tas, son pool de cellules, ses
+            variables statiques, son ordonnanceur et ses minuteries) sur le même programme compilé. Les workers ne partagent
+            aucune mémoire que l’on peut changer : pas de course aux données, pas de verrou, pas de compteur de références
+            atomique. Ils se passent des valeurs, par copie quand une valeur est immuable, et par <code>move</code> quand c’est
+            une collection que l’on peut changer et que l’expéditeur abandonne. Les règles de ce qui traverse et
+            de <code>move</code> sont dans <Xref page="reference/concurrency/workers">la référence</Xref> ; cette page donne
+            l’API. Pour le code async sur un seul thread, voyez <Xref page="std/sync">std.sync</Xref>.
+        </p>
+        <p>
+            <code>Worker</code> et <code>WorkerChannel</code> sont intégrés, comme <code>Future</code> (un type du programme qui
+            porte le même nom passe avant). <code>Affinity</code>, <code>Band</code> et <code>bands</code> viennent du
+            module <code>std.workers</code>. <code>cpuCount()</code> est une globale (<Xref page="std/prelude">le prélude</Xref>).
+        </p>
+        <Code text={"import std.workers.{ Affinity, Band, bands }"}/>
+        <Note>
+            Les exemples qui lancent un thread sont montrés avec la sortie de <code>frog run</code> : ce qui exécute le code
+            dans la page ne lance pas de threads.
+        </Note>
+
+        <h2>Worker</h2>
+        <table>
+            <thead><tr><th>Membre</th><th>Ce qu’il fait</th></tr></thead>
+            <tbody>
+                <tr><td><code>{"Worker.spawn(entry, arguments…, affinity: Affinity.Any): Worker<R>"}</code></td><td>lance un thread qui exécute <em>entry</em> avec les arguments ; R est ce que rend <em>entry</em></td></tr>
+                <tr><td><code>{"join(): Future<R>"}</code></td><td>s’achève avec le résultat, ou échoue avec l’erreur du worker, même code et même message</td></tr>
+                <tr><td><code>joinBlocking(): R</code></td><td>bloque ce thread jusqu’à la fin du worker, pour du code sans ordonnanceur</td></tr>
+                <tr><td><code>isRunning(): Bool</code></td><td>si la fonction tourne encore</td></tr>
+                <tr><td><code>placement(): String</code></td><td>ce que l’affinité est devenue sur ce système</td></tr>
+                <tr><td><code>tier(): String</code></td><td>où la fonction a tourné : <code>native</code></td></tr>
+            </tbody>
+        </table>
+        <Example id="std/workers/spawn-join"/>
+        <p>
+            La fonction d’entrée est une fonction déclarée au niveau du module, ou une lambda écrite dans l’appel, pour que le
+            compilateur voie ce qu’elle capture et quelles variables statiques elle atteint ; tout le reste
+            donne <code>FLET1981</code>. Les arguments sont vérifiés face à ses paramètres (<code>FLET1205</code>, <code>FLET1216</code>).
+            Une lambda peut lire une constante de la fonction qui l’entoure, si cette constante contient une valeur immuable.
+            Une lambda qui lit une variable qui peut encore changer donne <code>FLET1982</code> : copiez-la dans une <code>const</code>, ou donnez-la en argument.
+        </p>
+        <Example id="std/workers/entry-not-declared"/>
+        <p>
+            Une valeur que l’on peut changer ne traverse qu’avec <code>move</code> : le worker en devient propriétaire, et la
+            variable de l’expéditeur ne contient plus rien jusqu’à ce qu’on lui donne une nouvelle valeur.
+        </p>
+        <Example id="std/workers/move"/>
+        <Example id="std/workers/not-moved"/>
+        <Example id="std/workers/use-after-move"/>
+        <p>
+            Le résultat n’a pas besoin de <code>move</code> : le worker est fini et ne tient plus rien. Une fonction, un Future,
+            une référence ou un objet natif ne peuvent pas revenir (<code>FLET1991</code> quand le type de retour déclaré le
+            dit, <code>FLET2040</code> pendant l’exécution). Un résultat que l’on peut changer appartient au premier runtime
+            qui fait le join (<code>FLET2044</code> pour un autre) ; un worker ne peut pas se joindre lui-même
+            (<code>FLET2045</code>). Une erreur lancée dans un worker atteint celui qui le joint.
+        </p>
+        <Example id="std/workers/failure"/>
+
+        <h2>La fin d’une exécution</h2>
+        <p>
+            Un point d’entrée ne rend la main qu’une fois finis tous les workers qu’il a lancés, joints ou non : aucun thread
+            ne survit donc à l’exécution. Un worker qui a échoué sans que rien le joigne fait échouer l’exécution
+            avec <code>FLET2041</code>. Quand tous les runtimes du programme attendent, sans rien à exécuter, sans minuterie et
+            sans message en route, l’exécution échoue avec <code>FLET2042</code> au lieu de rester bloquée. Un thread arrêté
+            dans <code>receiveBlocking</code> ou <code>joinBlocking</code> n’est pas vu : là, le programme reste bloqué.
+        </p>
+
+        <h2>WorkerChannel</h2>
+        <p>
+            <code>{"WorkerChannel<T>()"}</code> est sans limite, <code>{"WorkerChannel<T>(capacity: n)"}</code> contient au plus
+            n valeurs. Il offre les mêmes membres que le Channel de <Xref page="std/sync">std.sync</Xref>, et c’est le seul
+            objet que deux workers peuvent tenir tous les deux ; un canal peut lui-même être passé à un worker ou envoyé.
+            Avec <code>closeWhenIdle: true</code>, seul ou à côté d’une capacité, le canal se ferme de lui-même une fois que
+            tout le programme attend : c’est la file d’un pool, où un travail peut en ajouter d’autres et où personne ne sait
+            lequel est le dernier.
+        </p>
+        <table>
+            <thead><tr><th>Membre</th><th>Ce qu’il fait</th></tr></thead>
+            <tbody>
+                <tr><td><code>{"send(value): Future<Void>"}</code></td><td>met une valeur, et attend tant qu’il est plein ; <code>send(move x)</code> pour une valeur que l’on peut changer ; <code>ChannelClosed</code> une fois fermé</td></tr>
+                <tr><td><code>{"receive(): Future<T>"}</code></td><td>la valeur suivante ; <code>ChannelClosed</code> une fois fermé et vide</td></tr>
+                <tr><td><code>{"next(): Future"}</code></td><td>le pas suivant, ce que lit <code>for await</code></td></tr>
+                <tr><td><code>trySend(value): Bool</code></td><td>met une valeur immuable s’il y a de la place tout de suite ; jamais avec <code>move</code>, qui pourrait perdre la valeur</td></tr>
+                <tr><td><code>sendBlocking(value)</code>, <code>receiveBlocking(): T</code></td><td>la même chose en bloquant le thread, pour du code sans ordonnanceur</td></tr>
+                <tr><td><code>close()</code>, <code>isClosed(): Bool</code>, <code>size(): Int</code></td><td>comme pour un Channel</td></tr>
+            </tbody>
+        </table>
+        <Example id="std/workers/channel"/>
+        <Example id="std/workers/close-when-idle"/>
+
+        <h2>Partager le travail : les bandes</h2>
+        <p>
+            <code>record Band {"{"} start: Int, end: Int {"}"}</code> est une partie d’un intervalle d’indices, le début
+            compris et la fin non comprise. <code>{"bands(count: Int, parts: Int): List<Band>"}</code> découpe de 0
+            à <em>count</em> - 1 en au plus <em>parts</em> bandes de tailles presque égales, dans l’ordre, les premières plus
+            longues d’un indice quand la division laisse un reste ; aucune bande n’est vide. Un nombre négatif ou moins d’une
+            partie donne <code>WorkerError</code>.
+        </p>
+        <Example id="std/workers/bands"/>
+        <Code text={"for (band in bands(height, cpuCount())) {\n    workers.add(Worker.spawn(renderRows, band.start, band.end))\n}"}/>
+
+        <h2>Affinity</h2>
+        <p>
+            <code>enum Affinity {"{"} Any, Performance, Efficiency, Core(Int) {"}"}</code> dit où le thread d’un worker
+            devrait tourner. Le système le respecte comme il peut, et <code>worker.placement()</code> dit ce qui a été
+            appliqué. Un cœur qui n’existe pas est refusé avant qu’aucun thread ne démarre.
+        </p>
+        <table>
+            <thead><tr><th></th><th>macOS</th><th>Linux</th><th>Windows</th></tr></thead>
+            <tbody>
+                <tr><td><code>Performance</code></td><td>n’importe quel cœur</td><td>les cœurs de performance que liste sysfs, sinon rien ne change</td><td>bridage d’énergie désactivé</td></tr>
+                <tr><td><code>Efficiency</code></td><td>n’importe quel cœur</td><td>les cœurs économes que liste sysfs, sinon nice 10</td><td>EcoQoS</td></tr>
+                <tr><td><code>Core(n)</code></td><td>refusé avec <code>WorkerAffinity</code></td><td><code>sched_setaffinity</code></td><td><code>SetThreadAffinityMask</code></td></tr>
+            </tbody>
+        </table>
+        <Example id="std/workers/affinity"/>
+
+        <h2>Les limites</h2>
+        <ul>
+            <li>Une page n’a pas de threads : <code>Worker.spawn</code> s’y arrête avec <code>FLET3301</code>. <code>bands</code> marche.</li>
+            <li>Une Deque, une PriorityQueue, un SortedSet, une SortedMap ou une SlotMap ne traverse qu’avec <code>move</code>, comme une List, une Map ou un Set (<code>FLET2043</code> sans lui).</li>
+            <li>Pas encore fait : annuler un worker, <code>own</code> sur les champs et les paramètres, les serveurs à un thread par cœur.</li>
+        </ul>
+    </Page>;
+}

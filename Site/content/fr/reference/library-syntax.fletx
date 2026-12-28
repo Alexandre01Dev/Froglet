@@ -1,4 +1,4 @@
-// from: 1f9c39ce
+// from: f2317aa7
 // covers: language.library-syntax language.shortcuts language.project-rules
 include std.dom;
 import site.{Page, Example, Code, Note, Xref, Diag};
@@ -115,12 +115,17 @@ export fun App(): Node {
                 <tr><td><code>unused-imports</code></td><td>pas d’import qui ne sert à rien</td><td><Diag code="FROG2201"/></td></tr>
                 <tr><td><code>must-use-result</code></td><td>pas de <code>Result</code> laissé sans lecture</td><td><Diag code="FLINT1006"/></td></tr>
                 <tr><td><code>no-implicit-numeric-conversions</code></td><td><code>Float(n)</code> là où un Int devient un Float</td><td><Diag code="FLET1215"/>, <Diag code="FLET1216"/></td></tr>
+                <tr><td><code>explicit-interop</code></td><td>chaque import d’un fichier d’un autre langage le dit sur sa ligne, <code>using interop.c</code></td><td><Diag code="FLINT1007"/></td></tr>
             </tbody>
         </table>
         <p>
             <code>flint.safe</code> contient <code>no-any</code>, <code>unused-imports</code> et <code>must-use-result</code>. <code>flint.strict</code> contient
-            les sept, et refuse trois formes : <code>Int flies = 3</code>, où le type vient en
+            les sept premières, et refuse trois formes : <code>Int flies = 3</code>, où le type vient en
             premier, <code>{"for (x in xs?)"}</code> et la flèche <code>{"=>"}</code> des lambdas.
+        </p>
+        <p>
+            <code>explicit-interop</code> n’est dans aucun des deux : c’est le fichier
+            nommé <code>Packages/flint/interop.json</code> qui la contient, sous le nom <code>flint.interop</code>.
         </p>
         <p>
             Dans <code>forbiddenSyntax</code>, vous pouvez mettre n’importe lequel de ces

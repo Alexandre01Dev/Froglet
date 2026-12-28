@@ -1,0 +1,7 @@
+error FLET1352: 'retain' changes the List it is called on, so it cannot follow 'filter'.
+  --> main.flet:2:27
+  |
+2 | scores.filter(s -> s > 4).retain(s -> s > 8);
+  |                           ^^^^^^
+
+error: Compilation failed: 1 error(s)

@@ -1,5 +1,5 @@
 // from: a0bffa5a
-// from: 0
+// covers:
 include std.dom;
 import site.{Page, Code, Diag, Note, Xref};
 

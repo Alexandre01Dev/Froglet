@@ -6,7 +6,7 @@ export fun App(): Node {
     return <Page needs={["notes/closures", "notes/errors"]}>
         <p>
             A function that awaits is async: it returns a Future at once, and its caller goes on. All the tasks
-            share one thread and switch only at an <code>await</code>. The Book's
+            share one thread and switch only at an <code>await</code>. The
             chapter <Xref page="book/22-async">async and await</Xref> shows the first steps; the programs
             below take the cases after them. Every one ends with <code>main().detach()</code>, because the top
             level of a file cannot await.
@@ -85,7 +85,7 @@ export fun App(): Node {
             in <Xref page="reference/concurrency/async">async functions and futures</Xref>.
         </p>
         <p>
-            More: <Xref page="book/22-async">async and await</Xref> in the Book; <Xref page="std/sync">std.sync</Xref> and <Xref page="std/streams">Streams</Xref>; <Xref page="reference/concurrency/async">async functions and futures</Xref>, <Xref page="reference/expressions/await">await</Xref> and <Xref page="reference/concurrency/sync">Synchronisation</Xref> in the Reference.
+            More: <Xref page="book/22-async">async and await</Xref> in Learn; <Xref page="std/sync">std.sync</Xref> and <Xref page="std/streams">Streams</Xref>; <Xref page="reference/concurrency/async">async functions and futures</Xref>, <Xref page="reference/expressions/await">await</Xref> and <Xref page="reference/concurrency/sync">Synchronisation</Xref> in the Reference.
         </p>
     </Page>;
 }

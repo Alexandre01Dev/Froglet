@@ -1,8 +1,8 @@
-Map<String, Int> flies = {Kero: 12, Lily: 4};
-print(flies["Kero"]);
+Map<String, Int> flies = {Lily: 12, Mint: 4};
+print(flies["Lily"]);
 
 flies["Moss"] = 1;
-flies["Lily"] += 3;
+flies["Mint"] += 3;
 print(flies);
 
 flies.remove("Moss");

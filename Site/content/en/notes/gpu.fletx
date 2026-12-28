@@ -65,7 +65,7 @@ export fun App(): Node {
         <Example id="notes/gpu/out-of-range"/>
         <p>
             The last iteration reads <code>xs[4]</code>. An index outside a list fails
-            with <Diag code="FLET2031"/>, on the GPU as on the CPU, since the generated shader checks
+            with <Diag code="FLET2501"/>, on the GPU as on the CPU, since the generated shader checks
             each access, and a <code>try</code> catches it.
         </p>
         <Example id="notes/gpu/required-mode"/>

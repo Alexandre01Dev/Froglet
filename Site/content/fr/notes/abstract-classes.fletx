@@ -1,4 +1,4 @@
-// from: 71e3e209
+// from: 37bb11f4
 // covers:
 include std.dom;
 import site.{Page, Example, Diag, Xref};
@@ -72,7 +72,7 @@ export fun App(): Node {
         </p>
 
         <p>
-            Pour aller plus loin : <Xref page="book/08-classes">Les classes</Xref> dans le livre ; <Xref page="reference/items/classes">Les classes</Xref> dans la référence.
+            Pour aller plus loin : <Xref page="book/08-classes">Les classes</Xref> dans Apprendre ; <Xref page="reference/items/classes">Les classes</Xref> dans la référence.
         </p>
     </Page>;
 }

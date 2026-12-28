@@ -20,7 +20,7 @@ export fun App(): Node {
         <table>
             <thead><tr><th>Level</th><th>Operators</th><th>Groups</th></tr></thead>
             <tbody>
-                <tr><td>postfix</td><td><code>.</code> <code>?.</code> <code>( )</code> <code>[ ]</code> <code>[a:b:c]</code>, the propagation <code>?</code>, <code>with {"{ … }"}</code></td><td>left to right</td></tr>
+                <tr><td>postfix</td><td><code>.</code> <code>?.</code> <code>( )</code> <code>[ ]</code> <code>?[ ]</code> <code>[a:b:c]</code>, the propagation <code>?</code>, <code>with {"{ … }"}</code></td><td>left to right</td></tr>
                 <tr><td>prefix</td><td><code>!</code> <code>-</code> <code>+</code> <code>await</code> <code>ref</code> <code>move</code></td><td>right to left</td></tr>
                 <tr><td>cast</td><td><code>as</code> <code>as?</code></td><td>left to right</td></tr>
                 <tr><td>multiplicative</td><td><code>*</code> <code>/</code> <code>%</code></td><td>left to right</td></tr>
@@ -87,8 +87,8 @@ export fun App(): Node {
             <code>&lt;</code>, <code>&lt;=</code>, <code>&gt;</code> and <code>&gt;=</code> compare two numbers, an
             Int and a Float by value, and give a Bool. On Strings they
             are <Diag code="FLET1224"/> (<Xref page="reference/types/text">String and Char</Xref>). Untyped values are
-            looked at when the line runs: two numbers compare, and so do two Strings, by UTF-16 code unit; anything
-            else is <Diag code="FLET2001"/>.
+            looked at when the line runs: two numbers compare; anything else, two Strings included,
+            is <Diag code="FLET2001"/>.
         </p>
 
         <h2>Equality</h2>
@@ -136,7 +136,8 @@ export fun App(): Node {
         <Code text={"assignOp = \"=\" | \"+=\" | \"-=\" | \"*=\" | \"/=\" | \"%=\" | \"??=\" ;\ntarget   = IDENT | postfix \".\" IDENT | postfix \"[\" expression \"]\" ;"}/>
         <ul>
             <li>The left side is a variable, a field or an element of a List or a Map; anything else
-                is <Diag code="FLET1107"/>. A name that is not declared is <Diag code="FLET1202"/>: an assignment never
+                is <Diag code="FLET1107"/>. A safe access, <code>a?.x = 1</code> or <code>a?[0] = 1</code>,
+                is <Diag code="FLET1244"/>: test against null first. A name that is not declared is <Diag code="FLET1202"/>: an assignment never
                 declares.</li>
             <li><code>a op= b</code> is <code>a = a op b</code> with the place evaluated once. <code>+=</code> on a
                 String joins. <code>??=</code> assigns only when the variable is null

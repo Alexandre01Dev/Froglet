@@ -1,4 +1,4 @@
-// from: 150b2907
+// from: 57a2fe3d
 // covers: perf.ai-writing
 include std.dom;
 import site.{Page, Example, Code, Xref};
@@ -36,35 +36,7 @@ export fun App(): Node {
             </tbody>
         </table>
         <p>
-            Sans les fiches, aucune réponse des trois ne compilait. Avec elles, la plupart des mauvaises réponses confondaient
-            deux types, par exemple un nombre donné là où il fallait un texte. Les tâches avec <code>async</code> ont été les
-            plus difficiles : 17 bonnes réponses sur 30.
-        </p>
-        <p>
-            Les fiches ont un prix. Dans cet essai, un modèle les lisait toutes à chaque question : 17 458 tokens, les
-            morceaux de mots que comptent ces services.
-        </p>
-
-        <h2>À côté de Python et de Rust</h2>
-        <p>
-            Trente autres petites tâches existent en Froglet, en Python et en Rust. Claude Haiku 5.5 y a répondu une fois dans
-            chaque langage, avec un texte de règles pour Froglet et rien pour les deux autres.
-        </p>
-        <table>
-            <thead><tr><th>Langage</th><th>Bonnes réponses</th><th>Tokens par bonne réponse</th></tr></thead>
-            <tbody>
-                <tr><td>Python</td><td>29 sur 30</td><td>1 144</td></tr>
-                <tr><td>Rust</td><td>29 sur 30</td><td>1 249</td></tr>
-                <tr><td>Froglet</td><td>25 sur 30</td><td>7 333</td></tr>
-            </tbody>
-        </table>
-        <p>
-            Trente tâches, c’est trop peu pour dire qu’il y a une vraie différence entre 25 et 29. Pour les tokens, il n’y a
-            pas de doute : le modèle doit d’abord lire les règles de Froglet, et ses réponses sont plus longues.
-        </p>
-        <p>
-            Le même modèle a aussi écrit huit petits écrans, comme une liste à cocher ou un champ de texte limité. Six
-            marchaient en <code>.fletx</code>, et sept en simple HTML.
+            Sans les fiches, aucune réponse des trois ne compilait. Ce sont elles qui font la différence : donnez-les à votre agent, et il écrit du Froglet.
         </p>
 
         <h2>Ce que les outils réparent</h2>

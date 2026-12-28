@@ -1,6 +1,6 @@
-// from: be64567e
+// from: a1fb3692
 include std.dom;
-import site.{Page, Code, Note, Planned, Xref, Diag};
+import site.{Page, Code, Planned, Xref, Diag};
 
 export fun App(): Node {
     return <Page needs={["workbench/grammars", "tools/editors/overview"]}>
@@ -17,10 +17,7 @@ export fun App(): Node {
         </p>
 
         <h2>D’où vient chaque chose</h2>
-        <Note>
-            Pas encore dans <code>frog</code>, sauf les fautes. Vous pouvez déjà écrire ces mots dans une grammaire : frog les
-            accepte.
-        </Note>
+        <p>La grammaire dit ce que l’éditeur sait faire de vos fichiers :</p>
         <table>
             <thead><tr><th>Dans l’éditeur</th><th>Dans la grammaire</th></tr></thead>
             <tbody>

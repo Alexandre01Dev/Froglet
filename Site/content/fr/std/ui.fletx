@@ -1,0 +1,73 @@
+// from: 2c9fc66e
+// covers: std.ui.module
+include std.dom;
+import site.{Page, Example, Code, Xref, Diag};
+
+export fun App(): Node {
+    return <Page needs={["std/dom"]}>
+        <p>
+            <code>std.ui</code> est le module en lequel se compilent les balises d’un fichier <code>.fletx</code>, et là où vit le type <code>Style</code>, celui des styles MOSS. C’est du Froglet ordinaire
+            écrit par-dessus <Xref page="std/dom">std.dom</Xref>, et il est livré avec le compilateur. Un programme en appelle
+            rarement plus que les quatre fonctions ci-dessous : les composants, les états et les styles s’écrivent en balises, et
+            c’est le compilateur qui écrit les appels. La façon de les écrire
+            est expliquée dans <Xref page="web/components">Composants</Xref>, <Xref page="web/state">État</Xref> et <Xref page="web/moss">Les styles avec MOSS</Xref>.
+        </p>
+        <Code text={"include std.ui;"}/>
+
+        <h2>Ce qu’appelle un programme</h2>
+        <table>
+            <thead><tr><th>Signature</th><th>Ce qu’elle fait</th></tr></thead>
+            <tbody>
+                <tr><td><code>type Style = String</code></td><td>un style d’un module MOSS : les noms de classes qu’il est, sous un type à part</td></tr>
+                <tr><td><code>className(style: Style): String</code></td><td>la valeur de l’attribut class pour le style</td></tr>
+                <tr><td><code>addStyle(element: Element, style: Style)</code></td><td>ajoute à l’élément chacune des classes du style</td></tr>
+                <tr><td><code>removeStyle(element: Element, style: Style)</code></td><td>les retire</td></tr>
+                <tr><td><code>flush()</code></td><td>exécute tout de suite les effets dont l’état a changé, jusqu’à ce qu’il n’en reste aucun</td></tr>
+            </tbody>
+        </table>
+        <p>
+            <code>Style</code> est un type à part par-dessus String : un style vient d’un module MOSS
+            (<code>s.card</code>, <code>s.item(selected: true)</code>), et une String donnée là où un Style est attendu
+            ne se compile pas. <code>Style("…")</code> en fabrique un à la main. <code>addStyle</code> existe
+            parce que <code>classList.add</code> prend un nom à la fois et qu’un style peut en avoir plusieurs.
+        </p>
+        <Example id="std/ui/style"/>
+        <Example id="std/ui/string-not-style"/>
+
+        <h2>flush</h2>
+        <p>
+            Écrire un état met en file les effets et les accolades qui le lisent. Ils s’exécutent ensemble au prochain flush,
+            une minuterie de 0 ms que pose la première écriture : plusieurs écritures dans un même écouteur réécrivent donc la
+            page une fois. <code>flush()</code> les exécute tout de suite, pour un écouteur qui doit lire la page déjà changée.
+            Des effets qui ne cessent d’écrire un état qu’ils lisent sont arrêtés au bout de 1 000 tours d’un même flush,
+            avec <code>FLET3308</code>, et la file est vidée.
+        </p>
+        <Code text={"include std.ui;\ninclude std.dom;\n\nexport fun Counter(): Node {\n    state count = 0;\n    return <button onClick={fun(e: Event) {\n        count += 1;\n        flush();                // the button's text is rewritten now\n        console.log(document.activeElement?.textContent ?? \"\");\n    }}>Clicks: {count}</button>;\n}"}/>
+        <p>
+            Un fichier <code>.fletx</code> inclut aussi std.dom quand il nomme lui-même <code>document</code> ou <code>console</code> (sinon <code>FLET1202</code>).
+        </p>
+
+        <h2>Où il tourne</h2>
+        <p>
+            Dans une page, construite avec <code>frog build --target web</code>. Dans un programme natif, un effet s’exécute une
+            fois, et la première écriture d’un état arrête le programme avec <Diag code="FLET3301"/>, parce que le flush est
+            une minuterie de la page :
+        </p>
+        <Example id="std/ui/state-needs-page"/>
+
+        <h2>Ce qu’écrit le compilateur</h2>
+        <p>
+            Le reste du module n’est pas fait pour les programmes. Le lexer change les balises en appels de fonctions
+            nommées <code>fx_…</code> (cloner un template, remplir un trou, ajouter un écouteur, tenir une liste à clés) et l’état
+            en appels de <code>sg_…</code> (un signal, un effet, une valeur dérivée) ; le compilateur choisit chacune selon le
+            type de la valeur (<code>fx_cS</code> pour une String, <code>fx_cN</code> pour un nœud, <code>fx_cOS</code> pour
+            une <code>String?</code>).
+            La partie fixe de chaque élément est un <code>{"<template>"}</code> de la page, cloné une fois et rempli ; un
+            template absent pendant l’exécution échoue avec <code>FLET3307</code>, comme un template vide : construisez la page
+            avec ses fichiers <code>.fletx</code>.
+        </p>
+        <p>
+            Deux éléments d’un <code>for</code> à clés qui ont la même clé échouent avec <code>FLET3305</code>, comme le fait le <code>list</code> de <Xref page="std/dom">std.dom</Xref>.
+        </p>
+    </Page>;
+}

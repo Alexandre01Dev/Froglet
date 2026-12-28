@@ -1,0 +1,19 @@
+error FLET1401: Classes are only allowed at module scope.
+  --> main.flet:2:5
+  |
+2 |     class Counter { var count: Int = 0; }
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error FLET1204: Undefined function 'Counter'.
+  --> main.flet:3:11
+  |
+3 |     print(Counter().count);
+  |           ^^^^^^^
+
+error FLET1213: Undefined native property 'count'.
+  --> main.flet:3:21
+  |
+3 |     print(Counter().count);
+  |                     ^^^^^
+
+error: Compilation failed: 3 error(s)

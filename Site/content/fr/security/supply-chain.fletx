@@ -1,6 +1,6 @@
-// from: fc01dc36
+// from: 4af3351d
 include std.dom;
-import site.{Page, Example, Code, Note, Xref};
+import site.{Page, Example, Code, Note, Diag, Xref};
 
 export fun App(): Node {
     return <Page needs={["tools/frog/packages", "security/capabilities"]}>
@@ -45,12 +45,23 @@ export fun App(): Node {
 
         <h2>L’installation</h2>
         <p>
-            Un paquet ne peut pas demander qu’une commande soit lancée quand on l’installe. frog lit ses fichiers, et
-            n’en exécute aucun.
+            Un paquet Froglet ne peut pas demander qu’une commande soit lancée quand on l’installe. frog lit ses
+            fichiers, et n’en exécute aucun.
+        </p>
+
+        <h2>Les paquets d’autres langages</h2>
+        <p>
+            <code>frog add</code> prend aussi des paquets de Rust, Python, Java, C# et C. Froglet ne vérifie pas leur
+            code, et il s’exécute avec vos droits. frog écrit l’empreinte de chaque paquet dans <code>frog.lock</code>,
+            et refuse de construire avec un paquet dont les fichiers ont changé depuis (<Diag code="FLET1396"/>). Un
+            paquet Python sans fichier prêt pour votre machine ne s’installe qu’avec <code>--allow-build</code> et son
+            nom, car son code s’exécute alors. Une crate Rust peut avoir un script de construction, qui s’exécute quand
+            le programme est construit : <code>frog add</code> dit lesquelles en ont un. Un projet qui
+            écrit <code>forbid ffi</code> ne prend aucun de ces paquets.
         </p>
 
         <h2>Avec un registre</h2>
-        <Note>Pas encore dans <code>frog</code> : les paquets viennent de dossiers de votre machine.</Note>
+        <Note>Pas encore dans <code>frog</code> : un registre de paquets Froglet. Ceux-ci viennent de dossiers de votre machine.</Note>
         <table>
             <thead><tr><th>Ce que tente le voleur</th><th>Ce qui l’arrête</th></tr></thead>
             <tbody>

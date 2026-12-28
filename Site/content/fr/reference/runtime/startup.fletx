@@ -1,0 +1,118 @@
+// from: cb261dbb
+// covers: manifest.startup manifest.startup~c toolchain-cli.startup-args
+include std.dom;
+import site.{Page, Example, Code, Note, Warning, Xref, Diag};
+
+export fun App(): Node {
+    return <Page needs={["reference/items/functions", "reference/items/events"]}>
+        <p>
+            Un programme Froglet n’a pas de fonction d’entrée obligatoire : le lancer exécute son code de premier niveau,
+            de la première ligne à la dernière. Cette page dit ce qui s’exécute, dans quel ordre, et comment un projet ou
+            la ligne de commande ajoute une fonction d’entrée à la suite. Les commandes sont décrites
+            dans <Xref page="tools/frog/run">frog run</Xref>, et les autres lignes du manifeste
+            dans <Xref page="tools/manifest/directives">Directives du manifeste</Xref>.
+        </p>
+
+        <h2>L’ordre d’une exécution</h2>
+        <p>
+            La commande <code>frog run</code> suit ces étapes, dans cet ordre. Rien ne s’exécute avant que le programme entier
+            compile : une seule erreur de compilation, où qu’elle soit, et l’exécution s’arrête avec le code de
+            sortie 1.
+        </p>
+        <ol>
+            <li>Les variables de chaque module importé reçoivent leur valeur, un module avant ceux qui l’importent.</li>
+            <li>Le code de premier niveau du module d’entrée s’exécute, instruction après instruction.</li>
+            <li>La file de l’ordonnanceur est vidée : les rappels de <code>then</code>, le code qui suit chaque <code>await</code>, les
+                minuteries de <code>sleep</code> (<Xref page="reference/concurrency/async">Fonctions async et futures</Xref>).</li>
+            <li>La fonction d’entrée, s’il y en a une de choisie (<code>--entry</code> ou <code>startup … function</code> dans le manifeste),
+                est appelée sans argument. La file est vidée de nouveau.</li>
+            <li>L’exécution se termine quand tous les workers qu’elle a lancés ont fini
+                (<Xref page="reference/concurrency/workers">Workers</Xref>).</li>
+        </ol>
+        <p>
+            Le résultat de la fonction d’entrée n’est pas affiché. Quand c’est un Int, il devient le code de sortie du
+            programme. Une erreur que rien n’attrape arrête l’exécution aussitôt, avec le code de sortie 2
+            (<Xref page="reference/runtime/errors">Erreurs d’exécution</Xref>).
+        </p>
+
+        <h2>Le code de premier niveau</h2>
+        <ul>
+            <li>Les instructions au premier niveau du module d’entrée s’exécutent dans l’ordre du fichier. Les
+                déclarations de fonctions, classes, records, structs, enums et événements ne sont pas des instructions :
+                elles existent dès le début. On peut donc appeler une fonction sur une ligne située au-dessus de sa
+                déclaration.</li>
+            <li>Une fonction nommée <code>main</code> est une fonction ordinaire. Elle n’est appelée que si elle est choisie comme
+                fonction d’entrée.</li>
+            <li>Les variables de premier niveau reçoivent leur valeur quand leur déclaration s’exécute. Une fonction qui en
+                lit une avant lit null, quel que soit le type de la variable, et un opérateur appliqué à ce null arrête
+                l’exécution (<Diag code="FLET2001"/>).</li>
+        </ul>
+        <Example id="reference/runtime/startup/order"/>
+        <Example id="reference/runtime/startup/before-declaration"/>
+        <Example id="reference/runtime/startup/before-declaration-fails"/>
+        <p>
+            Le code de premier niveau est un point d’entrée synchrone. Un Future qu’il crée est terminé ensuite par
+            l’ordonnanceur, à l’étape 3, avant la fin de l’exécution.
+        </p>
+        <Example id="reference/runtime/startup/queue"/>
+
+        <h2>Les modules importés</h2>
+        <p>
+            Un module importé contient des déclarations. Il ne peut pas exécuter d’instructions à lui
+            (<Diag code="FLET1307"/>), et ses gestionnaires d’événements sont refusés aussi : seul le module d’entrée traite
+            les événements.
+        </p>
+        <Example id="reference/runtime/startup/module-statement"/>
+        <p>
+            Un module importé peut déclarer des variables. Elles reçoivent leur valeur avant que le code des modules qui
+            l’importent s’exécute.
+        </p>
+        <Example id="reference/runtime/startup/module-variables"/>
+
+        <h2>L’entrée startup du manifeste</h2>
+        <Code text={"startupEntry = 'startup' \"=\" STRING\n             | 'startup' \"{\" 'file' \"=\" STRING \",\" 'function' \"=\" IDENT \"}\" ;"}/>
+        <p>
+            Dans le bloc <code>project</code> de <code>project.pad</code>, <code>startup</code> dit ce que <code>frog run</code> exécute quand on ne lui
+            donne pas de fichier :
+        </p>
+        <table>
+            <thead><tr><th>Ce qui est écrit</th><th>Ce qui s’exécute</th></tr></thead>
+            <tbody>
+                <tr><td>aucune entrée startup</td><td><code>main.flet</code>, son code de premier niveau seulement</td></tr>
+                <tr><td><code>startup = "game.flet"</code></td><td>le code de premier niveau de ce fichier seulement</td></tr>
+                <tr><td><code>{"startup { file = \"game.flet\", function = main }"}</code></td><td>le code de premier niveau, puis la fonction</td></tr>
+            </tbody>
+        </table>
+        <ul>
+            <li>L’entrée <code>startup</code> peut aussi être une expression, comme <code>startup = if (mode == "prod")
+                build.release else build.dev</code> (<Xref page="tools/manifest/project-pad">project.pad</Xref>).</li>
+            <li>Le chemin part de <code>project.pad</code>, finit par <code>.flet</code> et reste dans le projet. Sinon, rien ne
+                s’exécute (<Diag code="FLET1505"/>). Un bloc nomme <code>file</code> et <code>function</code>. Un projet a une seule entrée
+                startup : une seconde est une erreur (<Diag code="FLET1506"/>).</li>
+            <li>Le manifeste est lu à chaque exécution dans le projet. Une entrée startup invalide arrête donc
+                aussi <code>frog run main.flet</code>. Une entrée valide ne s’applique que quand <code>frog run</code> a pris le fichier dans
+                le manifeste : avec un fichier donné sur la ligne de commande, seul le code de premier niveau de ce
+                fichier s’exécute.</li>
+            <li>La fonction est appelée sans argument. Quand elle manque (<Diag code="FLET4008"/>) ou qu’elle prend des
+                paramètres (<Diag code="FLET4010"/>), rien ne s’exécute.</li>
+            <li>La commande <code>frog check</code> compte le fichier startup parmi les points d’entrée qu’elle compile.</li>
+        </ul>
+        <Example id="reference/runtime/startup/startup-function"/>
+        <Example id="reference/runtime/startup/startup-outside"/>
+
+        <h2>La ligne de commande</h2>
+        <Code text={"frog run                              # the startup entry, else main.flet\nfrog run game.flet                    # that file's top-level code, the startup entry ignored\nfrog run --entry main                 # then call main()"}/>
+        <p>
+            L’option <code>--entry name</code> choisit la fonction d’entrée, à la place de celle du manifeste.
+        </p>
+
+        <h2>Bibliothèques et pages</h2>
+        <ul>
+            <li>Dans une bibliothèque (<code>frog build --lib</code>), le code de premier niveau s’exécute quand l’hôte crée
+                l’exécution, et chaque fonction exportée est un point d’entrée
+                (<Xref page="ffi/c-abi">L’ABI C d’une bibliothèque Froglet</Xref>).</li>
+            <li>Le code de premier niveau d’une page s’exécute quand le navigateur la charge
+                (<Xref page="tools/frog/build-web">Construire des pages</Xref>).</li>
+        </ul>
+    </Page>;
+}

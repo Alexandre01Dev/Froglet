@@ -1,0 +1,102 @@
+// from: 272222e3
+// covers: lang.vision docs-tooling.guide.language-pipeline docs-tooling.frog-docs.froglet-audience-guides
+include std.dom;
+import site.{Page, Code, Note, Term, Xref};
+
+export fun App(): Node {
+    return <Page>
+        <p>
+            Froglet est un langage de programmation. Sa syntaxe structurée est de la famille de Java et de Haxe, avec la légèreté de Python et la gestion des erreurs des langages modernes (<code>Result</code>, <code>match</code>, un <code>?</code> placé après). Il est né comme langage de script natif d’un moteur de jeu, et il sert aussi aujourd’hui à construire des outils en ligne de commande, des pages web, des interfaces et des bibliothèques C. Les fichiers source finissent par <code>.flet</code>, sont lus en UTF-8 et sont compilés avant que quoi que ce soit s’exécute.
+        </p>
+
+        <h2>À qui s’adresse Apprendre</h2>
+        <p>
+            Vous savez déjà programmer, dans n’importe quel langage. Apprendre n’explique pas ce qu’est une variable ou une boucle. Il explique ce que sont les variables et les boucles de Froglet, en quoi elles diffèrent de celles que vous connaissez, et ce que dit le compilateur quand vous vous trompez. Si vous n’avez jamais programmé, commencez tout de même au chapitre 1 : à côté du texte, les notes intitulées <em>Vous débutez en programmation</em> expliquent les mots qu’un programmeur tient pour acquis. Si vous venez de Rust, Python, JavaScript, C#, C++ ou Kotlin, cherchez les notes qui nomment votre langage.
+        </p>
+        <p>
+            Froglet est conçu pour deux publics, et tous deux sont des lecteurs d’Apprendre :
+        </p>
+        <ul>
+            <li>
+                <strong>Les développeurs de métier</strong>, qui attendent un compilateur qui vérifie (<code>frog check</code>), des messages expliqués (<code>frog explain</code>), un outil de test (<code>frog test</code>), un débogueur (<code>frog debug</code>, dont se servent les éditeurs), des paquets versionnés, et des permissions qu’un programme doit déclarer avant de toucher au réseau, aux fichiers ou à d’autres processus.
+            </li>
+            <li>
+                <strong>Les personnes qui construisent avec une IA</strong> et savent un peu programmer. Le langage n’est pas simplifié pour elles. Les outils leur donnent plutôt des vues : les valeurs affichées dans les éditeurs et sur le site frogpkg montrent ce que fait un programme et de quoi il dépend, et <code>frog mcp</code> met les vérifications du compilateur à la disposition d’un agent d’IA.
+            </li>
+        </ul>
+        <p>
+            Une même règle répond aux deux : le langage reste technique, et les outils rendent une base de code lisible.
+        </p>
+
+        <h2>Le principe</h2>
+        <p>
+            La spécification le dit en une ligne : <em>dynamique sans magie, concis sans ambiguïté.</em> Dans la pratique, cela veut dire :
+        </p>
+        <ul>
+            <li>
+                <strong>Un typage graduel.</strong> Les types sont facultatifs. Une déclaration qui a un type est vérifiée à la compilation, puis de nouveau pendant l’exécution partout où une valeur sans type l’atteint. Une déclaration sans type accepte n’importe quelle valeur. Vous choisissez, ligne par ligne, ce que le compilateur vérifie. C’est ce qu’on appelle le <Term id="gradual-typing">typage graduel</Term>, et la page sur les <Xref page="book/03-values">types de données</Xref> montre exactement où a lieu chaque vérification.
+            </li>
+            <li>
+                <strong>Pas de magie.</strong> Pas de conversion implicite d’un Float en Int, pas de <code>new</code>, pas de surcharge d’opérateurs, pas de macros, pas d’accès aux objets de l’hôte par réflexion. Un hôte (un moteur de jeu, une application) ne montre à Froglet que ce qu’il enregistre.
+            </li>
+            <li>
+                <strong>Pas d’ambiguïté.</strong> Une erreur est un message avec un code stable, un texte en anglais, un fichier, une ligne, une colonne et un passage souligné. Un programme qui a une erreur ne démarre pas.
+            </li>
+            <li>
+                <strong>Petit.</strong> Froglet 0.1 laisse exprès de côté ce qu’il ne peut pas implémenter, tester, mesurer et documenter à fond. Certains mots-clés sont réservés pour plus tard ; Apprendre dit quelles fonctionnalités sont prévues.
+            </li>
+        </ul>
+        <p>
+            Tout le code Froglet, les interfaces publiques, les messages, les commentaires et la documentation sont écrits en anglais.
+        </p>
+
+        <h2>Des sources à l’exécution</h2>
+        <p>
+            Le compilateur lit les sources comme du texte, les découpe en jetons (le lexeur), construit un arbre syntaxique (l’analyseur), vérifie les noms, les types et le déroulement (le vérificateur), puis produit du <Term id="bytecode">bytecode</Term>. L’arbre syntaxique ne sert qu’aux vérifications et à la production du code ; il n’est jamais parcouru pendant que le programme tourne.
+        </p>
+        <Code text={".flet source -> lexer -> parser -> syntax tree -> checks -> bytecode -> a program, a library or a page"}/>
+        <p>
+            Froglet ne dépend pas du moteur de jeu : un moteur, un éditeur ou tout autre hôte enregistre ses fonctions, ses objets et ses événements, et Froglet ne voit qu’eux. Froglet n’est pas du JavaScript transpilé, et son balisage n’est pas du JSX, même là où ils se ressemblent.
+        </p>
+        <p>
+            À partir du bytecode, frog fait ce que vous demandez :
+        </p>
+        <ul>
+            <li>
+                <strong>Un programme natif</strong> (<code>frog run</code>, <code>frog build</code>) : un fichier de code machine. <code>frog run</code> le fabrique et le lance. Sur la plupart des systèmes, il faut pour cela clang, un compilateur C gratuit.
+            </li>
+            <li>
+                <strong>Une bibliothèque</strong> (<code>frog build --lib</code>) : les fonctions d’un module, pour un programme écrit en C, Python, Rust ou un autre langage.
+            </li>
+            <li>
+                <strong>Une page web</strong> (<code>frog build --target web</code>) : un dossier avec la page et ses scripts, pour n’importe quel navigateur. Une page n’a ni fichiers, ni workers, ni bibliothèques C.
+            </li>
+            <li>
+                <strong>Un jar</strong> (<code>frog build --target jvm</code>) : pour une machine qui a Java.
+            </li>
+            <li>
+                <strong>Un fichier de bytecode</strong> (<code>frog build --bytecode</code>) : le programme vérifié lui-même, le même sur tous les systèmes.
+            </li>
+        </ul>
+        <p>
+            Quand l’un d’eux ne sait pas encore prendre quelque chose, frog le dit avec un code. L’<Xref page="book/appendix-c-tiers">annexe C</Xref> les compare, et la page <Xref page="backends/index">Ce qu’un programme peut devenir</Xref> les décrit un par un.
+        </p>
+
+        <h2>Travailler avec une IA</h2>
+        <p>
+            Deux commandes relient un projet à un agent d’IA. <code>frog ai skills</code> écrit une fiche (un « skill ») qui dit à l’agent comment s’écrit Froglet dans ce projet (son édition, ses paquets, les commandes qui vérifient et testent), et enregistre <code>frog mcp</code>, un serveur qui donne à l’agent les outils mêmes du compilateur : les messages d’un fichier, les réparations que frog connaît, l’explication d’un code, des exemples et la documentation.
+        </p>
+        <Code text={"frog ai skills      # .agents/skills/froglet/SKILL.md et .mcp.json\nfrog mcp            # lancé par l’agent, pas à la main"}/>
+        <p>
+            Les agents travaillent mieux quand on leur donne des références précises : désignez une fonction par son fichier et sa ligne (<code>scoreboard.flet:42</code>), transmettez la sortie du compilateur et le résultat attendu, et orientez-les vers cette documentation (<Xref page="tools/frog-docs">frog-docs</Xref> la sert aussi à un agent). Avant d’accepter une modification, vérifiez ce qu’elle touche : les références et les appelants de ce qu’elle a changé, les permissions qu’elle demande et les valeurs qu’elle produit. La page <Xref page="tools/frog/mcp">frog mcp</Xref> liste tous les outils du serveur.
+        </p>
+        <Note>
+            Le langage est le même pour les deux publics. Rien dans Apprendre n’est un dialecte simplifié : les vues des éditeurs montrent les programmes que le compilateur vérifie.
+        </Note>
+
+        <h2>Comment Apprendre est organisé</h2>
+        <p>
+            Les chapitres 1 et 2 sont un premier programme et un petit jeu. Les chapitres 3 à 20 enseignent le langage : les valeurs, les fonctions, les conditions et les boucles, les records, les structs et les classes, les enums, null, les collections, les lambdas, les itérateurs, les références, les erreurs, les tests, les modules, les génériques et les interfaces. Les chapitres 21 à 27 passent à de plus grands programmes : les paquets, le code asynchrone, les workers, le web, le C, les permissions, et un projet du début à la fin. Les annexes listent les mots-clés, les opérateurs, ce que frog peut construire, les outils et les versions.
+        </p>
+    </Page>;
+}

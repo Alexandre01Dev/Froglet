@@ -1,0 +1,70 @@
+// from: dfb5ee0b
+// covers: types.truthiness
+include std.dom;
+import site.{Page, Example, Code, Note, Term, Xref, Diag};
+
+export fun App(): Node {
+    return <Page needs={["reference/types/overview"]}>
+        <p>
+            Le type <code>Bool</code> a deux valeurs, <code>true</code> et <code>false</code>. Les comparaisons, l’égalité et les opérateurs
+            logiques donnent un Bool. Les conditions prennent n’importe quelle valeur et testent
+            sa <Term id="truthiness">valeur de vérité</Term>, sauf quand l’édition stricte demande un Bool.
+        </p>
+        <Code text={"boolLiteral = \"true\" | \"false\" ;"}/>
+
+        <h2>Les valeurs</h2>
+        <ul>
+            <li>Un <code>Bool</code> déclaré sans valeur initiale vaut <code>false</code>.</li>
+            <li>Il s’affiche <code>true</code> ou <code>false</code>, et <code>typeOf</code> donne <code>Bool</code>.</li>
+            <li>Un Bool n’est pas un nombre. Aucun nombre ne se convertit en Bool, ni un Bool en nombre
+                (<Diag code="FLET1215"/>, <Diag code="FLET1216"/>). L’arithmétique et les comparaisons d’ordre sur des
+                Bool sont refusées (<Diag code="FLET1224"/>). Le test <code>true == 1</code> est faux : des valeurs de types
+                différents ne sont pas égales.</li>
+            <li>Les opérateurs <code>!</code>, <code>&amp;&amp;</code> et <code>||</code> donnent toujours un Bool, quels que soient leurs
+                opérandes. L’opérande de droite n’est évalué que si celui de gauche ne décide pas
+                (<Xref page="reference/expressions/operators">Opérateurs</Xref>).</li>
+        </ul>
+        <Example id="reference/types/bool/values"/>
+        <Example id="reference/types/bool/from-int"/>
+        <Example id="reference/types/bool/not-a-number"/>
+        <Example id="reference/types/bool/no-ordering"/>
+
+        <h2>La valeur de vérité</h2>
+        <p>
+            La condition d’un <code>if</code>, d’un <code>while</code> et d’une expression <code>if</code>, et les opérandes
+            de <code>!</code>, <code>&amp;&amp;</code> et <code>||</code>, peuvent être n’importe quelle valeur. Ces valeurs comptent comme
+            fausses :
+        </p>
+        <table>
+            <thead><tr><th>Type</th><th>Faux quand</th></tr></thead>
+            <tbody>
+                <tr><td><code>Bool</code></td><td><code>false</code></td></tr>
+                <tr><td>un type qui accepte null</td><td><code>null</code></td></tr>
+                <tr><td>un nombre</td><td>zéro : <code>0</code>, <code>0.0</code>, <code>-0.0</code> (un NaN est vrai)</td></tr>
+                <tr><td><code>String</code></td><td>vide : <code>""</code> (<code>" "</code> et <code>"0"</code> sont vrais)</td></tr>
+                <tr><td>toute collection : List, Map, Set, Deque, PriorityQueue, SortedSet, SortedMap, SlotMap, PersistentList, PersistentMap</td><td>vide</td></tr>
+            </tbody>
+        </table>
+        <p>
+            Toute autre valeur est vraie : records, enums, objets, erreurs, fonctions, valeurs Length.
+        </p>
+        <Example id="reference/types/bool/truthiness"/>
+        <Example id="reference/types/bool/logical-result"/>
+        <p>
+            Tester la valeur de vérité d’une variable qui peut être null ne précise pas son type comme le
+            fait <code>x != null</code> (<Xref page="reference/expressions/casts">Conversions et is</Xref>) : un <code>Int?</code> qui contient 0 est
+            faux.
+        </p>
+        <Example id="reference/types/bool/truth-no-narrowing"/>
+
+        <h2>Où un Bool est exigé</h2>
+        <ul>
+            <li>La fonction <code>assert(condition)</code> ne prend qu’un <code>Bool</code> (<Diag code="FLET1216"/>).</li>
+            <li>Les places typées (<code>Bool flag = ...</code>, un paramètre ou un champ <code>Bool</code>) ne prennent qu’un Bool.</li>
+            <li>Dans du code strict, la condition d’une expression <code>if</code> doit être un Bool (<Diag code="FLET1801"/>). Les
+                autres conditions gardent la valeur de vérité
+                (<Xref page="reference/types/overview">Le système de types</Xref>).</li>
+        </ul>
+        <Example id="reference/types/bool/assert-needs-bool"/>
+    </Page>;
+}

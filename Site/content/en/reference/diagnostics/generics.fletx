@@ -109,9 +109,9 @@ export fun App(): Node {
         <h2>{"Files of other languages"}</h2>
         <section id="FLET1870">
             <h3><code>{"FLET1870"}</code></h3>
-            <ul><li><code>{"Froglet imports from no language named '…': it knows …."}</code></li><li><code>{"'…' is no language that Froglet calls: using interop.c, interop.rust, interop.python, interop.java or interop.csharp."}</code></li></ul>
-            <p>{"Froglet calls C, C++, Rust, Python, Java and C#. This word is the name of another language, or a typing mistake."}</p>
-            <p><strong>{"Fix."}</strong>{" "}{"Write "}<code>{"c"}</code>{", which is for C++ too, "}<code>{"rust"}</code>{", "}<code>{"python"}</code>{", "}<code>{"java"}</code>{" or "}<code>{"csharp"}</code>{". Go, Zig, Nim, Swift and many others make C libraries: Froglet calls those as C."}</p>
+            <ul><li><code>{"A … file is a module like a .flet one: write import cart.{total}, or include \"cart…\" as cart."}</code></li><li><code>{"Froglet imports from no language named '…': it knows …."}</code></li><li><code>{"'…' is no language that Froglet calls: using interop.c, interop.rust, interop.python, interop.java, interop.csharp or interop.typescript."}</code></li></ul>
+            <p>{"After "}<code>{"using interop.…"}</code>{", the word is not a language that Froglet knows: another language, or a typing mistake. A line can also name TypeScript at its end, "}<code>{"using interop.typescript"}</code>{", where nothing is needed: a "}<code>{".ts"}</code>{" file is imported like a "}<code>{".flet"}</code>{" one."}</p>
+            <p><strong>{"Fix."}</strong>{" "}{"Write "}<code>{"c"}</code>{", which is for C++ too, "}<code>{"rust"}</code>{", "}<code>{"python"}</code>{", "}<code>{"java"}</code>{", "}<code>{"csharp"}</code>{" or "}<code>{"typescript"}</code>{". Go, Zig, Nim, Swift and many others make C libraries: Froglet calls those as C."}</p>
             <Example id="reference/diagnostics/flet1870/wrong"/>
             <p>{"See "}<Xref page="tools/manifest/project-pad">{"project.pad"}</Xref>{"."}</p>
         </section>

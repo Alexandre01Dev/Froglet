@@ -1,4 +1,4 @@
-// from: 1c69b3ef
+// from: 1d9ac536
 // covers: canon.http
 include std.dom;
 import site.{Page, Example, Code, Warning, Xref};
@@ -23,14 +23,14 @@ export fun App(): Node {
             Avec <code>canon.http</code>, un programme peut demander quelque chose à un serveur web, ou être lui-même le serveur.
             Celui-ci demande une adresse et affiche la réponse :
         </p>
-        <Code text={"import canon.http.{Client, HttpError, Response, describeError};\n\nmatch (Client().get(\"http://127.0.0.1:4000/frogs/Kero\")) {\n    Ok(answer) => print(answer.status, answer.text().trim()),\n    Err(error) => print(describeError(error))\n}"}/>
+        <Code text={"import canon.http.{Client, HttpError, Response, describeError};\n\nmatch (Client().get(\"http://127.0.0.1:4000/frogs/Lily\")) {\n    Ok(answer) => print(answer.status, answer.text().trim()),\n    Err(error) => print(describeError(error))\n}"}/>
         <p>
             Deux textes courts voyagent. La première ligne dit ce qui est demandé, ou comment cela s’est passé. Viennent ensuite
             les en-têtes, un par ligne, puis une ligne vide, et le corps quand il y en a un :
         </p>
         <Pair>
-            <File name="La requête" text={"GET /frogs/Kero HTTP/1.1\nHost: 127.0.0.1:4000\nUser-Agent: froglet-canon-http/0.1\nAccept: */*\nConnection: close"}/>
-            <File name="La réponse" text={"HTTP/1.1 200 OK\nServer: froglet-canon\nContent-Type: text/plain; charset=utf-8\nConnection: close\nContent-Length: 17\n\nKero says ribbit"}/>
+            <File name="La requête" text={"GET /frogs/Lily HTTP/1.1\nHost: 127.0.0.1:4000\nUser-Agent: froglet-canon-http/0.1\nAccept: */*\nConnection: close"}/>
+            <File name="La réponse" text={"HTTP/1.1 200 OK\nServer: froglet-canon\nContent-Type: text/plain; charset=utf-8\nConnection: close\nContent-Length: 17\n\nLily says ribbit"}/>
         </Pair>
         <p>
             La réponse vient de ce serveur. Une route est un chemin et une fonction qui remplit la réponse :
@@ -67,7 +67,7 @@ export fun App(): Node {
             prenez <code>send</code>. Ce programme lit son jeton dans l’environnement, où celui qui lit le code ne le trouve
             pas :
         </p>
-        <Code text={"include std.env as env;\nimport canon.http.{Client, Fields, Response, describeError};\n\nClient client = Client();\nclient.timeoutMs = 5000;\n\nFields headers = Fields.headers();\nheaders.set(\"Authorization\", \"Bearer \${env.get(\"POND_TOKEN\") ?? \"\"}\");\nheaders.set(\"Content-Type\", \"application/json\");\n\nList<UInt8> body = toUtf8(\"{\\\"jumps\\\":61}\");\nmatch (client.send(\"PUT\", \"https://pond.example/frogs/Kero\", headers, body)) {\n    Ok(answer) => print(answer.status, answer.headers.get(\"Content-Type\") ?? \"no type\"),\n    Err(error) => print(describeError(error))\n}"}/>
+        <Code text={"include std.env as env;\nimport canon.http.{Client, Fields, Response, describeError};\n\nClient client = Client();\nclient.timeoutMs = 5000;\n\nFields headers = Fields.headers();\nheaders.set(\"Authorization\", \"Bearer \${env.get(\"POND_TOKEN\") ?? \"\"}\");\nheaders.set(\"Content-Type\", \"application/json\");\n\nList<UInt8> body = toUtf8(\"{\\\"jumps\\\":61}\");\nmatch (client.send(\"PUT\", \"https://pond.example/frogs/Lily\", headers, body)) {\n    Ok(answer) => print(answer.status, answer.headers.get(\"Content-Type\") ?? \"no type\"),\n    Err(error) => print(describeError(error))\n}"}/>
         <p>
             Quand le serveur répond que la page a déménagé, le client va voir à la nouvelle adresse, dix fois au plus. Le jeton
             et les cookies ne le suivent que si elle commence de la même façon, ici
@@ -164,7 +164,7 @@ export fun App(): Node {
         <table>
             <thead><tr><th>Membre</th><th>Ce qu’il donne</th></tr></thead>
             <tbody>
-                <tr><td><code>method: String</code><br/><code>path(): String</code><br/><code>headers: Fields</code></td><td><code>GET</code>, <code>/frogs/Kero</code>, et les en-têtes</td></tr>
+                <tr><td><code>method: String</code><br/><code>path(): String</code><br/><code>headers: Fields</code></td><td><code>GET</code>, <code>/frogs/Lily</code>, et les en-têtes</td></tr>
                 <tr><td><code>params: Fields</code><br/><code>query(): Fields</code><br/><code>form(): Fields</code></td><td>les valeurs qui sont dans le chemin, après le <code>?</code>, et dans le corps</td></tr>
                 <tr><td><code>text(): String</code><br/><code>{"body: List<UInt8>"}</code></td><td>le corps</td></tr>
                 <tr><td><code>Request.of(method: String, target: String): Request</code></td><td>une requête pour un test ; <code>withText(text, contentType)</code> et <code>withHeader(name, value)</code> la complètent</td></tr>
@@ -209,7 +209,7 @@ export fun App(): Node {
         <table>
             <thead><tr><th>Fonction</th><th>Ce qu’elle donne</th></tr></thead>
             <tbody>
-                <tr><td><code>formatQuery(parameters: Fields): String</code><br/><code>parseQuery(query: String): Fields</code></td><td><code>name=Kero&jumps=60</code> à partir des valeurs, et l’inverse</td></tr>
+                <tr><td><code>formatQuery(parameters: Fields): String</code><br/><code>parseQuery(query: String): Fields</code></td><td><code>name=Lily&jumps=60</code> à partir des valeurs, et l’inverse</td></tr>
                 <tr><td><code>percentEncode(text: String): String</code><br/><code>percentDecode(text: String, plusIsSpace: Bool = false): String</code></td><td><code>tree%20frog</code> à partir de <code>tree frog</code>, et l’inverse</td></tr>
                 <tr><td><code>reasonPhrase(status: Int): String</code></td><td><code>Not Found</code> pour 404</td></tr>
                 <tr><td><code>describeError(error: HttpError): String</code></td><td>une ligne pour un être humain</td></tr>

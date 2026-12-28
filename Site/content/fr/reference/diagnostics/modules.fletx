@@ -1,0 +1,255 @@
+// from: d599c41c
+// Written by Site/tools/diagnostics.mjs. Change coverage/diagnostics-text.fr.jsonl or diagnostics-pages.fr.jsonl, never this page.
+// covers: toolchain-cli.diagnostics.13
+include std.dom;
+import site.{Example, Page, Xref};
+
+export fun App(): Node {
+    return <Page needs={["reference/diagnostics/reading"]}>
+        <p>{"Un programme est fait de fichiers qui se prennent des noms les uns aux autres. Ces codes portent sur ce qu’un fichier demande à un autre : un module, un paquet, un fichier dans un autre langage, ou une feuille de style écrite en CSS."}</p>
+        <h2>{"import et include"}</h2>
+        <section id="FLET1301">
+            <h3><code>{"FLET1301"}</code></h3>
+            <ul><li><code>{"An import must contain a module path and a symbol."}</code></li><li><code>{"Source imports require an entry file path."}</code></li><li><code>{"An imported const cannot be renamed yet; import '…' under its own name."}</code></li><li><code>{"Source includes require an entry file path."}</code></li></ul>
+            <p>{"L’import nomme un module et rien à y prendre."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Nommez ce que le fichier utilise, "}<code>{"import tools.{open};"}</code>{", ou prenez tout le module, "}<code>{"include tools;"}</code>{". Pour donner un autre nom à une constante, incluez son module et écrivez "}<code>{"const best = limits.most;"}</code>{"."}</p>
+            <Example id="reference/names/modules/bad-path"/>
+            <p>{"Voir "}<Xref page="reference/names/modules">{"Modules, import et include"}</Xref>{"."}</p>
+        </section>
+        <section id="FLET1302">
+            <h3><code>{"FLET1302"}</code></h3>
+            <ul><li><code>{"'…' is not beside this file."}</code></li><li><code>{"'…' is a file of this project, which a plain import names: import ….{…}."}</code></li><li><code>{"The JDK has no public class '…'."}</code></li><li><code>{"'…' is not a public type of .NET, nor a file: write import csharp \"…\"."}</code></li></ul>
+            <details><summary>{"Autres messages avec ce code : 15"}</summary><ul><li><code>{"'…' is not a public type of .NET, nor a file: a type is written with its namespace, import csharp \"System.Text.StringBuilder\", and a file with its extension, import csharp \"Tools.cs\". One of a package needs the package: frog add csharp <package>."}</code></li><li><code>{"Unable to read included file '…'."}</code></li><li><code>{"Unable to read imported module '…'."}</code></li><li><code>{"The file is `…`: import …, with the same capitals."}</code></li><li><code>{"the crate … has no module '…'."}</code></li><li><code>{"'…' is not a crate that this project asks for: `frog add rust …` adds it. A file is written with its extension, import rust \"….rs\"."}</code></li><li><code>{"the crate … … has no module '…'."}</code></li><li><code>{"… uses the crate `…`, which this project does not ask for: `frog add rust …` adds it."}</code></li><li><code>{"… imports `…`, which the Python of this program does not have: `frog add python <package>` installs the package that brings it, `…` or another name."}</code></li><li><code>{"… imports …, which is in no file and no library of this project: `frog add java <group>:<artifact>` adds a library of Maven Central, `frog search java <words>` finds its name."}</code></li><li><code>{"'…' is not …: the class is `….…`."}</code></li><li><code>{"'…' is not …. A class is written with its package, `java.util.UUID`; one of a library needs the library: `frog add java <group>:<artifact>`."}</code></li><li><code>{"Python's standard library has no module '…'."}</code></li><li><code>{"'…' is a package, which is installed; its module is …: import python \"…\"."}</code></li><li><code>{"Python has no module '…' for this program: it is not in the standard library of …, nor in …. `frog add python <package>` installs a package for this project, and FROG_PYTHON names another Python."}</code></li></ul></details>
+            <p>{"Rien ne porte ce nom : aucun fichier du projet en Froglet ou dans un autre langage, et aucun paquet que le projet a demandé. "}<code>{"import game.board"}</code>{" lit "}<code>{"game/board.flet"}</code>{", cherché depuis le dossier du premier fichier du programme."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Corrigez l’orthographe, ou créez le fichier. Un module de la bibliothèque standard s’écrit avec son premier mot : "}<code>{"std.math"}</code>{". Un paquet d’un autre langage s’ajoute d’abord : "}<code>{"frog add python numpy"}</code>{"."}</p>
+            <Example id="reference/diagnostics/flet1302/wrong"/>
+            <Example id="reference/diagnostics/flet1302/fixed"/>
+            <p>{"Voir "}<Xref page="reference/names/modules">{"Modules, import et include"}</Xref>{", "}<Xref page="ffi/foreign-files">{"Les autres langages, dans les deux sens"}</Xref>{"."}</p>
+        </section>
+        <section id="FLET1303">
+            <h3><code>{"FLET1303"}</code></h3>
+            <p><code>{"Import cycle detected through '…'."}</code></p>
+            <p>{"Deux fichiers s’importent l’un l’autre, directement ou par d’autres : aucun des deux ne peut être lu en premier."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Déplacez ce que les deux utilisent dans un troisième fichier, et importez celui-ci des deux côtés."}</p>
+            <Example id="reference/diagnostics/flet1303/wrong"/>
+            <p>{"Voir "}<Xref page="reference/names/modules">{"Modules, import et include"}</Xref>{", "}<Xref page="shaders/froglet">{"Des shaders depuis Froglet"}</Xref>{"."}</p>
+        </section>
+        <section id="FLET1306">
+            <h3><code>{"FLET1306"}</code></h3>
+            <ul><li><code>{"… has no '…'."}</code></li><li><code>{"Module '…' does not export '…'."}</code></li><li><code>{"Native module '…' does not export '…'."}</code></li></ul>
+            <p>{"Le module existe, et n’exporte rien de ce nom. Ce qu’un fichier déclare reste dans ce fichier tant que ce n’est pas marqué."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Écrivez "}<code>{"export"}</code>{" devant la déclaration, ou corrigez le nom."}</p>
+            <Example id="reference/diagnostics/flet1306/wrong"/>
+            <Example id="reference/diagnostics/flet1306/fixed"/>
+            <p>{"Voir "}<Xref page="reference/items/visibility">{"Visibilité et export"}</Xref>{", "}<Xref page="reference/names/modules">{"Modules, import et include"}</Xref>{"."}</p>
+        </section>
+        <section id="FLET1308">
+            <h3><code>{"FLET1308"}</code></h3>
+            <ul><li><code>{"Import name '…' conflicts with another symbol."}</code></li><li><code>{"Import name '…' is already declared."}</code></li><li><code>{"Auto-included function name '…' is ambiguous."}</code></li></ul>
+            <p>{"Deux imports apportent le même nom, ou un import apporte un nom que ce fichier déclare."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Incluez l’un des deux modules sous un nom à lui : "}<code>{"include two as two;"}</code>{", puis "}<code>{"two.size()"}</code>{"."}</p>
+            <Example id="reference/names/modules/conflict"/>
+            <p>{"Voir "}<Xref page="reference/names/modules">{"Modules, import et include"}</Xref>{"."}</p>
+        </section>
+        <section id="FLET1309">
+            <h3><code>{"FLET1309"}</code></h3>
+            <ul><li><code>{"Imports, includes, and feature uses are only allowed at module scope."}</code></li><li><code>{"Auto-include exclusions are only allowed at module scope."}</code></li><li><code>{"Exports are only allowed at module scope."}</code></li></ul>
+            <p>{"Un "}<code>{"import"}</code>{", un "}<code>{"include"}</code>{" ou un "}<code>{"export"}</code>{" se trouve dans une fonction."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Déplacez-le au premier niveau du fichier, avant le code qui l’utilise."}</p>
+            <Example id="reference/names/modules/module-scope"/>
+            <p>{"Voir "}<Xref page="reference/names/modules">{"Modules, import et include"}</Xref>{"."}</p>
+        </section>
+        <section id="FLET1310">
+            <h3><code>{"FLET1310"}</code></h3>
+            <ul><li><code>{"Type '…' conflicts with another imported type of the same name."}</code></li><li><code>{"Enum '…' conflicts with another enum of the same name visible in this module."}</code></li></ul>
+            <p>{"Deux modules exportent chacun un type de ce nom, et le fichier voit les deux."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Incluez-les sous deux noms, "}<code>{"include one as one;"}</code>{" et "}<code>{"include two as two;"}</code>{", puis écrivez "}<code>{"one.Point"}</code>{" et "}<code>{"two.Point"}</code>{"."}</p>
+            <Example id="reference/names/modules/same-type-name"/>
+            <p>{"Voir "}<Xref page="reference/names/modules">{"Modules, import et include"}</Xref>{"."}</p>
+        </section>
+        <h2>{"Ce qu’un module exporte"}</h2>
+        <section id="FLET1304">
+            <h3><code>{"FLET1304"}</code></h3>
+            <p><code>{"Export '…' is already declared."}</code></p>
+            <p>{"Deux déclarations exportées de ce fichier portent le même nom."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Renommez l’un des deux."}</p>
+            <Example id="reference/items/visibility/duplicate-export"/>
+            <p>{"Voir "}<Xref page="reference/items/visibility">{"Visibilité et export"}</Xref>{"."}</p>
+        </section>
+        <section id="FLET1305">
+            <h3><code>{"FLET1305"}</code></h3>
+            <p><code>{"Only functions, event contracts, classes, structs, records, enums, newtypes, interfaces, and constants (`export const NAME: Type = literal;`, an Int, Float, String or Bool literal) can be exported between source modules; …"}</code></p>
+            <p>{"Ceci ne peut pas être exporté. Un module exporte des fonctions, des types, des événements, et des constantes dont la valeur est un nombre, une chaîne ou un "}<code>{"Bool"}</code>{" ; jamais un "}<code>{"var"}</code>{", ni une liste."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Gardez la variable dans son module et exportez des fonctions qui la lisent et l’écrivent. Pour une liste, exportez une fonction qui la renvoie."}</p>
+            <p>{"Voir "}<Xref page="reference/items/variables">{"Variables et constantes"}</Xref>{", "}<Xref page="reference/items/visibility">{"Visibilité et export"}</Xref>{"."}</p>
+        </section>
+        <section id="FLET1307">
+            <h3><code>{"FLET1307"}</code></h3>
+            <ul><li><code>{"Imported modules cannot execute top-level statements yet (their own variables excepted)."}</code></li><li><code>{"Event declarations are only allowed in the entry module."}</code></li></ul>
+            <p>{"Un fichier que l’on importe ne fait que déclarer des choses. Il ne peut pas exécuter d’instructions quand il est chargé, sauf pour donner une valeur à ses propres variables, et il ne peut pas écouter un événement avec "}<code>{"on"}</code>{"."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Mettez les instructions dans une fonction que le premier fichier appelle, et le "}<code>{"on"}</code>{" dans le premier fichier."}</p>
+            <Example id="reference/diagnostics/flet1307/wrong"/>
+            <Example id="reference/diagnostics/flet1307/fixed"/>
+            <p>{"Voir "}<Xref page="reference/items/events">{"Événements et gestionnaires"}</Xref>{", "}<Xref page="reference/items/visibility">{"Visibilité et export"}</Xref>{"."}</p>
+        </section>
+        <h2>{"Les modules d’un paquet"}</h2>
+        <section id="FLET1311">
+            <h3><code>{"FLET1311"}</code></h3>
+            <ul><li><code>{"'…' of module '…' is internal to the project: only that package's own modules can import it. Use the package's exported API."}</code></li><li><code>{"'…' of module '…' is internal to package '…': only that package's own modules can import it. Use the package's exported API."}</code></li></ul>
+            <p>{"La déclaration est marquée "}<code>{"internal"}</code>{" : les modules de son propre paquet peuvent l’utiliser, et personne d’autre."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Utilisez ce que le paquet exporte. Si le paquet est à vous, écrivez "}<code>{"export"}</code>{" à la place de "}<code>{"internal"}</code>{"."}</p>
+            <p>{"Voir "}<Xref page="tools/packages/api">{"L’API publique d’un paquet, et les paquets sans sources"}</Xref>{"."}</p>
+        </section>
+        <section id="FLET1312">
+            <h3><code>{"FLET1312"}</code></h3>
+            <p><code>{"Module '…' is not part of package '…''s API: its manifest's 'api' block lists …."}</code></p>
+            <p>{"Le paquet donne la liste des modules que les autres peuvent importer, dans le bloc "}<code>{"api"}</code>{" de son "}<code>{"project.pad"}</code>{", et celui-ci n’y figure pas."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Importez l’un des modules que le message nomme. Si le paquet est à vous, ajoutez ce module à son bloc "}<code>{"api"}</code>{"."}</p>
+            <p>{"Voir "}<Xref page="tools/packages/api">{"L’API publique d’un paquet, et les paquets sans sources"}</Xref>{"."}</p>
+        </section>
+        <h2>{"Fichiers et paquets d’autres langages"}</h2>
+        <section id="FLET1391">
+            <h3><code>{"FLET1391"}</code></h3>
+            <p><code>{"`…` cannot be used from Froglet: …."}</code></p>
+            <p>{"Froglet ne peut pas utiliser ce nom d’un fichier dans un autre langage. Le message dit où il est déclaré, et pourquoi : une fonction C qui prend "}<code>{"..."}</code>{", une "}<code>{"union"}</code>{", une classe qui n’est pas "}<code>{"public"}</code>{", ou une fonction que l’en-tête déclare et qu’aucun fichier ne définit."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Dans ce langage, écrivez une petite fonction qui prend ce que votre programme a et appelle celle-ci, puis importez la vôtre. Quand rien ne définit la fonction, mettez son fichier "}<code>{".c"}</code>{" à côté de l’en-tête, ou nommez la bibliothèque dans "}<code>{"project.pad"}</code>{" : "}<code>{"native pcre2-8"}</code>{"."}</p>
+        </section>
+        <section id="FLET1392">
+            <h3><code>{"FLET1392"}</code></h3>
+            <ul><li><code>{"… runs Java and does not compile it: install a JDK."}</code></li><li><code>{"C#'s '…' is read from the .NET SDK, version 10 or later, which was not found: https://dotnet.microsoft.com/download installs it, or set DOTNET_ROOT to its folder."}</code></li><li><code>{"'…' is a class of the JDK, and this machine has none that frog finds: install one, or set JAVA_HOME to where it is."}</code></li><li><code>{"No installed Python standard library was found for '…'."}</code></li></ul>
+            <details><summary>{"Autres messages avec ce code : 11"}</summary><ul><li><code>{"'…' is a module of Python, and …"}</code></li><li><code>{"The Froglet runtime of this install has no …: reinstall Froglet, then run `frog doctor`."}</code></li><li><code>{"no Java is found to run the program: set JAVA_HOME, or put java on PATH."}</code></li><li><code>{"`#:package …` says no version: write one, such as `#:package …@1.2.3`."}</code></li><li><code>{"the package … … is not in NuGet's folder of this machine (…), and frog downloads nothing: `dotnet restore` of the C# file that asks for it puts it there."}</code></li><li><code>{"… is compiled by the .NET SDK, version … or later, which was not found: https://dotnet.microsoft.com/download installs it, or set DOTNET_ROOT to its folder."}</code></li><li><code>{"the runtime folder holds no fletllvm-jvm.java: …."}</code></li><li><code>{"building a program that calls Java takes a JDK, and …"}</code></li><li><code>{"… is compiled by cargo, which is not installed: https://rustup.rs installs it with rustc."}</code></li><li><code>{"… is compiled by rustc: …"}</code></li><li><code>{"… is Java: building this program takes a JDK, and …"}</code></li></ul></details>
+            <p>{"Un fichier d’un autre langage est construit avec les outils de ce langage, et l’un d’eux n’est pas sur cette machine : "}<code>{"rustc"}</code>{" ou "}<code>{"cargo"}</code>{" pour Rust, un JDK pour Java, le SDK .NET pour C#, Python lui-même pour Python."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Installez ce que nomme le message, puis construisez de nouveau."}</p>
+        </section>
+        <section id="FLET1393">
+            <h3><code>{"FLET1393"}</code></h3>
+            <ul><li><code>{"The C compiler stops here: … When the header is not yours, write one of your own that defines what it asks for, then includes it, and import that."}</code></li><li><code>{"This header is C++: it includes <…>. Froglet calls C++ through a header in C, which declares the functions you need; frog compiles the .cpp beside it."}</code></li><li><code>{"the C# compiler takes no file whose path holds a \", as that of … does: rename the folder or the file."}</code></li><li><code>{"cargo refuses …: what it says is above."}</code></li></ul>
+            <details><summary>{"Autres messages avec ce code : 1"}</summary><ul><li><code>{"`…` cannot be compiled where it is: a folder or a file of its path has a `\"` in its name, which … has no way to write (…). Rename it."}</code></li></ul></details>
+            <p>{"Le fichier ne peut pas être lu ou compilé tel quel. Un en-tête C peut vouloir qu’une chose soit définie avant lui, un en-tête en C++ ne peut pas être appelé directement, "}<code>{"cargo"}</code>{" peut refuser la crate, et un fichier Python peut être dans un encodage que frog ne lit pas."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Pour un en-tête C qui veut une macro, écrivez un en-tête à vous qui la définit et inclut l’autre, et importez le vôtre. Pour du C++, écrivez un en-tête en C qui déclare les fonctions voulues, et définissez-les à côté dans un fichier "}<code>{".cpp"}</code>{" avec "}<code>{"extern \"C\""}</code>{"."}</p>
+        </section>
+        <section id="FLET1394">
+            <h3><code>{"FLET1394"}</code></h3>
+            <p><code>{"Two files stand for this module: … and …. Say which one at the end of the line: using interop.…."}</code></p>
+            <p>{"Deux fichiers à côté du programme pourraient être ce module, "}<code>{"physics.h"}</code>{" et "}<code>{"physics.rs"}</code>{" par exemple."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Dites lequel au bout de la ligne : "}<code>{"import physics.{step} using interop.c;"}</code>{"."}</p>
+        </section>
+        <section id="FLET1395">
+            <h3><code>{"FLET1395"}</code></h3>
+            <ul><li><code>{"`…` is a … file, which this frog does not call yet."}</code></li><li><code>{"…: a web page runs no …. Leave this module out of the web program, with 'when platform' or a file for each platform."}</code></li><li><code>{"'…' is Python, which a program does not call on Windows yet."}</code></li><li><code>{"… cannot be called from a program built on Windows yet."}</code></li></ul>
+            <p>{"Ce programme ne peut pas exécuter de code de ce langage. Une page web n’en exécute aucun, et un programme fait pour Windows n’appelle pas encore Python ni C#."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Laissez le module hors du programme web : écrivez "}<Xref page="platforms/index">{"un fichier pour chaque plateforme"}</Xref>{", "}<code>{"physics.native.flet"}</code>{" et "}<code>{"physics.web.flet"}</code>{"."}</p>
+        </section>
+        <section id="FLET1396">
+            <h3><code>{"FLET1396"}</code></h3>
+            <ul><li><code>{"… is not the file frog.lock names: its SHA-256 is …, and … was expected. Delete it, then `frog install` downloads it again."}</code></li><li><code>{"… is no longer the package that frog.lock pins: … was changed on this machine. Delete the package's folder, then `frog install` downloads it again."}</code></li><li><code>{"… is in …, and frog did not put it there from what frog.lock pins: `frog install` does."}</code></li><li><code>{"… is no longer the package that frog.lock pins: … was changed on this machine. `frog install` puts it back."}</code></li></ul>
+            <details><summary>{"Autres messages avec ce code : 2"}</summary><ul><li><code>{"… cannot be held to frog.lock: its archive is not on this machine, or is not the one that is pinned (…). `frog install` brings it."}</code></li><li><code>{"… is no longer the crate that frog.lock pins: … was changed on this machine. `frog install` puts it back."}</code></li></ul></details>
+            <p>{"Un paquet d’un autre langage n’est pas celui que nomme "}<code>{"frog.lock"}</code>{" : un de ses fichiers a changé sur cette machine. frog ne le met pas dans le programme."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Exécutez "}<code>{"frog install"}</code>{". Si le message nomme un dossier ou un fichier à supprimer, supprimez-le d’abord. Une version publiée ne change jamais : quand le contenu diffère toujours, trouvez pourquoi avant d’utiliser le paquet."}</p>
+            <p>{"Voir "}<Xref page="security/supply-chain">{"Chaîne d’approvisionnement : ce qui arrête un mauvais paquet"}</Xref>{"."}</p>
+        </section>
+        <section id="FLET1397">
+            <h3><code>{"FLET1397"}</code></h3>
+            <p><code>{"`…` is not in the project, nor a header of a library that is installed: what it declares is unknown here."}</code></p>
+            <p>{"Un fichier C inclut un en-tête qui n’est pas dans le projet, et qu’aucune bibliothèque de cette machine n’a. Les fonctions qui utilisent ce qu’il déclare sont laissées de côté."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Mettez l’en-tête à côté du fichier, ou installez la bibliothèque qui le fournit : "}<code>{"brew install zlib"}</code>{", ou "}<code>{"apt install zlib1g-dev"}</code>{"."}</p>
+        </section>
+        <section id="FLET1398">
+            <h3><code>{"FLET1398"}</code></h3>
+            <ul><li><code>{"frog read `….…` as …, and javac …: tell the authors of Froglet, with the file."}</code></li><li><code>{"….java declares no class: put its methods in `public class … { ... }`, so that others can call them."}</code></li><li><code>{"the Java library … cannot be read: run 'frog install'."}</code></li><li><code>{"javac refuses the project's Java files: its messages are above."}</code></li></ul>
+            <p>{"Un fichier Java ne peut pas être utilisé tel quel : il ne déclare aucune classe, ou "}<code>{"javac"}</code>{" le refuse. Le message peut aussi porter sur une bibliothèque qui ne peut pas être lue."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Mettez les méthodes dans une classe qui porte le nom du fichier, "}<code>{"public class Tools { … }"}</code>{" dans "}<code>{"Tools.java"}</code>{". Quand "}<code>{"javac"}</code>{" refuse le fichier, ses propres messages se trouvent au-dessus de celui-ci. Pour une bibliothèque, exécutez "}<code>{"frog install"}</code>{"."}</p>
+        </section>
+        <section id="FLET1399">
+            <h3><code>{"FLET1399"}</code></h3>
+            <ul><li><code>{"`…` is …: leave out `using …`."}</code></li><li><code>{"`…` is …: using interop.…."}</code></li><li><code>{"`…` is a … file: say so above the imports of this file, `using interop.…;`, on this import alone, …, or in project.pad for the whole project."}</code></li></ul>
+            <p>{"Le programme utilise un fichier d’un autre langage et ne le dit pas. Une ligne le dit, pour que la personne qui ouvre le programme voie qu’une partie n’est pas en Froglet."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Exécutez "}<code>{"frog check"}</code>{" : il écrit la ligne. À la main, c’est "}<code>{"using interop.c;"}</code>{" au-dessus des imports du fichier, ou "}<code>{"using interop.c"}</code>{" dans "}<code>{"project.pad"}</code>{" pour tout le projet. Les langages sont "}<code>{"c"}</code>{", qui vaut aussi pour C++, "}<code>{"rust"}</code>{", "}<code>{"python"}</code>{", "}<code>{"java"}</code>{" et "}<code>{"csharp"}</code>{"."}</p>
+        </section>
+        <h2>{"Les feuilles de style en CSS"}</h2>
+        <section id="FLET1340">
+            <h3><code>{"FLET1340"}</code></h3>
+            <p><code>{"… does not parse as CSS: …"}</code></p>
+            <p>{"Un fichier "}<code>{".css"}</code>{" que le programme inclut ne peut pas être lu comme du CSS : une accolade ou un commentaire n’est pas fermé, ou une accolade ne ferme rien. L’endroit donné est dans le fichier CSS."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Corrigez le fichier CSS à cet endroit."}</p>
+            <Example id="reference/diagnostics/flet1340/wrong"/>
+            <p>{"Voir "}<Xref page="web/include-css">{"Inclure une feuille de style"}</Xref>{"."}</p>
+        </section>
+        <section id="FLET1341">
+            <h3><code>{"FLET1341"}</code></h3>
+            <ul><li><code>{"… and … of … both give the name '…' in Froglet: rename one."}</code></li><li><code>{"… of … would be '…' in Froglet, a keyword: rename it."}</code></li></ul>
+            <p>{"Chaque classe d’un fichier CSS inclus devient un nom de Froglet, "}<code>{".card-title"}</code>{" devenant "}<code>{"css.cardTitle"}</code>{". Ici, deux noms du fichier donnent le même, ou l’un donne un mot-clé."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Renommez l’un d’eux dans le fichier CSS."}</p>
+            <Example id="reference/diagnostics/flet1341/wrong"/>
+            <p>{"Voir "}<Xref page="web/include-css">{"Inclure une feuille de style"}</Xref>{"."}</p>
+        </section>
+        <section id="FLET1342">
+            <h3><code>{"FLET1342"}</code></h3>
+            <p><code>{"The class '.…' is in both … and …, two CSS files this program includes: a page that serves both mixes their rules for it. Keep it in one file or rename one."}</code></p>
+            <p>{"Deux fichiers CSS du programme donnent tous deux un style à cette classe. Une page qui utilise les deux mélangerait leurs règles."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Gardez la classe dans un seul fichier, ou renommez-la dans l’autre."}</p>
+            <Example id="reference/diagnostics/flet1342/wrong"/>
+            <p>{"Voir "}<Xref page="web/include-css">{"Inclure une feuille de style"}</Xref>{"."}</p>
+        </section>
+        <section id="FLET1343">
+            <h3><code>{"FLET1343"}</code></h3>
+            <p><code>{"`….…`: … has no class that gives the member `…`."}</code></p>
+            <p>{"Le fichier CSS n’a aucune classe qui donne ce nom."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Prenez la plus proche à la ligne "}<code>{"help"}</code>{", ou ajoutez la classe au fichier CSS. Une classe "}<code>{".card-title"}</code>{" s’écrit "}<code>{"css.cardTitle"}</code>{"."}</p>
+            <Example id="reference/diagnostics/flet1343/wrong"/>
+            <p>{"Voir "}<Xref page="web/include-css">{"Inclure une feuille de style"}</Xref>{"."}</p>
+        </section>
+        <section id="FLET1344">
+            <h3><code>{"FLET1344"}</code></h3>
+            <p><code>{"`…` has no parameter `…`: the class .… of … has no variant or choice that gives it."}</code></p>
+            <p>{"La classe existe, et n’a pas cette variante. "}<code>{"css.badge(strong: true)"}</code>{" a besoin d’une règle "}<code>{".badge.strong"}</code>{" dans le fichier CSS ; "}<code>{"css.badge(tone: …)"}</code>{" a besoin d’une règle "}<code>{".badge[data-tone=\"…\"]"}</code>{"."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Ajoutez cette règle au fichier CSS, ou prenez une des variantes que la ligne "}<code>{"help"}</code>{" énumère."}</p>
+            <Example id="reference/diagnostics/flet1344/wrong"/>
+            <Example id="reference/diagnostics/flet1344/fixed"/>
+            <p>{"Voir "}<Xref page="web/include-css">{"Inclure une feuille de style"}</Xref>{"."}</p>
+        </section>
+        <section id="FLET1345">
+            <h3><code>{"FLET1345"}</code></h3>
+            <p><code>{"`…` has no option `…`: the choice […] of the class .… takes …."}</code></p>
+            <p>{"La variante existe, et n’a pas cette valeur. Les valeurs de "}<code>{"BadgeTone"}</code>{" sont celles que le fichier CSS écrit dans "}<code>{".badge[data-tone=\"…\"]"}</code>{"."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Prenez une des valeurs que le message énumère, ou ajoutez la règle au fichier CSS."}</p>
+            <Example id="reference/diagnostics/flet1345/wrong"/>
+            <p>{"Voir "}<Xref page="web/include-css">{"Inclure une feuille de style"}</Xref>{"."}</p>
+        </section>
+        <h2>{"Les fichiers de TypeScript"}</h2>
+        <p>{"Un fichier "}<code>{".ts"}</code>{" du projet est compilé par frog lui-même, avec le reste du programme. Ces codes sont placés dans le fichier "}<code>{".ts"}</code>{"."}</p>
+        <section id="FLET1360">
+            <h3><code>{"FLET1360"}</code></h3>
+            <p>{"Le message est ce qui manque ou ce qui est inattendu à cet endroit, comme celui ci-dessous."}</p>
+            <p><code>{"Expected ')' after this value, found ';'."}</code></p>
+            <p>{"Un fichier "}<code>{".ts"}</code>{", ou un "}<code>{"tsconfig.json"}</code>{", n’est pas écrit comme il faut : il manque une parenthèse, par exemple. Le message dit ce qui était attendu, à son endroit dans ce fichier."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Corrigez le fichier à l’endroit montré."}</p>
+            <Example id="reference/diagnostics/flet1360/wrong"/>
+            <Example id="reference/diagnostics/flet1360/fixed"/>
+        </section>
+        <section id="FLET1361">
+            <h3><code>{"FLET1361"}</code></h3>
+            <ul><li><code>{"… exports no '…'."}</code></li><li><code>{"… has no default export: write import { name } from."}</code></li><li><code>{"'…' is not declared in this file."}</code></li><li><code>{"This file says types and has no code to compile: import the .ts file that has the code."}</code></li></ul>
+            <details><summary>{"Autres messages avec ce code : 10"}</summary><ul><li><code>{"'…' is a module of Node, and no Node is in the program: what frog has of it is in Froglet's own library."}</code></li><li><code>{"'…' is no file of this project, whose tsconfig.json takes settings from '…', outside the project: that file is not read. Write its \"paths\" in this one."}</code></li><li><code>{"'…' is a name that the \"paths\" of a tsconfig.json give, and no tsconfig.json of this project gives it a file that is there."}</code></li><li><code>{"'…' is a package: its code is JavaScript, which has no types to compile from. What a program needs of it is written in TypeScript, or in Froglet."}</code></li><li><code>{"'…' cannot be read."}</code></li><li><code>{"'…' is a .tsx file, whose tags are calls of a library such as React: it is not compiled."}</code></li><li><code>{"'…' is JavaScript, which does not say its types: name it ….ts and write them."}</code></li><li><code>{"'…' has types (.d.ts) and no code to compile: its code is needed too."}</code></li><li><code>{"There is no file '…': … was looked for."}</code></li><li><code>{"'…' cannot be read: a file of TypeScript is a text in UTF-8."}</code></li></ul></details>
+            <p>{"Un fichier de TypeScript ne peut pas être repris : il importe un fichier qui n’est pas là, un nom que l’autre fichier n’exporte pas, un module de Node, du JavaScript, ou un fichier qui ne dit que des types."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Corrigez le chemin ou le nom. frog compile les fichiers "}<code>{".ts"}</code>{" du projet et de ses paquets, et aucun Node n’est dans le programme. "}<Xref page="ffi/foreign-files">{"Les fichiers d’autres langages"}</Xref>{" dit comment on les utilise."}</p>
+            <Example id="reference/diagnostics/flet1361/wrong"/>
+            <Example id="reference/diagnostics/flet1361/fixed"/>
+        </section>
+        <section id="FLET1362">
+            <h3><code>{"FLET1362"}</code></h3>
+            <ul><li><code>{"A function type with '...' is not compiled yet: give it an array."}</code></li><li><code>{"This type is not compiled yet: name the type it comes to."}</code></li><li><code>{"'…' has no type: write …: number, or what it is."}</code></li><li><code>{"'…' says nothing of the value: write its type."}</code></li></ul>
+            <details><summary>{"Autres messages avec ce code : 44"}</summary><ul><li><code>{"There is no type '…' here."}</code></li><li><code>{"A type with type parameters is not compiled yet."}</code></li><li><code>{"What '…' is depends on itself: write its type."}</code></li><li><code>{"A value that is … or … is not compiled yet."}</code></li><li><code>{"A value that is only null or undefined is not compiled yet: keep one of the two."}</code></li><li><code>{"A function with type parameters is not compiled yet."}</code></li><li><code>{"'...' in the parameters is not compiled yet: take an array."}</code></li><li><code>{"'async' is not compiled yet: write a function that gives its value at once."}</code></li><li><code>{"A generator is not compiled yet: give an array."}</code></li><li><code>{"This function gives … or …: write what it gives after its parameters."}</code></li><li><code>{"A pattern in the parameters is not compiled yet: name the parameter, then take it apart."}</code></li><li><code>{"A … with type parameters is not compiled yet."}</code></li><li><code>{"An interface can only extend another interface yet."}</code></li><li><code>{"A static block is not compiled yet: write its statements after the class."}</code></li><li><code>{"This member is not compiled yet."}</code></li><li><code>{"A method that can be called in two ways is not compiled yet: write one signature."}</code></li><li><code>{"Only a class of the program can be extended yet."}</code></li><li><code>{"A class with type parameters is not compiled yet."}</code></li><li><code>{"'…' is declared further down: a class comes after the one that it extends."}</code></li><li><code>{"'…' is already declared in this file: give one of the two another name."}</code></li><li><code>{"'…' is declared above: write let there, and only give it its new value here."}</code></li><li><code>{"'…' may be used here before its declaration has run: declare the class above."}</code></li><li><code>{"'…' may be read here before it has its value, and it may also be undefined: declare it before what reads it."}</code></li><li><code>{"'…' is used here before '…', which it needs, is declared: declare '…' above."}</code></li><li><code>{"This declaration is not compiled yet."}</code></li><li><code>{"'…' is named in its own first value: declare it above, then give it its value."}</code></li><li><code>{"This loop is not compiled yet."}</code></li><li><code>{"This statement is not compiled yet."}</code></li><li><code>{"A function that names the variable of a loop is not compiled in its first part yet: make it in the body."}</code></li><li><code>{"This assignment is not compiled yet: give the value to the name itself."}</code></li><li><code>{"The value of this assignment is not compiled yet: write it on a line of its own."}</code></li><li><code>{"Only a number can be counted."}</code></li><li><code>{"This assignment is not compiled yet: write it with =."}</code></li><li><code>{"This cannot be given another value yet."}</code></li><li><code>{"The text of this is not compiled yet: write the parts you want."}</code></li><li><code>{"This never gives a value: call it on a line of its own."}</code></li><li><code>{"This object is not compiled yet: write its type."}</code></li><li><code>{"This property is not compiled yet: write name: value."}</code></li><li><code>{"This value is not compiled yet."}</code></li><li><code>{"One of these two never gives a value, and the other may be nothing: write it with if."}</code></li><li><code>{"This operator is not compiled yet."}</code></li><li><code>{"'…' is not compiled as a value yet."}</code></li><li><code>{"'…' is not compiled yet."}</code></li><li><code>{"This function takes a function of another type than the one asked here: write (f) => ... with what it does."}</code></li></ul></details>
+            <p>{"frog compile lui-même le TypeScript, et cette ligne ne peut pas être compilée : un paramètre n’a pas de type, un nom n’existe pas, une valeur n’est pas de son type, ou la forme est de celles que frog ne compile pas encore."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Suivez le message : le plus souvent, écrivez le type, ou écrivez la ligne d’une façon plus simple."}</p>
+            <Example id="reference/diagnostics/flet1362/wrong"/>
+            <Example id="reference/diagnostics/flet1362/fixed"/>
+        </section>
+        <section id="FLET1369">
+            <h3><code>{"FLET1369"}</code></h3>
+            <p><code>{"frog wrote this as Froglet that its compiler refuses: the mistake is frog's, and not in this file. Please report it with this line: …, …"}</code></p>
+            <p>{"Une faute de frog : il a changé votre TypeScript en un code Froglet que son propre compilateur refuse. L’erreur n’est pas dans votre fichier."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Signalez-la, avec la ligne du message."}</p>
+        </section>
+    </Page>;
+}

@@ -149,7 +149,7 @@ export fun App(): Node {
             value until <code>remove(handle)</code>; after that it is stale, even when the slot is used again, because
             the handle carries a generation. <code>get(handle)</code> answers null for a stale
             handle, <code>set(handle, value)</code> false, <code>contains(handle)</code> whether it is live; indexing with a
-            stale handle is <code>FLET2509</code>, and a page has only <code>get</code>, no indexing. Insert, get, set and remove take constant time. Iteration is dense,
+            stale handle is <code>FLET2509</code>. Insert, get, set and remove take constant time. Iteration is dense,
             and <code>handleAt(index)</code> gives the handle at a position of it. <code>clear()</code> makes every
             handle stale.
         </p>

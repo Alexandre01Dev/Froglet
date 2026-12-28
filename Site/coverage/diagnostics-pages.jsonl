@@ -28,6 +28,7 @@
 {"page":"modules","group":"The modules of a package","codes":["FLET1311","FLET1312"]}
 {"page":"modules","group":"Files and packages of other languages","codes":["FLET1391","FLET1392","FLET1393","FLET1394","FLET1395","FLET1396","FLET1397","FLET1398","FLET1399"]}
 {"page":"modules","group":"Style sheets in CSS","codes":["FLET1340","FLET1341","FLET1342","FLET1343","FLET1344","FLET1345"]}
+{"page":"modules","group":"Files of TypeScript","text":"A `.ts` file of the project is compiled by frog itself, with the rest of the program. These codes are placed in the `.ts` file.","codes":["FLET1360","FLET1361","FLET1362","FLET1369"]}
 {"page":"shaders","intro":["A shader is a small program that the graphics card runs. In Froglet it is written in a `.dew` file, in the language DEW, and a program imports it like any module. These codes say what is wrong in the `.dew` file. When a fault shows only once several pieces are put together, the message ends with their chain: `(World > Mask > Terrain)`."]}
 {"page":"shaders","group":"Writing a shader","codes":["FLET1380","FLET1381","FLET1382","FLET1383","FLET1385","FLET1386"]}
 {"page":"shaders","group":"Stages, effects and limits","codes":["FLET1384","FLET1387","FLET1388","FLET1389","FLET1390"]}
@@ -40,9 +41,11 @@
 {"page":"declarations","group":"for","codes":["FLET1473","FLET1474"]}
 {"page":"project","intro":["`project.pad` says what a project is: its name, its edition, what it includes. These codes are about a line of it that cannot be used."]}
 {"page":"project","group":"The edition","codes":["FLET1509","FLET1510"]}
-{"page":"project","group":"Reading project.pad","codes":["FLET1501","FLET1503","FLET1517","FLET1522","FLET1523","FLET1524","FLET1525"]}
-{"page":"project","group":"What the project is","codes":["FLET1505","FLET1506","FLET1513","FLET1514","FLET1515","FLET1531"]}
+{"page":"project","group":"Reading project.pad","codes":["FLET1501","FLET1503","FLET1517","FLET1522","FLET1523","FLET1524","FLET1525","FLET1521"]}
+{"page":"project","group":"What the project is","codes":["FLET1505","FLET1506","FLET1513","FLET1514","FLET1515","FLET1531","FLET1520"]}
 {"page":"project","group":"What the project uses","codes":["FLET1502","FLET1504","FLET1512","FLET1516","FLET1518","FLET1519","FLET1526","FLET1529"]}
+{"page":"project","group":"The commands of a package","codes":["FLET1527","FLET1528"]}
+{"page":"project","group":"How a native program is built","codes":["FLET1530","FLET1532","FLET1533","FLET1534","FLET1535"]}
 {"page":"control","intro":["Four subjects of the language have their codes here: chains of calls on a list, contracts (`requires` and `ensures`), the features that a project turns on, and copies of a value."]}
 {"page":"control","group":"Chains of calls","codes":["FLET1350","FLET1351","FLET1352","FLET1353"]}
 {"page":"control","group":"Contracts","codes":["FLET1370","FLET1371","FLET1372","FLET1373","FLET1374","FLET1375"]}
@@ -80,8 +83,9 @@
 {"page":"runtime","group":"C libraries and other languages","codes":["FLET3102","FLET3103","FLET3105","FLET3107","FLET3108","FLET3109","FLET3110","FLET3111"]}
 {"page":"runtime","group":"In a web page","codes":["FLET2027","FLET3000","FLET3301","FLET3304","FLET3305","FLET3307","FLET3308"]}
 {"page":"runtime","group":"JSON","codes":["FLET3303","FLET3306"]}
-{"page":"runtime","group":"Other data formats","codes":["FLET3309"]}
+{"page":"runtime","group":"Other data formats","codes":["FLET3309","FLET3302"]}
 {"page":"runtime","group":"@allow and typeOf","codes":["FLET2721","FLET2722","FLET3310"]}
+{"page":"runtime","group":"HTTP servers","codes":["FLET3201","FLET3202"]}
 {"page":"platforms","intro":["The first codes end a program that threw something of its own. The others are about programs made for several systems, and about what a project allows its programs to reach."]}
 {"page":"platforms","group":"What the program threw","codes":["FLET4000","FLET4001","FLET4002"]}
 {"page":"platforms","group":"Where the program starts","codes":["FLET4008","FLET4009","FLET4010"]}
@@ -116,6 +120,8 @@
 {"page":"docs","group":"frog-docs accepts it, with a warning","table":true,"codes":["FDW01","FDW02","FDW03","FDW04","FDW05"]}
 {"page":"workbench","intro":["A project can have a language of its own: a grammar, in a `.fgram` file, says how it is written and what each form becomes in Froglet. These codes are about the grammar, or about a file written in that language."]}
 {"page":"workbench","group":"A file written in your own language","codes":["FLW1000","FLW1001","FLW1002","FLW1101","FLW1102","FLW1103","FLW1201"]}
+{"page":"workbench","group":"The checks of a grammar","text":"A grammar can carry a block `checks`, with rules that a file of the language must follow.","codes":["FLINT1008","FLINT1009"]}
+{"page":"workbench","group":"Writing a file in another language","codes":["FLW1202"]}
 {"page":"engines","intro":["These are the codes of three parts of Froglet: the virtual machine, which `frog debug` uses to run a program step by step, the part that writes native code, and the one that makes programs for Java. You will seldom meet them: they are listed so that a search finds them. Most are faults of these parts, or of a damaged file: report them with the program."]}
 {"page":"engines","group":"The virtual machine","table":true,"codes":["FLET2007","FLET2008","FLET2402","FLET2403","FLET2405","FLET2509","FLET2601","FLETVM01","FLETVM02","FLETVM03","FLETVM04","FLETVM05","FLETVM90"]}
 {"page":"engines","group":"A compiled file that it cannot read","table":true,"codes":["FLET6001","FLET6002"]}

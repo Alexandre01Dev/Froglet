@@ -72,7 +72,7 @@ export fun App(): Node {
                 <tr><td><code>toList()</code>, <code>toSet()</code></td><td>a list, a set</td><td>an empty one</td></tr>
                 <tr><td><code>sum()</code></td><td>the total of numbers</td><td><code>0</code></td></tr>
                 <tr><td><code>count()</code></td><td>how many</td><td><code>0</code></td></tr>
-                <tr><td><code>min()</code>, <code>max()</code></td><td>the smallest or largest number. For texts, the first or last in the alphabet, capitals before small letters.</td><td><code>null</code></td></tr>
+                <tr><td><code>min()</code>, <code>max()</code></td><td>the smallest or largest number. On texts they compile, but the program stops (<Diag code="FLET2001"/>).</td><td><code>null</code></td></tr>
                 <tr><td><code>any(f)</code></td><td>true if <code>f</code> is true once</td><td><code>false</code></td></tr>
                 <tr><td><code>all(f)</code></td><td>true if <code>f</code> is true each time</td><td><code>true</code></td></tr>
                 <tr><td><code>find(f)</code></td><td>the first value for which <code>f</code> is true</td><td><code>null</code></td></tr>
@@ -87,8 +87,8 @@ export fun App(): Node {
         </p>
         <Example id="reference/expressions/iterators/empty"/>
         <p>
-            <code>sum</code> takes numbers only (<Diag code="FLET1351"/>), <code>min</code> and <code>max</code> take
-            numbers or texts (<Diag code="FLET1249"/>). To find the frog that jumps farthest,
+            <code>sum</code> takes numbers only (<Diag code="FLET1351"/>). <code>min</code> and <code>max</code> are for
+            numbers: another kind is <Diag code="FLET1249"/>, and texts pass this check and stop when the program runs. To find the frog that jumps farthest,
             use <code>{"reduce((a, b) -> if (a.cm > b.cm) a else b)"}</code>.
         </p>
         <p>

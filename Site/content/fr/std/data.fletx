@@ -1,4 +1,4 @@
-// from: 931adc2b
+// from: f259a82d
 // covers: std.data std.dataset language.modules.data-files
 include std.dom;
 import site.{Page, Example, Warning, Xref, Diag};
@@ -70,12 +70,12 @@ export fun App(): Node {
         <table>
             <thead><tr><th>Module</th><th>Ce texte</th><th>donne ce <code>Json</code></th></tr></thead>
             <tbody>
-                <tr><td><code>std.csv</code></td><td><code>id,name</code><br/><code>1,"Kero, the tall"</code><br/><code>2,001</code></td><td><code>{"[{\"id\":1,\"name\":\"Kero, the tall\"},{\"id\":2,\"name\":\"001\"}]"}</code></td></tr>
+                <tr><td><code>std.csv</code></td><td><code>id,name</code><br/><code>1,"Lily, the tall"</code><br/><code>2,001</code></td><td><code>{"[{\"id\":1,\"name\":\"Lily, the tall\"},{\"id\":2,\"name\":\"001\"}]"}</code></td></tr>
                 <tr><td><code>std.ini</code></td><td><code>owner = Moss</code><br/><code>[water]</code><br/><code>depth = 1.5</code></td><td><code>{"{\"owner\":\"Moss\",\"water\":{\"depth\":1.5}}"}</code></td></tr>
                 <tr><td><code>std.toml</code></td><td><code>owner = "Moss"</code><br/><code>[water]</code><br/><code>depth = 1.5</code></td><td><code>{"{\"owner\":\"Moss\",\"water\":{\"depth\":1.5}}"}</code></td></tr>
                 <tr><td><code>std.yaml</code></td><td><code>owner: Moss</code><br/><code>jumps: [1, 2]</code></td><td><code>{"{\"owner\":\"Moss\",\"jumps\":[1,2]}"}</code></td></tr>
-                <tr><td><code>std.xml</code></td><td><code>{"<pond size=\"big\">"}</code><br/><code>{"<frog>Kero</frog>"}</code><br/><code>{"<frog>Lily</frog>"}</code><br/><code>{"</pond>"}</code></td><td><code>{"{\"pond\":{\"@size\":\"big\",\"frog\":[\"Kero\",\"Lily\"]}}"}</code></td></tr>
-                <tr><td><code>std.kdl</code></td><td><code>owner "Moss"</code><br/><code>frog "Kero" 60 color="green"</code></td><td><code>{"{\"owner\":\"Moss\",\"frog\":{\"color\":\"green\",\"$args\":[\"Kero\",60]}}"}</code></td></tr>
+                <tr><td><code>std.xml</code></td><td><code>{"<pond size=\"big\">"}</code><br/><code>{"<frog>Lily</frog>"}</code><br/><code>{"<frog>Mint</frog>"}</code><br/><code>{"</pond>"}</code></td><td><code>{"{\"pond\":{\"@size\":\"big\",\"frog\":[\"Lily\",\"Mint\"]}}"}</code></td></tr>
+                <tr><td><code>std.kdl</code></td><td><code>owner "Moss"</code><br/><code>frog "Lily" 60 color="green"</code></td><td><code>{"{\"owner\":\"Moss\",\"frog\":{\"color\":\"green\",\"$args\":[\"Lily\",60]}}"}</code></td></tr>
                 <tr><td><code>std.dotenv</code></td><td><code>PORT=8080 # door</code></td><td><code>{"{\"PORT\":\"8080\"}"}</code></td></tr>
             </tbody>
         </table>

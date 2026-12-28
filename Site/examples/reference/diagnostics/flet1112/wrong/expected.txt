@@ -1,0 +1,13 @@
+error FLET1112: Expected ',' or '}' between record pattern fields.
+  --> main.flet:3:31
+  |
+3 | print(match (p) { Point { x: 1; y } => y, _ => 0 });
+  |                               ^
+
+error FLET1103: Expected IdentifierToken, found SemicolonToken.
+  --> main.flet:3:31
+  |
+3 | print(match (p) { Point { x: 1; y } => y, _ => 0 });
+  |                               ^
+
+error: Compilation failed: 2 error(s)

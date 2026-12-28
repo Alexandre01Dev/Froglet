@@ -1,0 +1,190 @@
+// from: df0b94ad
+// Written by Site/tools/diagnostics.mjs. Change coverage/diagnostics-text.fr.jsonl or diagnostics-pages.fr.jsonl, never this page.
+// covers: toolchain-cli.diagnostics.16 toolchain-cli.diagnostics.contracts-chains-copies
+include std.dom;
+import site.{Example, Page, Xref};
+
+export fun App(): Node {
+    return <Page needs={["reference/diagnostics/reading"]}>
+        <p>{"Quatre sujets du langage ont ici leurs codes : les chaînes d’appels sur une liste, les contrats ("}<code>{"requires"}</code>{" et "}<code>{"ensures"}</code>{"), les fonctionnalités qu’un projet active, et les copies d’une valeur."}</p>
+        <h2>{"Les chaînes d’appels"}</h2>
+        <section id="FLET1350">
+            <h3><code>{"FLET1350"}</code></h3>
+            <ul><li><code>{"'…' takes a chain of one value per step, but this chain yields two (…, …): map them to one value first."}</code></li><li><code>{"zip takes a List, Set, Deque or range(...) to walk beside this chain, but received '…'."}</code></li><li><code>{"flatMap's function returns a List, Set or Deque whose values flow on, but this one returns '…'."}</code></li><li><code>{"The function given to '…' takes … parameter(s) here (…), but this one takes …."}</code></li></ul>
+            <p>{"Dans une chaîne d’appels ("}<code>{"list.filter(…).map(…)"}</code>{"), la fonction ne prend pas, ou ne donne pas, ce qu’il faut à cette étape. Un dictionnaire donne deux valeurs à chaque étape, une clé et une valeur."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Suivez le message. Pour passer de deux valeurs à une : "}<code>{"votes.map((name, count) -> count).sum()"}</code>{"."}</p>
+            <Example id="reference/diagnostics/flet1350/wrong"/>
+            <Example id="reference/diagnostics/flet1350/fixed"/>
+            <p>{"Voir "}<Xref page="reference/expressions/iterators">{"Enchaînements"}</Xref>{"."}</p>
+        </section>
+        <section id="FLET1351">
+            <h3><code>{"FLET1351"}</code></h3>
+            <p><code>{"sum() adds numbers, but this chain yields '…' values; map them to numbers first, or fold them."}</code></p>
+            <p><code>{"sum()"}</code>{" additionne des nombres, et la chaîne d’appels donne autre chose."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Changez d’abord chaque valeur en nombre : "}<code>{"words.map(w -> w.length).sum()"}</code>{". Pour tout le reste, utilisez "}<code>{"fold"}</code>{"."}</p>
+            <Example id="reference/diagnostics/flet1351/wrong"/>
+            <Example id="reference/diagnostics/flet1351/fixed"/>
+            <p>{"Voir "}<Xref page="reference/expressions/iterators">{"Enchaînements"}</Xref>{"."}</p>
+        </section>
+        <section id="FLET1352">
+            <h3><code>{"FLET1352"}</code></h3>
+            <ul><li><code>{"'…' is a read-only view, so '…' cannot change it; mutate the List it views."}</code></li><li><code>{"'…' changes a List in place, and this chain's source is a range."}</code></li><li><code>{"'…' changes a List in place, and this chain's source is '…'."}</code></li><li><code>{"'…' changes the List it is called on, so it cannot follow '…'."}</code></li></ul>
+            <details><summary>{"Autres messages avec ce code : 1"}</summary><ul><li><code>{"A 'ref' parameter aliases the source List's element, which '…' no longer gives."}</code></li></ul></details>
+            <p><code>{"retain"}</code>{" et ses semblables changent une liste sur place. Ils ne peuvent pas suivre une autre étape, qui donne de nouvelles valeurs, ni s’appeler sur un intervalle ou sur une vue en lecture seule."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Appelez-le sur la liste elle-même, "}<code>{"list.retain(x -> x > 2);"}</code>{", ou gardez le résultat de "}<code>{"filter"}</code>{"."}</p>
+            <Example id="reference/diagnostics/flet1352/wrong"/>
+            <Example id="reference/diagnostics/flet1352/fixed"/>
+            <p>{"Voir "}<Xref page="reference/expressions/iterators">{"Enchaînements"}</Xref>{"."}</p>
+        </section>
+        <section id="FLET1353">
+            <h3><code>{"FLET1353"}</code></h3>
+            <ul><li><code>{"A chain lambda's parameter can be 'ref' only in 'forEach', where it aliases the List's element; '…' gives it a value."}</code></li><li><code>{"A 'ref' chain lambda is compiled in place, so its body cannot return early, break, continue or defer."}</code></li></ul>
+            <p>{"Dans une chaîne d’appels, "}<code>{"ref"}</code>{" donne accès aux éléments de la liste eux-mêmes. Seul "}<code>{"forEach"}</code>{" le fait, et son corps s’exécute jusqu’au bout, sans "}<code>{"return"}</code>{", "}<code>{"break"}</code>{", "}<code>{"continue"}</code>{" ni "}<code>{"defer"}</code>{"."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Écrivez "}<code>{"list.forEach((ref x: Int) -> { x = x + 1; });"}</code>{". Pour faire une nouvelle liste, utilisez "}<code>{"map"}</code>{" sans "}<code>{"ref"}</code>{"."}</p>
+            <Example id="reference/diagnostics/flet1353/wrong"/>
+            <Example id="reference/diagnostics/flet1353/fixed"/>
+        </section>
+        <h2>{"Les contrats"}</h2>
+        <section id="FLET1370">
+            <h3><code>{"FLET1370"}</code></h3>
+            <p><code>{"A … clause must be a Bool, but '…' is '…'."}</code></p>
+            <p>{"Un contrat est une condition, vraie ou fausse, et celui-ci donne un autre type."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Comparez : "}<code>{"requires list.length > 0"}</code>{", et non "}<code>{"requires list.length"}</code>{"."}</p>
+            <Example id="reference/diagnostics/flet1370/wrong"/>
+            <Example id="reference/diagnostics/flet1370/fixed"/>
+            <p>{"Voir "}<Xref page="std/contracts">{"std.contracts"}</Xref>{"."}</p>
+        </section>
+        <section id="FLET1371">
+            <h3><code>{"FLET1371"}</code></h3>
+            <ul><li><code>{"A lambda cannot carry requires or ensures: name it as a local function, `fun name(x: Int): Int requires x > 0 { ... }`, and pass `name`."}</code></li><li><code>{"A constructor cannot carry requires or ensures in this version: check the arguments in its body with assert, or put the contract on a function that builds the object."}</code></li><li><code>{"'…' has no body, so its requires and ensures could never be checked: put them on the functions that implement it."}</code></li><li><code>{"An async function cannot carry requires or ensures in this version: put them on a plain function it calls, or check with assert."}</code></li></ul>
+            <details><summary>{"Autres messages avec ce code : 5"}</summary><ul><li><code>{"'invariant' belongs in a class body, where it holds after every method: between a function's signature and its body, write 'ensures'."}</code></li><li><code>{"'uses' applies a contract to arguments, as in 'uses Percent(level)'."}</code></li><li><code>{"'uses …' applies a contract declared in this module, and none is named '…': declare 'contract …(...) { requires ... ensures ... }' here, or write 'requires …(...)'."}</code></li><li><code>{"'…' takes … argument(s), but 'uses' gives it …."}</code></li><li><code>{"'implies' is read only in a contract: a requires, ensures or invariant clause, or the body of a contract (std.contracts). Here write '!(a) || (b)' for 'a implies b'."}</code></li></ul></details>
+            <p>{"Un contrat se trouve là où rien ne pourrait le vérifier : sur une lambda, un constructeur, une fonction "}<code>{"async"}</code>{" ou une méthode sans corps. Ce code signale aussi "}<code>{"implies"}</code>{" hors d’un contrat, et un "}<code>{"uses"}</code>{" qui ne nomme aucun contrat du fichier."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Mettez le contrat sur une fonction qui a un corps, ou vérifiez la condition dans le code avec "}<code>{"assert"}</code>{"."}</p>
+            <Example id="reference/diagnostics/flet1371/wrong"/>
+            <p>{"Voir "}<Xref page="std/contracts">{"std.contracts"}</Xref>{"."}</p>
+        </section>
+        <section id="FLET1372">
+            <h3><code>{"FLET1372"}</code></h3>
+            <p><code>{"An override cannot add a requires: callers of the base method do not know it. Put the condition on the base method, or check it in the body."}</code></p>
+            <p>{"Une classe qui en étend une autre demande plus que son parent. Qui tient le parent n’en sait rien."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Mettez la condition sur la méthode du parent, ou testez-la dans le corps."}</p>
+            <Example id="reference/diagnostics/flet1372/wrong"/>
+            <p>{"Voir "}<Xref page="std/contracts">{"std.contracts"}</Xref>{"."}</p>
+        </section>
+        <section id="FLET1373">
+            <h3><code>{"FLET1373"}</code></h3>
+            <ul><li><code>{"A parameter named 'result' hides the returned value in '…''s ensures: rename the parameter."}</code></li><li><code>{"'…' returns nothing, so its ensures has no 'result': state what the function changed instead."}</code></li><li><code>{"'result' is the returned value, and '…' reads it in a requires line, which is checked at the entry: move that line to an ensures, or pass another value."}</code></li></ul>
+            <p>{"Dans un "}<code>{"ensures"}</code>{", "}<code>{"result"}</code>{" est la valeur que la fonction renvoie. Cette fonction ne renvoie rien, ou un de ses paramètres porte déjà ce nom."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Dites ce que la fonction a changé : "}<code>{"ensures list.length == 0"}</code>{". Renommez le paramètre s’il s’appelle "}<code>{"result"}</code>{"."}</p>
+            <Example id="reference/diagnostics/flet1373/wrong"/>
+            <Example id="reference/diagnostics/flet1373/fixed"/>
+            <p>{"Voir "}<Xref page="std/contracts">{"std.contracts"}</Xref>{"."}</p>
+        </section>
+        <section id="FLET1374">
+            <h3><code>{"FLET1374"}</code></h3>
+            <ul><li><code>{"Froglet writes 'before(...)' for a value as it was when the function was entered: write 'before…'."}</code></li><li><code>{"'before' takes one expression, the value to read at the entry: 'before(xs.length)'."}</code></li></ul>
+            <p>{"Dans un "}<code>{"ensures"}</code>{", "}<code>{"before(…)"}</code>{" est une valeur telle qu’elle était au début de la fonction. Froglet n’écrit pas "}<code>{"old(…)"}</code>{", et "}<code>{"before"}</code>{" prend une seule valeur."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Écrivez "}<code>{"ensures list.length == before(list.length) + 1"}</code>{"."}</p>
+            <Example id="reference/diagnostics/flet1374/wrong"/>
+            <p>{"Voir "}<Xref page="std/contracts">{"std.contracts"}</Xref>{"."}</p>
+        </section>
+        <section id="FLET1375">
+            <h3><code>{"FLET1375"}</code></h3>
+            <p><code>{"This return is inside a try with a catch, in '…', which has ensures: the catch would intercept a failed ensures. Keep the value in a variable and return it after the try."}</code></p>
+            <p>{"La fonction promet quelque chose sur son résultat, et fait un "}<code>{"return"}</code>{" depuis un "}<code>{"try"}</code>{" qui a un "}<code>{"catch"}</code>{" : le "}<code>{"catch"}</code>{" prendrait pour lui l’échec de la promesse."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Gardez la valeur dans une variable, et renvoyez-la après le "}<code>{"try"}</code>{"."}</p>
+            <Example id="reference/diagnostics/flet1375/wrong"/>
+            <Example id="reference/diagnostics/flet1375/fixed"/>
+            <p>{"Voir "}<Xref page="std/contracts">{"std.contracts"}</Xref>{"."}</p>
+        </section>
+        <h2>{"Les fonctionnalités qu’un projet active"}</h2>
+        <section id="FLET1601">
+            <h3><code>{"FLET1601"}</code></h3>
+            <ul><li><code>{"Feature manifest '…' is not installed in this host."}</code></li><li><code>{"Syntax '…' of feature '…' (package '…') has no lowering in this compiler, so it cannot be compiled here."}</code></li></ul>
+            <p>{"Le projet active une fonctionnalité, ou un fichier en utilise une, et aucun paquet du projet ne la déclare."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Vérifiez le nom. Une fonctionnalité vient avec son paquet : "}<code>{"extensions = [\"flint/froglet-package.json\"]"}</code>{" dans "}<code>{"project.pad"}</code>{"."}</p>
+            <Example id="reference/names/qualified/use-unknown"/>
+            <p>{"Voir "}<Xref page="reference/names/qualified">{"Noms qualifiés et modules de types"}</Xref>{"."}</p>
+        </section>
+        <section id="FLET1602">
+            <h3><code>{"FLET1602"}</code></h3>
+            <p><code>{"Feature '…' is installed but not authorized by …."}</code></p>
+            <p>{"La fonctionnalité est là, et le projet ne l’autorise pas."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Ajoutez-la au bloc "}<code>{"features"}</code>{" de "}<code>{"project.pad"}</code>{" : "}<code>{"features { flint.strict = [declarative] }"}</code>{"."}</p>
+        </section>
+        <section id="FLET1603">
+            <h3><code>{"FLET1603"}</code></h3>
+            <ul><li><code>{"Feature '…' requires project permission(s): …."}</code></li><li><code>{"Validation feature '…' lacks its required permissions."}</code></li></ul>
+            <p>{"La fonctionnalité a besoin d’une permission que le projet ne lui a pas donnée."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Dans "}<code>{"project.pad"}</code>{", écrivez entre les crochets de la fonctionnalité la permission que nomme le message."}</p>
+        </section>
+        <section id="FLET1604">
+            <h3><code>{"FLET1604"}</code></h3>
+            <p><code>{"Feature '…' requires 'include …'."}</code></p>
+            <p>{"La fonctionnalité travaille avec un module que le fichier n’inclut pas."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Ajoutez l’"}<code>{"include"}</code>{" que donne le message."}</p>
+        </section>
+        <section id="FLET1605">
+            <h3><code>{"FLET1605"}</code></h3>
+            <p><code>{"Feature '…' is incompatible with active feature '…'."}</code></p>
+            <p>{"Deux fonctionnalités qui s’excluent sont utilisées ensemble."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Gardez l’un des deux."}</p>
+        </section>
+        <section id="FLET1606">
+            <h3><code>{"FLET1606"}</code></h3>
+            <p><code>{"Feature '…' is already active in this module."}</code></p>
+            <p>{"La même fonctionnalité est utilisée deux fois dans le fichier."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Retirez l’une des deux lignes."}</p>
+        </section>
+        <h2>{"Copies et valeurs en lecture seule"}</h2>
+        <section id="FLET1621">
+            <h3><code>{"FLET1621"}</code></h3>
+            <p><code>{"'…' may change its object, so it cannot be called through the read-only view '…'. A method can be called through a view when it assigns no field, calls only such methods on its object and its fields, and hands them to no other function except through a Read or readonly parameter."}</code></p>
+            <p>{"La fonction a reçu un objet qu’elle ne peut que lire ("}<code>{"readonly"}</code>{", ou "}<code>{"Read<Counter>"}</code>{"), et appelle une méthode qui pourrait le changer."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Appelez une méthode qui n’écrit dans aucun champ. Si la fonction doit changer l’objet, recevez-le sans "}<code>{"readonly"}</code>{"."}</p>
+            <Example id="reference/diagnostics/flet1621/wrong"/>
+            <p>{"Voir "}<Xref page="reference/memory/copies">{"Copies et vues en lecture seule"}</Xref>{"."}</p>
+        </section>
+        <section id="FLET1622">
+            <h3><code>{"FLET1622"}</code></h3>
+            <p><code>{"Parameter '…' takes one of 'ref', 'clone' and 'readonly': 'ref' lets the function replace the caller's variable, 'clone' gives it its own copy, 'readonly' lets it only read."}</code></p>
+            <p>{"Un paramètre a deux des mots "}<code>{"ref"}</code>{", "}<code>{"clone"}</code>{" et "}<code>{"readonly"}</code>{", qui disent trois choses différentes : écrire dans la variable de l’appelant, travailler sur une copie, seulement lire."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Gardez-en un."}</p>
+            <Example id="reference/diagnostics/flet1622/wrong"/>
+            <p>{"Voir "}<Xref page="reference/memory/copies">{"Copies et vues en lecture seule"}</Xref>{", "}<Xref page="book/16-clone-and-readonly">{"clone, deepClone et readonly"}</Xref>{"."}</p>
+        </section>
+        <section id="FLET1623">
+            <h3><code>{"FLET1623"}</code></h3>
+            <ul><li><code>{"'…' has no …: only classes, structs, records, List and Map values are copied."}</code></li><li><code>{"Field '…' of class '…': …"}</code></li><li><code>{"Field '…' of record '…': …"}</code></li><li><code>{"clone needs the type of the value it copies; a value of type 'Any' has none. Give it a type."}</code></li></ul>
+            <details><summary>{"Autres messages avec ce code : 3"}</summary><ul><li><code>{"deepClone needs the type of every value it copies; a value of type 'Any' has none. Give it a type."}</code></li><li><code>{"deepClone needs the element type of a '…'; write it ('…<…>')."}</code></li><li><code>{"deepClone of the generic record '…' is not supported yet."}</code></li></ul></details>
+            <p>{"Cette valeur ne peut pas être copiée, ou elle contient une chose qui ne peut pas l’être, comme une fonction ou un "}<code>{"Set"}</code>{". Les classes, les structs, les records, les listes et les dictionnaires le peuvent, quand le compilateur connaît le type de tout ce qu’ils contiennent."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Écrivez le type ("}<code>{"List<Int>"}</code>{" plutôt que "}<code>{"Any"}</code>{"), ou copiez une par une les parties dont vous avez besoin. Pour un ensemble, construisez-en un nouveau à partir de ses valeurs."}</p>
+            <Example id="reference/diagnostics/flet1623/wrong"/>
+            <p>{"Voir "}<Xref page="reference/memory/copies">{"Copies et vues en lecture seule"}</Xref>{"."}</p>
+        </section>
+        <section id="FLET1624">
+            <h3><code>{"FLET1624"}</code></h3>
+            <ul><li><code>{"'…' needs the parameter's type: write '… …: Type'."}</code></li><li><code>{"'clone' has no effect on '…': …"}</code></li></ul>
+            <p><code>{"clone"}</code>{" ne change rien ici : un nombre, une chaîne ou un struct est déjà propre à la fonction. Ou bien le paramètre n’a pas de type, et "}<code>{"clone"}</code>{" comme "}<code>{"readonly"}</code>{" en demandent un."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Retirez "}<code>{"clone"}</code>{", ou écrivez le type : "}<code>{"readonly list: List<Int>"}</code>{"."}</p>
+            <Example id="reference/diagnostics/flet1624/wrong"/>
+            <p>{"Voir "}<Xref page="reference/memory/copies">{"Copies et vues en lecture seule"}</Xref>{"."}</p>
+        </section>
+        <section id="FLET1625">
+            <h3><code>{"FLET1625"}</code> <small>{"avertissement"}</small></h3>
+            <p><code>{"deepClone() … copies the whole value each time it runs. Clone once outside, use clone() if the nested values may be shared, or pass a readonly view."}</code></p>
+            <p>{"Un avertissement. "}<code>{"deepClone()"}</code>{" copie tout ce que contient la valeur, et il se trouve dans une boucle ou dans une fonction exécutée à chaque image."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Copiez une seule fois, avant la boucle. "}<code>{"clone()"}</code>{" ne copie que le premier niveau ; "}<code>{"readonly"}</code>{" ne copie rien."}</p>
+            <Example id="reference/diagnostics/flet1625/wrong"/>
+            <p>{"Voir "}<Xref page="reference/memory/copies">{"Copies et vues en lecture seule"}</Xref>{"."}</p>
+        </section>
+        <section id="FLET1627">
+            <h3><code>{"FLET1627"}</code></h3>
+            <p><code>{"clone() of the read-only view '…' would hand out its nested objects writable; deepClone() gives a copy you own."}</code></p>
+            <p>{"Ici, l’objet ne peut être que lu. "}<code>{"clone()"}</code>{" copie son premier niveau : ce qu’il contient viendrait avec, et pourrait alors être changé."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Écrivez "}<code>{"deepClone()"}</code>{", qui copie tout."}</p>
+            <Example id="reference/diagnostics/flet1627/wrong"/>
+            <p>{"Voir "}<Xref page="reference/memory/copies">{"Copies et vues en lecture seule"}</Xref>{"."}</p>
+        </section>
+    </Page>;
+}

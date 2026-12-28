@@ -32,6 +32,8 @@ export fun App(): Node {
                 out of the block, an <code>await</code>, a <code>return</code> or an error included. Releasing it twice
                 releases it once.</li>
             <li><code>Semaphore(1)</code> is the mutual exclusion of a section that awaits.</li>
+            <li>A task that is cancelled while it waits leaves the queue: no permit and no value goes to it
+                (<Xref page="reference/concurrency/async">async functions and futures</Xref>).</li>
         </ul>
         <Example id="reference/concurrency/sync/semaphore-section"/>
         <Example id="reference/concurrency/sync/fifo"/>

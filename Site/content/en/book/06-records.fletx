@@ -16,20 +16,20 @@ export fun App(): Node {
         </p>
         <Example id="book/06-records/card"/>
         <p>
-            A dot reads a field: <code>lily.jump</code>. The fields come in any order, always with their names, and none may
-            be missing. <code>Frog("Kero", "green", 5)</code> is refused, and so is a card
+            A dot reads a field: <code>mint.jump</code>. The fields come in any order, always with their names, and none may
+            be missing. <code>Frog("Lily", "green", 5)</code> is refused, and so is a card
             without a color (<Diag code="FLET1276"/>).
         </p>
 
         <h2>A card does not change</h2>
         <p>
-            Lily has grown, and she now jumps four meters. Correcting her card is the first thing one tries, and it is a
+            Mint has grown, and she now jumps four meters. Correcting her card is the first thing one tries, and it is a
             mistake.
         </p>
         <Example id="book/06-records/no-change"/>
         <p>
-            Put <code>{"lily = lily with { jump: 4 };"}</code> in the place of that line. It makes a new card, and
-            the variable <code>lily</code> takes it. In exchange, you can give a card to any function and know that its
+            Put <code>{"mint = mint with { jump: 4 };"}</code> in the place of that line. It makes a new card, and
+            the variable <code>mint</code> takes it. In exchange, you can give a card to any function and know that its
             fields will be the same afterwards.
         </p>
 
@@ -57,7 +57,7 @@ export fun App(): Node {
         </p>
         <Margin kind="js">
             Two objects with the same contents are different in JavaScript. Two records are equal, and <code>with</code> does
-            what <code>{"{ ...lily, jump: 4 }"}</code> does.
+            what <code>{"{ ...mint, jump: 4 }"}</code> does.
         </Margin>
 
         <h2>Answer with two values</h2>
@@ -66,7 +66,7 @@ export fun App(): Node {
         </p>
         <Example id="book/06-records/race"/>
         <p>
-            Let Lily jump <code>7</code> and run it again.
+            Let Mint jump <code>7</code> and run it again.
         </p>
 
         <h2>Taking a record apart</h2>
@@ -88,7 +88,7 @@ export fun App(): Node {
         </p>
         <Example id="book/06-records/shared-list"/>
         <p>
-            Only the twin learned to split, and Lily’s card says it too. <code>with</code> copied the card, and both cards
+            Only the twin learned to split, and Mint’s card says it too. <code>with</code> copied the card, and both cards
             lead to the same list. For the same reason, two cards that each have a list of their own are not equal, even when
             the lists say the same thing. For a card where nothing can change, use
             a <Xref page="reference/types/persistent"><code>PersistentList</code></Xref>.

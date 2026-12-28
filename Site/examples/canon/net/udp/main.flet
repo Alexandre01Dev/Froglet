@@ -1,12 +1,12 @@
 import canon.net.{Datagram, NetError, SocketAddress, UdpEndpoint};
 
 fun croak(): Result<String, NetError> {
-    using var lily = UdpEndpoint.bind("127.0.0.1", 0)? {
-        using var kero = UdpEndpoint.bind("127.0.0.1", 0)? {
-            SocketAddress to = lily.address()?;
-            kero.sendTo(toUtf8("croak"), to.host, to.port)?;
-            lily.setTimeout(1000)?;
-            Datagram heard = lily.receive()?;
+    using var mint = UdpEndpoint.bind("127.0.0.1", 0)? {
+        using var lily = UdpEndpoint.bind("127.0.0.1", 0)? {
+            SocketAddress to = mint.address()?;
+            lily.sendTo(toUtf8("croak"), to.host, to.port)?;
+            mint.setTimeout(1000)?;
+            Datagram heard = mint.receive()?;
             return Ok(fromUtf8(heard.data) + " from " + heard.from.host);
         }
     }

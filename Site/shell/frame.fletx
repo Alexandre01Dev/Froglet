@@ -25,7 +25,7 @@ export record Group { title: String, pages: List<PageLink> }
 export record Part { id: String, title: String, groups: List<Group> }
 export record Entry { title: String, parts: List<Part> }
 
-// The Book's own table (coverage/parts.tsv). branch names what a chapter waits on, or is "".
+// Learn's own table (coverage/parts.tsv). branch names what a chapter waits on, or is "".
 export record Chapter { page: PageLink, branch: String }
 export record BookPart { numeral: String, title: String, blurb: String, chapters: List<Chapter> }
 
@@ -91,9 +91,9 @@ fun href(page: String): String {
     return "page:" + page;
 }
 
-// How a menu names a page: "14 · Shared or copied?", or its title.
+// How a menu names a page: "14. Shared or copied?", or its title.
 fun label(page: PageLink): String {
-    return if (page.number != "") page.number + " · " + page.title else page.title;
+    return if (page.number != "") page.number + ". " + page.title else page.title;
 }
 
 // ---- The top of every page
@@ -382,7 +382,7 @@ export fun drawFrame(data: String, content: Element): Element {
                     {if (page.chapter != "") <p class={s.chapterKicker}>{t.pageChapter(page.chapter)}</p>}
                     <h1 class={s.title} lang={page.words} dir={page.direction}>{page.title}</h1>
                     <p class={s.meta}>
-                        {if (page.upcoming != "") <span class={s.badge(tone: BadgeTone.upcoming)}>{t.badgeUpcoming() + " · " + page.upcoming}</span>}
+                        {if (page.upcoming != "") <span class={s.badge(tone: BadgeTone.upcoming)}>{t.badgeUpcoming() + ", " + page.upcoming}</span>}
                         {if (page.level != "") <span class={s.badge}>{levelWords(page.level)}</span>}
                         {if (page.level != "") <span>{t.pageMinutes(page.minutes)}</span>}
                         {for (need in page.needs) key(need.id) <a class={s.needLink} href={href(need.id)}>{t.pageNeed(need.title)}</a>}
@@ -403,7 +403,7 @@ export fun drawFrame(data: String, content: Element): Element {
     </div>;
 }
 
-// The contents of the Book, part by part, each chapter with its number and, for one that waits on a branch, the
+// The contents of Learn, part by part, each chapter with its number and, for one that waits on a branch, the
 // Upcoming badge. A page asks for it with <BookContents/> (site.fletx).
 export fun drawBookContents(): Element {
     return <div class={s.partsGrid} data-plain-links="">

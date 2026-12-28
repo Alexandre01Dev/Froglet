@@ -11,7 +11,7 @@ fun Frog(name: String): Node {
 
 export fun App(): Node {
     return <main>
-        <Frog name="Kero"/>
         <Frog name="Lily"/>
+        <Frog name="Mint"/>
     </main>;
 }

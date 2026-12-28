@@ -3,5 +3,6 @@ error FLET1250: A match requires '_' unless a Bool subject covers both true and 
   |
 2 | const word = match (dice) { 1 => "one", 2 => "two" }
   |              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-error: Compilation failed: 1 error
-  → frog check lists every problem of the project without running it.
+
+error: Compilation failed: 1 error(s)
+help: Froglet's rules in one page: frog brief

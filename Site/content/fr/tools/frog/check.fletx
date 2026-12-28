@@ -1,0 +1,110 @@
+// from: e27ebdc5
+// covers: toolchain-cli.check toolchain-cli.frog-check-test toolchain-cli.check.repairs toolchain-cli.check.watch
+// covers: toolchain-cli.check.dew
+include std.dom;
+import site.{Page, Example, Code, Note, Xref, Diag};
+
+export fun App(): Node {
+    return <Page needs={["tools/frog/run"]}>
+        <p>
+            <code>frog check</code> compile un programme sans l’exécuter, et affiche chaque erreur avec la ligne qu’elle
+            vise. C’est le moyen le plus rapide de savoir si une modification compile.
+        </p>
+
+        <h2>Syntaxe</h2>
+        <Code text={"frog check [file.flet… | folder] [--no-fix | --dry-run | --watch] [--target <platform>] [--warnings]"}/>
+
+        <h2>Ce qu’elle vérifie</h2>
+        <ul>
+            <li>Avec des fichiers : chacun d’eux, et tout ce qu’il importe.</li>
+            <li>Avec un dossier : le projet qu’il contient.</li>
+            <li>Sans nom : le projet du dossier courant (ou d’un dossier au-dessus). frog vérifie le fichier que
+                lance <code>frog run</code>, le module au nom du projet, tous les fichiers de test et tout ce qu’ils
+                importent. Dans un projet qui a un dossier <code>site</code>, tous ses écrans.</li>
+            <li>Un fichier de shader (<code>.dew</code>) est vérifié avec le fichier Froglet qui l’importe. Pour le shader
+                seul, prenez <Xref page="tools/frog/dew">frog dew</Xref>.</li>
+        </ul>
+        <p>
+            Un autre module que rien n’importe n’est pas vérifié : donnez son nom.
+        </p>
+        <p>
+            Dans un projet dont les paquets ne sont pas installés, ils le sont d’abord, avec les règles
+            de <Xref page="tools/frog/packages">frog install</Xref>.
+        </p>
+
+        <h2>L’affichage</h2>
+        <p>
+            Chaque erreur donne son code, le message, le fichier, la ligne et la colonne, et la ligne elle-même avec
+            l’endroit souligné. Une erreur ne cache pas la suivante : toutes sont affichées, puis leur nombre.
+        </p>
+        <Example id="tools/frog/check/two-errors"/>
+        <p>
+            <Diag code="FLET1216"/> et <Diag code="FLET1202"/> sont expliqués dans la référence, et
+            par <Xref page="tools/frog/explain">frog explain</Xref>. Quand tout compile, il n’y a qu’une ligne :
+        </p>
+        <Code text={"$ frog check\nOK main.flet (1 functions, 10 instructions)"}/>
+
+        <h2>Elle corrige d’abord</h2>
+        <p>
+            Avant de vérifier, <code>frog check</code> applique les corrections dont <Xref page="tools/frog/fix">frog
+            fix</Xref> est sûr. Il les écrit dans votre fichier et les affiche une par une. Voici une habitude venue de
+            JavaScript :
+        </p>
+        <Code text={"$ frog check main.flet\nfixed main.flet:2 FLET1218 lists hint.FLET1218.list-has-no-method-froglets-is\n  - frogs.push(\"Moss\");\n  + frogs.add(\"Moss\");\nfixed 1 in 1 file\nOK main.flet (0 functions, 12 instructions)"}/>
+        <p>
+            <code>--no-fix</code> vérifie le fichier tel qu’il est, et <code>--dry-run</code> affiche les corrections sans
+            les écrire. Pour tout un projet, écrivez <code>{"fix { auto = off }"}</code> dans <code>project.pad</code>.
+        </p>
+
+        <h2>Les avertissements</h2>
+        <p>
+            Un avertissement ne fait pas échouer la vérification, et n’est affiché qu’avec <code>--warnings</code>. Ce
+            programme compile, et affiche moins de choses que son auteur ne l’attend :
+        </p>
+        <Example id="tools/frog/check/warning"/>
+        <Code text={"$ frog check --warnings main.flet\nwarning FLET1961: This Future is ignored: nothing awaits it, so its result and any error are lost. Await it, call then or detach on it, or keep it in a variable.\n  --> main.flet:5:1\n  |\n5 | save(\"score: 12\")\n  | ^^^^^^^^^^^^^^^^^\n\nOK main.flet (1 functions, 44 instructions)"}/>
+
+        <h2>Vérifier à chaque enregistrement</h2>
+        <p>
+            <code>--watch</code> reste ouvert. À chaque enregistrement, il vérifie les fichiers qui ont changé et ceux qui
+            les importent, et dit ce qui est nouveau et ce qui est réparé. Ctrl+C l’arrête.
+        </p>
+        <Code text={"$ frog check --watch main.flet\nwatch: watching 5 files under ~/hello (Ctrl+C to stop); checked in 11 ms: 0 error(s), 0 warning(s) (no change)\n  new   error FLET1202 main.flet:1:7 Undefined name 'zz'.\nwatch: main.flet changed; 1 of 5 files checked in 5 ms: 1 error(s), 0 warning(s) (1 new, 0 fixed, 0 moved)"}/>
+
+        <h2>Les options</h2>
+        <table>
+            <thead><tr><th>Option</th><th>Ce qu’elle fait</th></tr></thead>
+            <tbody>
+                <tr><td><code>--no-fix</code></td><td>vérifie les fichiers tels qu’ils sont</td></tr>
+                <tr><td><code>--dry-run</code></td><td>affiche les corrections et n’écrit rien</td></tr>
+                <tr><td><code>--watch</code></td><td>vérifie de nouveau à chaque enregistrement</td></tr>
+                <tr><td><code>--warnings</code></td><td>affiche aussi les avertissements</td></tr>
+                <tr><td><code>--target platform</code></td><td>vérifie comme pour une autre plateforme : <code>web</code>, <code>windows</code>, <code>macos</code>, <code>linux</code>, <code>android</code> ou <code>ios</code></td></tr>
+                <tr><td><code>--bytecode</code></td><td>vérifie pour la machine à bytecode, qui refuse <code>s[i]</code> sur un <code>String</code> et les lambdas sans types</td></tr>
+                <tr><td><code>--format agent</code></td><td>une ligne par erreur, pour un agent IA</td></tr>
+                <tr><td><code>--verbose</code></td><td>dit où le temps est passé</td></tr>
+                <tr><td><code>--quiet</code></td><td>n’affiche rien quand tout compile</td></tr>
+                <tr><td><code>--allow-capability c</code></td><td>accorde cette <Xref page="security/capabilities">permission</Xref> aux paquets installés d’abord</td></tr>
+            </tbody>
+        </table>
+        <p>
+            Quelle que soit la cible, la vérification couvre toutes les plateformes de la ligne <code>platforms</code> du
+            manifeste : si le web en fait partie, un programme qui ouvre un fichier est refusé, même sur un Mac.
+        </p>
+
+        <h2>Les codes de sortie</h2>
+        <table>
+            <thead><tr><th>Code</th><th>Quand</th></tr></thead>
+            <tbody>
+                <tr><td>0</td><td>tout compile, avec ou sans avertissements</td></tr>
+                <tr><td>1</td><td>il reste une erreur, le fichier n’existe pas, il n’y a rien à vérifier, ou les paquets n’ont pas pu être installés</td></tr>
+                <tr><td>64</td><td>une option inconnue</td></tr>
+            </tbody>
+        </table>
+        <Note>
+            <code>frog check</code> peut écrire dans vos fichiers. Dans une tâche d’intégration continue,
+            prenez <code>frog check --no-fix</code> : la tâche échoue alors sur une faute, au lieu de réparer sa propre
+            copie.
+        </Note>
+    </Page>;
+}

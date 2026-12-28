@@ -12,7 +12,7 @@ export fun App(): Node {
             (<Xref page="reference/items/classes">Classes</Xref>). An introduction is
             in <Xref page="book/04-functions">Functions</Xref>.
         </p>
-        <Code text={"functionDecl   = [ 'async' ] \"fun\" IDENT [ typeParameters ] \"(\" [ parameters ] \")\" [ \":\" typeRef ] block ;\ntypeParameters = \"<\" IDENT { \",\" IDENT } \">\" ;\nparameters     = parameter { \",\" parameter } ;\nparameter      = [ \"ref\" ] IDENT [ \":\" typeRef ] [ \"=\" constant ] ;\nconstant       = literal | \"null\" | \"[\" constants \"]\" | \"{\" entries \"}\" ;   (* of literals only *)"}/>
+        <Code text={"functionDecl   = [ 'async' ] \"fun\" IDENT [ typeParameters ] \"(\" [ parameters ] \")\" [ \":\" typeRef ] block ;\ntypeParameters = \"<\" IDENT { \",\" IDENT } \">\" ;\nparameters     = parameter { \",\" parameter } ;\nparameter      = [ \"ref\" | \"readonly\" | 'clone' ] IDENT [ \":\" typeRef ] [ \"=\" constant ] ;\nconstant       = literal | \"null\" | \"[\" constants \"]\" | \"{\" entries \"}\" ;   (* of literals only *)"}/>
 
         <h2>Declaration and scope</h2>
         <ul>
@@ -39,6 +39,8 @@ export fun App(): Node {
                 the argument, and the function's assignments change the caller's variable. It cannot have a default
                 (<Diag code="FLET1298"/>), and a call that omits <code>ref</code> is <Diag code="FLET1233"/>. What a ref may
                 target and where it may not escape is in <Xref page="reference/memory/safety">Reference safety</Xref>.</li>
+            <li>In the place of <code>ref</code>, <code>clone</code> gives the function its own copy and <code>readonly</code> a
+                view it cannot change (<Xref page="reference/memory/copies">Copies and read-only views</Xref>).</li>
         </ul>
         <Example id="reference/items/functions/parameters"/>
         <Example id="reference/items/functions/untyped-runtime"/>
@@ -75,8 +77,8 @@ export fun App(): Node {
         <Example id="reference/items/functions/return-void"/>
         <Warning>
             The compiler does not check that every path of a function with a result type returns. A path that
-            reaches the end gives <code>null</code>, even when the type is not nullable: a native program goes on with
-            it, and a page stops there (<Diag code="FLET2006"/>).
+            reaches the end gives <code>null</code>, and when the type is not nullable the program stops there
+            (<Diag code="FLET2006"/>).
         </Warning>
         <Example id="reference/items/functions/missing-return"/>
 

@@ -1,0 +1,7 @@
+error FLET1772: The id 'more' is given twice in this page, at 3:13 and 4:8: an id names one element.
+  --> page.html:4:8
+  |
+4 | <a id="more" href="all.html">All</a>
+  |        ^^^^
+
+error: Compilation failed: 1 error(s)

@@ -55,6 +55,9 @@ export fun App(): Node {
                 <tr><td>payload-less <code>enum</code></td><td><code>{"<lib>_Color"}</code> (<code>int32_t</code>)</td><td><code>{"<lib>_Color *result"}</code></td></tr>
                 <tr><td>class, list, map, other record or enum</td><td><code>{"<lib>_Counter *"}</code></td><td><code>{"<lib>_Counter **result"}</code></td></tr>
                 <tr><td><code>{"Result<T, E>"}</code> (return only)</td><td>—</td><td><code>T</code>'s result; <code>Err</code> returns <code>{"<LIB>_ERR"}</code></td></tr>
+                <tr><td><code>Int?</code>, <code>Float?</code>, <code>Bool?</code></td><td>a pointer, <code>NULL</code> for null</td><td><code>bool *has_result</code>, then the result</td></tr>
+                <tr><td><code>String?</code>, a class or a list that may be null</td><td><code>NULL</code> for null</td><td><code>NULL</code> for null</td></tr>
+                <tr><td>a function, such as <code>{"fun(Int): Int"}</code> (parameter only)</td><td><code>{"const <lib>_function *"}</code></td><td>—</td></tr>
                 <tr><td><code>Void</code></td><td>—</td><td>no result parameter</td></tr>
             </tbody>
         </table>
@@ -149,8 +152,9 @@ export fun App(): Node {
             <li><code>create</code> runs top-level initialisers. On failure it still sets <code>*runtime</code> (unless
                 out of memory) holding the error and refusing calls: read the error, then call <code>destroy</code>.</li>
             <li><strong>One runtime at a time per library:</strong> a second <code>create</code> before <code>destroy</code> returns <code>{"<LIB>_MISUSE"}</code>; after <code>destroy</code>, a new <code>create</code> re-runs top-level code.</li>
-            <li><strong>One thread at a time:</strong> reference counts are not atomic. Any thread may call, but
-                only one thread may be inside a runtime at once.</li>
+            <li><strong>Any thread may call:</strong> one call goes in at a time, and the others wait.</li>
+            <li>Two parts of a program that do not know each other call <code>{"<lib>_runtime_shared"}</code> instead
+                of <code>create</code>: each gets a runtime of its own on the same library.</li>
             <li>Cycles are collected after every call by default.</li>
             <li>The library runs with the rights of the program that loads it: untrusted code does not belong in it.</li>
         </ul>
@@ -162,13 +166,19 @@ export fun App(): Node {
             <code>FrogletWorldConfig</code> and <code>FrogletMemoryStats</code> are versioned by their leading <code>size</code> field; <code>gc_budget_ns</code> bounds post-call collection and <code>gc_idle_only</code> defers collection until <code>memory_collect</code> is called.
         </p>
 
+        <h2>Lists, maps, records and enums</h2>
+        <p>
+            A list, a map, a set, a record or an enum held as a handle is read and made from C, one part at a
+            time, with functions such as <code>{"<lib>_List_Int_count"}</code> and <code>_get</code> on a list, or
+            with <code>_get_name</code> on a record and <code>_variant</code> on an enum. The header lists what each type of your library has.
+        </p>
+
         <h2>Not yet in the C ABI</h2>
         <Planned>
             <ul>
-                <li>Nullable types (<code>T?</code>), C function-pointer callbacks,
-                    reading fields of non-class record handles or list elements from C, exported global variables
-                    (<Diag code="FLETC1518"/>), subclass-owned wrappers for inherited members, and payload enums as C
-                    tagged unions.</li>
+                <li>A function that Froglet gives back, or one held by a list or a record; exported global variables
+                    (<Diag code="FLETC1518"/>); functions of its own for a subclass's inherited members; and payload enums
+                    as C tagged unions.</li>
             </ul>
         </Planned>
     </Page>;

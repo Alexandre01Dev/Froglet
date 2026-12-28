@@ -112,12 +112,17 @@ export fun App(): Node {
                 <tr><td><code>unused-imports</code></td><td>no import that serves nothing</td><td><Diag code="FROG2201"/></td></tr>
                 <tr><td><code>must-use-result</code></td><td>no <code>Result</code> left unread</td><td><Diag code="FLINT1006"/></td></tr>
                 <tr><td><code>no-implicit-numeric-conversions</code></td><td><code>Float(n)</code> where an Int becomes a Float</td><td><Diag code="FLET1215"/>, <Diag code="FLET1216"/></td></tr>
+                <tr><td><code>explicit-interop</code></td><td>each import of a file of another language says it on its line, <code>using interop.c</code></td><td><Diag code="FLINT1007"/></td></tr>
             </tbody>
         </table>
         <p>
             <code>flint.safe</code> has <code>no-any</code>, <code>unused-imports</code> and <code>must-use-result</code>. <code>flint.strict</code> has
-            all seven, and refuses three forms: <code>Int flies = 3</code>, where the type comes
+            the first seven, and refuses three forms: <code>Int flies = 3</code>, where the type comes
             first, <code>{"for (x in xs?)"}</code> and the arrow <code>{"=>"}</code> of lambdas.
+        </p>
+        <p>
+            <code>explicit-interop</code> is in neither: the file <code>Packages/flint/interop.json</code> has it,
+            as <code>flint.interop</code>.
         </p>
         <p>
             In <code>forbiddenSyntax</code> you can write any of

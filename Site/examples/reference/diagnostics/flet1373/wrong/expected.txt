@@ -1,0 +1,7 @@
+error FLET1373: 'empty' returns nothing, so its ensures has no 'result': state what the function changed instead.
+  --> main.flet:4:13
+  |
+4 |     ensures result == 0
+  |             ^^^^^^
+
+error: Compilation failed: 1 error(s)

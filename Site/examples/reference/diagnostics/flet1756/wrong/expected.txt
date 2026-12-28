@@ -1,0 +1,7 @@
+error FLET1756: 'contracts' is not a syntax name: write a package, feature, library or keyword name, bare (syntax = [acme.units]).
+  --> project.pad:3:15
+  |
+3 |     syntax = ["contracts"]
+  |               ^^^^^^^^^^^
+
+error: Compilation failed: 1 error(s)

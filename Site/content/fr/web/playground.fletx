@@ -1,4 +1,4 @@
-// from: 1d761078
+// from: 4cd4cca3
 include std.dom;
 import site.{Page, Example, Xref, Diag};
 
@@ -10,7 +10,7 @@ export fun App(): Node {
         </p>
         <Example id="web/playground/jumps"/>
         <p>
-            Faites sauter 9 mètres à Moss, ou donnez une sœur à Lily. La plupart des programmes de ce site se changent de la
+            Faites sauter 9 mètres à Moss, ou donnez une sœur à Mint. La plupart des programmes de ce site se changent de la
             même façon.
         </p>
 

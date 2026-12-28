@@ -23,7 +23,7 @@ export fun App(): Node {
                 <tr><td><code>frog audit</code>, <code>frog list</code></td><td>no, they only read</td><td><code>audit.lock</code>, with <code>frog audit --update</code></td></tr>
                 <tr><td>your editor, through <code>frog lsp</code></td><td>no</td><td>nothing</td></tr>
                 <tr><td><code>frog install</code></td><td>no</td><td><code>frog.lock</code> and <code>.frog</code></td></tr>
-                <tr><td><code>frog check --no-fix</code></td><td>no</td><td>the same, when the project has packages</td></tr>
+                <tr><td><code>frog check --no-fix</code></td><td>no</td><td>nothing</td></tr>
                 <tr><td><code>frog check</code>, <code>frog fix</code></td><td>no</td><td>the sources as well: they apply the repairs that are certain</td></tr>
                 <tr><td><code>frog mcp</code></td><td>no</td><td>the sources, when an agent calls <code>frog_fix</code> with <code>apply</code></td></tr>
                 <tr><td><code>frog build</code></td><td>no</td><td>the folder <code>build</code></td></tr>

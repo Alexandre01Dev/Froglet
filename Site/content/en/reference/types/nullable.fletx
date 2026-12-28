@@ -5,12 +5,12 @@ import site.{Page, Example, Code, Note, Warning, Term, Xref, Diag};
 export fun App(): Node {
     return <Page needs={["reference/types/overview"]}>
         <p>
-            <code>null</code> is refused where a <code>T</code> is needed, but for the <a href="#where-a-null-still-gets-through">four gaps</a> below. <code>T?</code> is the <Term id="nullable">nullable</Term> form
+            <code>null</code> is refused where a <code>T</code> is needed, but for the <a href="#where-a-null-still-gets-through">cases</a> below. <code>T?</code> is the <Term id="nullable">nullable</Term> form
             of <code>T</code>: a <code>T</code> or <code>null</code>. <code>{"Optional<T>"}</code> is another name for the same
             values, with members to test and read them. The operators that work on nullable values are
             in <Xref page="reference/expressions/null-operators">?. ?? and ??=</Xref>, the tests that narrow them
             in <Xref page="reference/expressions/casts">Casts and is</Xref>; an introduction is
-            in <Xref page="book/10-null-and-optional">the Book</Xref>.
+            in <Xref page="book/10-null-and-optional">Learn</Xref>.
         </p>
         <Code text={"nullableType = qualifiedName [ typeArguments ] \"?\" ;\noptionalType = \"Optional\" \"<\" typeRef \">\" ;"}/>
 
@@ -92,11 +92,11 @@ export fun App(): Node {
 
         <h2>Where a null still gets through</h2>
         <p>
-            The compiler accepts four programs that bring a <code>null</code> to a type without <code>?</code>. A native
-            program then goes on with it.
+            The compiler accepts four programs that bring a <code>null</code> to a type without <code>?</code>. One of
+            them stops when it runs: a function that reaches its end without its <code>return</code> (<Diag code="FLET2006"/>).
+            The other three can go on with the <code>null</code>:
         </p>
         <ul>
-            <li>A function that can reach its end without its <code>return</code>.</li>
             <li>A variable of the program, tested against null, then emptied by a function before it is used.</li>
             <li>A variable of the program that is read before its own line has run.</li>
             <li>A field read by a method that <code>init</code> calls before setting that field.</li>

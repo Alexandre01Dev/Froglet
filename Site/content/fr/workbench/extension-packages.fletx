@@ -1,4 +1,4 @@
-// from: 08e69408
+// from: 79a3b054
 // covers: lang.modules.use-features language.extension-packages manifest.feature-and-use manifest.feature-lines
 // covers: manifest.features mods.annotation-handler-categories mods.core-ecs-package mods.executable-plugins
 // covers: mods.extension-pattern-model mods.json-language-extension-packages mods.package-source-resolution-froglet-lock
@@ -18,7 +18,7 @@ export fun App(): Node {
             Tout est dans le dossier <code>repeat</code>. Le fichier JSON dit que le mot commence une instruction, et ce qui le
             suit : une expression, puis tout le reste jusqu’à l’accolade fermante. Le fichier <code>repeat.fgram</code>, une
             petite <Xref page="workbench/grammars">grammaire</Xref>, dit ce que cela devient. Dans son dernier bloc,
-            écrivez <code>{"{count} + 1"}</code> à la place de <code>{"{count}"}</code>, et Kero saute une fois de plus.
+            écrivez <code>{"{count} + 1"}</code> à la place de <code>{"{count}"}</code>, et Lily saute une fois de plus.
         </p>
         <p>
             frog met ce Froglet à la place de vos lignes, puis le compile comme le reste. Ailleurs, le mot reste libre : une

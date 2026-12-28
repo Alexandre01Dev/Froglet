@@ -1,0 +1,8 @@
+error FLET1344: `css.badge` has no parameter `strong`: the class .badge of app.css has no variant or choice that gives it.
+  --> main.flet:2:17
+  |
+2 | print(css.badge(strong: true));
+  |                 ^^^^^^
+  = help: `css.badge` takes no argument: app.css gives .badge no variant and no choice.
+
+error: Compilation failed: 1 error(s)

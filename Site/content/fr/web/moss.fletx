@@ -1,4 +1,4 @@
-// from: a5b36353
+// from: 9b174d72
 include std.dom;
 import site.{Page, Example, Code, Diag, Term, Warning, Xref};
 
@@ -26,8 +26,8 @@ export fun App(): Node {
             <thead><tr><th>Avec <code>{"page { }"}</code></th><th>Sans</th></tr></thead>
             <tbody>
                 <tr>
-                    <td><strong style={{"font-size": "1.9em"}}>La mare</strong><br/><br/>Deux grenouilles y vivent :<br/><br/>• Kero<br/>• Lily</td>
-                    <td>La mare<br/>Deux grenouilles y vivent :<br/>KeroLily</td>
+                    <td><strong style={{"font-size": "1.9em"}}>La mare</strong><br/><br/>Deux grenouilles y vivent :<br/><br/>• Lily<br/>• Mint</td>
+                    <td>La mare<br/>Deux grenouilles y vivent :<br/>LilyMint</td>
                 </tr>
             </tbody>
         </table>
@@ -114,7 +114,7 @@ export fun App(): Node {
             comme <code>lf-19d733a4080d</code>, et un autre nom quand vous changez la ligne. N’écrivez jamais ces noms
             vous-même. Quand un test ou un script doit trouver un élément, donnez à cet élément un nom à lui :
         </p>
-        <Code text={"<p class={s.pad} data-part=\"leaf\">Kero sits on the leaf.</p>"}/>
+        <Code text={"<p class={s.pad} data-part=\"leaf\">Lily sits on the leaf.</p>"}/>
         <p>
             <code>document.querySelector("[data-part=leaf]")</code> le trouve alors.
         </p>

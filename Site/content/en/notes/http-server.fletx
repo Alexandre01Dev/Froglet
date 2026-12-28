@@ -4,10 +4,6 @@ import site.{Page, Example, Code, Diag, Note, Xref};
 
 export fun App(): Node {
     return <Page needs={["notes/http"]}>
-        <Note>
-            Not in <code>frog</code> yet. A program that uses this module compiles, then stops at the first call to it
-            with <Diag code="FLET3001"/>.
-        </Note>
         <p>
             Recipes for a server written with the module <code>http</code>, brought in with <code>include
             http;</code>. Its members, the requests it refuses on its own and its limits are

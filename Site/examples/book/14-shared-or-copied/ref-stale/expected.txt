@@ -4,6 +4,6 @@ error FLET1241: 'items.add(4)' resizes 'items' while the ref alias 'first' still
 3 |     items.add(4)                       // the list may move its storage
   |     ^^^^^^^^^^^^
   = help: A ref alias names storage inside its container: once the container is resized or replaced, the alias would point at a stale element. Use 'first' before the change, or declare the alias again after it.
-  = note: 'first' is a ref to 'items[0]'.
-error: Compilation failed: 1 error
-  → frog check lists every problem of the project without running it.
+
+error: Compilation failed: 1 error(s)
+help: Froglet's rules in one page: frog brief

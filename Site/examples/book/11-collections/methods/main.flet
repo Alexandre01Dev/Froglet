@@ -1,5 +1,5 @@
-var queue = ["Kat", "Mo", "Lily"]
-print(queue.contains("Mo"), queue.indexOf("Lily"), queue.indexOf("Max"))
+var queue = ["Kat", "Mo", "Mint"]
+print(queue.contains("Mo"), queue.indexOf("Mint"), queue.indexOf("Max"))
 
 print(queue.removeAt(0), queue)
 

@@ -23,8 +23,8 @@ export fun App(): Node {
             line, the column and what was expected there, and goes on. Here is a CSV file, and the records it becomes:
         </p>
         <Pair>
-            <File name="frogs.csv" text={"name,jumps\nKero,60\n\"Lily, the small\",25"}/>
-            <File name="The records" text={"Frog(name: \"Kero\", jumps: 60)\nFrog(name: \"Lily, the small\", jumps: 25)"}/>
+            <File name="frogs.csv" text={"name,jumps\nLily,60\n\"Mint, the small\",25"}/>
+            <File name="The records" text={"Frog(name: \"Lily\", jumps: 60)\nFrog(name: \"Mint, the small\", jumps: 25)"}/>
         </Pair>
         <Example id="canon/data/csv-records"/>
         <p>
@@ -47,8 +47,8 @@ export fun App(): Node {
             its keys in order. So a file read in one format can be written in another.
         </p>
         <Pair>
-            <File name="pond.toml" text={"name = \"Lily pond\"\n\n[water]\ndepth = 3\nfish = [\"Nila\", \"Koi\"]"}/>
-            <File name="pond.json" text={"{\n  \"name\": \"Lily pond\",\n  \"water\": {\n    \"depth\": 3,\n    \"fish\": [\n      \"Nila\",\n      \"Koi\"\n    ]\n  }\n}"}/>
+            <File name="pond.toml" text={"name = \"Mint pond\"\n\n[water]\ndepth = 3\nfish = [\"Nila\", \"Koi\"]"}/>
+            <File name="pond.json" text={"{\n  \"name\": \"Mint pond\",\n  \"water\": {\n    \"depth\": 3,\n    \"fish\": [\n      \"Nila\",\n      \"Koi\"\n    ]\n  }\n}"}/>
         </Pair>
         <Example id="canon/data/toml-json"/>
         <p>

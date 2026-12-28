@@ -5,7 +5,7 @@ import site.{Page, Lead, Example, Code, Margin, Note, Recap, Exercise, Diag, Xre
 export fun App(): Node {
     return <Page needs={["book/introduction"]}>
         <Lead>
-            The pond wakes up, and Kero says hello. One line of Froglet is enough for that. You can write it here, in this
+            The pond wakes up, and Lily says hello. One line of Froglet is enough for that. You can write it here, in this
             page, and see what it does.
         </Lead>
 
@@ -19,7 +19,7 @@ export fun App(): Node {
             Put your name in the place of <code>pond</code>. What the program prints changes with it.
         </p>
         <Note>
-            Froglet cannot be installed yet. The release will come on GitHub. Until then, the programs of this course
+            The first installable release of Froglet will be on GitHub. Until then, the programs of this course
             run in the page. Change them as you like: a button brings the first version back.
         </Note>
 
@@ -30,7 +30,7 @@ export fun App(): Node {
         <Example id="book/01-hello/morning"/>
         <p>
             <code>print</code> takes several things, separated by commas, and leaves a space between them. A number has no
-            quotes, so Froglet can calculate with it: <code>*</code> multiplies, and Lily eats 42 flies. Now put quotes
+            quotes, so Froglet can calculate with it: <code>*</code> multiplies, and Mint eats 42 flies. Now put quotes
             around <code>6 * 7</code>. It is a text, and it is shown as you wrote it.
         </p>
         <p>
@@ -100,7 +100,8 @@ export fun App(): Node {
         <Example id="book/01-hello/new-project"/>
         <p>
             <code>project.pad</code> says what the project is called and what it uses. Keep its line <code>include
-            std</code>: <code>print</code> comes from there. In <code>main.flet</code>, the greeting is inside
+            std</code>: <code>print</code> comes from there. The last line makes frog refuse an answer that can be an error
+            and that nothing reads (<Xref page="book/17-errors">chapter 17</Xref>). In <code>main.flet</code>, the greeting is inside
             a <Term id="function">function</Term>, and the last line calls it: without that line, nothing is printed. Functions have
             their <Xref page="book/04-functions">chapter</Xref>; for now, you can replace all of <code>main.flet</code> with
             your own lines.

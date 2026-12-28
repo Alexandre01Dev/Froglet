@@ -1,0 +1,7 @@
+error FLET1291: Parameter 'name' of Function 'greet' receives more than one argument.
+  --> main.flet:2:14
+  |
+2 | greet("Ada", name: "Alan");
+  |              ^^^^^^^^^^^^
+
+error: Compilation failed: 1 error(s)

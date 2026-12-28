@@ -3,5 +3,6 @@ error FLET1216: Argument for parameter 'swimmers' expects 'List<Swimmer>', but r
    |
 20 | race(pool)
    |      ^^^^
-error: Compilation failed: 1 error
-  → frog explain FLET1216 shows why, with an example and its fix.
+
+error: Compilation failed: 1 error(s)
+help: Froglet's rules in one page: frog brief

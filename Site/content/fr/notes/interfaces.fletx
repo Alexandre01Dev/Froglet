@@ -1,0 +1,71 @@
+// from: 614899bb
+// covers:
+include std.dom;
+import site.{Page, Example, Diag, Xref};
+
+export fun App(): Node {
+    return <Page needs={["notes/classes"]}>
+        <p>
+            Une interface nomme un ensemble de méthodes. Une classe ou un struct qui la cite après un deux-points doit les
+            avoir, et ses valeurs peuvent alors servir partout où l’interface est attendue.
+        </p>
+
+        <h2>Implémenter une interface</h2>
+        <Example id="notes/interfaces/implement"/>
+        <p>
+            Une liste de Speaker contient aussi bien des grenouilles que des canards, et chaque appel atteint la méthode de
+            la classe de l’objet.
+        </p>
+
+        <h2>Les structs aussi</h2>
+        <Example id="notes/interfaces/struct-implements"/>
+        <p>
+            Un struct peut implémenter une interface. La liste est déclarée avec le type de l’interface : la liste écrite à
+            la main prend donc ce type.
+        </p>
+        <Example id="notes/interfaces/literal-argument-oops"/>
+        <p>
+            Sans le type, la variable contient une liste de Pebble, et une List de Pebble n’est pas une List de Measured. Les
+            listes sont invariantes (<Diag code="FLET1216"/>). Donnez son type à la variable, comme ci-dessus, ou écrivez la
+            liste dans l’appel, où elle prend le type du paramètre.
+        </p>
+
+        <h2>Une classe de base et plusieurs interfaces</h2>
+        <Example id="notes/interfaces/base-and-interfaces"/>
+        <p>
+            La classe de base vient après <code>extends</code>, puis les interfaces après un deux-points, séparées par des
+            virgules.
+        </p>
+
+        <h2>Une interface qui en étend une autre</h2>
+        <Example id="notes/interfaces/extending"/>
+        <p>
+            Une interface cite après un deux-points les interfaces qu’elle étend. Une classe qui l’implémente doit avoir les
+            méthodes des deux, et elle est les deux.
+        </p>
+
+        <h2>Tester une interface</h2>
+        <Example id="notes/interfaces/testing-for-an-interface"/>
+        <p>
+            Le test <code>is Swimmer swimmer</code> demande si une valeur implémente l’interface, et lui donne un nom.
+        </p>
+
+        <h2>Un appel sur une valeur qui peut être null</h2>
+        <Example id="notes/interfaces/optional-call"/>
+        <p>
+            L’opérateur <code>?.</code> n’appelle la méthode que si la valeur n’est pas null, et donne null sinon.
+        </p>
+
+        <h2>Ce qu’une interface n’est pas</h2>
+        <Example id="notes/interfaces/no-instance-oops"/>
+        <Example id="notes/interfaces/methods-only-oops"/>
+        <p>
+            On ne peut pas construire une interface, et elle ne déclare que des méthodes, sans corps : aucun champ. Le code
+            à partager va dans une classe de base abstraite.
+        </p>
+
+        <p>
+            Pour aller plus loin : <Xref page="book/20-generics-and-interfaces">Génériques et interfaces</Xref> dans Apprendre ; <Xref page="reference/items/interfaces">Interfaces</Xref> dans la référence.
+        </p>
+    </Page>;
+}

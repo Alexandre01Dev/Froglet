@@ -23,7 +23,9 @@ export fun App(): Node {
             application of LilyFrame to its black box.
         </p>
         <Note>
-            In any other native program they record nothing, so the calls can stay in your code.
+            <code>frog diagnose main.flet</code> records them with the Tracy profiler, in a build made for
+            that (<Xref page="perf/profiling">Profiling a program</Xref>). In any other native program they record
+            nothing, so the calls can stay in your code.
         </Note>
 
         <h2>Compare two algorithms with now()</h2>

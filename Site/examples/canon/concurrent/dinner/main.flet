@@ -12,7 +12,7 @@ async fun feed(name: String): String {
 }
 
 async fun dinner(): Int {
-    print(await mapLimited(["Kero", "Lily", "Moss"], 2, feed));
+    print(await mapLimited(["Lily", "Mint", "Moss"], 2, feed));
     print("never more than", most, "at the table");
     return 0;
 }

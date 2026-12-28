@@ -1,4 +1,4 @@
-class Frog { var name: String = "Lily"; }
+class Frog { var name: String = "Mint"; }
 class King extends Frog { var crown: String = "gold"; }
 
 fun visit(readonly frog: Frog) {

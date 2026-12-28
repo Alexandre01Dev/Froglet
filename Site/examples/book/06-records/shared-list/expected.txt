@@ -1,1 +1,1 @@
-Frog(Lily, [spin, split])
+Frog(Mint, [spin, split])

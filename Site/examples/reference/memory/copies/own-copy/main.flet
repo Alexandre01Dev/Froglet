@@ -9,5 +9,5 @@ fun rename(readonly frog: Frog): Frog {
     return mine;
 }
 
-const lily = Frog("Lily");
-print(rename(lily).name, lily.name);
+const mint = Frog("Mint");
+print(rename(mint).name, mint.name);

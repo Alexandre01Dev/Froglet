@@ -1,0 +1,7 @@
+error FLET1387: picture() reads the finished picture: write 'effect', not 'shader'.
+  --> dim.dew:2:21
+  |
+2 |     pixel { color = picture(uv) * 0.5 }
+  |                     ^^^^^^^^^^^
+
+error: Compilation failed: 1 error(s)

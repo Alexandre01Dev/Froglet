@@ -1,0 +1,67 @@
+// from: 3c94ab4a
+// covers:
+include std.dom;
+import site.{Page, Example, Code, Diag, Note, Xref};
+
+export fun App(): Node {
+    return <Page needs={["notes/process"]}>
+        <p>
+            Voici des recettes qui lancent d’autres programmes avec <Xref page="std/process">std.process</Xref> : lire la
+            sortie d’un outil, savoir si un outil est installé, enchaîner des étapes. Le module a deux
+            fonctions. <code>run</code> attend le programme, dont la sortie va dans le terminal, et rend son code de
+            sortie. <code>output</code> rend ce qu’il a affiché, et lève <Diag code="FLET3005"/> quand son code de sortie
+            n’est pas 0. Chaque programme ci-dessous est un projet dont le <code>project.pad</code> demande la
+            permission <code>process</code> :
+        </p>
+        <Code text={"project tools {\n    include std\n    capability process \"Runs git and the build tools.\"\n}"}/>
+        <p>
+            Elles ne lancent aucun shell : chaque String de la liste d’arguments arrive au programme comme un seul argument.
+        </p>
+
+        <h2>Lire l’historique d’un dépôt dans des records</h2>
+        <Example id="notes/processes/gitlog"/>
+        <p>
+            <code>--format</code> fait écrire à git une ligne par commit, avec les champs séparés par une tabulation
+            (<code>%x09</code>), un caractère que le titre d’un commit ne contient pas : la ligne se découpe donc sans risque,
+            même quand le titre a des espaces et des deux-points. La sortie montrée vient d’une exécution dans un petit dépôt
+            de quatre commits. Le programme lit le dépôt du dossier où on le lance.
+        </p>
+
+        <h2>Savoir si un outil est installé</h2>
+        <Example id="notes/processes/which"/>
+        <p>
+            Un programme qu’on ne peut pas lancer, parce qu’il n’est pas installé ou n’est pas dans le <code>PATH</code>,
+            fait lever <Diag code="FLET3005"/> à <code>output</code>. Demander <code>--version</code> lance l’outil sans rien
+            faire d’autre, ce qui suffit pour savoir qu’il est là. <code>firstAvailable</code> prend le premier de plusieurs
+            outils qui font le même travail.
+        </p>
+
+        <h2>Enchaîner des étapes et s’arrêter au premier échec</h2>
+        <Example id="notes/processes/steps"/>
+        <p>
+            Chaque étape est un record, et la liste se lit comme le plan de la construction. Une étape échoue quand elle sort
+            avec un code différent de 0, et rien de ce qui suit ne s’exécute. Ce qu’elle affiche va dans le terminal : la
+            ligne <code>OK main.flet</code> vient de <code>frog check</code>. Pour un programme qui n’est pas
+            installé, <code>run</code> rend 127 sous macOS et Linux, et lève <Diag code="FLET3005"/> sous Windows : la
+            fonction traite les deux cas.
+        </p>
+
+        <h2>Vérifier la version d’un outil</h2>
+        <Example id="notes/processes/version"/>
+        <p>
+            Les textes de version changent d’un outil à l’autre. La fonction prend donc le premier mot qui commence par un
+            chiffre et lit les nombres entre ses points, jusqu’au premier caractère qui n’est ni l’un ni l’autre. Comparer
+            nombre par nombre donne l’ordre qu’on attend : 2.45 vient après 2.30, ce qu’une comparaison des textes ne dirait
+            pas pour 2.9 et 2.10.
+        </p>
+
+        <Note>
+            Ce que le module ne fait pas encore : donner à un programme un texte sur son entrée standard, régler son
+            environnement ou son dossier, ou le laisser tourner en arrière-plan pendant que Froglet continue. Pour lancer
+            exprès une commande de shell, lancez le shell : <code>{"process.run(\"sh\", [\"-c\", line])"}</code>,
+            ou <code>cmd</code> avec <code>/c</code> sous Windows, choisi avec <code>when platform</code> comme le montre la
+            page <Xref page="notes/process">Lancer des processus</Xref>. Appeler une API web par curl est expliqué
+            dans <Xref page="notes/http-client">Appeler une API HTTP</Xref>.
+        </Note>
+    </Page>;
+}

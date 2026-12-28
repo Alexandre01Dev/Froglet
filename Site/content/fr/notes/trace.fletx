@@ -1,0 +1,81 @@
+// from: 21efc758
+// covers:
+include std.dom;
+import site.{Page, Example, Diag, Code, Note, Xref};
+
+export fun App(): Node {
+    return <Page needs={["notes/closures"]}>
+        <p>
+            Le module <code>std.trace</code> nomme ce qu’un programme est en train de faire : des instants, des phases et des
+            nombres. Dans une page, ils sont dans le profileur du navigateur. Dans une application LilyFrame, ils vont à sa
+            boîte noire, qui garde les 30 dernières secondes de chaque thread et écrit un rapport sur une image lente, un
+            plantage ou à la demande.
+        </p>
+        <p>
+            <code>frog diagnose main.flet</code> les enregistre avec le profileur Tracy, dans une construction faite pour cela.
+            Dans tout autre programme natif, ils n’enregistrent rien, et vous pouvez les laisser : <code>measure</code> exécute
+            son corps, et <code>report</code> répond false, comme dans une page, qui n’a pas de boîte noire.
+        </p>
+
+        <h2>Des phases imbriquées</h2>
+        <Example id="notes/trace/phases"/>
+        <p>
+            Un <code>measure</code> dans un autre fait une phase dans une phase, et un <code>mark</code> est un instant, avec
+            un détail facultatif. Le corps est une valeur de fonction. Ce qu’il calcule sort par une variable capturée.
+        </p>
+
+        <h2>Quitter le corps avant la fin</h2>
+        <Example id="notes/trace/early-return"/>
+        <p>
+            Un <code>return</code> dans le corps ne quitte que le corps, et la phase se termine là. La fonction qui a
+            appelé <code>measure</code> continue après lui. Un échec termine la phase aussi.
+        </p>
+
+        <h2>Les phases et await</h2>
+        <Example id="notes/trace/await-inside"/>
+        <p>
+            La phase se termine au premier <code>await</code> de son corps : ce qui vient après s’exécute plus tard, hors de
+            la phase. Mesurez les parties synchrones, et posez un <code>mark</code> après chaque <code>await</code>.
+        </p>
+
+        <h2>Comment on écrit measure</h2>
+        <Example id="notes/trace/trailing-block-oops"/>
+        <p>
+            Un bloc après l’appel construirait des enfants de balisage, et non un corps : le compilateur le refuse
+            avec <Diag code="FLET1205"/>, et son message montre la bonne forme.
+        </p>
+        <Example id="notes/trace/measure-value-oops"/>
+        <p>
+            Les fonctions de <code>trace</code> s’appellent, on ne les prend pas comme des valeurs : <code>trace.measure</code> seul
+            donne <Diag code="FLET1202"/>.
+        </p>
+
+        <h2>La boîte noire d’un projet</h2>
+        <Example id="notes/trace/blackbox-line"/>
+        <p>
+            Le bloc <code>{"blackbox { enabled = true, hitch = 50 }"}</code> de <code>project.pad</code> garde la boîte noire
+            active et écrit un rapport pour toute image plus lente que 50 ms. <code>enabled = false</code> l’éteint. Sans le
+            bloc, elle est active, au seuil du moteur.
+        </p>
+        <Example id="notes/trace/blackbox-bad-line"/>
+        <p>
+            Un seuil doit aller de 1 à 600 000 ms. Un bloc incorrect est ignoré sans un mot, et le programme s’exécute.
+        </p>
+
+        <h2>Lire un rapport</h2>
+        <p>
+            La commande <code>frog trace</code> affiche le résumé du rapport le plus récent, et <code>--list</code> les cinq
+            plus récents. La variable d’environnement <code>FROG_TRACE_DIR</code> fixe le dossier où le moteur écrit et que la
+            commande lit :
+        </p>
+        <Code text={"FROG_TRACE_DIR=emptytraces frog trace --list\nerror: No black box report in emptytraces.\n  Only folders holding .frog-trace-report count. The engine writes one on a slow frame,\n  a crash, Ctrl+Alt+F12 or trace.report(), unless the project says 'blackbox off'.\n  → FROG_TRACE_DIR sets the folder the engine writes to and frog trace reads."}/>
+        <p>
+            Ce que contient un rapport (<code>resume.md</code>, <code>trace.json</code>, les journaux) et comment le lire
+            relève de LilyFrame, dont l’hôte écrit les rapports : voyez le
+            site <a href="https://lilyframe.dev/">lilyframe.dev</a>.
+        </p>
+        <p>
+            Pour aller plus loin : <Xref page="std/trace">std.trace</Xref> ; <Xref page="perf/profiling">Profiler un programme</Xref> ; <Xref page="tools/frog/trace">frog trace</Xref> ; <Xref page="notes/profile">Trouver ce qui est lent</Xref>.
+        </p>
+    </Page>;
+}

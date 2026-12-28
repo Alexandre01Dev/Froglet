@@ -1,6 +1,6 @@
 // Drives the page in headless Chrome: serves a folder, opens a page of it, runs a script in the page, takes a picture.
 //
-//   node tests/browser.mjs <folder> <page> [--script <file.js>] [--png <out.png>] [--width 1200] [--height 800] [--mobile] [--wait <expression>] [--limit 60] [--slow <times>]
+//   CHROME=<another Chromium> node tests/browser.mjs <folder> <page> [--script <file.js>] [--png <out.png>] [--width 1200] [--height 800] [--mobile] [--wait <expression>] [--limit 60] [--slow <times>]
 //
 // The script is the body of an async function run in the page; what it returns is printed as JSON. A file that has a .br
 // beside it is sent with Brotli. Prints the bytes received of each file, the page's errors, then the answer.
@@ -23,7 +23,7 @@ const server = createServer((q, r) => {
 await new Promise((ok) => server.listen(0, "127.0.0.1", ok));
 const base = `http://127.0.0.1:${server.address().port}/`;
 const profile = mkdtempSync(path.join(tmpdir(), "chrome-"));
-const chrome = spawn("/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", ["--headless=new", "--remote-debugging-port=0", "--user-data-dir=" + profile, "--no-first-run", "--disable-extensions", "--hide-scrollbars", "about:blank"], { stdio: ["ignore", "ignore", "pipe"] });
+const chrome = spawn(process.env.CHROME ?? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", ["--headless=new", "--remote-debugging-port=0", "--user-data-dir=" + profile, "--no-first-run", "--disable-extensions", "--hide-scrollbars", "about:blank"], { stdio: ["ignore", "ignore", "pipe"] });
 let code = 0;
 const end = () => { chrome.kill(); server.close(); setTimeout(() => { try { rmSync(profile, { recursive: true, force: true }); } catch {} process.exit(code); }, 400); };
 const stop = setTimeout(() => { console.log("stopped after " + options.limit + " s"); code = 2; end(); }, options.limit * 1000);

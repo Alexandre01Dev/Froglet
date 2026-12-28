@@ -1,1 +1,1 @@
-Ok([Frog(Kero, 60)])
+Ok([Frog(Lily, 60)])

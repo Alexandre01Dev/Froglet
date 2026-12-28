@@ -1,5 +1,5 @@
 fun first(n: Int): Int {
     if (n > 0) { return n }
-}                                            // reaching the end returns null
+}                                            // reaching the end returns null: not an Int
 print(first(2))
 print(first(0))

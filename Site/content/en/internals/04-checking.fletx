@@ -5,12 +5,12 @@ import site.{Page, Example, Code, Xref, Diag};
 export fun App(): Node {
     return <Page needs={["internals/03-lexing-parsing"]}>
         <p>
-            A tree can be well made and still mean nothing: <code>"Kero" * 2</code> is one. The checker gives a type to each
+            A tree can be well made and still mean nothing: <code>"Lily" * 2</code> is one. The checker gives a type to each
             branch, from the leaves up, and refuses the ones that have none.
         </p>
         <Example id="internals/04-checking/types"/>
         <p>
-            Put <code>Tree.Number(3)</code> in the place of <code>Tree.Text("Kero")</code>, and the second product has a type
+            Put <code>Tree.Number(3)</code> in the place of <code>Tree.Text("Lily")</code>, and the second product has a type
             too. A leaf knows its own type, and a branch asks its children.
         </p>
 
@@ -27,10 +27,10 @@ export fun App(): Node {
                 <tr><td><code>name</code></td><td><code>String</code></td></tr>
                 <tr><td><code>cm</code></td><td><code>Int</code></td></tr>
                 <tr><td><code>{"\"\${name} jumps \${cm} cm\""}</code></td><td><code>String</code></td></tr>
-                <tr><td><code>"Kero"</code></td><td><code>String</code></td></tr>
+                <tr><td><code>"Lily"</code></td><td><code>String</code></td></tr>
                 <tr><td><code>40</code></td><td><code>Int</code></td></tr>
-                <tr><td><code>jump("Kero", 40)</code></td><td><code>String</code></td></tr>
-                <tr><td><code>print(jump("Kero", 40))</code></td><td><code>Void</code>: nothing comes back</td></tr>
+                <tr><td><code>jump("Lily", 40)</code></td><td><code>String</code></td></tr>
+                <tr><td><code>print(jump("Lily", 40))</code></td><td><code>Void</code>: nothing comes back</td></tr>
             </tbody>
         </table>
         <p>

@@ -2,5 +2,5 @@ var place = 0;
 
 repeat 3 {
     place += 14;
-    print("Kero jumps to", place);
+    print("Lily jumps to", place);
 }

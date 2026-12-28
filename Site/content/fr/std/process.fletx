@@ -1,0 +1,68 @@
+// from: 2001ee84
+// covers: std.process std.process~b std.process~d
+include std.dom;
+import site.{Page, Example, Code, Note, Warning, Xref};
+
+export fun App(): Node {
+    return <Page needs={["std/index"]}>
+        <p>
+            <code>std.process</code> lance un programme du système sur lequel tourne l’application (<code>git</code>, <code>uname</code>, <code>cmd</code>) et l’attend. C’est la moitié « commandes » de l’appel au système ; l’autre
+            moitié est un bloc <code>extern</code> (<Xref page="ffi/extern-blocks">les blocs extern</Xref>).
+        </p>
+        <Code text={"include std.process as process;"}/>
+
+        <h2>Les fonctions</h2>
+        <table>
+            <thead><tr><th>Signature</th><th>Ce qu’elle rend</th><th>Échoue avec FLET3005</th></tr></thead>
+            <tbody>
+                <tr><td><code>{"run(program: String, arguments: List<String> = []): Int"}</code></td><td>le code de sortie du programme, une fois terminé</td><td>sous Windows, quand il ne peut pas démarrer</td></tr>
+                <tr><td><code>{"output(program: String, arguments: List<String> = []): String"}</code></td><td>ce qu’il a écrit sur sa sortie standard</td><td>quand il ne peut pas démarrer, quand son code de sortie n’est pas 0, au-delà de 64 Mio</td></tr>
+            </tbody>
+        </table>
+        <p>
+            Aucune des deux n’est sûre en temps réel. Un nom de programme vide ou qui contient un caractère NUL, ou un
+            argument qui n’est pas une String, donne <code>FLET3002</code>.
+        </p>
+        <Example id="std/process/run"/>
+
+        <h2>Pas de shell</h2>
+        <p>
+            Le programme est lancé directement, sans passer par un shell. Chaque String de la liste lui arrive comme un seul
+            argument, espaces compris, et rien n’est développé : <code>*</code>, <code>$HOME</code> et <code>;</code> sont des caractères ordinaires. Un texte qui vient des données du programme ne peut donc pas devenir une autre
+            commande. Pour lancer exprès une commande de shell, démarrez le shell : <code>{"process.run(\"sh\", [\"-c\", line])"}</code>.
+        </p>
+        <Example id="std/process/output"/>
+
+        <h2>Les échecs</h2>
+        <p>
+            Sous macOS et Linux, <code>run</code> répond 127 pour un programme qui n’existe pas, comme le fait un shell, et 128
+            plus le numéro du signal pour un programme arrêté par un signal. Sous Windows, un programme qui ne peut pas
+            démarrer donne <code>FLET3005</code>.
+        </p>
+        <p>
+            <code>output</code> échoue avec <code>FLET3005</code> pour tout code de sortie autre que 0. Ce que le programme a
+            écrit sur sa sortie d’erreur est perdu : pour le voir, prenez <code>run</code>, qui laisse les deux dans le terminal.
+        </p>
+        <Example id="std/process/failures"/>
+        <p>
+            Aucune des deux fonctions n’a de limite de temps : l’appel attend la fin du programme. Celui-ci démarre dans le dossier courant.
+        </p>
+
+        <h2>La permission process</h2>
+        <p>
+            Le module représente la permission <code>process</code>. Une application la demande par une ligne de son
+            manifeste ; <code>include std.process</code> sans cette ligne donne <code>FLET4202</code>, qui dit quoi écrire. Un
+            fichier qui n’appartient à aucun projet n’a pas besoin de ligne. Un paquet dont le code atteint le module déclare la permission dans sa ligne <code>capabilities</code>, et l’application l’accorde dans <code>frog.lock</code> (sinon <code>FLET1736</code>).
+            Voyez <Xref page="security/capabilities">les permissions</Xref>.
+        </p>
+        <Code text={"project tools {\n    include std\n    capability process \"Runs git to read the repository's state.\"\n}"}/>
+        <Example id="std/process/no-capability"/>
+
+        <h2>Où il tourne</h2>
+        <p>
+            Dans un programme natif, sous Windows, macOS et Linux. Une page ne lance aucun autre programme, et la
+            construction pour le web refuse le module avec <code>FLET1725</code>. Pour choisir la commande selon le système, prenez <code>when platform</code> (<Xref page="platforms/when-platform">when platform</Xref>) :
+        </p>
+        <Code text={"include std.process as process;\n\nvar system = when platform {\n    windows => process.output(\"cmd\", [\"/c\", \"ver\"])\n    macos, linux => process.output(\"uname\", [\"-s\"])\n}\nprint(system.trim())"}/>
+    </Page>;
+}

@@ -11,7 +11,7 @@ struct Spot {
     }
 }
 
-var lily = Spot();
-print(lily.isHome());
-lily.hop(3, 2);
-print(lily, lily.isHome());
+var mint = Spot();
+print(mint.isHome());
+mint.hop(3, 2);
+print(mint, mint.isHome());

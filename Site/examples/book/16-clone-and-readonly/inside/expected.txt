@@ -1,2 +1,2 @@
-[[Kero, Lily, Zoe], [Moss]]
-[[Kero, Lily], [Moss]]
+[[Lily, Mint, Zoe], [Moss]]
+[[Lily, Mint], [Moss]]

@@ -1,11 +1,11 @@
-// from: 605e92de
+// from: e91b05d7
 include std.dom;
 import site.{Page, Lead, Example, Code, Margin, Recap, Exercise, Diag, Xref, Term};
 
 export fun App(): Node {
     return <Page needs={["book/12-lambdas", "book/21-frog-and-frogpkg"]}>
         <Lead>
-            Lily compte les mouches qu’elle mange. Sur une feuille, elle barre l’ancien nombre et écrit le nouveau, à
+            Mint compte les mouches qu’elle mange. Sur une feuille, elle barre l’ancien nombre et écrit le nouveau, à
             chaque fois. Une page web doit faire la même chose après chaque clic. En Froglet, vous dites une seule fois
             ce que la page montre, et elle barre et réécrit toute seule.
         </Lead>
@@ -145,7 +145,7 @@ export fun App(): Node {
             </ul>
         </Recap>
         <Exercise id="book/24-web-and-compute/try-words">
-            Lily a mangé une mouche, et cette page dirait « 1 flies ». Réparez <code>label</code> pour qu’une seule
+            Mint a mangé une mouche, et cette page dirait « 1 flies ». Réparez <code>label</code> pour qu’une seule
             mouche donne <code>1 fly</code>, sans rien changer pour les autres nombres.
         </Exercise>
     </Page>;

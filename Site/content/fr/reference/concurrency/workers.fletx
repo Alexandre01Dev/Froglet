@@ -1,0 +1,137 @@
+// from: 5749bd4b
+// covers: lang.workers.crossing-move lang.workers.reach-by-name
+include std.dom;
+import site.{Page, Example, Code, Note, Warning, Xref, Diag};
+
+export fun App(): Node {
+    return <Page needs={["reference/concurrency/async", "reference/memory/value-semantics"]}>
+        <p>
+            Un worker est un thread du système d’exploitation qui exécute son propre runtime Froglet, avec son tas, ses
+            variables statiques, son ordonnanceur et ses minuteries, sur le même programme compilé. Les workers ne
+            partagent aucune mémoire que l’on puisse changer : le langage n’a ni accès concurrent aux données, ni
+            verrou, ni compteur atomique. Les valeurs passent de l’un à l’autre par copie quand elles ne changent pas,
+            par <code>move</code> quand on cède une valeur que l’on peut changer, et reviennent comme résultat d’un
+            worker. Cette page donne les règles que font respecter le compilateur et le runtime.
+            L’API, <code>Worker</code>, <code>WorkerChannel</code>, <code>bands</code> et <code>Affinity</code>, est
+            dans <Xref page="std/workers">std.workers</Xref>.
+        </p>
+        <Code text={"spawn    = \"Worker\" \".\" \"spawn\" \"(\" entry { \",\" crossing } [ \",\" \"affinity\" \":\" expression ] \")\" ;\nentry    = IDENT | anonymousFunction ;              (* a function declared at module scope, or a lambda written here *)\ncrossing = [ 'move' ] expression ;                   (* move: in Worker.spawn, send and sendBlocking only *)"}/>
+        <Note>
+            Les programmes qui lancent un thread sont montrés avec ce que <code>frog run</code> a affiché : ce qui
+            exécute les exemples dans la page ne lance pas de threads. Les programmes faux, refusés avant que rien
+            s’exécute, s’exécutent ici.
+        </Note>
+
+        <h2>Ce qu’un worker voit</h2>
+        <ul>
+            <li>Ses arguments, les valeurs que sa lambda a capturées, et des copies des constantes que son code lit
+                (une variable globale <code>const</code> ou une <code>static const</code> qui contient une valeur qui ne
+                change pas). Toute autre variable statique de son runtime est la sienne et commence vide.</li>
+            <li>Le point d’entrée est une fonction déclarée au niveau du module, ou une lambda écrite dans l’appel :
+                jamais une valeur de fonction gardée dans une variable, ni une méthode, qui emporterait son objet
+                (<Diag code="FLET1981"/>). Ses arguments sont vérifiés contre ses paramètres.</li>
+            <li>Une lambda lancée ne capture que des variables locales <code>const</code> qui contiennent des valeurs
+                qui ne changent pas (<Diag code="FLET1982"/>) : une <code>var</code> finirait par différer de la copie
+                du worker.</li>
+            <li>Le code qu’un worker exécute, son point d’entrée et tout ce qu’il peut appeler ou construire, ne lit que
+                des constantes qui contiennent des valeurs qui ne changent pas. Lire ou écrire une autre variable
+                statique donne <Diag code="FLET1983"/>. Les méthodes qu’il appelle sont trouvées par leur nom et leur
+                nombre de paramètres, quel que soit l’objet : si l’erreur nomme une méthode que le worker n’appelle
+                jamais, donnez un autre nom à cette méthode.</li>
+        </ul>
+        <Example id="reference/concurrency/workers/entry-value"/>
+        <Example id="reference/concurrency/workers/capture-var"/>
+        <Example id="reference/concurrency/workers/static-read"/>
+
+        <h2>Ce qui passe, et comment</h2>
+        <table>
+            <thead><tr><th>Valeur</th><th>Comment elle passe</th></tr></thead>
+            <tbody>
+                <tr><td><code>null</code>, Bool, nombres, String, Duration, Angle, Length, Error ; les records et les enums faits de ces valeurs ; Result et les optionnels ; les PersistentList et PersistentMap de ces valeurs ; les canaux et les poignées de workers</td><td>par copie</td></tr>
+                <tr><td>une List, Map, Set, Deque, PriorityQueue, SortedSet, SortedMap ou SlotMap que l’on peut changer et dont les éléments ne changent pas ; un objet d’une classe autonome</td><td>par <code>move</code> seulement : le destinataire en devient propriétaire</td></tr>
+                <tr><td>le résultat d’un worker, quel qu’il soit, sauf ceux de la dernière ligne</td><td>rendu, sans <code>move</code> : le worker est terminé</td></tr>
+                <tr><td>une fonction, un future, un objet natif, un struct, un record avec un champ que l’on peut changer, une valeur que l’on peut changer sans <code>move</code></td><td>jamais (<Diag code="FLET1980"/>)</td></tr>
+            </tbody>
+        </table>
+        <ul>
+            <li>Une classe est autonome quand chaque champ contient une valeur qui ne change pas, et qu’aucun
+                constructeur ni aucune méthode de la classe ou de ses classes de base ne laisse
+                échapper <code>this</code> (en le passant à une fonction, en le gardant, en le rendant ou en le
+                capturant).</li>
+            <li>Un <code>{"WorkerChannel<T>"}</code> dont le <code>T</code> ne peut passer d’aucune des deux façons
+                donne aussi <Diag code="FLET1980"/>.</li>
+            <li>Un résultat qui est une fonction, un future, une référence ou un objet natif
+                donne <Diag code="FLET1991"/> quand le type de retour du point d’entrée le dit. Un résultat que l’on peut
+                changer appartient au premier runtime qui appelle join (<Diag code="FLET2044"/> pour un autre). Un worker
+                ne peut pas faire join sur lui-même (<Diag code="FLET2045"/>).</li>
+            <li>Une valeur de type <code>Any</code> est vérifiée au moment de passer : une valeur qui ne peut pas passer
+                donne <Diag code="FLET2040"/>, et une valeur écrite <code>move x</code> qui ne peut pas être déplacée
+                donne <Diag code="FLET2043"/>.</li>
+        </ul>
+        <Example id="reference/concurrency/workers/crossing"/>
+        <Example id="reference/concurrency/workers/not-moved"/>
+        <Example id="reference/concurrency/workers/result-function"/>
+        <Example id="reference/concurrency/workers/any-value"/>
+
+        <h2>move</h2>
+        <p>
+            <code>move x</code> cède à un autre worker la valeur d’une variable locale. C’est un mot contextuel : suivi
+            d’un nom, c’est l’opérateur, et partout ailleurs
+            c’est un nom (<code>fun move(dx: Int)</code>, <code>player.move(1, 2)</code>).
+            Ses règles sont vérifiées sur tous les chemins, à travers les branches, les
+            boucles, <code>break</code>, <code>continue</code>, <code>return</code>, <code>throw</code>, <code>try</code> et <code>defer</code> :
+        </p>
+        <ul>
+            <li>Il ne s’écrit que là où une valeur passe : un argument de <code>Worker.spawn</code>, la valeur
+                de <code>send</code> ou de <code>sendBlocking</code> (<Diag code="FLET1984"/>). Jamais
+                avec <code>trySend</code>, qui peut refuser la valeur et la perdre.</li>
+            <li>Il nomme une variable locale de la fonction : ni un champ, ni un élément, ni une variable de premier
+                niveau, ni une variable d’une fonction englobante (<Diag code="FLET1985"/>).</li>
+            <li>Ce que contient la variable doit pouvoir être déplacé (<Diag code="FLET1986"/>) : une collection que
+                l’on peut changer, faite d’éléments qui ne changent pas (une <code>{"List<List<Int>>"}</code> ne le peut
+                pas, ses lignes peuvent être partagées), ou un objet d’une classe autonome. Déplacer une valeur qui ne
+                change pas, et qui passe de toute façon par copie, est refusé aussi.</li>
+            <li>La fonction détient la seule référence (<Diag code="FLET1987"/>). La variable a été faite ici, à partir
+                d’un littéral, d’un constructeur, d’une tranche <code>items[:]</code> ou d’une valeur reçue d’un worker,
+                et n’a pas été depuis gardée, passée, affectée à une autre variable, capturée ni passée
+                par <code>ref</code>. Un paramètre ne remplit jamais cette condition. Lire la valeur sur place la laisse
+                déplaçable : ses membres et ses éléments, un <code>for … in</code> qui la parcourt, les
+                comparaisons, <code>print</code>, <code>str</code>, <code>len</code>, <code>typeOf</code>, <code>assert</code>.</li>
+            <li>Après le déplacement, la variable ne contient rien jusqu’à ce qu’on lui donne une nouvelle valeur
+                (<Diag code="FLET1988"/>), et une valeur n’est déplacée qu’une fois (<Diag code="FLET1989"/>) : une
+                boucle qui déplace doit donner une nouvelle valeur à la variable avant le tour suivant. Le code compilé
+                vide la variable.</li>
+        </ul>
+        <Example id="reference/concurrency/workers/move-elsewhere"/>
+        <Example id="reference/concurrency/workers/move-what"/>
+        <Example id="reference/concurrency/workers/not-only-reference"/>
+        <Example id="reference/concurrency/workers/after-move"/>
+        <p>
+            <code>move</code> est un transfert de propriété limité, pas un système de propriété : il n’y a pas
+            encore de <code>own</code> sur les champs ou les paramètres.
+        </p>
+
+        <h2>Les erreurs, la fin d’une exécution, l’interblocage</h2>
+        <ul>
+            <li><code>join()</code> échoue avec l’erreur du worker, même code et même message : un <code>catch</code> la
+                traite donc comme la sienne.</li>
+            <li>Un point d’entrée ne se termine qu’une fois terminés tous les workers qu’il a lancés, qu’on ait fait
+                join dessus ou non : aucun thread ne survit à l’exécution. Un worker qui a échoué sans que rien fasse
+                join dessus fait échouer l’exécution avec <Diag code="FLET2041"/>.</li>
+            <li>Quand tous les runtimes du programme attendent, la valeur d’un canal ou la fin d’un worker, sans rien à
+                exécuter, sans minuterie et sans message en route, l’exécution échoue avec <Diag code="FLET2042"/> au
+                lieu de rester bloquée. Un thread bloqué dans <code>receiveBlocking</code> ou <code>joinBlocking</code> n’est
+                pas compté : la vérification peut manquer un interblocage, mais n’en invente jamais.</li>
+            <li>Un worker exécute sa propre file jusqu’au bout avant de se terminer.</li>
+        </ul>
+        <Example id="reference/concurrency/workers/failure"/>
+        <Example id="reference/concurrency/workers/unjoined"/>
+        <Example id="reference/concurrency/workers/deadlock"/>
+
+        <h2>Dans une page</h2>
+        <p>
+            Une page n’a pas de threads. <code>frog build --target web</code> avertit pour un programme qui lance un
+            worker, et la page s’arrête avec <Diag code="FLET3301"/> quand elle y arrive.
+        </p>
+    </Page>;
+}

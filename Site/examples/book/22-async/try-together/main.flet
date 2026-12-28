@@ -6,8 +6,8 @@ fun swim(frog: String, time: Duration) {
 
 fun race() {
     await swim("Moss", 2s);
-    await swim("Kero", 1s);
-    await swim("Lily", 1500ms);
+    await swim("Lily", 1s);
+    await swim("Mint", 1500ms);
 }
 
 race().detach();

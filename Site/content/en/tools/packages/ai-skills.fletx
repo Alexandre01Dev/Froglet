@@ -11,9 +11,14 @@ export fun App(): Node {
             you have read it and accepted it:
         </p>
         <Code text={"frog ai list\nAI skills\n  acme.json 1.4.0\n    streaming (hand-written) off\n      Parse large JSON files with acme.json's streaming reader instead of loading them whole.\n…"}/>
+        <p>
+            Read a skill with <code>frog ai show</code>, then accept it. In a terminal, <code>frog ai enable</code> asks
+            you. Without one, give it the hash that <code>show</code> printed:
+        </p>
+        <Code text={"frog ai show acme.json\nfrog ai enable acme.json/streaming --offline --accept sha256:9144f2a12b64"}/>
         <Note>
-            <code>frog ai show</code> and <code>frog ai enable</code>, which read a skill and accept it, are
-            not in <code>frog</code> yet, nor is <code>frog publish</code>. Until then every new skill stays off.
+            <code>frog</code> does not speak to a registry yet: <code>--offline</code> says that you accept a skill
+            without asking one whether it is held back. <code>frog publish</code> is not in <code>frog</code> yet.
         </Note>
 
         <h2>In your project</h2>

@@ -1,4 +1,4 @@
-// from: 1fdcb5f6
+// from: e9cefa82
 include std.dom;
 import site.{Page, Example, Code, Diag, Xref};
 
@@ -75,7 +75,7 @@ export fun App(): Node {
         <table>
             <thead><tr><th>Dans badge.html</th><th>Dans la balise</th></tr></thead>
             <tbody>
-                <tr><td><code>{"<slot name=\"name\">Somebody</slot>"}</code></td><td><code>{"name=\"Kero\""}</code>, ou Somebody si vous ne dites rien</td></tr>
+                <tr><td><code>{"<slot name=\"name\">Somebody</slot>"}</code></td><td><code>{"name=\"Lily\""}</code>, ou Somebody si vous ne dites rien</td></tr>
                 <tr><td><code>{"data-tone=\"plain\""}</code> sur l’élément extérieur</td><td><code>{"tone=\"green\""}</code>, ou plain</td></tr>
                 <tr><td><code>{"<slot></slot>"}</code>, sans nom</td><td>ce qui se trouve entre les deux balises</td></tr>
             </tbody>
@@ -87,7 +87,7 @@ export fun App(): Node {
         </p>
         <p>
             Ajoutez <code>{"<slot name=\"place\">here</slot>"}</code> au badge,
-            et <code>{"place=\"near the bank\""}</code> à la balise de Kero.
+            et <code>{"place=\"near the bank\""}</code> à la balise de Lily.
         </p>
 
         <h2>Limites</h2>

@@ -1,0 +1,92 @@
+// from: 42dd572e
+// covers:
+include std.dom;
+import site.{Page, Example, Diag, Note, Xref};
+
+export fun App(): Node {
+    return <Page needs={["notes/json"]}>
+        <p>
+            Voici des recettes pour le JSON tel que les programmes le rencontrent : des réglages à parties facultatives, des
+            réponses trop grandes pour tout déclarer, des lots avec de mauvais éléments, des expéditeurs qui ne sont pas
+            d’accord sur un type. Toutes utilisent <code>std.json</code>, qu’on fait entrer
+            avec <code>include std.json as json</code>. Ses membres, ses limites et ses codes sont
+            dans <Xref page="std/json">std.json</Xref>. Dans une chaîne Froglet, chaque guillemet du texte JSON
+            s’écrit <code>\"</code>.
+        </p>
+
+        <h2>Lire des réglages avec des valeurs par défaut</h2>
+        <Example id="notes/json-tasks/config"/>
+        <p>
+            Un membre que le texte peut omettre est un champ qui peut être null. <code>{"json.decode<T>"}</code> lui donne
+            null, et <code>??</code> met la valeur par défaut là où la valeur est utilisée. Un objet entier peut aussi être
+            facultatif (<code>window</code>). S’il manque, il devient un record de null, et les valeurs par défaut restent
+            au même endroit. Un champ qui ne peut pas être null rend son membre obligatoire, et son absence
+            donne <Diag code="FLET2010"/>.
+        </p>
+
+        <h2>Prendre quelques valeurs dans un grand document</h2>
+        <Example id="notes/json-tasks/pick"/>
+        <p>
+            Quand un programme a besoin de trois valeurs d’une grande réponse, <code>json.parse</code> et les membres
+            de <code>Json</code> évitent de déclarer le reste. <code>get</code> répond null pour un membre absent, et les
+            opérateurs <code>?.</code> et <code>??</code> donnent donc une valeur de repli à chaque étape. La
+            méthode <code>isNumber</code> distingue un prix d’un <code>null</code> du JSON ou d’une chaîne. <code>float</code> lit
+            l’entier <code>4</code> comme 4.0.
+        </p>
+
+        <h2>Garder les bons éléments d’un lot</h2>
+        <Example id="notes/json-tasks/validate"/>
+        <p>
+            Décoder toute la liste en <code>{"List<Order>"}</code> la refuserait au premier mauvais élément. L’analyser
+            d’abord, puis décoder chaque élément à part (<code>decode</code> accepte un <code>Json</code> aussi bien qu’une
+            String), ne refuse que les mauvais. Le message de <Diag code="FLET2010"/> nomme le chemin du membre, à partir de
+            la racine de l’élément.
+        </p>
+
+        <h2>Accepter deux formes d’un même membre</h2>
+        <Example id="notes/json-tasks/shapes"/>
+        <p>
+            Un champ de record a un seul type. Un membre qui est tantôt un nombre et tantôt une chaîne se lit donc dans la
+            valeur <code>Json</code> : <code>isNumber</code> et <code>isString</code> disent lequel c’est, et la fonction rend
+            null pour tout ce qu’elle ne sait pas lire. Un <code>null</code> du JSON est une valeur
+            dont <code>isNull</code> est vrai, et non un null de Froglet. Un membre absent, lui, est un null de Froglet.
+        </p>
+
+        <h2>Décoder un record d’un autre module</h2>
+        <Example id="notes/json-tasks/other-file-oops"/>
+        <p>
+            <code>decode</code> ne lit que les records déclarés dans le fichier qui l’appelle, et refuse tout autre type
+            avec <Diag code="FLET3306"/>, à la compilation. Placez le décodage à côté du record et exportez une fonction
+            qui le fait :
+        </p>
+        <Example id="notes/json-tasks/decode-in-module"/>
+
+        <h2>Écrire du JSON à partir de records</h2>
+        <p>
+            <code>{"json.encode<T>(value)"}</code> écrit des records, des listes, des maps, des valeurs facultatives et des
+            valeurs simples en JSON compact. C’est le miroir de <code>decode</code>,
+            décrit dans <Xref page="std/json">std.json</Xref>.
+        </p>
+        <Example id="notes/json-tasks/encode"/>
+        <p>
+            Les champs gardent leur ordre de déclaration, et les maps leur ordre d’insertion. Un programme peut aussi
+            assembler les morceaux lui-même et échapper chaque chaîne avec <code>json.quote</code>, comme le montre
+            la page <Xref page="notes/json">JSON</Xref>.
+        </p>
+
+        <h2>Mettre un document en forme</h2>
+        <Example id="notes/json-tasks/pretty"/>
+        <p>
+            La fonction parcourt le document analysé : <code>keys()</code> donne les noms des membres d’un objet dans
+            l’ordre du texte, <code>items()</code> les éléments d’un tableau, et <code>quote</code> réécrit les noms et les
+            chaînes avec leurs échappements. Un nombre, <code>true</code>, <code>false</code> et <code>null</code> sont écrits
+            par leur <code>text</code>, exactement comme la source les avait : aucun nombre n’est donc arrondi en route.
+        </p>
+
+        <Note>
+            Lire le texte JSON dans un fichier est expliqué
+            dans <Xref page="notes/working-with-files">Travailler avec des fichiers</Xref>, et le recevoir d’une API web
+            dans <Xref page="notes/http-client">Appeler une API HTTP</Xref>.
+        </Note>
+    </Page>;
+}

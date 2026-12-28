@@ -1,0 +1,78 @@
+// from: 5476b359
+// covers: examples.fletx.examples
+include std.dom;
+import site.{Page, Example, Diag, Code, Note, Xref};
+
+export fun App(): Node {
+    return <Page needs={["notes/dom"]}>
+        <p>
+            Un fichier <code>.fletx</code> contient des composants : des fonctions qui rendent du balisage, écrit dans le
+            fichier comme du HTML. Une application faite de composants n’a pas de fichier HTML.
+            La commande <code>frog build --target web</code> écrit la page, ses modèles et son JavaScript à partir du
+            composant <code>App</code>. Ce site est écrit ainsi.
+        </p>
+        <Code text={"frog build --target web . -o out"}/>
+        <Note>
+            Chaque exemple est un dossier : l’application dans <code>app.fletx</code>, et un <code>main.flet</code> qui
+            l’importe, pour que <code>frog run</code> vérifie qu’elle se compile. L’application, elle, a besoin d’une page :
+            elle a été construite avec la commande ci-dessus et ouverte dans un navigateur, et sa sortie est ce que la
+            console et la page ont montré ensuite. Les trois premiers sont ceux
+            de <code>Examples/Froglet/fletx</code> dans le dépôt.
+        </Note>
+
+        <h2>État, valeurs dérivées et effets</h2>
+        <Example id="notes/fletx/counter"/>
+        <p>
+            La variable déclarée avec <code>state</code> appartient au composant, et lui donner une valeur met la page à
+            jour. Une valeur <code>derived</code> est recalculée quand ce qu’elle lit a changé, et un <code>effect</code> s’exécute
+            une fois au début, puis après chaque changement de ce qu’il lit. La
+            partie <code>{"{if (count >= 2) <p…>}"}</code> ne montre son élément que tant que la condition est vraie. Les
+            changements sont appliqués ensemble au tour suivant de la page : un clic et sa mise à jour ne sont donc pas
+            simultanés.
+        </p>
+
+        <h2>Les composants et leurs attributs</h2>
+        <Example id="notes/fletx/props"/>
+        <p>
+            Les attributs de <code>{"<Stat …/>"}</code> sont les paramètres de la fonction, par leur nom, et un paramètre
+            qui a une valeur par défaut peut être omis. Une valeur entre accolades est une expression quelconque, et des
+            accolades avec <code>for</code> font un élément par entrée. Un clic donne à l’état une nouvelle liste, et le
+            compte et la liste suivent.
+        </p>
+        <Example id="notes/fletx/wrong-prop-oops"/>
+        <p>
+            Les attributs sont vérifiés comme des arguments : une String là où le paramètre est un Int
+            donne <Diag code="FLET1216"/>. Ce programme échoue à la compilation, il s’exécute donc dans la page.
+        </p>
+
+        <h2>Un store et une liste à clés</h2>
+        <Example id="notes/fletx/shared-store"/>
+        <p>
+            Le bloc <code>store</code> de <code>board.fletx</code> contient un état que d’autres fichiers lisent
+            avec <code>board.rows()</code> et écrivent avec <code>board.setRows(…)</code>. L’hôte envoie les lignes sous
+            forme de texte par <code>onMessage</code>. Dans le navigateur, le rôle de l’hôte a été joué
+            par <code>froglet.message("rows", "a,b,c")</code>. La partie <code>{"for (row in …) key(row.id)"}</code> garde un
+            élément par clé : quand les lignes deviennent c, a, d, l’élément de la ligne a est déplacé sans être refait, et
+            seule sa classe suit la sélection.
+        </p>
+
+        <h2>Une variante pour les téléphones</h2>
+        <Example id="notes/fletx/form-variants"/>
+        <p>
+            Le fichier <code>Badge.mobile.fletx</code> remplace <code>Badge.fletx</code> sur un téléphone. Une seule
+            construction contient les deux, et la page choisit selon le genre d’appareil, qu’elle écrit sur sa racine dans
+            l’attribut <code>data-form-factor</code>. La variante doit prendre les mêmes paramètres et rendre le même type,
+            sinon elle ne se compile pas.
+        </p>
+
+        <p>
+            Le quatrième exemple du dépôt, <code>styles</code>, donne à ses éléments des styles écrits en MOSS
+            (<Xref page="web/moss">Les styles avec MOSS</Xref>). Les règles des composants, des accolades et des
+            événements sont dans <Xref page="web/components">Composants</Xref>. Celles de l’état, des valeurs dérivées, des
+            effets et des stores sont dans <Xref page="web/state">État</Xref>.
+        </p>
+        <p>
+            Pour aller plus loin : <Xref page="book/24-web-and-compute">Froglet dans une page web</Xref> dans Apprendre ; <Xref page="reference/expressions/markup">Les expressions de balisage</Xref> dans la référence ; <Xref page="std/ui">std.ui</Xref>.
+        </p>
+    </Page>;
+}

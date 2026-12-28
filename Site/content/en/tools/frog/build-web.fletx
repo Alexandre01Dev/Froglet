@@ -12,7 +12,7 @@ export fun App(): Node {
         </p>
 
         <h2>Synopsis</h2>
-        <Code text={"frog build --target web [file | folder] [-o <folder>] [--keep-all]"}/>
+        <Code text={"frog build --target web [file | folder] [-o <folder>] [--keep-all] [--no-optimize]\n           [--report <file>] [--budget <size>] [--trust <pages>] [--join-sheets] [--direct-js]"}/>
         <p>
             Give a screen (<code>.fletx</code>), a program (<code>.flet</code>), or the folder of a site. The web section
             has <Xref page="web/index#what-to-give-to-the-command">what each one makes</Xref>.
@@ -22,8 +22,29 @@ export fun App(): Node {
             <tbody>
                 <tr><td><code>-o folder</code>, <code>--output folder</code></td><td>where the files go</td><td><code>build/web</code>, in the folder of what you build</td></tr>
                 <tr><td><code>--keep-all</code></td><td>keeps every exported function, for the JavaScript of the page to call</td><td>frog keeps what the program itself calls</td></tr>
+                <tr><td><code>--no-optimize</code></td><td>leaves the files as they are written, with no weight report and no budget check</td><td>files are made lighter where the result is surely the same</td></tr>
+                <tr><td><code>--report file</code></td><td>writes the whole report of what was made lighter and what was kept</td><td>a summary is printed</td></tr>
+                <tr><td><code>--budget size</code></td><td>fails the build when a page opens with more, as <code>900KB</code> or <code>"1.5 MB"</code></td><td>no budget</td></tr>
+                <tr><td><code>--trust pages</code></td><td>pages and style sheets, separated by commas, that you say no script of another page reads</td><td></td></tr>
+                <tr><td><code>--join-sheets</code></td><td>puts the style sheets of a page together, when their order and their addresses stay right</td><td></td></tr>
+                <tr><td><code>--direct-js</code></td><td>an experiment, below</td><td></td></tr>
             </tbody>
         </table>
+
+        <h2>The weight of the pages</h2>
+        <p>
+            After the files are written, frog makes them lighter and prints what each page weighs, before compression.
+            A page over its budget ends the build with exit code 1:
+        </p>
+        <Code text={"$ frog build --target web site --budget 1KB\n…\nWeight of the pages as they open (files as written, before compression):\n  index.html: 25 KB -> 25 KB, 3 file(s)\n…\nerror: index.html opens with 25 KB, over the budget of 1024 bytes."}/>
+
+        <h2>A program that only prints</h2>
+        <p>
+            With <code>--direct-js</code>, a program that is only calls of <code>print</code> with texts written as they
+            are becomes plain JavaScript, with no virtual machine. It is an experiment. For any other program, the flag
+            changes nothing.
+        </p>
+        <Code text={"$ frog build --target web hello.flet -o web-hello --direct-js\nBuilt web bundle: …/web-hello/hello.js (direct JavaScript)\nWeight of the pages as they open (files as written, before compression):\n  index.html: 214 bytes, 2 file(s)"}/>
 
         <h2>A function for JavaScript</h2>
         <p>
@@ -31,7 +52,7 @@ export fun App(): Node {
             same function from its own JavaScript.
         </p>
         <Example id="tools/frog/build-web/scoring"/>
-        <Code text={"$ frog build --target web --keep-all scoring.flet\nBuilt web bundle: …/build/web/scoring.js (runtime: froglet-vm.js)"}/>
+        <Code text={"$ frog build --target web --keep-all scoring.flet\nBuilt web bundle: …/build/web/scoring.js (runtime: froglet-vm.js)\n…"}/>
         <p>
             <code>scoring.js</code> exports one function, <code>call</code>. It takes the name of a Froglet function, then
             its arguments:
@@ -51,7 +72,7 @@ export fun App(): Node {
             The build makes the site again in another folder. The tag names the JavaScript of the program, and every file
             but the sources is copied:
         </p>
-        <Code text={"$ frog build --target web site\nBuilt the screens for the web: …/site/build/web\n  index.html, with the modules of its Froglet scripts and their style sheets\n  1 other file(s) copied as they are"}/>
+        <Code text={"$ frog build --target web site\nBuilt the screens for the web: …/site/build/web\n  index.html, with the modules of its Froglet scripts and their style sheets\n  1 other file(s) copied as they are\n…"}/>
         <Code text={"<!-- site/build/web/index.html -->\n<p id=\"count\">0</p>\n<script type=\"module\" src=\"logic.js\"></script>"}/>
         <ul>
             <li>The tag names a <code>.flet</code> or <code>.fletx</code> file beside the page or below
@@ -71,7 +92,7 @@ export fun App(): Node {
             <thead><tr><th>Code</th><th>When</th></tr></thead>
             <tbody>
                 <tr><td>0</td><td>the files are written</td></tr>
-                <tr><td>1</td><td>a file does not exist, a program does not compile, or a tag names a file that it cannot</td></tr>
+                <tr><td>1</td><td>a file does not exist, a program does not compile, a tag names a file that it cannot, or a page is over its budget</td></tr>
                 <tr><td>64</td><td>an unknown option</td></tr>
             </tbody>
         </table>

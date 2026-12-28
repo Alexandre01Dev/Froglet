@@ -1,6 +1,6 @@
 import canon.text.{lines, split, parseIntOrNull};
 
-const diary = "Kero;3\nLily;12\nMoss;a lot";
+const diary = "Lily;3\nMint;12\nMoss;a lot";
 Int total = 0;
 for (line in lines(diary)) {
     List<String> cells = split(line, ";");

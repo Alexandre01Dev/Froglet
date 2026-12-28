@@ -2,7 +2,7 @@ include canon.data.xml as xml;
 import canon.data.xml.{XmlNode};
 import canon.data.{describeError};
 
-String text = "<pond name='Lily'><frog jumps='60'>Kero</frog>" +
+String text = "<pond name='Mint'><frog jumps='60'>Lily</frog>" +
     "<frog jumps='25'>Moss</frog></pond>";
 
 match (xml.parse(text)) {

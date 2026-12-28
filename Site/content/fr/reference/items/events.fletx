@@ -1,0 +1,95 @@
+// from: 5f5e8c94
+// covers: lang.events.on-handlers lang.events.runtime-error lang.events.source-events
+// covers: language.event-emit-native-event language.events-delivered language.grammar.on-event language.studio.events
+include std.dom;
+import site.{Page, Example, Code, Diag, Note, Warning, Xref};
+
+export fun App(): Node {
+    return <Page needs={["reference/items/functions"]}>
+        <p>
+            Un événement est un contrat typé : <code>event</code> déclare son nom et ses paramètres, <code>on</code> déclare
+            un gestionnaire pour lui, et <code>emit</code> appelle tous les gestionnaires. Un événement est
+            intégré, <code>runtime.error</code> (voir plus bas). Une introduction se trouve
+            dans <Xref page="book/12-lambdas">Les événements</Xref>.
+        </p>
+        <Code text={"eventDecl    = [ \"export\" ] \"event\" IDENT \"(\" [ eventParam { \",\" eventParam } ] \")\" ;\neventParam   = IDENT \":\" typeRef ;\nhandler      = \"on\" eventPath \"(\" [ handlerParam { \",\" handlerParam } ] \")\" [ 'async' ] block ;\nhandlerParam = IDENT [ \":\" typeRef ] ;\neventPath    = IDENT { \".\" IDENT } ;\nemitStmt     = \"emit\" eventPath \"(\" [ expression { \",\" expression } ] \")\" ;"}/>
+
+        <h2>Le contrat d’un événement</h2>
+        <ul>
+            <li><code>event</code>, <code>on</code> et <code>emit</code> sont des mots-clés.</li>
+            <li>Un événement se déclare au premier niveau d’un module. Un nom n’est déclaré qu’une fois
+                (<Diag code="FLET1260"/>), quels que soient ses paramètres.</li>
+            <li>Chaque paramètre a un type (<Diag code="FLET1261"/>) et aucun
+                n’est <code>ref</code> (<Diag code="FLET1229"/>).</li>
+            <li>Un événement n’a pas de résultat : les gestionnaires ne rendent rien à celui qui émet.</li>
+        </ul>
+        <Example id="reference/items/events/declare"/>
+        <Example id="reference/items/events/duplicate"/>
+        <Example id="reference/items/events/untyped-parameter"/>
+        <Example id="reference/items/events/ref-parameter"/>
+
+        <h2>Les gestionnaires</h2>
+        <ul>
+            <li><code>on name(params) {"{ … }"}</code> abonne un bloc à un événement. Un nom qu’aucun événement ne porte
+                donne <Diag code="FLET1262"/>.</li>
+            <li>Les gestionnaires se déclarent au premier niveau du fichier d’entrée : dans une fonction, ils
+                donnent <Diag code="FLET1212"/>, dans un module importé <Diag code="FLET1307"/>.</li>
+            <li>Un paramètre de gestionnaire sans type prend le type du contrat. Un type écrit doit être exactement celui
+                du contrat (<Diag code="FLET1264"/>).</li>
+            <li>Les parenthèses sont obligatoires, même pour un événement sans paramètres.</li>
+            <li>Plusieurs gestionnaires peuvent s’abonner à un même événement. Ils s’exécutent dans l’ordre du code
+                source.</li>
+            <li><code>async</code> après les parenthèses permet au corps d’utiliser <code>await</code>. Le gestionnaire
+                s’exécute jusqu’à son premier <code>await</code> pendant l’émission, et reprend plus tard, après le code
+                qui a émis (<Xref page="reference/concurrency/async">Fonctions async et futures</Xref>).</li>
+        </ul>
+        <Example id="reference/items/events/handler-type"/>
+        <Example id="reference/items/events/undeclared"/>
+        <Example id="reference/items/events/handler-in-function"/>
+        <Example id="reference/items/events/handler-in-module"/>
+        <Example id="reference/items/events/async-handler"/>
+        <Warning>
+            La spécification montre aussi des gestionnaires sans parenthèses (<code>on fire.pressed {"{ }"}</code>), des
+            gardes (<code>on hit(other) when other.tag == "Enemy" {"{ }"}</code>) et les
+            mots <code>budget 1ms</code> et <code>at 60hz</code> après les parenthèses. Le compilateur les refuse tous
+            comme des erreurs de syntaxe : écrivez les parenthèses, et testez la condition avec <code>if</code> dans le
+            corps.
+        </Warning>
+        <Example id="reference/items/events/no-parentheses"/>
+        <Example id="reference/items/events/guard"/>
+
+        <h2>emit</h2>
+        <ul>
+            <li><code>emit name(arguments)</code> est une instruction, pas une expression : elle n’a pas de valeur.</li>
+            <li>Elle évalue les arguments une fois, de gauche à droite, puis appelle tous les gestionnaires à la suite,
+                sans attendre, dans l’ordre du code source, avec les mêmes valeurs. Elle se termine quand la dernière
+                partie exécutée sur-le-champ est finie.</li>
+            <li>Les arguments se donnent par position : leur nombre est vérifié (<Diag code="FLET1263"/>), et les
+                arguments nommés donnent <Diag code="FLET1297"/>.</li>
+            <li>Seul le module qui déclare un événement l’émet (<Diag code="FLET1267"/>).</li>
+        </ul>
+        <Example id="reference/items/events/arity"/>
+        <Example id="reference/items/events/named-emit"/>
+        <Example id="reference/items/events/emit-value"/>
+
+        <h2>Les événements d’un module à l’autre</h2>
+        <p>
+            <code>export event</code> permet d’importer un contrat. Le fichier d’entrée s’y abonne à travers l’alias du
+            module, <code>on combat.damaged(…)</code> après <code>include combat as combat</code>. Le module qui le
+            déclare l’émet, en général depuis une fonction exportée.
+        </p>
+        <Example id="reference/items/events/modules"/>
+        <Example id="reference/items/events/emit-owner"/>
+
+        <h2>runtime.error</h2>
+        <p>
+            <code>on runtime.error(error: Error)</code> est intégré. Il observe une erreur que rien n’a attrapée, avant
+            que le programme s’arrête avec elle : le gestionnaire ne cache pas l’échec et ne l’arrête pas, qui est quand
+            même signalé et met fin au programme
+            (<Xref page="reference/runtime/errors">Erreurs d’exécution et panics</Xref>). Dans une page web, il n’est
+            prévenu que d’une erreur du démarrage. Après un clic ou une minuterie, l’erreur va à la console du
+            navigateur, et la page continue.
+        </p>
+        <Example id="reference/items/events/runtime-error"/>
+    </Page>;
+}

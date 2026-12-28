@@ -1,0 +1,72 @@
+// from: d8036e40
+// covers: examples.hello
+include std.dom;
+import site.{Page, Example, Code, Xref};
+
+export fun App(): Node {
+    return <Page>
+        <p>
+            Un programme Froglet est un fichier d’instructions exécutées de haut en bas. Enregistrez le premier dans un
+            fichier nommé <code>main.flet</code> et lancez-le avec <code>frog run main.flet</code> dans un terminal.
+        </p>
+        <Example id="notes/hello/hello"/>
+        <p>
+            Il n’y a ni fonction <code>main</code> ni import : une instruction placée en haut du fichier s’exécute, et la
+            fonction <code>print</code> est toujours là.
+        </p>
+        <Code text={"frog run main.flet"}/>
+
+        <h2>Plusieurs valeurs</h2>
+        <Example id="notes/hello/several-values"/>
+        <p>
+            La fonction <code>print</code> prend autant de valeurs qu’on veut, les écrit séparées par une espace et termine
+            la ligne. Sans valeur, elle écrit une ligne vide.
+        </p>
+
+        <h2>N’importe quelle valeur</h2>
+        <Example id="notes/hello/any-value"/>
+        <p>
+            Les nombres, les listes et les maps s’affichent sous une forme lisible. Un Float sans partie décimale s’affiche
+            sans son <code>.0</code>, et les chaînes rangées dans une liste ou une map s’affichent sans leurs guillemets. La
+            fonction <code>typeOf</code> nomme le type qu’a une valeur pendant l’exécution.
+        </p>
+
+        <h2>Instructions et lignes</h2>
+        <Example id="notes/hello/one-line"/>
+        <p>
+            Un retour à la ligne termine une instruction : les points-virgules sont donc facultatifs. Écrivez-en un pour
+            mettre deux instructions sur une ligne.
+        </p>
+
+        <h2>Les commentaires</h2>
+        <Example id="notes/hello/comments"/>
+        <p>
+            Un commentaire qui commence par <code>{"//"}</code> va jusqu’à la fin de la ligne. Un commentaire placé
+            entre <code>{"/*"}</code> et <code>{"*/"}</code> peut couvrir plusieurs lignes, ou se glisser dans une
+            expression. Ces commentaires ne s’imbriquent pas.
+        </p>
+
+        <h2>Afficher rien</h2>
+        <Example id="notes/hello/print-null-oops"/>
+        <p>
+            La fonction <code>print</code> refuse une valeur dont le compilateur sait qu’elle peut être null. Interpolée dans
+            une chaîne, la même valeur s’affiche <code>null</code> :
+        </p>
+        <Example id="notes/hello/print-null-fixed"/>
+
+        <h2>Un petit tour</h2>
+        <Example id="notes/hello/tour"/>
+        <p>
+            Le mot <code>var</code> déclare une variable dont le type est déduit, tandis que dans les
+            déclarations <code>Bool ready</code> et <code>List numbers</code>, le type vient en premier. L’indice <code>-1</code> lit le
+            dernier élément, et l’intervalle <code>0..numbers.length - 1</code> compte de 0 à 4, en laissant 4 de côté. Une
+            fonction peut être appelée au-dessus de sa déclaration, puisque tout le fichier est lu d’abord. Son
+            paramètre <code>ref</code> lui permet de changer la variable de l’appelant, et l’appel répète le
+            mot <code>ref</code> pour le montrer.
+        </p>
+
+        <p>
+            Pour aller plus loin : <Xref page="book/01-hello">Hello, world!</Xref> dans Apprendre ; <Xref page="reference/lexical/source-files">Fichiers source</Xref> et <Xref page="reference/lexical/comments">Commentaires</Xref> dans la référence.
+        </p>
+    </Page>;
+}

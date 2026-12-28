@@ -1,4 +1,4 @@
-Map<String, Int> flies = {Kero: 12, Lily: 4};
+Map<String, Int> flies = {Lily: 12, Mint: 4};
 
 print(flies.get("Moss", 0));
 print(flies.containsKey("Moss"));

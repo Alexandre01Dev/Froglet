@@ -1,4 +1,4 @@
-// from: 7720daac
+// from: 1f23ccb8
 include std.dom;
 import site.{Page, Example, Code, Note, Warning, Xref, Diag};
 
@@ -10,7 +10,7 @@ export fun App(): Node {
             de ces habitudes, et ne compile pas :
         </p>
         <Example id="tools/frog/fix/habits"/>
-        <Code text={"frog fix --dry-run main.flet\nfixed main.flet:3 FLET1103 syntax hint.FLET1103.a-header-names-its-variable-with\n  - for (const frog of frogs) {\n  + for (frog in frogs) {\nfixed main.flet:1 FLET1214 types hint.FLET1214.froglet-declares-a-variable-with-not\n  - let frogs = [\"Kero\", \"Lily\"];\n  + var frogs = [\"Kero\", \"Lily\"];\nfixed main.flet:2 FLET1218 lists hint.FLET1218.list-has-no-method-froglets-is\n  - frogs.push(\"Moss\");\n  + frogs.add(\"Moss\");\nmain.flet compiles after 3 repairs (dry run: nothing written)."}/>
+        <Code text={"frog fix --dry-run main.flet\nfixed main.flet:3 FLET1103 syntax hint.FLET1103.a-header-names-its-variable-with\n  - for (const frog of frogs) {\n  + for (frog in frogs) {\nfixed main.flet:1 FLET1214 types hint.FLET1214.froglet-declares-a-variable-with-not\n  - let frogs = [\"Lily\", \"Mint\"];\n  + var frogs = [\"Lily\", \"Mint\"];\nfixed main.flet:2 FLET1218 lists hint.FLET1218.list-has-no-method-froglets-is\n  - frogs.push(\"Moss\");\n  + frogs.add(\"Moss\");\nmain.flet compiles after 3 repairs (dry run: nothing written)."}/>
         <p>
             Chaque réparation montre la ligne avant et après, avec son code d’erreur, sa catégorie et la règle appliquée.
             Sans <code>--dry-run</code>, le fichier est modifié. Un fichier qui compile n’est jamais touché.

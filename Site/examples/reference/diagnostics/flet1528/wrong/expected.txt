@@ -1,0 +1,7 @@
+error FLET1528: The sandbox gives the commands 'fs', but the package does not declare it: add 'capabilities fs', the ceiling its code is compiled against.
+  --> project.pad:4:20
+  |
+4 |     sandbox { fs = cwd }
+  |                    ^^^
+
+error: Compilation failed: 1 error(s)

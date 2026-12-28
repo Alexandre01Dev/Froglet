@@ -10,4 +10,4 @@ fun afternoon() {
 }
 
 afternoon().detach();
-print("Lily catches a fly");
+print("Mint catches a fly");

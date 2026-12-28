@@ -1,0 +1,45 @@
+// from: c9c2d672
+// covers: ffi.library-packages ffi.library-jar ffi.program-for-pip
+include std.dom;
+import site.{Page, Code, Note, Xref};
+
+export fun App(): Node {
+    return <Page>
+        <p>
+            Écrivez un module en Froglet, et d’autres langages s’en servent comme s’il avait été écrit pour eux : leurs types, leurs erreurs, leurs noms, leur gestionnaire de paquets. Celui qui installe le paquet n’a pas besoin de frog.
+        </p>
+        <Code text={"/// One jump, in centimetres.\nexport record Jump { distance: Int, height: Int, clean: Bool }\n\n/// The points of a jump: twice as many when the frog lands well.\nexport fun score(jump: Jump): Int {\n    Int points = jump.distance + 2 * jump.height;\n    return if (jump.clean) points * 2 else points;\n}"}/>
+        <Code text={"frog build --lib --for python scoring.flet"}/>
+        <Code text={"from scoring import Jump, score\n\nprint(score(Jump(120, 30, clean=True)))   # 360"}/>
+        <p>Chaque langage nommé après <code>--for</code> reçoit un dossier à son nom dans <code>build/</code> ; <code>--for all</code> les écrit tous.</p>
+
+        <h2>Ce que reçoit chaque langage</h2>
+        <ul>
+            <li><strong>Python :</strong> un paquet typé et sa wheel, sans compilateur ni autre paquet.</li>
+            <li><strong>C# :</strong> un projet à référencer ou à empaqueter pour NuGet, sans code unsafe dans le vôtre.</li>
+            <li><strong>Rust :</strong> une crate sans dépendances, dont les appels rendent un <code>Result</code>.</li>
+            <li><strong>C++ :</strong> un en-tête et une bibliothèque statique, avec des objets RAII et des exceptions.</li>
+            <li><strong>JavaScript et TypeScript :</strong> un paquet npm avec ses types, pour Node et Deno, dont les fonctions ont une seconde forme qui rend une promesse.</li>
+            <li><strong>Go :</strong> un module, avec des valeurs d’erreur et <code>Close</code>.</li>
+            <li><strong>Swift :</strong> un paquet pour macOS et Linux, dont les fonctions lancent des erreurs.</li>
+            <li><strong>Java et Kotlin :</strong> un jar, de deux façons : <code>--for java</code> garde la bibliothèque compilée pour la machine, et <code>frog build --lib --target jvm scoring.flet</code> fait des classes ordinaires qui tournent sur tous les systèmes. Les deux connaissent Java 8.</li>
+            <li><strong>Dart, Ruby, PHP, Lua, Zig et Nim</strong> ont aussi leur paquet : la page sur <Xref page="ffi/foreign-files#every-language">tous les langages</Xref> donne l’option de chacun.</li>
+            <li><strong>Tout autre langage</strong> qui appelle le C : la bibliothèque et son en-tête, que décrit la page sur <Xref page="ffi/c-library">la bibliothèque C faite par Froglet</Xref>.</li>
+        </ul>
+        <p>Les noms suivent l’usage de chaque langage, les commentaires deviennent sa documentation, une <code>Error</code> devient son exception en gardant le code, et un objet est relâché quand ce langage l’abandonne.</p>
+
+        <h2>Ce qui traverse</h2>
+        <p>Les fonctions avec leurs valeurs par défaut et leurs surcharges, les records, les enums avec ce que leurs cas contiennent, les classes avec leurs constructeurs, propriétés, méthodes et classes de base, <code>List</code>, <code>Set</code>, <code>Map</code>, null, et les fonctions données à la bibliothèque, qui peut les rappeler. N’importe quel thread peut appeler ; la bibliothèque fait une chose à la fois.</p>
+        <Note>
+            <p>Ce qui ne peut pas traverser, <code>Any</code> ou une fonction générique, arrête la construction, qui dit quelle fonction et pourquoi.</p>
+        </Note>
+
+        <h2>Un programme entier pour pip ou npm</h2>
+        <p>Un fichier qui n’exporte rien est un programme, et la même option fait un paquet du programme lui-même : une commande que n’importe qui installe avec pip, ou avec npm pour <code>--for javascript</code>.</p>
+        <Code text={"frog build --for python jump-count.flet\npip install build/python\njump-count one two"}/>
+        <p>La commande est le programme natif : ni Python ni Node ne démarrent quand il s’exécute. Depuis Python, <code>jump_count.run("one", "two")</code> le lance et rend ce que rend <code>subprocess.run</code> ; depuis JavaScript, <code>run(["one", "two"])</code>.</p>
+
+        <h2>Un autre système</h2>
+        <p>Une bibliothèque native est construite pour la machine sur laquelle tourne frog : construisez-la sur chaque système pour lequel vous publiez. Le jar de classes ordinaires est un seul fichier pour tous.</p>
+    </Page>;
+}

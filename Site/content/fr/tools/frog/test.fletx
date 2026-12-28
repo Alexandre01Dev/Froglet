@@ -1,0 +1,102 @@
+// from: 7edc4392
+// covers: toolchain-cli.test testing.frog-test-conventions toolchain-cli.test.today
+include std.dom;
+import site.{Page, Example, Code, Note, Xref, Diag};
+
+export fun App(): Node {
+    return <Page needs={["tools/frog/check"]}>
+        <p>
+            <code>frog test</code> lance les tests d’un projet : les fonctions de ses fichiers <code>*_test.flet</code>. Il
+            n’y a ni framework de test ni configuration. La page <Xref page="book/18-testing">Tester</Xref> du cours
+            apprend à les écrire, et <Xref page="notes/testing">Tests</Xref>, dans les Field Notes, en montre de courts ;
+            cette page-ci décrit la commande.
+        </p>
+
+        <h2>Syntaxe</h2>
+        <Code text={"frog test [file_test.flet | folder]… [--filter <text>] [--max-seconds <n>]"}/>
+
+        <h2>Ce qu’est un test</h2>
+        <ul>
+            <li>Un fichier de test est un fichier dont le nom finit par <code>_test.flet</code>.</li>
+            <li>Dans un fichier de test, chaque fonction de premier niveau dont le nom commence par <code>test</code> et
+                qui ne prend aucun paramètre est un test
+                : <code>test</code>, <code>testTotal</code>, <code>test_discount</code>. Elle peut
+                être <code>async</code>.</li>
+            <li>Chaque test s’exécute dans son propre processus, après le code de premier niveau du fichier : il ne voit
+                donc jamais ce qu’un autre test a changé. Il réussit quand il se termine, et échoue quand il lève une
+                erreur.</li>
+            <li>Un fichier de test sans fonction de ce genre forme un seul test, nommé <code>(top-level code)</code> : il
+                réussit quand le fichier s’exécute jusqu’au bout.</li>
+            <li>Une fonction nommée <code>test…</code> qui prend des paramètres n’est pas lancée, et un avertissement le
+                dit.</li>
+        </ul>
+        <p>
+            <code>assert</code> lève une erreur quand sa condition est fausse, avec le message que vous lui donnez. Un test
+            n’a besoin de rien d’autre :
+        </p>
+        <Example id="tools/frog/test/prices"/>
+        <p>
+            Le programme affiche 190 pour une remise de 10 % sur 200, et le fichier de test dit pourquoi c’est faux :
+        </p>
+        <Code text={"$ frog test\n  warning: testWithParameter takes parameters: a test takes none, so it was not run.\nok    prices_test.flet › testTotal (477 ms)\nok    prices_test.flet › testEmptyTotal (92 ms)\nFAIL  prices_test.flet › test_discount\n      error FLET2011: expected 180, got 190\n      printed:\n        checking 10% off 200\nerror: 1 of 3 tests failed"}/>
+        <p>
+            Une fois que <code>discount</code> rend <code>price - price * percent / 100</code> :
+        </p>
+        <Code text={"$ frog test\n  warning: testWithParameter takes parameters: a test takes none, so it was not run.\nok    prices_test.flet › testTotal (762 ms)\nok    prices_test.flet › testEmptyTotal (129 ms)\nok    prices_test.flet › test_discount (158 ms)\n3 tests passed\n  1 file · 2.3 s"}/>
+
+        <h2>Ce qu’elle lance</h2>
+        <ul>
+            <li>Sans argument : tous les <code>*_test.flet</code> du projet, triés par chemin. La recherche saute les
+                dossiers
+                cachés (<code>.frog</code>, <code>.git</code>), <code>bin</code>, <code>obj</code>, <code>node_modules</code> et
+                les liens vers d’autres dossiers.</li>
+            <li>Avec des dossiers : les fichiers de test de chacun, trouvés de la même façon.</li>
+            <li>Avec des fichiers : ces fichiers, quel que soit leur nom. Un fichier qui ne finit pas
+                par <code>_test.flet</code> est lancé comme un seul test de son code de premier niveau.</li>
+        </ul>
+
+        <h2>L’affichage</h2>
+        <ul>
+            <li>Ce qu’un test affiche n’est montré que quand il échoue, sous <code>printed:</code>.</li>
+            <li>Un fichier de test qui ne compile pas compte pour un échec, avec ses erreurs ; les autres fichiers sont
+                quand même lancés.</li>
+            <li>Quand aucun test n’a été lancé, la commande échoue, pour qu’une tâche d’intégration continue dont les tests
+                ont disparu ne passe pas.</li>
+        </ul>
+        <Code text={"$ frog test broken_test.flet\nerror FLET1202: Undefined name 'missing'.\n  --> broken_test.flet:2:11\n  |\n2 |     print(missing)\n  |           ^^^^^^^\n\nerror: Compilation failed: 1 error(s)\nFAIL  broken_test.flet does not compile\nerror: 1 test file does not compile or build"}/>
+        <Code text={"$ frog test empty\nNo tests found.\nerror: no test ran. A test file ends in _test.flet; in it, each function named test… is a test."}/>
+
+        <h2>Les options</h2>
+        <table>
+            <thead><tr><th>Option</th><th>Ce qu’elle fait</th><th>Par défaut</th></tr></thead>
+            <tbody>
+                <tr><td><code>--filter text</code></td><td>ne lance que les fichiers ou les tests dont le nom contient ce texte</td><td>tous</td></tr>
+                <tr><td><code>--max-seconds n</code></td><td>le temps laissé à chaque test ; 0 pour aucune limite</td><td>120</td></tr>
+                <tr><td><code>--contracts file.flet</code></td><td>appelle les fonctions de ce fichier avec des valeurs que leurs contrats acceptent (<Xref page="std/contracts">std.contracts</Xref>) ; <code>--runs</code> et <code>--seed</code> disent combien et lesquelles</td><td></td></tr>
+            </tbody>
+        </table>
+        <p>
+            Le temps vaut pour chaque test : une boucle sans fin fait donc échouer ce test au lieu de bloquer la commande,
+            avec <Diag code="FLET5001"/> :
+        </p>
+        <Code text={"$ frog test loop_test.flet --max-seconds 2\nFAIL  loop_test.flet › testForever\n      error FLET5001: The time limit was exceeded: the program was stopped before it ended.\nerror: 1 of 1 test failed"}/>
+        <p>
+            Sous Windows, un test n’a pas encore de limite de temps.
+        </p>
+
+        <h2>Les codes de sortie</h2>
+        <table>
+            <thead><tr><th>Code</th><th>Quand</th></tr></thead>
+            <tbody>
+                <tr><td>0</td><td>tous les tests sont passés</td></tr>
+                <tr><td>1</td><td>un test a échoué, un fichier de test ne compile pas, ou aucun test n’a été lancé</td></tr>
+                <tr><td>2</td><td><code>--max-seconds</code> sans nombre</td></tr>
+                <tr><td>64</td><td>une option inconnue</td></tr>
+            </tbody>
+        </table>
+        <Note>
+            <code>frog check</code> sans nom lit aussi les fichiers de test. Il est plus rapide que les tests quand la
+            question est seulement de savoir s’ils compilent.
+        </Note>
+    </Page>;
+}

@@ -1,0 +1,132 @@
+{"page":"index","from":"e0113af5","intro":["frog écrit le code d’une erreur au début de son message, comme dans `error FLET1214: Unknown type 'let'.` Retrouvez-le ici par son numéro, ou cherchez dans cette page un mot du message (Ctrl+F, ou Cmd+F sur un Mac). Chaque code mène à sa propre place : ce qui s’est passé, quoi écrire à la place et, le plus souvent, un programme qui le montre.","Dans un message, `…` tient la place de ce qui change d’un programme à l’autre. [Lire un diagnostic](reference/diagnostics/reading) explique les autres lignes que frog affiche. Un avertissement n’est affiché que si vous le demandez : `frog check --warnings`."]}
+{"page":"index","plain":"Errors without a code","from":"7f8156b0","title":"Les erreurs sans code","text":"Ce que la commande elle-même refuse n’a pas de code : ces lignes ne portent pas sur votre programme, mais sur ce qui a été demandé à `frog` ou sur la machine où il tourne.","fixes":["Le chemin se lit depuis le dossier où se trouve le terminal. Allez dans le dossier du projet, ou écrivez le chemin en entier.","Nommez le fichier, `frog run main.flet`, ou allez dans le dossier qui contient `project.pad`.","`frog test` prend un dossier, ou un fichier dont le nom finit par `_test.flet`.","`frog help` énumère les options.","`frog help` énumère les commandes.","Installez clang comme le dit la suite du message pour votre système, puis exécutez `frog doctor`. `frog check` n’a besoin d’aucun compilateur.","Un dossier livré avec frog n’est pas à côté de lui. Remettez-le, puis exécutez `frog doctor`. `frog check` fonctionne sans lui.","Créez le dossier avec un écran dedans, `ui/app.fletx` par exemple, ou corrigez la ligne `site` de `project.pad`.","Mettez-y un écran : un fichier `.fletx` qui exporte `App`.","Regardez les droits du dossier, et la place qui reste sur le disque."]}
+{"page":"lexical","from":"bebc1f01","intro":["frog lit d’abord un fichier signe par signe, puis assemble en instructions ce qu’il a lu. Ces codes disent que l’une des deux choses n’a pas marché. Commencez par la première erreur du fichier : un seul signe qui manque cause souvent toutes les autres, et il cache les fautes de noms et de types tant qu’il est là."]}
+{"page":"lexical","group":"Strings, numbers and comments","from":"ffd2d40e","title":"Chaînes, nombres et commentaires"}
+{"page":"lexical","group":"Something is missing","from":"cbbbfcd9","title":"Il manque quelque chose"}
+{"page":"lexical","group":"A form that Froglet does not have","from":"47bf524b","title":"Une forme que Froglet n’a pas"}
+{"page":"lexical","group":"import and include","from":"2618531c","title":"import et include"}
+{"page":"names-types","from":"8a6935b9","intro":["Le compilateur sait ce qu’est chaque nom et ce que peut être chaque valeur. Ces codes disent qu’un nom ne mène nulle part, ou qu’une valeur va là où elle ne convient pas. Un programme qui en a un ne démarre pas.","Le compilateur compare les types qu’il connaît. Une variable déclarée sans type, `var count = 3`, peut contenir plus tard une chaîne : une erreur avec elle n’est donc parfois trouvée que pendant l’exécution. Écrivez le type, `var count: Int = 3`, pour qu’elle soit vérifiée avant."]}
+{"page":"names-types","group":"Names","from":"cc4bc314","title":"Les noms"}
+{"page":"names-types","group":"A value of the wrong type","from":"4feae2f5","title":"Une valeur du mauvais type"}
+{"page":"names-types","group":"Calls and their arguments","from":"08ee738e","title":"Les appels et leurs arguments"}
+{"page":"names-types","group":"Values that may be null","from":"bab7df02","title":"Les valeurs qui peuvent être null"}
+{"page":"names-types","group":"Variables and constants","from":"f299ce07","title":"Variables et constantes"}
+{"page":"names-types","group":"Loops and ranges","from":"9972c615","title":"Boucles et intervalles"}
+{"page":"names-types","group":"return, throw, catch and using","from":"50770396","title":"return, throw, catch et using"}
+{"page":"names-types","group":"Result and the ? after a call","from":"8edb7e8c","title":"Result et le ? après un appel"}
+{"page":"names-types","group":"match and enums","from":"198ebcc7","title":"match et les enums"}
+{"page":"names-types","group":"Records","from":"77e2dc55","title":"Les records"}
+{"page":"names-types","group":"Lists and maps that cannot change","from":"5cc3b10f","title":"Les listes et les dictionnaires qui ne changent pas"}
+{"page":"names-types","group":"Generic types, and types of your own","from":"47560531","title":"Types génériques et types à vous"}
+{"page":"names-types","group":"Numbers with a unit","from":"7b2382a9","title":"Les nombres avec une unité"}
+{"page":"names-types","group":"ref","from":"e0ac7e8f","title":"ref"}
+{"page":"names-types","group":"Events","from":"02db7d30","title":"Les événements"}
+{"page":"names-types","group":"Files that are included","from":"f01a7744","title":"Les fichiers inclus"}
+{"page":"modules","from":"a3c0c5b5","intro":["Un programme est fait de fichiers qui se prennent des noms les uns aux autres. Ces codes portent sur ce qu’un fichier demande à un autre : un module, un paquet, un fichier dans un autre langage, ou une feuille de style écrite en CSS."]}
+{"page":"modules","group":"import and include","from":"2618531c","title":"import et include"}
+{"page":"modules","group":"What a module exports","from":"c6e07dd3","title":"Ce qu’un module exporte"}
+{"page":"modules","group":"The modules of a package","from":"65caa831","title":"Les modules d’un paquet"}
+{"page":"modules","group":"Files and packages of other languages","from":"b18c5ff6","title":"Fichiers et paquets d’autres langages"}
+{"page":"modules","group":"Style sheets in CSS","from":"5d65a8f7","title":"Les feuilles de style en CSS"}
+{"page":"modules","group":"Files of TypeScript","from":"25f21db5","title":"Les fichiers de TypeScript","text":"Un fichier `.ts` du projet est compilé par frog lui-même, avec le reste du programme. Ces codes sont placés dans le fichier `.ts`."}
+{"page":"shaders","from":"b22baae6","intro":["Un shader est un petit programme que la carte graphique exécute. En Froglet, il s’écrit dans un fichier `.dew`, dans le langage DEW, et un programme l’importe comme n’importe quel module. Ces codes disent ce qui ne va pas dans le fichier `.dew`. Quand une faute n’apparaît qu’une fois plusieurs pièces assemblées, le message finit par leur chaîne : `(World > Mask > Terrain)`."]}
+{"page":"shaders","group":"Writing a shader","from":"7a4601c0","title":"Écrire un shader"}
+{"page":"shaders","group":"Stages, effects and limits","from":"e7f0942f","title":"Étapes, effets et limites"}
+{"page":"declarations","from":"cdbff765","intro":["Ces codes portent sur ce qu’un fichier déclare : classes, structs, interfaces, fonctions. Les derniers portent sur les transtypages et sur les noms d’un `for`."]}
+{"page":"declarations","group":"Classes and what they hold","from":"e6721708","title":"Les classes et leur contenu"}
+{"page":"declarations","group":"Parents and interfaces","from":"c1c3a00d","title":"Parents et interfaces"}
+{"page":"declarations","group":"Functions, and functions that share a name","from":"da2b7cf5","title":"Les fonctions, et celles qui partagent un nom"}
+{"page":"declarations","group":"Comparing, showing and closing an object","from":"7f90e9c1","title":"Comparer, montrer et fermer un objet"}
+{"page":"declarations","group":"Casts","from":"40a51a2f","title":"Les transtypages"}
+{"page":"declarations","group":"for","from":"9df984f2","title":"for"}
+{"page":"project","from":"b0873bc0","intro":["`project.pad` dit ce qu’est un projet : son nom, son édition, ce qu’il inclut. Ces codes portent sur une de ses lignes qui ne peut pas être utilisée."]}
+{"page":"project","group":"The edition","from":"21f5be8e","title":"L’édition"}
+{"page":"project","group":"Reading project.pad","from":"ca7a4e18","title":"La lecture de project.pad"}
+{"page":"project","group":"What the project is","from":"7992d90b","title":"Ce qu’est le projet"}
+{"page":"project","group":"What the project uses","from":"ec6df486","title":"Ce que le projet utilise"}
+{"page":"project","group":"The commands of a package","from":"5f913644","title":"Les commandes d’un paquet"}
+{"page":"project","group":"How a native program is built","from":"ec50466b","title":"La construction d’un programme natif"}
+{"page":"control","from":"321b9877","intro":["Quatre sujets du langage ont ici leurs codes : les chaînes d’appels sur une liste, les contrats (`requires` et `ensures`), les fonctionnalités qu’un projet active, et les copies d’une valeur."]}
+{"page":"control","group":"Chains of calls","from":"a5d84f57","title":"Les chaînes d’appels"}
+{"page":"control","group":"Contracts","from":"84f819e9","title":"Les contrats"}
+{"page":"control","group":"Features that a project turns on","from":"1162d185","title":"Les fonctionnalités qu’un projet active"}
+{"page":"control","group":"Copies and read-only values","from":"fce17980","title":"Copies et valeurs en lecture seule"}
+{"page":"classes","from":"43a70394","intro":["Un paquet peut apporter du code, une syntaxe à lui, ou des règles que tout le projet suit. Ces codes portent sur ce qu’il apporte et sur ce qu’il peut atteindre. Les derniers portent sur les fichiers HTML qu’un programme inclut."]}
+{"page":"classes","group":"Installing packages","from":"977cfb09","title":"Installer des paquets"}
+{"page":"classes","group":"What a package or a project may reach","from":"ea5fa2f3","title":"Ce qu’un paquet ou un projet peut atteindre"}
+{"page":"classes","group":"Syntax that a library adds","from":"03ccb86f","title":"La syntaxe qu’une bibliothèque ajoute"}
+{"page":"classes","group":"Turning a syntax on or off","from":"4fde9ab1","title":"Activer ou désactiver une syntaxe"}
+{"page":"classes","group":"Writing a package that adds syntax or rules","from":"6d6bfa5c","title":"Écrire un paquet qui ajoute une syntaxe ou des règles"}
+{"page":"classes","group":"Replacing parts of the language","from":"bb8bc1ac","title":"Remplacer des parties du langage"}
+{"page":"classes","group":"HTML files that are included","from":"df53afd7","title":"Les fichiers HTML inclus"}
+{"page":"classes","group":"A fault of frog","from":"681f3dda","title":"Une faute de frog"}
+{"page":"generics","from":"ce0137f9","intro":["Trois sujets se rencontrent ici : les fichiers qui demandent les règles strictes, les fonctions qui viennent d’une bibliothèque C, et ce que l’on prend à d’autres langages."]}
+{"page":"generics","group":"Strict files","from":"584c780d","title":"Les fichiers stricts"}
+{"page":"generics","group":"Functions of a C library","from":"eee5ac9a","title":"Les fonctions d’une bibliothèque C"}
+{"page":"generics","group":"Functions of Java, Kotlin and Swift","from":"b4d7dd89","title":"Les fonctions de Java, Kotlin et Swift"}
+{"page":"generics","group":"Files of other languages","from":"e28fe02d","title":"Les fichiers d’autres langages"}
+{"page":"markup","from":"d4e3c30f","intro":["Ces codes portent sur les écrans, les fichiers `.fletx` dont les fonctions renvoient du balisage, puis sur le code qui attend (`await`) et sur le code qui tourne sur plusieurs cœurs à la fois (les workers)."]}
+{"page":"markup","group":"Elements and attributes","from":"169a3ea7","title":"Éléments et attributs"}
+{"page":"markup","group":"What a screen shows","from":"5a4902f7","title":"Ce qu’un écran montre"}
+{"page":"markup","group":"State","from":"2e560a7d","title":"L’état"}
+{"page":"markup","group":"await and Future","from":"59daa48e","title":"await et Future"}
+{"page":"markup","group":"Workers","from":"de47527b","title":"Les workers"}
+{"page":"runtime","from":"8c86415c","intro":["Ces codes arrêtent un programme pendant son exécution. Un programme natif affiche une ligne, le code et le message, et finit avec le statut 2 : il ne donne ni fichier ni ligne. Une page écrit la même ligne dans la console du navigateur. `catch (e: Error)` reçoit l’erreur, avec son code dans `e.code`.","Beaucoup d’entre eux ont la même cause : une valeur est passée par une chose sans type, un paramètre qui n’en a pas ou `Any`. Avec le type écrit, le compilateur trouve l’erreur avant, et montre la ligne."]}
+{"page":"runtime","group":"Numbers and operators","from":"2a1ee1b6","title":"Nombres et opérateurs"}
+{"page":"runtime","group":"A value of another type","from":"fb8093d4","title":"Une valeur d’un autre type"}
+{"page":"runtime","group":"The program stops itself","from":"636ab5a9","title":"Le programme s’arrête lui-même"}
+{"page":"runtime","group":"Copies","from":"5d002888","title":"Les copies"}
+{"page":"runtime","group":"Futures","from":"cab2a4de","title":"Les futures"}
+{"page":"runtime","group":"Workers","from":"de47527b","title":"Les workers"}
+{"page":"runtime","group":"Lists, maps and strings","from":"d94905bc","title":"Listes, dictionnaires et chaînes"}
+{"page":"runtime","group":"Files, programs and the system","from":"39f99b3f","title":"Fichiers, programmes et système"}
+{"page":"runtime","group":"C libraries and other languages","from":"4afbcdb8","title":"Bibliothèques C et autres langages"}
+{"page":"runtime","group":"In a web page","from":"df7a1dcb","title":"Dans une page web"}
+{"page":"runtime","group":"JSON","from":"f3e62b96","title":"JSON"}
+{"page":"runtime","group":"Other data formats","from":"237a00b4","title":"Les autres formats de données"}
+{"page":"runtime","group":"@allow and typeOf","from":"8d0403ca","title":"@allow et typeOf"}
+{"page":"runtime","group":"HTTP servers","from":"6c7b41c4","title":"Les serveurs HTTP"}
+{"page":"platforms","from":"383a61bc","intro":["Les premiers codes mettent fin à un programme qui a lancé quelque chose de son fait. Les autres portent sur les programmes faits pour plusieurs systèmes, et sur ce qu’un projet permet à ses programmes d’atteindre."]}
+{"page":"platforms","group":"What the program threw","from":"62f0472b","title":"Ce que le programme a lancé"}
+{"page":"platforms","group":"Where the program starts","from":"a9b4a24d","title":"Là où le programme commence"}
+{"page":"platforms","group":"The platforms of a project","from":"b91ef653","title":"Les plateformes d’un projet"}
+{"page":"platforms","group":"A version for each platform","from":"f83bddd9","title":"Une version pour chaque plateforme"}
+{"page":"platforms","group":"when platform","from":"e3fa6073","title":"when platform"}
+{"page":"platforms","group":"Capabilities","from":"c5bf71da","title":"Les permissions"}
+{"page":"platforms","group":"Settings of one platform","from":"60a75141","title":"Les réglages d’une plateforme"}
+{"page":"packages","from":"6ff75cfe","intro":["Ces codes portent sur les limites d’un programme en cours d’exécution, sa mémoire d’abord. Les derniers sont des fautes de Froglet lui-même : votre programme n’a rien, et un signalement avec le programme qui montre la faute est le bienvenu."]}
+{"page":"packages","group":"Memory and time","from":"0743b86d","title":"Mémoire et temps"}
+{"page":"packages","group":"What native programs do not keep","from":"22496df3","title":"Ce que les programmes natifs ne gardent pas"}
+{"page":"packages","group":"Faults of Froglet","from":"3b357648","title":"Les fautes de Froglet"}
+{"page":"native","from":"564bda0d","intro":["Ces codes apparaissent quand frog écrit un fichier compilé ou une bibliothèque pour C ou Java, et quand un programme utilise cette bibliothèque."]}
+{"page":"native","group":"A library for C: frog build --lib","from":"1d02a26f","title":"Une bibliothèque pour C : frog build --lib"}
+{"page":"native","group":"A library for Java","from":"3f4775c3","title":"Une bibliothèque pour Java"}
+{"page":"native","group":"What a native program does not have","from":"54f2c9c9","title":"Ce qu’un programme natif n’a pas"}
+{"page":"native","group":"While a native program runs","from":"69598f26","title":"Pendant l’exécution d’un programme natif"}
+{"page":"native","group":"What frog cannot build","from":"32943d5d","title":"Ce que frog ne peut pas construire"}
+{"page":"native","group":"Faults of frog","from":"be47e22c","title":"Les fautes de frog"}
+{"page":"web","from":"b9259970","intro":["`frog build --target web` accepte plus que ce qu’une page peut exécuter. Ce qu’une page n’a pas, un worker par exemple, n’est pas refusé à la construction : la page s’arrête quand elle y arrive, avec FLET3301 dans la console du navigateur. Les autres codes d’une page sont avec ceux des [programmes en cours d’exécution](reference/diagnostics/runtime)."]}
+{"page":"web","group":"Pages","from":"74739d09","title":"Les pages"}
+{"page":"moss","from":"25031e6d","intro":["Un fichier `.moss` est une feuille de style. MOSS est le langage de style de LilyFrame : frog le lit et le compile. `frog check` affiche donc ces codes comme les siens, mais le langage et chacune de ces erreurs sont expliqués avec LilyFrame. Voici les 44 codes, ce qu’ils disent, et l’aide que frog affiche après le message. [Les styles en MOSS](web/moss) dit comment un écran utilise un tel fichier."]}
+{"page":"moss","group":"Reading the file","from":"8562262a","title":"La lecture du fichier"}
+{"page":"moss","group":"Tokens and breakpoints","from":"63e9d2aa","title":"Jetons et points de rupture"}
+{"page":"moss","group":"Properties and values","from":"3e72e62c","title":"Propriétés et valeurs"}
+{"page":"moss","group":"Styles, variants and states","from":"56318d22","title":"Styles, variantes et états"}
+{"page":"moss","group":"Never printed","from":"210ca226","title":"Jamais affichés","text":"Deux codes sont des notes que le compilateur garde pour lui : aucune commande de frog ne les affiche."}
+{"page":"flint","from":"91c7ce27","intro":["Flint est un ensemble de règles qu’un projet peut activer. Elles interdisent des choses que Froglet permet, et une ligne qui en enfreint une est une erreur : le programme ne compile pas. Un projet qui ne les active pas ne voit jamais ces codes.","Pour les activer, copiez `froglet-package.json` du paquet `flint` dans un dossier `flint` à côté de `project.pad`, et ajoutez à celui-ci deux lignes : `extensions = [\"flint/froglet-package.json\"]` et `features { flint.strict = [declarative] }`. Le profil `flint.safe` n’a que trois des règles : `no-any`, `unused-imports` et `must-use-result`. La règle `explicit-interop` a son propre fichier, `flint/interop.json`, et son propre profil, `flint.interop`. La règle `no-implicit-numeric-conversions` n’a pas de code à elle : elle dit FLET1215 ou FLET1216."]}
+{"page":"flint","group":"The rules","from":"3d4c282f","title":"Les règles"}
+{"page":"docs","from":"cf6460f5","intro":["Ces codes ne viennent pas de `frog`. Ce sont ceux de `frog-docs`, l’outil qui vérifie la documentation d’un paquet écrite au format `frogdoc/1`. [La documentation d’un paquet](tools/packages/docs) décrit ce format."]}
+{"page":"docs","group":"frog-docs refuses the documentation","from":"e6e733fd","title":"frog-docs refuse la documentation"}
+{"page":"docs","group":"frog-docs accepts it, with a warning","from":"96fdef01","title":"frog-docs l’accepte, avec un avertissement"}
+{"page":"workbench","from":"fa997d54","intro":["Un projet peut avoir un langage à lui : une grammaire, dans un fichier `.fgram`, dit comment il s’écrit et ce que chaque forme devient en Froglet. Ces codes portent sur la grammaire, ou sur un fichier écrit dans ce langage."]}
+{"page":"workbench","group":"A file written in your own language","from":"dbf770b7","title":"Un fichier écrit dans votre propre langage"}
+{"page":"workbench","group":"The checks of a grammar","from":"79e0cd53","title":"Les vérifications d’une grammaire","text":"Une grammaire peut porter un bloc `checks`, avec des règles qu’un fichier du langage doit suivre."}
+{"page":"workbench","group":"Writing a file in another language","from":"7ed0ec48","title":"Écrire un fichier dans un autre langage"}
+{"page":"engines","from":"301b4a9f","intro":["Voici les codes de trois parties de Froglet : la machine virtuelle, que `frog debug` utilise pour exécuter un programme pas à pas, la partie qui écrit le code natif, et celle qui fait les programmes pour Java. Vous les rencontrerez rarement : ils sont énumérés pour qu’une recherche les trouve. La plupart sont des fautes de ces parties, ou d’un fichier abîmé : signalez-les avec le programme."]}
+{"page":"engines","group":"The virtual machine","from":"013caba2","title":"La machine virtuelle"}
+{"page":"engines","group":"A compiled file that it cannot read","from":"966f11b3","title":"Un fichier compilé qu’elle ne sait pas lire"}
+{"page":"engines","group":"Faults of the virtual machine","from":"8af26d08","title":"Les fautes de la machine virtuelle"}
+{"page":"engines","group":"Java, called from the virtual machine","from":"56c7bc44","title":"Java, appelé depuis la machine virtuelle"}
+{"page":"engines","group":"Programs for Java: frog build --target jvm","from":"54a9f695","title":"Les programmes pour Java : frog build --target jvm"}
+{"page":"engines","group":"Faults of the part that makes programs for Java","from":"a3ed8991","title":"Les fautes de la partie qui fait les programmes pour Java"}
+{"page":"engines","group":"The tool that makes native code","from":"bf78d75b","title":"L’outil qui produit le code natif"}

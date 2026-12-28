@@ -1,0 +1,88 @@
+// from: cf1743ae
+// covers: lang.literals.bool-null lang.literals.numbers
+include std.dom;
+import site.{Page, Example, Code, Diag, Note, Warning, Term, Xref};
+
+export fun App(): Node {
+    return <Page needs={["reference/lexical/tokens"]}>
+        <p>
+            Un <Term id="literal">littéral</Term> écrit une valeur directement dans le code source. Cette page traite des
+            nombres, des littéraux avec unité, de <code>true</code>, <code>false</code> et <code>null</code>. Les chaînes
+            ont leur propre page, <Xref page="reference/lexical/strings">Chaînes littérales et interpolation</Xref>. Les
+            littéraux de liste et de dictionnaire sont des expressions
+            (<Xref page="reference/expressions/collections">Collections littérales et indexation</Xref>).
+        </p>
+        <Code text={"literal = INT | FLOAT | UNIT | STRING | \"true\" | \"false\" | \"null\" ;\nINT     = digit { digit } ;\nFLOAT   = digit { digit } \".\" digit { digit } ;\nUNIT    = ( INT | FLOAT ) unitSuffix ;\ndigit   = \"0\" | \"1\" | \"2\" | \"3\" | \"4\" | \"5\" | \"6\" | \"7\" | \"8\" | \"9\" ;"}/>
+
+        <h2>Les littéraux entiers et à virgule flottante</h2>
+        <ul>
+            <li>Un littéral entier est fait de chiffres décimaux. Sa valeur doit tenir dans un <code>Int</code>, un entier
+                signé de 64 bits (au plus 9223372036854775807). Un nombre plus grand donne <Diag code="FLET1002"/>. Les
+                zéros en tête sont permis et ne veulent rien dire : <code>007</code> vaut 7.</li>
+            <li>Un littéral à virgule flottante a des chiffres des deux côtés d’un point : <code>3.14</code>, <code>10.0</code>.
+                Sa valeur est le double de 64 bits le plus proche. <code>.5</code> et <code>1.</code> ne sont pas des
+                littéraux : écrivez <code>0.5</code> et <code>1.0</code>.</li>
+            <li>Un littéral n’a pas de signe. <code>-3</code> est l’opérateur préfixe <code>-</code> appliqué
+                à <code>3</code> : le plus petit Int s’écrit donc <code>-9223372036854775807 - 1</code>.</li>
+            <li>Il n’y a ni exposant (<code>1e3</code>), ni forme hexadécimale, octale ou binaire, ni séparateur de
+                chiffres (<code>1_000</code>), ni suffixe de type. Chacun se découpe en un nombre et un identificateur, ce
+                qui est une erreur de syntaxe.</li>
+            <li>Seuls les chiffres ASCII font un nombre. Un autre chiffre Unicode, comme le trois de l’écriture
+                arabo-indienne, commence un nombre qui donne alors <Diag code="FLET1002"/>. Dans un identificateur, après
+                sa première lettre, ces chiffres sont permis.</li>
+        </ul>
+        <Example id="reference/lexical/literals/numbers"/>
+        <Example id="reference/lexical/literals/too-large"/>
+        <Example id="reference/lexical/literals/no-exponent"/>
+
+        <h2>Le type d’un littéral numérique</h2>
+        <p>
+            Sans contexte, un littéral entier est un <code>Int</code> et un littéral à virgule flottante
+            un <code>Float</code>. Là où un type est attendu, comme pour une variable annotée, un paramètre ou un champ,
+            un littéral prend ce type numérique, et sa valeur est vérifiée contre les limites du type quand le programme
+            compile : <code>UInt8 alpha = 255</code> n’a besoin d’aucun suffixe, et <code>256</code> à cette place
+            donne <Diag code="FLET1234"/>. Les types à taille fixée sont donnés
+            dans <Xref page="reference/types/numbers">Types numériques</Xref>.
+        </p>
+        <Example id="reference/lexical/literals/typed-context"/>
+        <Example id="reference/lexical/literals/out-of-range"/>
+        <Warning>
+            Une valeur négative est un opérateur appliqué à un littéral : elle est donc vérifiée quand la ligne
+            s’exécute, pas quand le programme compile. <code>Int8 low = -129</code> compile et s’arrête
+            avec <Diag code="FLET2005"/>.
+        </Warning>
+        <Example id="reference/lexical/literals/negative-out-of-range"/>
+        <p>
+            Un littéral <code>Int</code> donné à un <code>Float</code> est gardé comme un Float : après la
+            déclaration <code>Float r = 3</code>, la valeur de <code>r / 2</code> est 1,5
+            (<Xref page="reference/types/conversions">Conversions</Xref>).
+        </p>
+
+        <h2>Les littéraux avec unité</h2>
+        <p>
+            Un nombre directement suivi d’un des
+            suffixes <code>px em rem vw vh % fr ms s min deg rad turn</code> est un seul mot, un littéral avec
+            unité. <code>ms</code>, <code>s</code> et <code>min</code> font une <code>Duration</code> en
+            secondes, <code>deg</code>, <code>rad</code> et <code>turn</code> un <code>Angle</code> en radians, et les
+            autres une <code>Length</code>. Un suffixe fait de lettres doit terminer le mot (<code>2sec</code> n’en est pas
+            un). Un <code>%</code> placé juste après un nombre n’est un suffixe que si le caractère suivant n’est ni un
+            chiffre, ni une lettre, ni <code>_</code>, ni <code>(</code> : <code>50%</code> est une
+            Length, <code>5%2</code> est un reste. Leurs types et leur arithmétique sont
+            dans <Xref page="reference/types/units">Unités et newtypes</Xref>.
+        </p>
+        <Example id="reference/lexical/literals/units"/>
+
+        <h2>true, false et null</h2>
+        <ul>
+            <li><code>true</code> et <code>false</code> sont les deux valeurs de <code>Bool</code>.</li>
+            <li><code>null</code> est la seule valeur du type <code>Null</code>, et la valeur absente de tout
+                type <code>T?</code> qui accepte null
+                (<Xref page="reference/types/nullable">Types qui acceptent null</Xref>).</li>
+            <li>Une fonction qui se termine sans <code>return</code>, ou qui sort sans valeur,
+                donne <code>null</code>.</li>
+            <li><code>print</code> refuse un argument qui est, à la compilation, <code>null</code> ou d’un type qui
+                accepte null (<Diag code="FLET1216"/>). L’interpolation le montre comme <code>null</code>.</li>
+        </ul>
+        <Example id="reference/lexical/literals/bool-null"/>
+    </Page>;
+}

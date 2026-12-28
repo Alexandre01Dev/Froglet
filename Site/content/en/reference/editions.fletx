@@ -11,7 +11,7 @@ export fun App(): Node {
         <Example id="reference/editions/project"/>
         <p>
             The line <code>edition = 2026</code> is in <code>project.pad</code>. There is one edition so far, and no
-            form of the language has changed yet. Ask for another year and frog lists those it knows.
+            form has been retired. Ask for another year and frog lists those it knows.
         </p>
         <Example id="reference/editions/unknown"/>
 
@@ -42,10 +42,11 @@ export fun App(): Node {
             line only when the new text does exactly the same. If it cannot be sure of one place, it changes nothing
             at all and shows you that place.
         </p>
-        <Code text={"frog migrate\nnothing to migrate: the project is in edition 2026.\n\nfrog migrate --list\nEditions, oldest first:\n  2026  current\nA project that states no edition is in edition 2026; a file outside any project in the current one.\nChanges: none yet; no form of the language has changed."}/>
+        <Code text={"frog migrate\nnothing to migrate: the project is in edition 2026.\n\nfrog migrate --list\nEditions, oldest first:\n  2026  current\nA project that states no edition is in edition 2026; a file outside any project in the current one.\nChanges: none yet between editions.\n  Within edition 2026: migrate rewrites 'include module as name' as 'import module as name'."}/>
         <p>
             <code>--check</code> shows what would change and writes nothing. <code>--to</code> chooses another edition
-            than the current one. See <Xref page="tools/frog/migrate">frog migrate</Xref> for the rest.
+            than the current one. In edition 2026, it already rewrites <code>include game.math as math;</code> into
+            the form <code>import game.math as math;</code>, and both are accepted. See <Xref page="tools/frog/migrate">frog migrate</Xref> for the rest.
         </p>
 
         <h2>Strict code</h2>

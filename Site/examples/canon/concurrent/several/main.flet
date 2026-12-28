@@ -8,7 +8,7 @@ async fun call(name: String, wait: Duration): String {
 
 async fun rollCall(): Int {
     const calls = [
-        call("Kero", 30ms), call("Moss", 5ms), call("Lily", 10ms)
+        call("Lily", 30ms), call("Moss", 5ms), call("Mint", 10ms)
     ];
     for (answer in await settleAll(calls)) {
         match (answer) {

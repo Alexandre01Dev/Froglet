@@ -1,0 +1,112 @@
+// from: 1e25f1fa
+// covers:
+include std.dom;
+import site.{Page, Example, Code, Note, Term, Xref};
+
+export fun App(): Node {
+    return <Page>
+        <p>
+            Chaque page de la référence donne la grammaire des formes qu’elle décrit dans une notation courte, puis les
+            règles que le compilateur impose. Cette page définit la notation et les conventions communes aux autres
+            pages.
+        </p>
+
+        <h2>La notation de la grammaire</h2>
+        <p>
+            Une règle nomme une forme et dit de quoi elle est faite. Elle se lit de gauche à droite, un symbole après
+            l’autre :
+        </p>
+        <Code text={"recordDecl  = 'record' IDENT [ typeParameters ] \"{\" [ recordField { FIELDSEP recordField } ] \"}\" ;\nrecordField = IDENT \":\" typeRef ;"}/>
+        <table>
+            <thead><tr><th>Écriture</th><th>Sens</th></tr></thead>
+            <tbody>
+                <tr><td><code>name = … ;</code></td><td>la règle <code>name</code> est ce qui se trouve entre <code>=</code> et <code>;</code></td></tr>
+                <tr><td><code>"fun"</code></td><td>un mot-clé ou un signe de ponctuation, écrit exactement ainsi</td></tr>
+                <tr><td><code>'record'</code></td><td>un mot contextuel : un identificateur que la règle lit comme un mot à cette place seulement, et qui reste un nom ailleurs</td></tr>
+                <tr><td><code>IDENT</code></td><td>un symbole d’une certaine sorte, en majuscules : <code>IDENT</code> un identificateur, <code>INT</code> un entier littéral, <code>FLOAT</code> un nombre à virgule littéral, <code>UNIT</code> un littéral avec unité, <code>STRING</code> une chaîne littérale</td></tr>
+                <tr><td><code>typeRef</code></td><td>une autre règle, en camelCase, que sa page définit</td></tr>
+                <tr><td><code>a b</code></td><td><code>a</code> puis <code>b</code></td></tr>
+                <tr><td><code>a | b</code></td><td><code>a</code> ou <code>b</code></td></tr>
+                <tr><td><code>[ a ]</code></td><td><code>a</code> ou rien</td></tr>
+                <tr><td><code>{"{ a }"}</code></td><td><code>a</code> répété zéro fois ou plus</td></tr>
+                <tr><td><code>( a )</code></td><td>un groupement</td></tr>
+                <tr><td><code>(* … *)</code></td><td>un commentaire sur la règle</td></tr>
+            </tbody>
+        </table>
+        <p>
+            Les crochets et les accolades de la notation ne sont jamais entre guillemets. Les
+            signes <code>"["</code>, <code>{"\"{\""}</code> et les autres le sont toujours. La notation n’a pas de
+            suffixe <code>?</code>, <code>*</code> ou <code>+</code>, parce que ces caractères sont des symboles de Froglet.
+        </p>
+
+        <h2>Séparateurs et retours à la ligne</h2>
+        <p>
+            Les retours à la ligne comptent en Froglet : une instruction se termine à la fin de sa ligne, sauf si
+            l’expression n’est pas finie (<Xref page="reference/lexical/tokens">Mots</Xref> donne la règle). Dans les
+            règles, trois noms les représentent :
+        </p>
+        <table>
+            <thead><tr><th>Nom</th><th>Représente</th></tr></thead>
+            <tbody>
+                <tr><td><code>NL</code></td><td>un retour à la ligne</td></tr>
+                <tr><td><code>SEP</code></td><td>un ou plusieurs retours à la ligne ou <code>;</code>, le séparateur des instructions et des membres de classe</td></tr>
+                <tr><td><code>FIELDSEP</code></td><td><code>,</code>, <code>;</code> ou un retour à la ligne, le séparateur des champs d’un record et des variantes d’un enum</td></tr>
+            </tbody>
+        </table>
+        <p>
+            Les retours à la ligne sont permis, et ignorés, juste après une accolade ouvrante <code>{"{"}</code> et avant
+            une accolade fermante <code>{"}"}</code>. Les règles ne le répètent pas. Elles ne montrent pas non plus le dernier
+            séparateur, qui est libre : <code>{"{ x: Int }"}</code> n’en demande aucun, et une virgule peut suivre le dernier
+            argument, paramètre ou élément, comme dans <code>f(1, 2,)</code> et <code>[1, 2,]</code>. Elle n’est pas permise à
+            l’intérieur d’un type, ni après le dernier paramètre d’une lambda écrite sans <code>fun</code>.
+        </p>
+
+        <h2>Un exemple de règle</h2>
+        <p>
+            Les deux règles ci-dessus décrivent ce programme. Un record a un nom, des paramètres de type facultatifs et
+            des champs séparés par des virgules ou des retours à la ligne :
+        </p>
+        <Example id="reference/notation/rule"/>
+        <p>
+            Un programme que les règles ne décrivent pas est refusé avant de s’exécuter. Un champ avec une valeur par
+            défaut ne correspond pas à <code>recordField</code> :
+        </p>
+        <Example id="reference/notation/rule-broken"/>
+
+        <h2>Les exemples</h2>
+        <p>
+            Chaque exemple de la référence est un programme entier. En dessous se trouve ce que le programme affiche. Un
+            programme faux montre à la place ce que <code>frog run</code> signale : un ou plusieurs messages, chacun avec son
+            code, et le code de sortie, 1 quand rien ne s’est exécuté (une erreur de compilation) ou 2 quand le programme
+            s’est arrêté en cours de route (une erreur d’exécution). La page <Xref page="reference/diagnostics/reading">Lire un diagnostic</Xref> explique
+            les parties d’un message, et chaque code mène à son entrée dans
+            l’<Xref page="reference/diagnostics/index">index des diagnostics</Xref>.
+        </p>
+
+        <h2>Programmes natifs, pages et bytecode</h2>
+        <p>
+            Un même programme peut devenir plusieurs choses, et la référence vaut presque partout pour toutes :
+        </p>
+        <table>
+            <thead><tr><th>Vous obtenez</th><th>Avec</th></tr></thead>
+            <tbody>
+                <tr><td>un programme natif</td><td><code>frog run</code>, qui le lance aussi, et <code>frog build</code></td></tr>
+                <tr><td>une bibliothèque que C peut appeler</td><td><code>frog build --lib</code></td></tr>
+                <tr><td>une page web</td><td><code>frog build --target web</code></td></tr>
+                <tr><td>un fichier de <Term id="bytecode">bytecode</Term></td><td><code>frog build --bytecode</code></td></tr>
+            </tbody>
+        </table>
+        <p>
+            Chacune de ces formes est une <Term id="target">cible</Term>. Quand une forme du langage se comporte autrement
+            sur l’une d’elles, la page le dit à côté de cette forme. La
+            page <Xref page="reference/tiers">Ce qui change d’une cible à l’autre</Xref> rassemble ces différences.
+        </p>
+
+        <h2>État d’avancement</h2>
+        <Note>
+            Une forme décidée mais pas encore faite est marquée « Prévu ». Là
+            où <code>FROGLET_SPEC.md</code> dit autre chose, les pages suivent le compilateur, et la différence est listée
+            dans <Xref page="reference/spec-differences">Où frog s’écarte de la spécification</Xref>.
+        </Note>
+    </Page>;
+}

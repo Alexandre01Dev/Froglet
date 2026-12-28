@@ -1,159 +1,159 @@
-id	term	definition
-actor	actor	An async loop over its own mailbox, with private state, from std.actors; it handles one message at a time.
-algorithm	algorithm	A precise method for solving a problem, step by step, such as binary search.
-alias	alias	A second name for one thing: `ref var` for a variable, `include … as m` for a module.
-annotation	annotation	A line starting with `@` before a declaration, such as `@platform(windows)`, that tells the compiler something about it.
-argument	argument	A value given to a function when it is called, received by one of its parameters.
-assignment	assignment	Storing a new value in an existing variable, written `name = value`.
-async-function	async function	A function that awaits, or is declared async; its callers receive a Future of its result.
-attribute	attribute	In markup, a name and its value inside a tag, such as `class`. In DEW, a value that the drawn object gives for each point.
-b-plus-tree	B+tree	A sorted structure whose nodes hold many keys each, so that finding, adding and walking in order stay fast.
-backend	backend	What turns a checked program into something that runs: a native program, a page for a browser, or bytecode for FletVm.
-backpressure	backpressure	Making whoever sends wait when whoever receives is late, instead of piling up what was sent.
-binding	binding	Code that joins two worlds: the Froglet declarations of a C library, or what hands a shader and its values to one graphics API.
-block	block	Lines between braces `{ }` that belong together, such as the body of an `if`, a loop or a function.
-bool	bool	The type `Bool`, whose only values are `true` and `false`.
-bug	bug	A mistake in a program.
-bytecode	bytecode	The compact form in which the compiler writes a checked program, before it becomes a native program or part of a page. Its file ends in .fletbc.
-call	call	Running a function by writing its name followed by parentheses holding its arguments.
-capability	capability	A permission that a project writes in project.pad before its code may use something outside it, such as files or other programs.
-capture-cell	capture cell	The shared storage a captured variable lives in, so that the enclosing function and its closures read and write one variable.
-ccmel	CCMEL	The C runtime that every native program carries: its values, its collections, its errors and its memory. Codes that start with CCMEL come from the part of frog that writes bytecode files.
-chain	chain	Several steps written one after the other on a collection, such as `xs.filter(…).map(…).toList()`. Nothing runs until the last one asks.
-class	class	A type whose values are objects with an identity and fields that can change; variables share an object rather than copy it.
-clone	clone	A new object with the same fields, made by `clone()`. `deepClone()` copies what the fields hold too.
-closure	closure	A function value together with the variables it captured from the code around it, which it shares with that code.
-command	command	One line typed in a terminal and confirmed with Enter.
-command-line-option	command line option	A word that starts with `--` (or one `-`) given to a command to change what it does: a flag such as `--verbose`, or an option with a value such as `--entry main`.
-comment	comment	A note for people in a program, starting with `//`, which the computer skips.
-compile-error	compile error	A mistake that the compiler finds before the program runs, with its place in the file; nothing runs. Most of these codes start with FLET1.
-compiler	compiler	The part of `frog` that reads and checks the whole program before it runs.
-component	component	In a .fletx file, a function that returns a Node, written as a tag whose name starts with a capital letter, such as `<Badge label="new"/>`.
-condition	condition	A question whose answer is a Bool, such as `age >= 18`, that decides what an `if` or a `while` does.
-constant	constant	A name declared with `const`, whose value cannot change.
-contextual-word	contextual word	An identifier that the language reads as a word in one position only, such as `record` before a type name, and that stays a name everywhere else.
-contract	contract	A type written on a variable, a parameter, a result or a field, which the values given to that place must have. The library std.contracts uses the same word for the conditions that a function states, such as `requires`.
-cooldown	cooldown	The 24 hours during which a version range does not pick a version newly published on an HTTP registry, so that one published from a stolen account can be noticed and withdrawn first.
-covariance	covariance	The rule that lets a read-only list of frogs stand where a read-only list of animals is wanted.
-cycle	cycle	Values that lead back to themselves, such as an object whose list holds the object. Counting references alone never frees them.
-declaration	declaration	The line that creates a name, such as `var score = 0` or `fun greet() { }`.
-derived-value	derived value	A value worked out from states, declared with `derived`, and computed when it is read.
-dew	DEW	The language of .dew files, in which shaders are written as small pieces put together.
-diagnostic	diagnostic	A message from the compiler or from a running program, with a stable code such as FLET1202 and an explanation. One from the compiler also says where in the source.
-diagnostic-code	diagnostic code	The code at the start of an error message, such as `FLET1202`, which names the kind of mistake.
-edition	edition	The year whose rules a project follows, written `edition = 2026` in project.pad. A form of the language changes only from one edition to the next: a project keeps its own until `frog migrate` moves it, and one that is too old is refused.
-effect	effect	In a screen, a block of code that runs again each time a state it reads changes. In DEW, a shader that changes a picture already drawn.
-element	element	One of the values held in a list. In a page, a tag and what it holds, such as `<p>…</p>`.
-enum	enum	A type whose values are one of a closed list of named cases, its variants, declared with `enum`.
-environment-variable	environment variable	A named text value the operating system hands to every program it starts, such as PATH or NO_COLOR. A program reads it to change how it behaves without a command-line option.
-erasure	erasure	Said of type arguments, which are gone once the program runs: a `List<Int>` is then a List.
-escape	escape	A backslash and a character inside a String that stand for a special character, such as `\n` for a line break.
-event	event	A typed signal declared with `event`, sent with `emit`, and received by every `on` handler for it. In a page, what a click or a key sends to the program.
-exhaustive	exhaustive	Said of a match that has an arm for every value its subject can have, which the compiler checks.
-exit-code	exit code	The number a program gives back to whatever started it when it ends: 0 when it succeeded, another number to say what went wrong. Shells show it as $? (or $LASTEXITCODE in PowerShell).
-extern	extern	A declaration of a function of a C library: its Froglet signature, with no body.
-field	field	One named value inside a record, a class or a struct, such as the `name` of a `Pet`.
-fletvm	FletVm	The machine, written in Froglet, that runs a program's bytecode one instruction after the other. `frog debug` uses it.
-float	float	The type `Float`: a number written with a decimal point, such as `3.5`.
-footprint	footprint	The memory a process holds as its system charges it: what it wrote, plus what was compressed or swapped out (Activity Monitor's Memory column on macOS; private bytes and GPU memory on Windows).
-fragment	fragment	An HTML file with one root element, which a program includes as a component.
-frog	frog	The command that checks, repairs, builds and runs Froglet programs.
-frog-audit	frog audit	The command that lists what a project trusts without a check: foreign code, native libraries, permissions, checks that were turned off.
-function	function	A piece of work that has a name, run by calling it.
-future	future	A value that is not ready yet: a Future<T> completes once, with a value or an error, and await waits for it.
-generational-handle	generational handle	A number that names a place and how often it was used again. Once the value is removed the old handle finds nothing, even if the place holds another value.
-glsl	GLSL	The shading language of WebGL and OpenGL.
-gradual-typing	gradual typing	A type system in which a variable or parameter may be declared with a type, checked at compile time, or without one, its value then checked at run time where it is used.
-grammar	grammar	The rules that say how the words of a language follow each other. A project can write one of its own in a .fgram file.
-grant	grant	What a project lets a running program reach: these folders, these addresses, these variables.
-hole	hole	The braces `{…}` in markup: the place of a value, or of an `if`, a `for` or a `match`.
-index	index	The position of an element in a list, counted from 0.
-input	input	Data that comes into a program from outside: what a person types, a file, the command line.
-int	int	The type `Int`: a whole number, such as `42` or `-7`.
-integrity	integrity	The SHA-256 of a package archive's exact bytes, written sha256: and 64 hexadecimal digits. The registry's index and frog.lock record it, and frog refuses an archive whose bytes give another one.
-interface	interface	A named set of method signatures without bodies, which classes and structs declare that they implement.
-interpolation	interpolation	Putting the value of an expression inside a String, written `${expression}`.
-interpreter	interpreter	A program that runs another one by reading its instructions. In a built page it is `froglet-vm.js`.
-iteration	iteration	One pass through the block of a loop.
-iterator	iterator	What gives the elements of a collection one after the other, without making a new collection.
-key	key	What a map looks a value up by.
-keyword	keyword	A word reserved by the language, such as `fun` or `class`, which can never be used as a name.
-library-syntax	library syntax	Words that belong to a library, such as `requires` of std.contracts. They are off until a project or a file asks for them.
-list	list	A value holding other values in order, written `[1, 2, 3]`.
-literal	literal	A value written directly in the source, such as `42`, `3.5`, `"text"`, `true` or `null`.
-local-variable	local variable	A variable declared inside a function or a block, which exists only there.
-lock-file	lock file	The file `frog.lock`: the exact version, the checksum and the accepted permissions of every package a project uses, kept with its sources.
-loop	loop	A part of a program that runs again and again, written with `while` or `for`.
-manifest	manifest	The file `project.pad` at the root of a project, which names the project, its version, the modules it includes and its settings.
-map	map	A value holding key and value pairs, which finds a value by its key.
-markup	markup	Tags such as `<p>…</p>` written in a .fletx file, as a value of the program.
-mcp	MCP	Model Context Protocol: the way an AI agent such as Claude Code starts a server and calls the tools it offers, as JSON-RPC messages on its standard input and output.
-method	method	A function that belongs to a value and is called after it and a dot, such as `list.add(3)`.
-module	module	One source file of a program; its declarations are private to it unless marked export.
-module-script	module script	A script that a page loads as an ES module, `<script type="module">`. A browser loads one over HTTP only, not from a file opened from the disk.
-monotonic	monotonic	Said of a clock that only goes forward, even when the date of the computer is changed. It is the one for measuring time.
-moss	MOSS	The language of .moss files, in which the styles of a screen are written and checked. It belongs to LilyFrame.
-move	move	To give a mutable List, Map or Set to another worker, with the word `move`. Whoever gave it can no longer use it.
-named-constructor	named constructor	A constructor with its own name, declared `init name(...)` and called as `Type.name(...)`.
-narrowing	narrowing	What the compiler learns from a test: after `if (name != null)`, `name` holds a value inside the block.
-native-program	native program	A program made of the processor's own instructions, which the system runs by itself. `frog run` and `frog build` make one.
-newtype	newtype	A distinct type declared as `type Name = Underlying`, holding a value of the underlying type that the checker never mixes with other types.
-nullable	nullable	Said of a type written with `?`, such as `String?`, whose variables may hold `null` as well as a value of the type.
-ordinal	ordinal	Said of comparing two texts by the numbers of their letters, the same way whatever the language.
-output	output	What a program shows or writes when it runs.
-overload	overload	One of several functions, methods or constructors that share a name and differ in parameters so that no call fits two of them.
-ownership	ownership	Who must give a resource back, Froglet or the C library. Each extern declaration says it.
-package	package	A project published to a registry under a name and a version, which other projects can depend on and import.
-page	page	What a browser opens: an HTML file with its scripts and its style sheets.
-page-handle	page handle	A member of an included HTML page, one for each `id`, through which a program reads and changes that element.
-parameter	parameter	A name in a function's declaration that receives an argument when the function is called.
-pass	pass	One drawing of a shader over the whole picture. An effect may need several.
-path	PATH	The list of folders where the terminal looks for commands such as `frog`.
-pattern	pattern	The left side of a match arm: a shape a value is tested against, which can bind parts of the value to names.
-piece	piece	A shader used inside another.
-pixel-stage	pixel stage	The part of a shader that runs once for each pixel and gives its color.
-platform	platform	The system a program is compiled for, such as windows, macos, linux, android or ios.
-pool	pool	A group of workers made once and used again, which share out the turns of a loop.
-program	program	A list of instructions for a computer, written in a file.
-programming-language	programming language	A written language with strict rules in which people write programs.
-qos	QoS	Quality of service: the class of importance that macOS gives to a thread, from which it chooses the kind of core.
-range	range	The numbers from a start up to an end left out, written `1..5`, used by `for` loops.
-record	record	A value that groups named fields describing one thing, declared with `record`.
-reference-count	reference count	How many places hold a value. When there is none left, the memory of the value is given back.
-registry	registry	A place where packages are published and downloaded: a frogpkg server reached over HTTP, or a folder.
-runtime-error	runtime error	A mistake found while the program runs. Unless a `catch` takes it, the program stops with one line, a code and a message. These codes start with FLET2 or higher.
-scheduler	scheduler	The part of a running program that decides which waiting async function goes on next, on one thread.
-scope	scope	The part of a program where a name can be used.
-screen	screen	A .fletx file that exports `App`, the function that builds what one sees.
-semver	semver	Semantic Versioning: a version written major.minor.patch (1.4.2), with an optional pre-release after a - (1.5.0-beta.1) and build metadata after a +.
-shader	shader	A small program that runs on the graphics card and places points or colors pixels.
-signing-key	signing key	An Ed25519 key pair that a publisher makes: the private half signs each published version, the public half lets the registry, and whoever installs it, check the signature.
-slang	Slang	A shading language that several engines read. `frog dew --slang` writes it.
-slot	slot	The place that a component or a shader leaves open for what its user puts there.
-source-code	source code	The text of a program as a person writes it.
-spir-v	SPIR-V	The binary form of a shader that Vulkan reads.
-state	state	A value that a screen follows, declared with `state`: when it changes, the parts of the screen that read it are written again.
-store	store	A file whose values several screens share, declared with `store { }`.
-string	string	A piece of text, written between double quotes.
-struct	struct	A type whose values are copied at every assignment, argument and result, with fields, methods and static members like a class.
-style	style	What gives an element its look: a style of an included MOSS file, or a class of an included CSS file.
-surface	surface	The values that the pieces of a shader hand from one to the next: position, normal, uv, color and the others.
-target	target	What a program is built for: a native program, a library, a web page or bytecode. For a shader, the language that one graphics system reads.
-terminal	terminal	A window where you type commands instead of clicking.
-test	test	A function whose name starts with `test`, in a file whose name ends in `_test.flet`, that tries a piece of a program: it fails when it throws.
-texture	texture	A picture that a shader reads.
-tier	tier	In FletVm, one of the forms in which a function runs, from the simplest, read step by step, to machine code.
-token	token	The smallest unit of a program's text the compiler reads: an identifier, a keyword, a literal, a punctuation mark or a line break.
-truthiness	truthiness	Whether a value counts as true where a condition expects one: false, null, zero, the empty String and empty collections count as false, every other value as true.
-type	type	The kind of a value, such as `Int`, `String` or `Bool`, which decides what can be done with it.
-type-parameter	type parameter	A name such as T, declared between angle brackets by a generic function, record or enum, that stands for a type each use supplies.
-uniform	uniform	A value given to a shader that is the same for all its points and pixels, such as the time.
-value	value	A piece of data a program works on, such as `42`, `"frog"` or `true`.
-variable	variable	A name that holds a value, declared with `var`.
-variant	variant	One of the named cases of an enum, such as `Direction.North`, possibly carrying a payload of values.
-vary	vary	In DEW, a value worked out for each point and handed, blended, to the pixels between them.
-vertex-stage	vertex stage	The part of a shader that runs once for each point and places it.
-view	view	A value through which one reads an object or a collection and cannot change it, such as a `ReadList` or a `Read<T>`.
-webgl2	WebGL2	What a browser offers a page to draw with the graphics card.
-worker	worker	A thread running a Froglet runtime of its own, started with Worker.spawn; workers share no mutable memory and pass values to each other.
-yank	yank	To withdraw a published version of a package: version ranges no longer pick it, but a project whose lock file holds it still installs it. Nothing is deleted.
+id	term	definition	term-fr	definition-fr
+actor	actor	An async loop over its own mailbox, with private state, from std.actors; it handles one message at a time.	acteur	Une boucle asynchrone sur sa propre boîte aux lettres, avec un état privé, venue de std.actors ; elle traite un message à la fois.
+algorithm	algorithm	A precise method for solving a problem, step by step, such as binary search.	algorithme	Une méthode précise pour résoudre un problème, étape par étape, comme la recherche dichotomique.
+alias	alias	A second name for one thing: `ref var` for a variable, `include … as m` for a module.	alias	Un second nom pour une même chose : `ref var` pour une variable, `include … as m` pour un module.
+annotation	annotation	A line starting with `@` before a declaration, such as `@platform(windows)`, that tells the compiler something about it.	annotation	Une ligne qui commence par `@` devant une déclaration, comme `@platform(windows)`, et qui dit quelque chose d’elle au compilateur.
+argument	argument	A value given to a function when it is called, received by one of its parameters.	argument	Une valeur donnée à une fonction quand on l’appelle, et reçue par l’un de ses paramètres.
+assignment	assignment	Storing a new value in an existing variable, written `name = value`.	affectation	Ranger une nouvelle valeur dans une variable qui existe, ce qui s’écrit `name = value`.
+async-function	async function	A function that awaits, or is declared async; its callers receive a Future of its result.	fonction async	Une fonction qui attend, ou qui est déclarée async ; ceux qui l’appellent reçoivent un Future de son résultat.
+attribute	attribute	In markup, a name and its value inside a tag, such as `class`. In DEW, a value that the drawn object gives for each point.	attribut	Dans le balisage, un nom et sa valeur à l’intérieur d’une balise, comme `class`. En DEW, une valeur que l’objet dessiné donne pour chaque point.
+b-plus-tree	B+tree	A sorted structure whose nodes hold many keys each, so that finding, adding and walking in order stay fast.	arbre B+	Une structure triée dont chaque nœud contient beaucoup de clés, pour que chercher, ajouter et parcourir dans l’ordre restent rapides.
+backend	backend	What turns a checked program into something that runs: a native program, a page for a browser, or bytecode for FletVm.	cible (backend)	Ce qui change un programme vérifié en quelque chose qui tourne : un programme natif, une page pour un navigateur, ou du bytecode pour FletVm.
+backpressure	backpressure	Making whoever sends wait when whoever receives is late, instead of piling up what was sent.	contre-pression	Faire attendre qui envoie quand qui reçoit est en retard, au lieu d’entasser ce qui a été envoyé.
+binding	binding	Code that joins two worlds: the Froglet declarations of a C library, or what hands a shader and its values to one graphics API.	liaison	Le code qui relie deux mondes : les déclarations Froglet d’une bibliothèque C, ou ce qui passe un shader et ses valeurs à une interface graphique.
+block	block	Lines between braces `{ }` that belong together, such as the body of an `if`, a loop or a function.	bloc	Des lignes entre des accolades `{ }` qui vont ensemble, comme le corps d’un `if`, d’une boucle ou d’une fonction.
+bool	bool	The type `Bool`, whose only values are `true` and `false`.	booléen	Le type `Bool`, dont les seules valeurs sont `true` et `false`.
+bug	bug	A mistake in a program.	bogue	Une erreur dans un programme.
+bytecode	bytecode	The compact form in which the compiler writes a checked program, before it becomes a native program or part of a page. Its file ends in .fletbc.	bytecode	La forme compacte dans laquelle le compilateur écrit un programme vérifié, avant qu’il devienne un programme natif ou une partie d’une page. Son fichier finit par .fletbc.
+call	call	Running a function by writing its name followed by parentheses holding its arguments.	appel	Exécuter une fonction en écrivant son nom suivi de parenthèses qui contiennent ses arguments.
+capability	capability	A permission that a project writes in project.pad before its code may use something outside it, such as files or other programs.	permission (capability)	Une permission qu’un projet écrit dans project.pad avant que son code puisse utiliser une chose extérieure, comme des fichiers ou d’autres programmes.
+capture-cell	capture cell	The shared storage a captured variable lives in, so that the enclosing function and its closures read and write one variable.	cellule de capture	La place partagée où vit une variable capturée, pour que la fonction englobante et ses fermetures lisent et écrivent une seule variable.
+ccmel	CCMEL	The C runtime that every native program carries: its values, its collections, its errors and its memory. Codes that start with CCMEL come from the part of frog that writes bytecode files.	CCMEL	Le moteur d’exécution en C que tout programme natif emporte : ses valeurs, ses collections, ses erreurs et sa mémoire. Les codes qui commencent par CCMEL viennent de la partie de frog qui écrit les fichiers de bytecode.
+chain	chain	Several steps written one after the other on a collection, such as `xs.filter(…).map(…).toList()`. Nothing runs until the last one asks.	chaîne d’appels	Plusieurs étapes écrites l’une après l’autre sur une collection, comme `xs.filter(…).map(…).toList()`. Rien ne s’exécute tant que la dernière ne le demande pas.
+class	class	A type whose values are objects with an identity and fields that can change; variables share an object rather than copy it.	classe	Un type dont les valeurs sont des objets qui ont une identité et des champs qui peuvent changer ; les variables partagent un objet au lieu de le copier.
+clone	clone	A new object with the same fields, made by `clone()`. `deepClone()` copies what the fields hold too.	clone	Un nouvel objet avec les mêmes champs, fait par `clone()`. `deepClone()` copie aussi ce que les champs contiennent.
+closure	closure	A function value together with the variables it captured from the code around it, which it shares with that code.	fermeture	Une valeur de fonction accompagnée des variables qu’elle a capturées dans le code qui l’entoure, et qu’elle partage avec ce code.
+command	command	One line typed in a terminal and confirmed with Enter.	commande	Une ligne tapée dans un terminal et validée avec Entrée.
+command-line-option	command line option	A word that starts with `--` (or one `-`) given to a command to change what it does: a flag such as `--verbose`, or an option with a value such as `--entry main`.	option de ligne de commande	Un mot qui commence par `--` (ou un `-`), donné à une commande pour changer ce qu’elle fait : un drapeau comme `--verbose`, ou une option avec une valeur comme `--entry main`.
+comment	comment	A note for people in a program, starting with `//`, which the computer skips.	commentaire	Une note destinée aux personnes dans un programme, qui commence par `//`, et que l’ordinateur saute.
+compile-error	compile error	A mistake that the compiler finds before the program runs, with its place in the file; nothing runs. Most of these codes start with FLET1.	erreur de compilation	Une erreur que le compilateur trouve avant que le programme tourne, avec sa place dans le fichier ; rien ne s’exécute. La plupart de ces codes commencent par FLET1.
+compiler	compiler	The part of `frog` that reads and checks the whole program before it runs.	compilateur	La partie de `frog` qui lit et vérifie tout le programme avant qu’il tourne.
+component	component	In a .fletx file, a function that returns a Node, written as a tag whose name starts with a capital letter, such as `<Badge label="new"/>`.	composant	Dans un fichier .fletx, une fonction qui renvoie un Node, écrite comme une balise dont le nom commence par une majuscule, par exemple `<Badge label="new"/>`.
+condition	condition	A question whose answer is a Bool, such as `age >= 18`, that decides what an `if` or a `while` does.	condition	Une question dont la réponse est un Bool, comme `age >= 18`, et qui décide de ce que fait un `if` ou un `while`.
+constant	constant	A name declared with `const`, whose value cannot change.	constante	Un nom déclaré avec `const`, dont la valeur ne peut pas changer.
+contextual-word	contextual word	An identifier that the language reads as a word in one position only, such as `record` before a type name, and that stays a name everywhere else.	mot contextuel	Un identifiant que le langage lit comme un mot à une seule position, comme `record` devant un nom de type, et qui reste un nom partout ailleurs.
+contract	contract	A type written on a variable, a parameter, a result or a field, which the values given to that place must have. The library std.contracts uses the same word for the conditions that a function states, such as `requires`.	contrat	Un type écrit sur une variable, un paramètre, un résultat ou un champ, que les valeurs données à cet endroit doivent avoir. La bibliothèque std.contracts emploie le même mot pour les conditions qu’une fonction énonce, comme `requires`.
+cooldown	cooldown	The 24 hours during which a version range does not pick a version newly published on an HTTP registry, so that one published from a stolen account can be noticed and withdrawn first.	délai d’attente (cooldown)	Les 24 heures pendant lesquelles un intervalle de versions ne choisit pas une version qui vient d’être publiée sur un registre HTTP, pour qu’une version publiée depuis un compte volé puisse être repérée et retirée avant.
+covariance	covariance	The rule that lets a read-only list of frogs stand where a read-only list of animals is wanted.	covariance	La règle qui permet à une liste de grenouilles en lecture seule de se trouver là où l’on veut une liste d’animaux en lecture seule.
+cycle	cycle	Values that lead back to themselves, such as an object whose list holds the object. Counting references alone never frees them.	cycle	Des valeurs qui ramènent à elles-mêmes, comme un objet dont la liste contient l’objet. Compter les références ne suffit jamais à les libérer.
+declaration	declaration	The line that creates a name, such as `var score = 0` or `fun greet() { }`.	déclaration	La ligne qui crée un nom, comme `var score = 0` ou `fun greet() { }`.
+derived-value	derived value	A value worked out from states, declared with `derived`, and computed when it is read.	valeur dérivée	Une valeur calculée à partir d’états, déclarée avec `derived`, et calculée quand on la lit.
+dew	DEW	The language of .dew files, in which shaders are written as small pieces put together.	DEW	Le langage des fichiers .dew, dans lequel les shaders s’écrivent en petites pièces assemblées.
+diagnostic	diagnostic	A message from the compiler or from a running program, with a stable code such as FLET1202 and an explanation. One from the compiler also says where in the source.	message (diagnostic)	Un message du compilateur ou d’un programme en cours d’exécution, avec un code stable comme FLET1202 et une explication. Celui du compilateur dit aussi à quel endroit du code source.
+diagnostic-code	diagnostic code	The code at the start of an error message, such as `FLET1202`, which names the kind of mistake.	code de message	Le code au début d’un message d’erreur, comme `FLET1202`, qui nomme la sorte d’erreur.
+edition	edition	The year whose rules a project follows, written `edition = 2026` in project.pad. A form of the language changes only from one edition to the next: a project keeps its own until `frog migrate` moves it, and one that is too old is refused.	édition	L’année dont un projet suit les règles, écrite `edition = 2026` dans project.pad. Une forme du langage ne change que d’une édition à la suivante : un projet garde la sienne jusqu’à ce que `frog migrate` la fasse avancer, et une édition trop ancienne est refusée.
+effect	effect	In a screen, a block of code that runs again each time a state it reads changes. In DEW, a shader that changes a picture already drawn.	effet	Dans un écran, un bloc de code qui s’exécute à nouveau chaque fois qu’un état qu’il lit change. En DEW, un shader qui change une image déjà dessinée.
+element	element	One of the values held in a list. In a page, a tag and what it holds, such as `<p>…</p>`.	élément	Une des valeurs que contient une liste. Dans une page, une balise et ce qu’elle contient, comme `<p>…</p>`.
+enum	enum	A type whose values are one of a closed list of named cases, its variants, declared with `enum`.	enum	Un type dont les valeurs sont chacune un cas d’une liste fermée de cas nommés, ses variantes, déclaré avec `enum`.
+environment-variable	environment variable	A named text value the operating system hands to every program it starts, such as PATH or NO_COLOR. A program reads it to change how it behaves without a command-line option.	variable d’environnement	Une valeur textuelle nommée que le système d’exploitation donne à chaque programme qu’il lance, comme PATH ou NO_COLOR. Un programme la lit pour changer son comportement sans option de ligne de commande.
+erasure	erasure	Said of type arguments, which are gone once the program runs: a `List<Int>` is then a List.	effacement	Se dit des arguments de type, qui ont disparu une fois que le programme tourne : une `List<Int>` est alors une List.
+escape	escape	A backslash and a character inside a String that stand for a special character, such as `\n` for a line break.	échappement	Une barre oblique inverse et un caractère, à l’intérieur d’une String, qui tiennent la place d’un caractère spécial, comme `\n` pour un saut de ligne.
+event	event	A typed signal declared with `event`, sent with `emit`, and received by every `on` handler for it. In a page, what a click or a key sends to the program.	événement	Un signal typé déclaré avec `event`, envoyé avec `emit`, et reçu par chaque gestionnaire `on` qui lui est destiné. Dans une page, ce qu’un clic ou une touche envoie au programme.
+exhaustive	exhaustive	Said of a match that has an arm for every value its subject can have, which the compiler checks.	exhaustif	Se dit d’un match qui a une branche pour chaque valeur que son sujet peut avoir, ce que le compilateur vérifie.
+exit-code	exit code	The number a program gives back to whatever started it when it ends: 0 when it succeeded, another number to say what went wrong. Shells show it as $? (or $LASTEXITCODE in PowerShell).	code de sortie	Le nombre qu’un programme rend à ce qui l’a lancé quand il finit : 0 quand il a réussi, un autre nombre pour dire ce qui n’a pas marché. Les shells le montrent avec $? (ou $LASTEXITCODE dans PowerShell).
+extern	extern	A declaration of a function of a C library: its Froglet signature, with no body.	extern	Une déclaration d’une fonction d’une bibliothèque C : sa signature en Froglet, sans corps.
+field	field	One named value inside a record, a class or a struct, such as the `name` of a `Pet`.	champ	Une valeur nommée à l’intérieur d’un record, d’une classe ou d’un struct, comme le `name` d’un `Pet`.
+fletvm	FletVm	The machine, written in Froglet, that runs a program's bytecode one instruction after the other. `frog debug` uses it.	FletVm	La machine, écrite en Froglet, qui exécute le bytecode d’un programme une instruction après l’autre. `frog debug` l’utilise.
+float	float	The type `Float`: a number written with a decimal point, such as `3.5`.	flottant	Le type `Float` : un nombre à virgule, écrit avec un point, comme `3.5`.
+footprint	footprint	The memory a process holds as its system charges it: what it wrote, plus what was compressed or swapped out (Activity Monitor's Memory column on macOS; private bytes and GPU memory on Windows).	empreinte mémoire	La mémoire qu’un processus occupe telle que son système la lui compte : ce qu’il a écrit, plus ce qui a été compressé ou mis sur le disque (la colonne Mémoire du Moniteur d’activité sur macOS ; les octets privés et la mémoire du GPU sur Windows).
+fragment	fragment	An HTML file with one root element, which a program includes as a component.	fragment	Un fichier HTML avec un seul élément racine, qu’un programme inclut comme composant.
+frog	frog	The command that checks, repairs, builds and runs Froglet programs.	frog	La commande qui vérifie, répare, construit et exécute les programmes Froglet.
+frog-audit	frog audit	The command that lists what a project trusts without a check: foreign code, native libraries, permissions, checks that were turned off.	frog audit	La commande qui énumère ce qu’un projet accepte sans vérification : du code étranger, des bibliothèques natives, des permissions, des vérifications désactivées.
+function	function	A piece of work that has a name, run by calling it.	fonction	Un travail qui a un nom, et que l’on exécute en l’appelant.
+future	future	A value that is not ready yet: a Future<T> completes once, with a value or an error, and await waits for it.	future	Une valeur qui n’est pas encore prête : un Future<T> se complète une fois, avec une valeur ou une erreur, et await l’attend.
+generational-handle	generational handle	A number that names a place and how often it was used again. Once the value is removed the old handle finds nothing, even if the place holds another value.	poignée à génération	Un nombre qui nomme une place et combien de fois elle a été réutilisée. Une fois la valeur retirée, l’ancienne poignée ne trouve plus rien, même si la place contient une autre valeur.
+glsl	GLSL	The shading language of WebGL and OpenGL.	GLSL	Le langage de shaders de WebGL et d’OpenGL.
+gradual-typing	gradual typing	A type system in which a variable or parameter may be declared with a type, checked at compile time, or without one, its value then checked at run time where it is used.	typage graduel	Un système de types où une variable ou un paramètre peut être déclaré avec un type, vérifié à la compilation, ou sans type, et sa valeur est alors vérifiée pendant l’exécution là où on l’utilise.
+grammar	grammar	The rules that say how the words of a language follow each other. A project can write one of its own in a .fgram file.	grammaire	Les règles qui disent comment les mots d’un langage se suivent. Un projet peut écrire la sienne dans un fichier .fgram.
+grant	grant	What a project lets a running program reach: these folders, these addresses, these variables.	permission accordée (grant)	Ce qu’un projet laisse un programme en cours d’exécution atteindre : ces dossiers, ces adresses, ces variables.
+hole	hole	The braces `{…}` in markup: the place of a value, or of an `if`, a `for` or a `match`.	trou	Les accolades `{…}` dans le balisage : la place d’une valeur, ou d’un `if`, d’un `for` ou d’un `match`.
+index	index	The position of an element in a list, counted from 0.	indice	La position d’un élément dans une liste, comptée à partir de 0.
+input	input	Data that comes into a program from outside: what a person types, a file, the command line.	entrée	Les données qui arrivent dans un programme depuis l’extérieur : ce qu’une personne tape, un fichier, la ligne de commande.
+int	int	The type `Int`: a whole number, such as `42` or `-7`.	entier	Le type `Int` : un nombre entier, comme `42` ou `-7`.
+integrity	integrity	The SHA-256 of a package archive's exact bytes, written sha256: and 64 hexadecimal digits. The registry's index and frog.lock record it, and frog refuses an archive whose bytes give another one.	intégrité	Le SHA-256 des octets exacts de l’archive d’un paquet, écrit sha256: suivi de 64 chiffres hexadécimaux. L’index du registre et frog.lock l’enregistrent, et frog refuse une archive dont les octets en donnent un autre.
+interface	interface	A named set of method signatures without bodies, which classes and structs declare that they implement.	interface	Un ensemble nommé de signatures de méthodes sans corps, que des classes et des structs déclarent implémenter.
+interpolation	interpolation	Putting the value of an expression inside a String, written `${expression}`.	interpolation	Mettre la valeur d’une expression dans une String, ce qui s’écrit `${expression}`.
+interpreter	interpreter	A program that runs another one by reading its instructions. In a built page it is `froglet-vm.js`.	interpréteur	Un programme qui en exécute un autre en lisant ses instructions. Dans une page construite, c’est `froglet-vm.js`.
+iteration	iteration	One pass through the block of a loop.	itération	Un passage dans le bloc d’une boucle.
+iterator	iterator	What gives the elements of a collection one after the other, without making a new collection.	itérateur	Ce qui donne les éléments d’une collection l’un après l’autre, sans créer de nouvelle collection.
+key	key	What a map looks a value up by.	clé	Ce avec quoi un dictionnaire cherche une valeur.
+keyword	keyword	A word reserved by the language, such as `fun` or `class`, which can never be used as a name.	mot-clé	Un mot réservé par le langage, comme `fun` ou `class`, qui ne peut jamais servir de nom.
+library-syntax	library syntax	Words that belong to a library, such as `requires` of std.contracts. They are off until a project or a file asks for them.	syntaxe de bibliothèque	Des mots qui appartiennent à une bibliothèque, comme `requires` de std.contracts. Ils sont désactivés tant qu’un projet ou un fichier ne les demande pas.
+list	list	A value holding other values in order, written `[1, 2, 3]`.	liste	Une valeur qui contient d’autres valeurs dans un ordre, écrite `[1, 2, 3]`.
+literal	literal	A value written directly in the source, such as `42`, `3.5`, `"text"`, `true` or `null`.	littéral	Une valeur écrite directement dans le code source, comme `42`, `3.5`, `"text"`, `true` ou `null`.
+local-variable	local variable	A variable declared inside a function or a block, which exists only there.	variable locale	Une variable déclarée dans une fonction ou un bloc, et qui n’existe que là.
+lock-file	lock file	The file `frog.lock`: the exact version, the checksum and the accepted permissions of every package a project uses, kept with its sources.	fichier de verrouillage	Le fichier `frog.lock` : la version exacte, la somme de contrôle et les permissions acceptées de chaque paquet qu’un projet utilise, gardés avec ses sources.
+loop	loop	A part of a program that runs again and again, written with `while` or `for`.	boucle	Une partie d’un programme qui s’exécute encore et encore, écrite avec `while` ou `for`.
+manifest	manifest	The file `project.pad` at the root of a project, which names the project, its version, the modules it includes and its settings.	manifeste	Le fichier `project.pad` à la racine d’un projet, qui nomme le projet, sa version, les modules qu’il inclut et ses réglages.
+map	map	A value holding key and value pairs, which finds a value by its key.	dictionnaire (map)	Une valeur qui contient des couples de clé et de valeur, et qui trouve une valeur par sa clé.
+markup	markup	Tags such as `<p>…</p>` written in a .fletx file, as a value of the program.	balisage	Des balises comme `<p>…</p>` écrites dans un fichier .fletx, qui forment une valeur du programme.
+mcp	MCP	Model Context Protocol: the way an AI agent such as Claude Code starts a server and calls the tools it offers, as JSON-RPC messages on its standard input and output.	MCP	Model Context Protocol : la façon dont un agent d’IA comme Claude Code lance un serveur et appelle les outils qu’il propose, par des messages JSON-RPC sur ses entrée et sortie standard.
+method	method	A function that belongs to a value and is called after it and a dot, such as `list.add(3)`.	méthode	Une fonction qui appartient à une valeur et que l’on appelle après elle et un point, comme `list.add(3)`.
+module	module	One source file of a program; its declarations are private to it unless marked export.	module	Un fichier source d’un programme ; ses déclarations lui sont privées tant qu’elles ne sont pas marquées export.
+module-script	module script	A script that a page loads as an ES module, `<script type="module">`. A browser loads one over HTTP only, not from a file opened from the disk.	script de module	Un script qu’une page charge comme module ES, `<script type="module">`. Un navigateur n’en charge un que par HTTP, pas depuis un fichier ouvert sur le disque.
+monotonic	monotonic	Said of a clock that only goes forward, even when the date of the computer is changed. It is the one for measuring time.	monotone	Se dit d’une horloge qui ne fait qu’avancer, même quand on change la date de l’ordinateur. C’est celle qui sert à mesurer le temps.
+moss	MOSS	The language of .moss files, in which the styles of a screen are written and checked. It belongs to LilyFrame.	MOSS	Le langage des fichiers .moss, dans lequel les styles d’un écran s’écrivent et se vérifient. Il appartient à LilyFrame.
+move	move	To give a mutable List, Map or Set to another worker, with the word `move`. Whoever gave it can no longer use it.	cession (move)	Donner à un autre worker une List, une Map ou un Set que l’on peut changer, avec le mot `move`. Qui l’a donné ne peut plus l’utiliser.
+named-constructor	named constructor	A constructor with its own name, declared `init name(...)` and called as `Type.name(...)`.	constructeur nommé	Un constructeur qui a son propre nom, déclaré `init name(...)` et appelé avec `Type.name(...)`.
+narrowing	narrowing	What the compiler learns from a test: after `if (name != null)`, `name` holds a value inside the block.	précision du type	Ce que le compilateur apprend d’un test : après `if (name != null)`, `name` contient une valeur à l’intérieur du bloc.
+native-program	native program	A program made of the processor's own instructions, which the system runs by itself. `frog run` and `frog build` make one.	programme natif	Un programme fait des instructions mêmes du processeur, que le système exécute seul. `frog run` et `frog build` en font un.
+newtype	newtype	A distinct type declared as `type Name = Underlying`, holding a value of the underlying type that the checker never mixes with other types.	newtype	Un type distinct déclaré `type Name = Underlying`, qui contient une valeur du type sous-jacent et que le vérificateur ne confond jamais avec d’autres types.
+nullable	nullable	Said of a type written with `?`, such as `String?`, whose variables may hold `null` as well as a value of the type.	nullable	Se dit d’un type écrit avec `?`, comme `String?`, dont les variables peuvent contenir `null` aussi bien qu’une valeur du type.
+ordinal	ordinal	Said of comparing two texts by the numbers of their letters, the same way whatever the language.	ordinale	Se dit de la comparaison de deux textes par les numéros de leurs lettres, la même quelle que soit la langue.
+output	output	What a program shows or writes when it runs.	sortie	Ce qu’un programme montre ou écrit quand il tourne.
+overload	overload	One of several functions, methods or constructors that share a name and differ in parameters so that no call fits two of them.	surcharge	Une de plusieurs fonctions, méthodes ou constructeurs qui partagent un nom et diffèrent par leurs paramètres, de sorte qu’aucun appel n’en convienne à deux.
+ownership	ownership	Who must give a resource back, Froglet or the C library. Each extern declaration says it.	propriété	Qui doit rendre une ressource, Froglet ou la bibliothèque C. Chaque déclaration extern le dit.
+package	package	A project published to a registry under a name and a version, which other projects can depend on and import.	paquet	Un projet publié dans un registre sous un nom et une version, dont d’autres projets peuvent dépendre et qu’ils peuvent importer.
+page	page	What a browser opens: an HTML file with its scripts and its style sheets.	page	Ce qu’un navigateur ouvre : un fichier HTML avec ses scripts et ses feuilles de style.
+page-handle	page handle	A member of an included HTML page, one for each `id`, through which a program reads and changes that element.	poignée de page	Un membre d’une page HTML incluse, un par `id`, à travers lequel un programme lit et change cet élément.
+parameter	parameter	A name in a function's declaration that receives an argument when the function is called.	paramètre	Un nom dans la déclaration d’une fonction, qui reçoit un argument quand la fonction est appelée.
+pass	pass	One drawing of a shader over the whole picture. An effect may need several.	passe	Un dessin d’un shader sur toute l’image. Un effet peut en demander plusieurs.
+path	PATH	The list of folders where the terminal looks for commands such as `frog`.	PATH	La liste des dossiers où le terminal cherche les commandes comme `frog`.
+pattern	pattern	The left side of a match arm: a shape a value is tested against, which can bind parts of the value to names.	motif	La partie gauche d’une branche de match : une forme contre laquelle une valeur est testée, et qui peut lier des parties de la valeur à des noms.
+piece	piece	A shader used inside another.	pièce	Un shader utilisé à l’intérieur d’un autre.
+pixel-stage	pixel stage	The part of a shader that runs once for each pixel and gives its color.	étape des pixels	La partie d’un shader qui s’exécute une fois pour chaque pixel et donne sa couleur.
+platform	platform	The system a program is compiled for, such as windows, macos, linux, android or ios.	plateforme	Le système pour lequel un programme est compilé, comme windows, macos, linux, android ou ios.
+pool	pool	A group of workers made once and used again, which share out the turns of a loop.	pool	Un groupe de workers créés une fois et réutilisés, qui se partagent les tours d’une boucle.
+program	program	A list of instructions for a computer, written in a file.	programme	Une liste d’instructions pour un ordinateur, écrite dans un fichier.
+programming-language	programming language	A written language with strict rules in which people write programs.	langage de programmation	Un langage écrit, aux règles strictes, dans lequel des personnes écrivent des programmes.
+qos	QoS	Quality of service: the class of importance that macOS gives to a thread, from which it chooses the kind of core.	QoS	La qualité de service : la classe d’importance que macOS donne à un thread, et à partir de laquelle il choisit la sorte de cœur.
+range	range	The numbers from a start up to an end left out, written `1..5`, used by `for` loops.	intervalle	Les nombres depuis un début jusqu’à une fin exclue, écrits `1..5`, qu’utilisent les boucles `for`.
+record	record	A value that groups named fields describing one thing, declared with `record`.	record	Une valeur qui réunit des champs nommés décrivant une même chose, déclarée avec `record`.
+reference-count	reference count	How many places hold a value. When there is none left, the memory of the value is given back.	compteur de références	Le nombre d’endroits qui tiennent une valeur. Quand il n’en reste aucun, la mémoire de la valeur est rendue.
+registry	registry	A place where packages are published and downloaded: a frogpkg server reached over HTTP, or a folder.	registre	Un endroit où des paquets sont publiés et téléchargés : un serveur frogpkg atteint par HTTP, ou un dossier.
+runtime-error	runtime error	A mistake found while the program runs. Unless a `catch` takes it, the program stops with one line, a code and a message. These codes start with FLET2 or higher.	erreur d’exécution	Une erreur trouvée pendant que le programme tourne. À moins qu’un `catch` ne la prenne, le programme s’arrête avec une ligne, un code et un message. Ces codes commencent par FLET2 ou plus.
+scheduler	scheduler	The part of a running program that decides which waiting async function goes on next, on one thread.	ordonnanceur	La partie d’un programme en cours d’exécution qui décide quelle fonction async en attente continue ensuite, sur un seul thread.
+scope	scope	The part of a program where a name can be used.	portée	La partie d’un programme où un nom peut être utilisé.
+screen	screen	A .fletx file that exports `App`, the function that builds what one sees.	écran	Un fichier .fletx qui exporte `App`, la fonction qui construit ce que l’on voit.
+semver	semver	Semantic Versioning: a version written major.minor.patch (1.4.2), with an optional pre-release after a - (1.5.0-beta.1) and build metadata after a +.	semver	Le versionnage sémantique : une version écrite majeur.mineur.correctif (1.4.2), avec en option une préversion après un - (1.5.0-beta.1) et des métadonnées de construction après un +.
+shader	shader	A small program that runs on the graphics card and places points or colors pixels.	shader	Un petit programme qui tourne sur la carte graphique et place des points ou colore des pixels.
+signing-key	signing key	An Ed25519 key pair that a publisher makes: the private half signs each published version, the public half lets the registry, and whoever installs it, check the signature.	clé de signature	Une paire de clés Ed25519 que fait la personne qui publie : la moitié privée signe chaque version publiée, la moitié publique permet au registre, et à qui l’installe, de vérifier la signature.
+slang	Slang	A shading language that several engines read. `frog dew --slang` writes it.	Slang	Un langage de shaders que plusieurs moteurs lisent. `frog dew --slang` l’écrit.
+slot	slot	The place that a component or a shader leaves open for what its user puts there.	emplacement (slot)	La place qu’un composant ou un shader laisse ouverte pour ce que son utilisateur y met.
+source-code	source code	The text of a program as a person writes it.	code source	Le texte d’un programme tel qu’une personne l’écrit.
+spir-v	SPIR-V	The binary form of a shader that Vulkan reads.	SPIR-V	La forme binaire d’un shader que Vulkan lit.
+state	state	A value that a screen follows, declared with `state`: when it changes, the parts of the screen that read it are written again.	état	Une valeur qu’un écran suit, déclarée avec `state` : quand elle change, les parties de l’écran qui la lisent sont récrites.
+store	store	A file whose values several screens share, declared with `store { }`.	store	Un fichier dont plusieurs écrans partagent les valeurs, déclarées avec `store { }`.
+string	string	A piece of text, written between double quotes.	chaîne de caractères	Un morceau de texte, écrit entre des guillemets droits doubles.
+struct	struct	A type whose values are copied at every assignment, argument and result, with fields, methods and static members like a class.	struct	Un type dont les valeurs sont copiées à chaque affectation, argument et résultat, avec des champs, des méthodes et des membres statiques comme une classe.
+style	style	What gives an element its look: a style of an included MOSS file, or a class of an included CSS file.	style	Ce qui donne son apparence à un élément : un style d’un fichier MOSS inclus, ou une classe d’un fichier CSS inclus.
+surface	surface	The values that the pieces of a shader hand from one to the next: position, normal, uv, color and the others.	surface	Les valeurs que les pièces d’un shader se passent l’une à l’autre : position, normal, uv, color et les autres.
+target	target	What a program is built for: a native program, a library, a web page or bytecode. For a shader, the language that one graphics system reads.	cible	Ce pour quoi un programme est construit : un programme natif, une bibliothèque, une page web ou du bytecode. Pour un shader, le langage que lit un système graphique.
+terminal	terminal	A window where you type commands instead of clicking.	terminal	Une fenêtre où l’on tape des commandes au lieu de cliquer.
+test	test	A function whose name starts with `test`, in a file whose name ends in `_test.flet`, that tries a piece of a program: it fails when it throws.	test	Une fonction dont le nom commence par `test`, dans un fichier dont le nom finit par `_test.flet`, qui essaie un morceau d’un programme : elle échoue quand elle lance une erreur.
+texture	texture	A picture that a shader reads.	texture	Une image qu’un shader lit.
+tier	tier	In FletVm, one of the forms in which a function runs, from the simplest, read step by step, to machine code.	niveau	Dans FletVm, l’une des formes sous lesquelles une fonction s’exécute, de la plus simple, lue pas à pas, au code machine.
+token	token	The smallest unit of a program's text the compiler reads: an identifier, a keyword, a literal, a punctuation mark or a line break.	jeton	La plus petite unité du texte d’un programme que lit le compilateur : un identifiant, un mot-clé, un littéral, un signe de ponctuation ou un saut de ligne.
+truthiness	truthiness	Whether a value counts as true where a condition expects one: false, null, zero, the empty String and empty collections count as false, every other value as true.	valeur de vérité	Le fait qu’une valeur compte comme vraie là où une condition en attend une : false, null, zéro, la String vide et les collections vides comptent comme faux, toute autre valeur comme vraie.
+type	type	The kind of a value, such as `Int`, `String` or `Bool`, which decides what can be done with it.	type	La sorte d’une valeur, comme `Int`, `String` ou `Bool`, qui décide de ce que l’on peut en faire.
+type-parameter	type parameter	A name such as T, declared between angle brackets by a generic function, record or enum, that stands for a type each use supplies.	paramètre de type	Un nom comme T, déclaré entre chevrons par une fonction, un record ou un enum générique, qui tient la place d’un type que chaque usage fournit.
+uniform	uniform	A value given to a shader that is the same for all its points and pixels, such as the time.	uniform	Une valeur donnée à un shader et qui est la même pour tous ses points et ses pixels, comme le temps.
+value	value	A piece of data a program works on, such as `42`, `"frog"` or `true`.	valeur	Une donnée sur laquelle un programme travaille, comme `42`, `"frog"` ou `true`.
+variable	variable	A name that holds a value, declared with `var`.	variable	Un nom qui contient une valeur, déclaré avec `var`.
+variant	variant	One of the named cases of an enum, such as `Direction.North`, possibly carrying a payload of values.	variante	Un des cas nommés d’un enum, comme `Direction.North`, qui peut porter des valeurs avec lui.
+vary	vary	In DEW, a value worked out for each point and handed, blended, to the pixels between them.	vary	En DEW, une valeur calculée pour chaque point et passée, mélangée, aux pixels situés entre eux.
+vertex-stage	vertex stage	The part of a shader that runs once for each point and places it.	étape des sommets	La partie d’un shader qui s’exécute une fois pour chaque point et le place.
+view	view	A value through which one reads an object or a collection and cannot change it, such as a `ReadList` or a `Read<T>`.	vue	Une valeur à travers laquelle on lit un objet ou une collection sans pouvoir le changer, comme une `ReadList` ou un `Read<T>`.
+webgl2	WebGL2	What a browser offers a page to draw with the graphics card.	WebGL2	Ce qu’un navigateur offre à une page pour dessiner avec la carte graphique.
+worker	worker	A thread running a Froglet runtime of its own, started with Worker.spawn; workers share no mutable memory and pass values to each other.	worker	Un thread qui exécute son propre moteur Froglet, lancé avec Worker.spawn ; les workers ne partagent aucune mémoire modifiable et se passent des valeurs.
+yank	yank	To withdraw a published version of a package: version ranges no longer pick it, but a project whose lock file holds it still installs it. Nothing is deleted.	retrait (yank)	Retirer une version publiée d’un paquet : les intervalles de versions ne la choisissent plus, mais un projet dont le fichier de verrouillage la contient l’installe toujours. Rien n’est supprimé.

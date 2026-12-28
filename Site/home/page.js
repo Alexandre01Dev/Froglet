@@ -194,7 +194,7 @@ $('corrige').onclick = async () => {
   const faites = new Set(); peins(faites); etatReflexe(phrase('reads'), false); const r = code.getBoundingClientRect(), base = new Map(); for (const [l, m] of mots) base.set(l, (base.get(l) || 0) + 1)
   const col = (l, m) => { const i = A[l - 1].indexOf(m.replace(/ … /g, ' ').split(' ')[0]); return r.left + Math.max(0, i) * 8.1 + 20 }
   await chasseur.chasse(mots.slice(0, 7).map(([l, m]) => ({ mot: m, x: Math.min(col(l, m), r.left + 420), y: r.top + (l - .5) * H, la: () => { const k = base.get(l) - 1; base.set(l, k); if (!k) { faites.add(l - 1); if (moi === ronde) peins(faites) } } }))); if (moi !== ronde) return
-  vr.mets(apres); $('corrige').disabled = false; $('corrige').textContent = phrase('again'); const n = A.filter((l, i) => l !== B[i]).length; reste.length ? etatReflexe((n ? phrase('repaired', { count: n }) + ' · ' : '') + phrase('line', { line: reste[0].line, message: reste[0].message }), false) : etatReflexe(n ? phrase('isFroglet', { count: n }) : phrase('nothing'), true)
+  vr.mets(apres); $('corrige').disabled = false; $('corrige').textContent = phrase('again'); const n = A.filter((l, i) => l !== B[i]).length; reste.length ? etatReflexe((n ? phrase('repaired', { count: n }) + '. ' : '') + phrase('line', { line: reste[0].line, message: reste[0].message }), false) : etatReflexe(n ? phrase('isFroglet', { count: n }) : phrase('nothing'), true)
 }
 // ---------- l'IA : le vrai frog, dans un terminal de la page
 const machine = robot($('robot')); machine.fige(.9); machine.demarre()

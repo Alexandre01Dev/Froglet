@@ -1,4 +1,4 @@
-// from: e0c03f1a
+// from: 60613b6a
 include std.dom;
 import site.{Page, Lead, Example, Code, Margin, Warning, Recap, Exercise, Diag, Xref, Term};
 
@@ -106,8 +106,8 @@ export fun App(): Node {
             fichiers pour les <Xref page="tools/for-ai-agents">agents IA</Xref>.
         </p>
         <Warning>
-            Dans un dossier qui a déjà un <code>project.pad</code>, <code>frog new</code> et <code>frog init</code> en mettent un
-            neuf à la place, sans rien demander. Vos réglages sont perdus. <code>main.flet</code>, lui, est gardé.
+            Dans un dossier qui a déjà un <code>project.pad</code>, <code>frog new</code> en met un neuf à la place, sans rien
+            demander. Vos réglages sont perdus. <code>main.flet</code>, lui, est gardé. <code>frog init</code> refuse un tel dossier.
         </Warning>
 
         <h2>Quand le projet grandit</h2>

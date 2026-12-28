@@ -1,0 +1,7 @@
+error FLET1105: A grouped import must contain at least one symbol.
+  --> main.flet:1:18
+  |
+1 | import std.math.{};
+  |                  ^
+
+error: Compilation failed: 1 error(s)

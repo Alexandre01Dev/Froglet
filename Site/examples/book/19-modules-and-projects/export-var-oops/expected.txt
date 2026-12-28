@@ -1,4 +1,4 @@
-error FLET1305: Only functions, event contracts, classes, structs, records, enums, newtypes, and interfaces can be exported between source modules; variables can be exported from the entry module for C# interop.
+error FLET1305: Only functions, event contracts, classes, structs, records, enums, newtypes, interfaces, and constants (`export const NAME: Type = literal;`, an Int, Float, String or Bool literal) can be exported between source modules; variables can be exported from the entry module for C# interop.
   --> settings.flet:1:1
   |
 1 | export var volume = 5
@@ -9,5 +9,6 @@ error FLET1306: Module 'settings' does not export 'volume'.
   |
 1 | import settings.volume
   | ^^^^^^^^^^^^^^^^^^^^^^
-error: Compilation failed: 2 errors
-  → frog explain FLET1306 shows why, with an example and its fix.
+
+error: Compilation failed: 2 error(s)
+help: Froglet's rules in one page: frog brief

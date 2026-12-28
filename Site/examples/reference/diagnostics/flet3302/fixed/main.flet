@@ -1,0 +1,8 @@
+include std.codec as codec;
+
+record Frog { name: String, jumps: Int }
+
+match (codec.fromBytes<Frog>("Json", toUtf8("{\"name\": \"Lily\", \"jumps\": 3}"))) {
+    Ok(frog) => print(frog.name, frog.jumps),
+    Err(error) => print(error.code, error.message)
+}

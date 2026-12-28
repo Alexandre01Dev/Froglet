@@ -6,7 +6,7 @@ import site.{Page, Code, Note, Xref};
 export fun App(): Node {
     return <Page needs={["tools/frog/overview"]}>
         <p>
-            Froglet cannot be installed yet. The release will come on GitHub.
+            The first installable release of Froglet will be on GitHub.
         </p>
         <p>
             Three commands look after what goes around <code>frog</code>. <code>frog doctor</code> says whether your machine

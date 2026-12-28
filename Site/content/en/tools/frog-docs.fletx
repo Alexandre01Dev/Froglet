@@ -13,8 +13,9 @@ export fun App(): Node {
             frog-docs is the documentation tool of the libraries around Froglet, whatever their language: C, Rust,
             C#, and Froglet through <code>frog doc --json</code>. It reads a library's Markdown and its sources, and writes
             a doc package: Markdown pages, an <code>api.json</code> that describes every public symbol, and a
-            small <code>frogdoc.json</code>, in the format <code>frogdoc/1</code>. People, AI tools and the frogpkg
-            registry read that package as it is. frog-docs also checks the documentation for continuous
+            small <code>frogdoc.json</code>, in the format <code>frogdoc/1</code>. People and AI
+            tools read that package as it is. The frogpkg registry reads <code>frogdoc/0</code>, the
+            format of <code>frog doc</code>, and does not take <code>frogdoc/1</code> yet. frog-docs also checks the documentation for continuous
             integration, serves it to AI tools, and can export a static site from it.
         </p>
         <p>
@@ -206,8 +207,7 @@ export fun App(): Node {
         <Code text={"{ \"valid\": false, \"errors\": [ { \"code\": \"FD004\", \"path\": \"guide.md\", \"message\": \"…\" } ], \"warnings\": [] }"}/>
         <p>
             It exits with 0 for a valid package and 1 for a refused one. The codes are those of frogdoc/1,
-            in <Xref page="tools/packages/docs">documenting a package</Xref>; frogpkg's reader and frog-docs are
-            checked against the same conformance corpus.
+            in <Xref page="tools/packages/docs">documenting a package</Xref>.
         </p>
 
         <h2>site: a static site, optional</h2>

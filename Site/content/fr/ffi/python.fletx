@@ -1,4 +1,4 @@
-// from: d9562c52
+// from: 186811ee
 // covers: ffi.python.from-python ffi.python.from-froglet
 include std.dom;
 import site.{Page, Example, Code, Note, Diag, Xref};

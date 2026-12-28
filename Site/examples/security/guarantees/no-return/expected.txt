@@ -1,3 +1,8 @@
-Moss weighs 90
-Kero weighs null
 flies in the bowl: 300
+Moss weighs 90
+error FLET2006: Function 'weight' expects return type 'Int', but returned 'Null'.
+  --> main.flet:5:1
+  |
+5 | }
+  | ^
+error: Runtime error

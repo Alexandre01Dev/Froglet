@@ -97,7 +97,7 @@ export fun App(): Node {
         </p>
 
         <p>
-            More: <Xref page="book/20-generics-and-interfaces">Overloads</Xref> in the Book; <Xref page="reference/expressions/casts">Casts</Xref>, <Xref page="reference/types/conversions">Conversions</Xref> and <Xref page="reference/patterns">Patterns</Xref> in the Reference.
+            More: <Xref page="book/20-generics-and-interfaces">Overloads</Xref> in Learn; <Xref page="reference/expressions/casts">Casts</Xref>, <Xref page="reference/types/conversions">Conversions</Xref> and <Xref page="reference/patterns">Patterns</Xref> in the Reference.
         </p>
     </Page>;
 }

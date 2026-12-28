@@ -9,9 +9,9 @@
    "version": "0.1.0-selfhost",
    "date": "2026-12-22",
    "from": "list",
-   "prints": "fixed habits.flet:1 FLET1214 types hint.FLET1214.froglet-declares-a-variable-with-not\n  - let name = \"Kero\"\n  + var name = \"Kero\"\nfixed habits.flet:2 FLET1202 names hint.FLET1202.froglet-prints-a-line-with-print\n  - console.log(name)\n  + print(name)\nfixed 2 in 1 file\nOK habits.flet (0 functions, 6 instructions)",
+   "prints": "fixed habits.flet:1 FLET1214 types hint.FLET1214.froglet-declares-a-variable-with-not\n  - let name = \"Lily\"\n  + var name = \"Lily\"\nfixed habits.flet:2 FLET1202 names hint.FLET1202.froglet-prints-a-line-with-print\n  - console.log(name)\n  + print(name)\nfixed 2 in 1 file\nOK habits.flet (0 functions, 6 instructions)",
    "exit": 0,
-   "after": "var name = \"Kero\"\nprint(name)\n"
+   "after": "var name = \"Lily\"\nprint(name)\n"
   },
   {
    "file": "greet.flet",
@@ -30,7 +30,7 @@
    "version": "3.15.3",
    "date": "2026-12-22",
    "from": "again",
-   "prints": "start\nTraceback (most recent call last):\n  File \"greet.py\", line 6, in <module>\n    print(greet(\"Kero\"))\n          ~~~~~^^^^^^^^\n  File \"greet.py\", line 4, in greet\n    return \"Hello \" + nmae\n                      ^^^^\nNameError: name 'nmae' is not defined",
+   "prints": "start\nTraceback (most recent call last):\n  File \"greet.py\", line 6, in <module>\n    print(greet(\"Lily\"))\n          ~~~~~^^^^^^^^\n  File \"greet.py\", line 4, in greet\n    return \"Hello \" + nmae\n                      ^^^^\nNameError: name 'nmae' is not defined",
    "exit": 1
   },
   {

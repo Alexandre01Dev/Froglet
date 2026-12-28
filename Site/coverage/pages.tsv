@@ -390,7 +390,6 @@ perf/memory	advanced	Memory in practice
 perf/profiling	advanced	Profiling a program	
 perf/compile-times	advanced	Compile times	
 perf/benchmarks	advanced	Benchmark results	
-perf/tier-benchmarks	advanced	How fast FletVm runs	
 perf/ai-writing	intermediate	How well AI models write Froglet	
 perf/paged-collections	advanced	Collections kept on disk	
 perf/frog-memory	advanced	A memory budget	

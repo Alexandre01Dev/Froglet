@@ -1,0 +1,7 @@
+error FLET1509: '2030' is not a Froglet edition; the editions are 2026 (current). Write 'edition = 2026'.
+  --> project.pad:3:15
+  |
+3 |     edition = 2030
+  |               ^^^^
+
+error: Compilation failed: 1 error(s)

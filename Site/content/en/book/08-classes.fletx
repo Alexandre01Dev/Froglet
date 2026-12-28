@@ -5,8 +5,8 @@ import site.{Page, Lead, Example, Margin, Recap, Exercise, Diag, Xref, Term};
 export fun App(): Node {
     return <Page needs={["book/07-structs"]}>
         <Lead>
-            Kero jumps, and the count of jumps goes up. The scoreboard shows it, the judge reads it, and both must see the same
-            number. There is one Kero, who changes, and everybody looks at the same frog. In a program, that is an object. A
+            Lily jumps, and the count of jumps goes up. The scoreboard shows it, the judge reads it, and both must see the same
+            number. There is one Lily, who changes, and everybody looks at the same frog. In a program, that is an object. A
             class says what it knows and what it can do.
         </Lead>
 
@@ -19,7 +19,7 @@ export fun App(): Node {
         </p>
         <Example id="book/08-classes/frog"/>
         <p>
-            <code>Frog("Kero")</code> makes one. Make a second frog under it, let it jump, and print its jumps: each frog has
+            <code>Frog("Lily")</code> makes one. Make a second frog under it, let it jump, and print its jumps: each frog has
             its own count.
         </p>
         <p>
@@ -49,12 +49,12 @@ export fun App(): Node {
 
         <h2>Two names for one frog</h2>
         <p>
-            Kero wins the race, so the program also calls him the champion. That does not make a second frog.
+            Lily wins the race, so the program also calls her the champion. That does not make a second frog.
         </p>
         <Example id="book/08-classes/two-names"/>
         <p>
-            The champion jumped, and Kero's count went up. The same happens when you give a frog to a function or put it in a
-            list: nothing is copied. Between two objects, <code>==</code> asks whether they are the same one. Lily has jumped
+            The champion jumped, and Lily's count went up. The same happens when you give a frog to a function or put it in a
+            list: nothing is copied. Between two objects, <code>==</code> asks whether they are the same one. Mint has jumped
             once too, and she is still another frog.
         </p>
         <p>

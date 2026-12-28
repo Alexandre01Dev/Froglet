@@ -7,3 +7,5 @@ error FLET1202: Undefined name 'jumps'.
   = write: this.jumps += 1;
 
 error: Compilation failed: 1 error(s)
+fix: `frog fix main.flet` applies the certain `write:` lines above to main.flet (or `frog check`, which applies them, then checks); frog run never changes a file.
+help: Froglet's rules in one page: frog brief

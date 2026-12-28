@@ -1,0 +1,7 @@
+error FLET1353: A chain lambda's parameter can be 'ref' only in 'forEach', where it aliases the List's element; 'map' gives it a value.
+  --> main.flet:2:19
+  |
+2 | print(scores.map((ref s: Int) -> s + 1));
+  |                   ^^^^^^^^^^
+
+error: Compilation failed: 1 error(s)

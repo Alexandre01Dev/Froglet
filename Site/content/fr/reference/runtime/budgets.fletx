@@ -1,0 +1,64 @@
+// from: f4c02a41
+// covers: backends.instruction-budget perf-memory.instruction-budget
+include std.dom;
+import site.{Page, Example, Code, Note, Warning, Xref, Diag};
+
+export fun App(): Node {
+    return <Page needs={["reference/runtime/startup"]}>
+        <p>
+            Un programme fabriqué par <code>frog</code> n’a pas de limite à lui : il s’exécute jusqu’à sa fin, et prend la
+            mémoire qu’il demande. Cette page dit ce qui arrête un programme qui dure trop longtemps, et comment donner à
+            un programme moins de mémoire que la machine n’en a.
+        </p>
+
+        <h2>Le temps</h2>
+        <ul>
+            <li>Rien ne compte les instructions d’un programme natif : une boucle sans fin tourne jusqu’à ce que vous
+                l’arrêtiez.</li>
+            <li>La commande <code>frog test</code> donne 120 secondes à chaque test, puis l’arrête avec <Diag code="FLET5001"/>.
+                L’option <code>--max-seconds n</code> change cette durée, et <code>0</code> retire la limite
+                (<Xref page="tools/frog/test">frog test</Xref>).</li>
+            <li>Les exemples de ce site s’exécutent dans la page. Un exemple qui l’occupe plus de 6 secondes est arrêté
+                avec <Diag code="FLET5001"/>, qu’aucun <code>catch</code> ne voit.</li>
+        </ul>
+        <Example id="reference/statements/loops/budget"/>
+
+        <h2>La mémoire</h2>
+        <p>
+            Une variable d’environnement peut donner à un programme natif un quota, c’est-à-dire le nombre d’octets
+            qu’il a le droit de tenir. C’est un moyen de voir comment un programme se comporte quand la mémoire vient à
+            manquer.
+        </p>
+        <Code text={"frog build --native main.flet -o pond\nFROGLET_MEMORY_QUOTA=64M ./pond"}/>
+        <ul>
+            <li><code>FROGLET_MEMORY_QUOTA</code> est une taille : <code>512K</code>, <code>64M</code>, <code>1G</code>. Au-delà, une
+                allocation échoue avec <Diag code="FLET9030"/>. Un <code>catch</code> reçoit cette erreur quand un grand bloc a
+                été refusé, comme celui d’une liste qui grandit. Quand de petits objets ont rempli le quota, il peut ne
+                plus rester de place pour fabriquer l’erreur : le programme s’arrête alors là, sans
+                exécuter <code>catch</code> ni <code>finally</code>. Sans la variable, il n’y a pas de quota.</li>
+            <li><code>FROGLET_MEMORY_PRESSURE</code> est un pourcentage du quota, 80 par défaut. Quand le programme le dépasse,
+                le ramasseur de cycles s’exécute, et <code>underPressure()</code> de <Xref page="std/memory">std.memory</Xref> répond <code>true</code> une fois.</li>
+            <li><code>FROGLET_DEVICE_PROFILE</code> fixe le quota d’après le nom d’une sorte d’appareil, quand aucun quota
+                n’est donné.</li>
+        </ul>
+        <table>
+            <thead><tr><th>Profil</th><th>Quota</th></tr></thead>
+            <tbody>
+                <tr><td><code>phone-low</code></td><td>16 Mio</td></tr>
+                <tr><td><code>phone</code></td><td>64 Mio</td></tr>
+                <tr><td><code>tablet</code></td><td>128 Mio</td></tr>
+                <tr><td><code>desktop</code></td><td>aucun</td></tr>
+            </tbody>
+        </table>
+        <Note>
+            Construisez d’abord le programme, puis posez la variable pour le programme seul, comme ci-dessus. La
+            commande <code>frog</code> lit les mêmes variables pour son propre compte, et peut manquer de mémoire avant que votre
+            programme démarre.
+        </Note>
+        <p>
+            Un programme lit sa mémoire et demande un ramassage avec <Xref page="std/memory">std.memory</Xref>. Les
+            autres réglages de l’exécution sont décrits dans <Xref page="perf/memory">La mémoire en pratique</Xref>.
+        </p>
+        <Example id="reference/runtime/budgets/memory"/>
+    </Page>;
+}

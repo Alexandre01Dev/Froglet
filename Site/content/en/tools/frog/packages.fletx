@@ -11,7 +11,7 @@ export fun App(): Node {
             project: <code>install</code>, <code>list</code>, <code>add</code>, <code>remove</code>, <code>update</code> and <code>search</code>. They
             work on <code>project.pad</code>, which says what the project needs, and on <code>frog.lock</code>, which says what it
             got. <Xref page="tools/packages/overview">Packages</Xref> explains the
-            model; <Xref page="book/21-frog-and-frogpkg">the book's chapter</Xref> walks through it.
+            model; <Xref page="book/21-frog-and-frogpkg">the chapter</Xref> walks through it.
         </p>
         <Note>
             This page is about packages written in Froglet. <code>frog install</code> takes them from folders on your

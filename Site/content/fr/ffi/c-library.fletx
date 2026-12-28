@@ -1,0 +1,67 @@
+// from: dc25d936
+// covers: ffi.c-abi-calling-from-languages ffi.c-abi-library
+include std.dom;
+import site.{Page, Example, Code, Note, Warning, Xref, Diag};
+
+export fun App(): Node {
+    return <Page needs={["tools/frog/build-lib"]}>
+        <p>
+            <code>frog build --lib</code> compile les fonctions, classes, records et enums exportés d’un module Froglet en une
+            bibliothèque C : une bibliothèque statique, une bibliothèque partagée et un en-tête C. Le runtime de Froglet est
+            dedans. La bibliothèque n’a donc besoin que de <code>libc</code> et de <code>libm</code>, et le C, le C++, Python,
+            Rust, Go ou Swift peuvent l’appeler. Les options de la commande sont
+            dans <Xref page="tools/frog/build-lib">frog build --lib</Xref>. Le contrat complet de l’ABI est
+            dans <Xref page="ffi/c-abi">L’ABI C d’une bibliothèque Froglet</Xref>.
+        </p>
+
+        <h2>Un module Froglet à exporter</h2>
+        <p>
+            Marquez avec <code>export</code> ce qui est public. Les records de valeurs simples deviennent des structs C passées
+            par valeur, les enums sans données deviennent des constantes <code>int32_t</code>, les classes deviennent des poignées
+            opaques avec leurs constructeurs, leurs méthodes et la lecture et l’écriture de leurs champs. Chaque fonction rend un
+            état : <code>OK</code>, <code>ERR</code>, <code>FAILED</code> ou <code>MISUSE</code>. Après un échec, la
+            bibliothèque donne aussi le code de l’erreur et son message.
+        </p>
+        <Example id="ffi/c-library/scoring"/>
+        <Code text={"frog build --lib scoring.flet -o build\n# Writes:\n#   build/scoring.h\n#   build/libscoring.a          (scoring_static.lib on Windows)\n#   build/libscoring.dylib      (libscoring.so on Linux, scoring.dll on Windows)\n#   build/src/                  (what builds the library elsewhere)"}/>
+        <p>
+            Un export qui ne peut pas traverser l’ABI fait échouer la construction avec <Diag code="FLETC1515"/> ou <Diag code="FLETC1516"/>.
+            Un membre de classe ou une variable globale qui ne peut pas la traverser est laissé de côté, avec
+            un avertissement <Diag code="FLETC1518"/> repris dans la sortie de la construction et dans
+            l’en-tête (<Xref page="reference/diagnostics/native">Messages du natif</Xref>).
+        </p>
+
+        <h2>Appeler depuis le C et le C++</h2>
+        <p>
+            L’en-tête généré entoure ses déclarations d’<code>extern "C"</code> : il se compile donc en C11 comme en C++.
+            Créez un runtime avec <code>{"<lib>_runtime_create"}</code>, passez-le en premier argument à chaque appel, lisez les
+            résultats dans le dernier paramètre, qui est un pointeur, libérez les textes rendus
+            avec <code>{"<lib>_string_free"}</code> et les poignées avec <code>{"<lib>_<Class>_release"}</code>, puis détruisez
+            le runtime quand vous avez fini :
+        </p>
+        <Code text={"#include \"scoring.h\"\n#include <stdio.h>\n#include <string.h>\n\nint main(void) {\n    scoring_runtime *rt = NULL;\n    if (scoring_runtime_create(&rt) != SCORING_OK) {\n        fprintf(stderr, \"%s\\n\", scoring_error_message(rt));\n        scoring_runtime_destroy(rt);\n        return 1;\n    }\n    scoring_Jump jump = { 120, 30, true };\n    int64_t points = 0;\n    if (scoring_score(rt, jump, &points) == SCORING_OK)\n        printf(\"points: %lld\\n\", (long long)points);\n\n    const char *name = \"  froggy  \";\n    scoring_string line = { NULL, 0 };\n    if (scoring_banner(rt, name, strlen(name), points, &line) == SCORING_OK) {\n        printf(\"%s\\n\", line.utf8);\n        scoring_string_free(&line);\n    }\n    scoring_runtime_destroy(rt);\n    return 0;\n}"}/>
+        <Code text={"cc -std=c11 -I build main.c build/libscoring.a -lm -o scores\n./scores"}/>
+
+        <h2>Appeler depuis un autre langage</h2>
+        <p>
+            Ajoutez <code>--for</code> et le nom du langage. frog fait alors aussi un paquet, que ce langage prend comme
+            n’importe quel autre. Pour Python :
+        </p>
+        <Code text={"$ frog build --lib --for python scoring.flet\n$ PYTHONPATH=build/python python3 main.py"}/>
+        <p>
+            La page sur les <Xref page="ffi/foreign-files#every-language">fichiers d’autres langages</Xref> en donne la liste, avec
+            un programme pour chacun. Pour un langage absent de la liste, prenez l’en-tête : il ne contient que des types du
+            C, donc un langage qui sait appeler du C peut appeler votre bibliothèque.
+        </p>
+
+        <h2>La construire pour un autre système</h2>
+        <p>
+            <code>build/src/</code> contient tout ce qu’il faut à clang : le module (<code>scoring.ll</code>), ses enveloppes en C
+            (<code>scoring_lib.c</code>) et le runtime (<code>fletllvm-lib.c</code>, qui inclut les autres fichiers). Compilez
+            ces trois fichiers avec le clang de l’autre système.
+        </p>
+        <Note>
+            Pour appeler une bibliothèque C, C++ ou Rust depuis Froglet, voyez <Xref page="notes/call-c">Appeler une bibliothèque C</Xref>.
+        </Note>
+    </Page>;
+}

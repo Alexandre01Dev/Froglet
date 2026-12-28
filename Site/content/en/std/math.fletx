@@ -5,7 +5,7 @@ import site.{Page, Example, Note, Xref, Diag};
 export fun App(): Node {
     return <Page needs={["std/prelude"]}>
         <p>
-            Kero jumps 30 cm forward and 40 cm up. How far is he from where he started? <code>std.math</code> has the
+            Lily jumps 30 cm forward and 40 cm up. How far is she from where she started? <code>std.math</code> has the
             functions of a pocket calculator: roots, powers, sines, rounding.
         </p>
         <Example id="std/math/first"/>

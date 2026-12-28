@@ -53,8 +53,8 @@ export fun App(): Node {
         </p>
         <Code text={"Native function 'std.json.parse' is not available in this virtual machine."}/>
         <p>
-            It lacks workers, <code>std.json</code>, <code>std.http</code>, <code>std.trace</code>, <code>std.memory</code> and
-            also <code>std.system</code>. It has nothing of what belongs to pages, such as <code>std.dom</code> and
+            It lacks workers, <code>std.json</code>, <code>std.http</code>, <code>std.trace</code> and
+            also <code>std.system</code>. <code>std.memory</code> answers that it collected nothing and measures nothing. It has nothing of what belongs to pages, such as <code>std.dom</code> and
             the drawings of <code>std.webgl</code>. It does not call libraries written in C either. To follow part of such a program in the debugger, call that part from a small
             file of its own.
         </p>

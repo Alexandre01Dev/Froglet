@@ -3,5 +3,5 @@ struct Spot {
     var y: Int = 0;
 }
 
-var kero = Spot(x: 3, y: 2);
-print(kero);
+var lily = Spot(x: 3, y: 2);
+print(lily);

@@ -1,4 +1,4 @@
-// from: 25894b9a
+// from: 44e87e6f
 include std.dom;
 import site.{Page, Lead, Example, Margin, Recap, Exercise, Diag, Xref};
 
@@ -17,19 +17,19 @@ export fun App(): Node {
         </p>
         <Example id="book/06-records/card"/>
         <p>
-            Un point lit un champ : <code>lily.jump</code>. Les champs se donnent dans l’ordre qu’on veut, toujours avec leur
-            nom, et il n’en manque aucun. <code>Frog("Kero", "green", 5)</code> est refusé, et une fiche sans couleur
+            Un point lit un champ : <code>mint.jump</code>. Les champs se donnent dans l’ordre qu’on veut, toujours avec leur
+            nom, et il n’en manque aucun. <code>Frog("Lily", "green", 5)</code> est refusé, et une fiche sans couleur
             aussi (<Diag code="FLET1276"/>).
         </p>
 
         <h2>Une fiche ne change pas</h2>
         <p>
-            Lily a grandi, et elle saute maintenant quatre mètres. On a envie de corriger sa fiche, et c’est une erreur.
+            Mint a grandi, et elle saute maintenant quatre mètres. On a envie de corriger sa fiche, et c’est une erreur.
         </p>
         <Example id="book/06-records/no-change"/>
         <p>
-            Mettez <code>{"lily = lily with { jump: 4 };"}</code> à la place de cette ligne. Cela fait une nouvelle fiche, que la
-            variable <code>lily</code> prend. En échange, vous pouvez donner une fiche à n’importe quelle fonction, et être sûr
+            Mettez <code>{"mint = mint with { jump: 4 };"}</code> à la place de cette ligne. Cela fait une nouvelle fiche, que la
+            variable <code>mint</code> prend. En échange, vous pouvez donner une fiche à n’importe quelle fonction, et être sûr
             de retrouver les mêmes champs ensuite.
         </p>
 
@@ -57,7 +57,7 @@ export fun App(): Node {
         </p>
         <Margin kind="js">
             En JavaScript, deux objets au même contenu sont différents. Deux records sont égaux, et <code>with</code> fait ce que
-            fait <code>{"{ ...lily, jump: 4 }"}</code>.
+            fait <code>{"{ ...mint, jump: 4 }"}</code>.
         </Margin>
 
         <h2>Répondre par deux valeurs</h2>
@@ -67,7 +67,7 @@ export fun App(): Node {
         </p>
         <Example id="book/06-records/race"/>
         <p>
-            Donnez à Lily un saut de <code>7</code> et relancez.
+            Donnez à Mint un saut de <code>7</code> et relancez.
         </p>
 
         <h2>Ouvrir un record</h2>
@@ -89,7 +89,7 @@ export fun App(): Node {
         </p>
         <Example id="book/06-records/shared-list"/>
         <p>
-            Seule la jumelle a appris le grand écart, et la fiche de Lily le dit aussi. <code>with</code> a copié la fiche, et les
+            Seule la jumelle a appris le grand écart, et la fiche de Mint le dit aussi. <code>with</code> a copié la fiche, et les
             deux fiches mènent à la même liste. Pour la même raison, deux fiches qui ont chacune leur liste ne sont pas égales,
             même quand les listes disent la même chose. Pour une fiche où rien ne peut changer, prenez
             une <Xref page="reference/types/persistent"><code>PersistentList</code></Xref>.

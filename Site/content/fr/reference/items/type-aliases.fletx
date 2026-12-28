@@ -1,0 +1,82 @@
+// from: 6a13a480
+// covers: language.grammar.newtype-decl types.newtypes types.newtypes~d
+include std.dom;
+import site.{Page, Example, Code, Diag, Note, Warning, Term, Xref};
+
+export fun App(): Node {
+    return <Page needs={["reference/notation"]}>
+        <p>
+            <code>type Name = Type</code> déclare un <Term id="newtype">newtype</Term> : un nouveau type nominal qui a la
+            représentation d’un type existant, son type sous-jacent. Un <code>UserId</code> bâti sur <code>Int</code> n’est
+            pas un <code>Int</code> pour la vérification, et on ne peut donc pas les mélanger par erreur. C’est
+            un <code>Int</code> pendant l’exécution, et il ne coûte donc rien.
+        </p>
+        <Code text={"newtypeDecl = 'type' IDENT \"=\" typeRef ;\nnewtypeExpr = IDENT \"(\" expression \")\" ;      (* build *)\n            | expression \".\" \"value\" ;        (* read *)"}/>
+        <Note>
+            Froglet n’a pas d’alias de type transparent : chaque déclaration <code>type</code> fait un type distinct. Les
+            unités comme <code>Duration</code> et <code>Angle</code> sont des types intégrés de la même sorte effacée
+            (<Xref page="reference/types/units">Unités et newtypes</Xref>).
+        </Note>
+
+        <h2>La déclaration</h2>
+        <ul>
+            <li><code>type</code> est un mot contextuel : il ne commence une déclaration qu’au début d’une instruction,
+                suivi d’un nom et de <code>=</code>.</li>
+            <li>Un newtype se déclare au premier niveau d’un module (<Diag code="FLET1288"/> dans une fonction).</li>
+            <li>Le type sous-jacent est tout type qui n’accepte pas null : un nombre, un <code>String</code>, une
+                collection, un record, une classe, un autre newtype. Un type qui accepte
+                null, <code>Null</code>, <code>Void</code> ou <code>Never</code> comme type sous-jacent
+                donne <Diag code="FLET1288"/>. Écrivez plutôt <code>UserId?</code> là où l’absence est permise.</li>
+            <li>Le nom ne peut pas être un type intégré ni un nom déjà déclaré, et le type sous-jacent ne peut pas
+                ramener au newtype lui-même (<Diag code="FLET1288"/>).</li>
+            <li>Un newtype n’a pas de paramètres de type : <code>{"type Box<T> = List<T>"}</code> est une erreur de
+                syntaxe, et des arguments de type sur un newtype donnent <Diag code="FLET1225"/>.</li>
+        </ul>
+        <Example id="reference/items/type-aliases/declare"/>
+        <Example id="reference/items/type-aliases/records"/>
+        <Example id="reference/items/type-aliases/in-function"/>
+        <Example id="reference/items/type-aliases/nullable-underlying"/>
+        <Example id="reference/items/type-aliases/builtin-name"/>
+        <Example id="reference/items/type-aliases/self"/>
+        <Example id="reference/items/type-aliases/generic"/>
+        <Example id="reference/items/type-aliases/type-args"/>
+
+        <h2>Construire et lire</h2>
+        <ul>
+            <li><code>UserId(x)</code> construit une valeur à partir d’exactement un argument par position, vérifié contre
+                le type sous-jacent. Un autre nombre d’arguments donne <Diag code="FLET1288"/>.</li>
+            <li><code>.value</code> est le seul membre, et donne la valeur sous-jacente. On ne peut pas l’affecter :
+                construisez une nouvelle valeur à la place. Tout autre membre, même un membre du type sous-jacent,
+                donne <Diag code="FLET1288"/>.</li>
+        </ul>
+        <Example id="reference/items/type-aliases/arity"/>
+        <Example id="reference/items/type-aliases/value-only"/>
+        <Example id="reference/items/type-aliases/value-immutable"/>
+
+        <h2>Le typage</h2>
+        <ul>
+            <li>Une valeur d’un newtype peut être affectée à ce newtype, à sa forme qui accepte null et à <code>Any</code>.
+                Elle n’est pas affectable à son type sous-jacent ni à un autre newtype sur le même type, et l’inverse
+                non plus (<Diag code="FLET1215"/> dans une déclaration, <Diag code="FLET1216"/> comme argument).</li>
+            <li>Les opérateurs ne voient pas à travers lui : <code>a + b</code> sur deux
+                valeurs <code>UserId</code> donne <Diag code="FLET1224"/>. Utilisez <code>.value</code>.</li>
+            <li><code>==</code>, le hachage et l’affichage utilisent la valeur sous-jacente : les valeurs d’un newtype
+                peuvent donc être des clés de dictionnaire. Une valeur s’affiche comme sa valeur sous-jacente,
+                et <code>typeOf</code> donne le type sous-jacent.</li>
+            <li>Le type ne peut pas être testé pendant l’exécution : <code>x is UserId</code> donne <Diag code="FLET1279"/>,
+                et <code>id as Int</code> donne <Diag code="FLET1470"/>, un cast qui ne peut jamais réussir.</li>
+        </ul>
+        <Example id="reference/items/type-aliases/mix"/>
+        <Example id="reference/items/type-aliases/operators"/>
+        <Example id="reference/items/type-aliases/nullable-newtype"/>
+        <Example id="reference/items/type-aliases/type-test"/>
+        <Example id="reference/items/type-aliases/cast"/>
+
+        <h2>D’un module à l’autre</h2>
+        <p>
+            <code>export type</code> permet d’importer un newtype comme tout autre type
+            (<Xref page="reference/items/visibility">Visibilité et export</Xref>).
+        </p>
+        <Example id="reference/items/type-aliases/modules"/>
+    </Page>;
+}

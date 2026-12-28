@@ -1,0 +1,98 @@
+// from: 25e9825d
+// covers: lang.collections.slicing lang.literals.list-map language.grammar.list-map-literals language.studio.list-slicing
+include std.dom;
+import site.{Page, Example, Code, Note, Warning, Xref, Diag};
+
+export fun App(): Node {
+    return <Page needs={["reference/expressions/overview"]}>
+        <p>
+            Froglet écrit deux collections sous forme de littéraux, la List et la Map, et lit toute List ou Map avec un
+            index ou une tranche. Les autres collections (Set, Deque, les collections triées et persistantes) se
+            construisent par des appels. Leurs membres sont
+            dans <Xref page="reference/types/collections">List, Map, Set et les autres collections</Xref>.
+        </p>
+        <Code text={"listLiteral = \"[\" { NL } [ expression { { NL } \",\" { NL } expression } [ \",\" ] ] { NL } \"]\" ;\nmapLiteral  = \"{\" { NL } [ mapEntry { { NL } \",\" { NL } mapEntry } [ \",\" ] ] { NL } \"}\" ;\nmapEntry    = ( IDENT | expression ) \":\" expression ;\nindex       = postfix \"[\" expression \"]\" ;\nslice       = postfix \"[\" [ expression ] \":\" [ expression ] [ \":\" [ expression ] ] \"]\" ;"}/>
+
+        <h2>Les littéraux de liste et de dictionnaire</h2>
+        <ul>
+            <li><code>[a, b, c]</code> construit une nouvelle liste que l’on peut changer. <code>{"{k: v}"}</code> construit
+                un nouveau dictionnaire que l’on peut changer, qui garde ses clés dans l’ordre où elles sont écrites. On
+                peut aller à la ligne entre les éléments et après une dernière virgule.</li>
+            <li>Une clé qui est un identifiant suivi de <code>:</code> est un
+                String : <code>{"{name: \"Kat\"}"}</code> a la clé <code>"name"</code>. Toute autre expression est une clé
+                par sa valeur : un nombre, une chaîne littérale, un record. Pour prendre la valeur d’une variable, mettez-la
+                entre parenthèses : <code>{"{(key): 1}"}</code>.</li>
+            <li><code>{"{}"}</code> est le dictionnaire vide. Set, Deque et les autres collections n’ont pas de
+                littéral.</li>
+            <li>Au début d’une instruction, <code>{"{"}</code> ouvre un bloc : à cet endroit, un littéral de
+                dictionnaire a besoin de parenthèses
+                (<Xref page="reference/expressions/overview">Les expressions</Xref>).</li>
+            <li>Un élément ne peut pas être un <code>ref</code> (<Diag code="FLET1211"/>).</li>
+        </ul>
+        <Example id="reference/expressions/collections/literals"/>
+        <Example id="reference/expressions/collections/no-ref-element"/>
+
+        <h2>Le type des éléments</h2>
+        <ul>
+            <li>Un littéral de liste dont les éléments ont un même type est une liste de ce type : <code>[1, 2]</code> est
+                une <code>{"List<Int>"}</code>. Des nombres de types différents sont promus
+                (<code>[1, 2.5]</code> est une <code>{"List<Float>"}</code>). Les autres mélanges donnent
+                une <code>{"List<Any>"}</code>.</li>
+            <li>Une liste typée refuse un élément d’un autre type (<Diag code="FLET1226"/>). Un élément qui est
+                un <code>Any</code> n’est pas vérifié.</li>
+            <li><code>[]</code> prend son type à l’endroit où il est donné : une déclaration
+                (<code>{"List<String> names = []"}</code>) ou un paramètre. Partout ailleurs, c’est
+                une <code>{"List<Any>"}</code>.</li>
+            <li>Les clés et les valeurs d’un littéral de dictionnaire suivent les mêmes règles.</li>
+        </ul>
+        <Example id="reference/expressions/collections/element-types"/>
+        <Example id="reference/expressions/collections/element-types-wrong"/>
+
+        <h2>Les index</h2>
+        <ul>
+            <li><code>list[i]</code> lit l’élément à la place <code>i</code>, comptée à partir de 0. Un index négatif
+                compte depuis la fin : <code>-1</code> est le dernier élément. Un index hors de la liste
+                donne <Diag code="FLET2501"/>, et un index qui n’est pas un Int donne <Diag code="FLET1227"/>.</li>
+            <li><code>map[key]</code> lit la valeur de <code>key</code>, et une clé absente
+                donne <Diag code="FLET2502"/>. <code>map.get(key)</code> donne <code>null</code> à la place,
+                et <code>map.get(key, fallback)</code> la valeur de repli.</li>
+            <li>Un index est aussi un endroit où écrire : <code>list[i] = v</code> remplace un élément (l’index doit
+                exister), <code>map[key] = v</code> ajoute la clé ou remplace sa valeur, et les opérateurs composés le
+                lisent et l’écrivent (<Xref page="reference/expressions/operators">Les opérateurs</Xref>).</li>
+            <li>Un String n’est pas une collection : prenez ses caractères avec ses méthodes,
+                comme <code>substring(start, count)</code> (<Xref page="reference/types/text">String et Char</Xref>). Une
+                tranche d’un String donne <Diag code="FLET2503"/>, et <code>word[1]</code> aussi
+                avec <code>frog build --bytecode</code>.</li>
+            <li>Une vue <code>ReadList</code> ou <code>ReadMap</code> se lit de la même façon et refuse les écritures
+                (<Diag code="FLET1289"/>).</li>
+        </ul>
+        <Example id="reference/expressions/collections/indexing"/>
+        <Example id="reference/expressions/collections/index-out-of-range"/>
+        <Example id="reference/expressions/collections/missing-key"/>
+        <Example id="reference/expressions/collections/index-type"/>
+        <Example id="reference/expressions/collections/string-index"/>
+
+        <h2>Les tranches</h2>
+        <p>
+            <code>list[start:end:step]</code> est une nouvelle liste des éléments depuis <code>start</code>, compris,
+            jusqu’à <code>end</code>, non compris, en en prenant un tous les <code>step</code>.
+        </p>
+        <ul>
+            <li>Chaque partie est facultative. Sans pas, le pas vaut 1. Sans bornes, un pas positif va du premier élément
+                au dernier, et un pas négatif du dernier au premier : <code>[::-1]</code> est la liste à l’envers.</li>
+            <li>Une borne négative compte depuis la fin, comme un index. Une borne au-delà d’un des deux bouts y est
+                ramenée : une tranche n’échoue donc jamais à cause de ses bornes. Un intervalle vide
+                donne <code>[]</code>.</li>
+            <li>Un pas de zéro donne <Diag code="FLET2506"/> quand la tranche s’exécute, qu’il soit écrit comme un
+                littéral ou non.</li>
+            <li>Le résultat est une nouvelle <code>{"List<T>"}</code> qui appartient à celui qui
+                appelle : <code>list[:]</code> est une copie, et <code>view[:]</code> le moyen d’obtenir une liste que
+                l’on peut changer à partir d’une <code>ReadList</code>. Une copie est aussi la façon de donner une liste à
+                un worker (<Xref page="reference/concurrency/workers">Workers</Xref>).</li>
+            <li>Seules les listes et leurs vues ont des tranches. Sur un String ou une Map, on
+                obtient <Diag code="FLET2503"/>.</li>
+        </ul>
+        <Example id="reference/expressions/collections/slices"/>
+        <Example id="reference/expressions/collections/slice-zero-step"/>
+    </Page>;
+}

@@ -3,5 +3,6 @@ error FLET1102: Expected an expression, found '*'.
   |
 1 | /* outer /* inner */ */
   |                      ^
-error: Compilation failed: 1 error
-  → frog explain FLET1102 shows why, with an example and its fix.
+
+error: Compilation failed: 1 error(s)
+help: Froglet's rules in one page: frog brief

@@ -1,0 +1,93 @@
+// from: 05541eb9
+// covers:
+include std.dom;
+import site.{Page, Example, Diag, Xref};
+
+export fun App(): Node {
+    return <Page needs={["notes/functions"]}>
+        <p>
+            Une classe réunit des champs et des méthodes. Ses objets sont partagés par référence et comparés par identité,
+            et une classe peut en étendre une autre.
+        </p>
+
+        <h2>Des champs, un constructeur, des méthodes</h2>
+        <Example id="notes/classes/fields-and-methods"/>
+        <p>
+            Un champ se déclare avec <code>var</code> ou <code>readonly</code> et, en général, une valeur de départ. Le
+            constructeur est <code>init</code>. Une méthode lit et écrit les champs de l’objet
+            avec <code>this</code>. On crée un objet en appelant la classe comme une fonction, sans le
+            mot <code>new</code>. C’est le programme <code>classes.flet</code> des exemples du dépôt, cité dans la
+            page <Xref page="notes/flow">Conditions et boucles</Xref>.
+        </p>
+
+        <h2>Sans constructeur</h2>
+        <Example id="notes/classes/no-constructor"/>
+        <p>
+            Une classe sans <code>init</code> en a un qui ne prend aucun argument et donne à chaque champ sa valeur de
+            départ.
+        </p>
+
+        <h2>Les objets sont partagés</h2>
+        <Example id="notes/classes/shared-reference"/>
+        <p>
+            Affecter un objet ou le passer à une fonction copie la référence, pas l’objet : les
+            variables <code>desk</code> et <code>same</code> désignent la même lampe.
+        </p>
+
+        <h2>Plusieurs constructeurs</h2>
+        <Example id="notes/classes/constructor-overloads"/>
+        <p>
+            Une classe peut avoir plusieurs constructeurs sans nom quand aucun appel ne peut convenir à deux d’entre eux,
+            ici parce qu’ils n’ont pas le même nombre d’arguments.
+        </p>
+        <Example id="notes/classes/named-constructors"/>
+        <p>
+            Un constructeur nommé, appelé comme <code>Temperature.fromFahrenheit(…)</code>, dit comment l’objet est
+            construit. Il peut avoir les mêmes types de paramètres qu’un autre constructeur. La page sur
+            les <Xref page="notes/casts">casts et les conversions</Xref> montre les constructeurs et les surcharges
+            ensemble, avec un constructeur nommé utilisé comme valeur de fonction.
+        </p>
+
+        <h2>L’héritage</h2>
+        <Example id="notes/classes/inheritance"/>
+        <p>
+            Une classe étend une seule classe de base. Une méthode marquée <code>override</code> remplace celle de la base,
+            même quand elle est appelée depuis la classe de base. L’instruction <code>super(name)</code>, placée en premier
+            dans un constructeur, lance le constructeur de la classe de base.
+        </p>
+
+        <h2>Les classes abstraites</h2>
+        <Example id="notes/classes/abstract"/>
+        <p>
+            On ne peut pas construire une classe abstraite. Ses méthodes abstraites n’ont pas de corps, et chaque
+            sous-classe concrète doit les fournir. Elles ont leur propre page :
+            les <Xref page="notes/abstract-classes">classes abstraites</Xref>.
+        </p>
+
+        <h2>Comment un objet s’affiche</h2>
+        <Example id="notes/classes/to-string"/>
+        <p>
+            Une méthode <code>toString</code> qui rend une String décide de ce que <code>print</code> et l’interpolation
+            montrent de l’objet.
+        </p>
+
+        <h2>Les champs protégés</h2>
+        <Example id="notes/classes/readonly-oops"/>
+        <p>
+            Seul le code de la classe peut écrire un champ <code>readonly</code>.
+        </p>
+        <Example id="notes/classes/private-oops"/>
+        <p>
+            Un champ <code>private</code> ne peut pas non plus être lu depuis l’extérieur de la classe.
+        </p>
+        <Example id="notes/classes/uninitialized-oops"/>
+        <p>
+            Un champ sans valeur de départ doit être rempli par tous les constructeurs, sur tous les chemins,
+            sinon <Diag code="FLET1433"/> est signalé. Un mot-clé comme <code>on</code> ne peut pas nommer un champ.
+        </p>
+
+        <p>
+            Pour aller plus loin : <Xref page="book/08-classes">Classes et objets</Xref> dans Apprendre ; <Xref page="reference/items/classes">Classes</Xref> et <Xref page="reference/items/visibility">Visibilité</Xref> dans la référence.
+        </p>
+    </Page>;
+}

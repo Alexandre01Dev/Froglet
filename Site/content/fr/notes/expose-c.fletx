@@ -1,0 +1,116 @@
+// from: eaa846aa
+// covers:
+include std.dom;
+import site.{Page, Example, Code, Diag, Note, Warning, Xref};
+
+export fun App(): Node {
+    return <Page needs={["notes/call-c"]}>
+        <p>
+            <code>frog build --lib</code> compile les exports d’un module Froglet en une bibliothèque statique, une
+            bibliothèque partagée et un en-tête C11. L’environnement d’exécution est compilé dedans, et l’appelant ne lie
+            donc que libc et libm. Toutes les correspondances de types et les règles d’ABI sont
+            dans <Xref page="ffi/c-abi">l’ABI C</Xref>, les options de la commande
+            dans <Xref page="tools/frog/build-lib">frog build --lib</Xref>, et les appelants d’autres langages
+            dans <Xref page="ffi/c-library">construire une bibliothèque C</Xref>. Chaque module Froglet ci-dessous
+            s’exécute dans la page grâce à son programme d’essai. Les appelants en C, Python et Rust montrent comment un
+            programme hôte lie et appelle la bibliothèque construite.
+        </p>
+
+        <h2>Exporter des fonctions, des records scalaires et des enums vers le C</h2>
+        <Example id="notes/expose-c/pricing"/>
+        <p>
+            Un record dont tous les champs sont des scalaires passe par valeur, comme un struct C avec les mêmes noms de
+            champs. Un enum sans charges passe comme un <code>int32_t</code>, avec une constante par cas. Construire le
+            module écrit <code>build/pricing.h</code>, <code>build/libpricing.a</code> (sous
+            Windows, <code>pricing_static.lib</code>), la bibliothèque partagée et <code>build/src/</code> :
+        </p>
+        <Code text={"frog build --lib pricing.flet\ncc -std=c11 -I build main.c build/libpricing.a -lm -o price"}/>
+        <p>
+            Sous macOS, la bibliothèque statique est fabriquée avec <code>llvm-ar</code>, ou avec le <code>ar</code> des
+            outils de développement d’Apple. Sans l’un ni l’autre, passez <code>--shared</code> et
+            liez <code>build/libpricing.dylib</code>.
+        </p>
+        <Code text={"/* main.c */\n#include <stdio.h>\n#include \"pricing.h\"\n\nint main(void) {\n    pricing_runtime *rt = NULL;\n    if (pricing_runtime_create(&rt) != PRICING_OK) {\n        fprintf(stderr, \"init failed: %s\\n\", pricing_error_message(rt));\n        pricing_runtime_destroy(rt);\n        return 1;\n    }\n    pricing_LineItem order = { .unitCents = 1200, .qty = 3, .taxable = true };\n    int64_t total = 0;\n    if (pricing_totalCents(rt, order, pricing_Tier_Member, &total) == PRICING_OK) {\n        printf(\"%lld\\n\", (long long)total); /* 3888 */\n    }\n    pricing_runtime_destroy(rt);\n    return 0;\n}"}/>
+        <p>
+            Chaque fonction exportée prend l’environnement d’exécution en premier et, en dernier, un pointeur de sortie
+            facultatif (passez <code>NULL</code> pour ignorer le résultat). N’importe quel thread peut appeler. Les appels
+            entrent un par un, et les autres attendent. <code>runtime_create</code> donne un seul environnement à la fois, et
+            le détruire libère toutes les variables globales et toutes les poignées. Des parties d’un programme qui ne se
+            connaissent pas appellent plutôt <code>pricing_runtime_shared</code>, et chacune reçoit son propre
+            environnement pour ses erreurs.
+        </p>
+
+        <h2>Rendre des chaînes et des erreurs avec Result</h2>
+        <Example id="notes/expose-c/validate"/>
+        <p>
+            Un paramètre <code>String</code> passe sous la forme <code>const char *raw, size_t raw_length</code> (UTF-8
+            strict : de mauvais octets rendent <code>VALIDATE_MISUSE</code>). Une <code>String</code> rendue revient dans
+            un <code>validate_string</code> alloué par la bibliothèque, à libérer
+            avec <code>validate_string_free</code>, jamais avec le <code>free</code> de l’appelant. Avec un résultat <code>{"Result<T, E>"}</code>,
+            la valeur <code>Ok(v)</code> donne <code>VALIDATE_OK</code> et la valeur <code>Err(e)</code> donne <code>VALIDATE_ERR</code>, tandis qu’un <code>throw</code> non attrapé ou une erreur
+            d’exécution rend <code>VALIDATE_FAILED</code> avec son code :
+        </p>
+        <Code text={"validate_string tag = {0};\nswitch (validate_normalizeTag(rt, \"  Release-2  \", 13, &tag)) {\ncase VALIDATE_OK:\n    printf(\"ok: %.*s\\n\", (int)tag.length, tag.utf8);\n    validate_string_free(&tag);\n    break;\ncase VALIDATE_ERR:\n    printf(\"rejected (%s): %s\\n\",\n           validate_error_code(rt), validate_error_message(rt));\n    break;\ncase VALIDATE_FAILED:\n    printf(\"runtime error (%s): %s\\n\",\n           validate_error_code(rt), validate_error_message(rt));\n    break;\ncase VALIDATE_MISUSE:\n    printf(\"caller misuse: %s\\n\", validate_error_message(rt));\n    break;\n}"}/>
+
+        <h2>Exposer une classe comme une poignée opaque</h2>
+        <Example id="notes/expose-c/meter"/>
+        <p>
+            Une classe exportée devient un type de poignée opaque (<code>meter_RateMeter *</code>) avec des constructeurs
+            (<code>meter_RateMeter_new</code>), des méthodes qui prennent <code>self</code>, des fonctions pour lire et
+            écrire les champs
+            (<code>meter_RateMeter_get_used</code>, <code>meter_RateMeter_set_used</code>) et des fonctions de comptage des
+            références (<code>_retain</code> et <code>_release</code>). <code>@symbol("meter_reset_window")</code> donne à
+            une méthode ou à une fonction surchargée un symbole C exact au lieu du symbole produit.
+        </p>
+        <Code text={"meter_RateMeter *m = NULL;\nif (meter_RateMeter_new(rt, 100, &m) == METER_OK) {\n    bool ok = false;\n    int64_t used = 0;\n    meter_RateMeter_tryTake(rt, m, 60, &ok);\n    meter_RateMeter_get_used(rt, m, &used);\n    meter_reset_window(rt, m);\n    meter_RateMeter_release(m);\n}"}/>
+        <p>
+            Une fonction exportée du haut d’un fichier dont la signature ne peut pas passer (un type qui peut être
+            null, <code>Any</code>, une fermeture, un paramètre <code>ref</code>, une fonction générique
+            ou <code>async</code>, ou un <code>struct</code>) fait échouer la construction
+            avec <Diag code="FLETC1515"/>. Un mauvais <code>@symbol</code> ou deux symboles identiques la font échouer
+            avec <Diag code="FLETC1516"/>. Un membre de classe qui ne peut pas passer est laissé de côté avec
+            l’avertissement <Diag code="FLETC1518"/>, et le reste de la classe est quand même construit.
+        </p>
+
+        <h2>Appeler la bibliothèque depuis Python, Rust, C++, Go ou Swift</h2>
+        <p>
+            L’en-tête est du C11 ordinaire avec <code>extern "C"</code> : tout langage qui a une interface vers le C peut
+            donc charger directement la bibliothèque partagée ou statique. Python utilise <code>ctypes</code> avec la
+            bibliothèque partagée :
+        </p>
+        <Code text={"# pricing_client.py\nimport ctypes\n\nclass LineItem(ctypes.Structure):\n    _fields_ = [(\"unitCents\", ctypes.c_int64),\n                (\"qty\", ctypes.c_int64),\n                (\"taxable\", ctypes.c_bool)]\n\nlib = ctypes.CDLL(\"build/libpricing.so\")\nlib.pricing_runtime_create.argtypes = [ctypes.POINTER(ctypes.c_void_p)]\nlib.pricing_totalCents.argtypes = [\n    ctypes.c_void_p, LineItem, ctypes.c_int32, ctypes.POINTER(ctypes.c_int64)\n]\nrt = ctypes.c_void_p()\nassert lib.pricing_runtime_create(ctypes.byref(rt)) == 0\ntotal = ctypes.c_int64()\nlib.pricing_totalCents(rt, LineItem(1200, 3, True), 1, ctypes.byref(total))\nprint(total.value)  # 3888\nlib.pricing_runtime_destroy(rt)"}/>
+        <p>
+            Rust lie l’archive statique depuis <code>build.rs</code>, avec des structs <code>#[repr(C)]</code> et aucune
+            crate externe :
+        </p>
+        <Code text={"#[repr(C)] struct PricingRuntime { _private: [u8; 0] }\n#[repr(C)] #[derive(Clone, Copy)]\nstruct LineItem { unit_cents: i64, qty: i64, taxable: bool }\n\nextern \"C\" {\n    fn pricing_runtime_create(rt: *mut *mut PricingRuntime) -> i32;\n    fn pricing_totalCents(rt: *mut PricingRuntime, item: LineItem, tier: i32, out: *mut i64) -> i32;\n    fn pricing_runtime_destroy(rt: *mut PricingRuntime);\n}"}/>
+        <p>
+            C++ inclut <code>pricing.h</code> directement. Go utilise cgo avec <code>-Lbuild -lpricing -lm</code>. Swift
+            importe l’en-tête par un en-tête de liaison ou un module map, avec <code>OpaquePointer</code> pour
+            l’environnement et les poignées. Pour compiler vers une autre machine, compilez avec clang, pour la cible, ce
+            que contient <code>build/src/</code> : le code LLVM du module, les enveloppes C et les sources C de
+            l’environnement d’exécution.
+        </p>
+        <p>
+            La commande <code>frog build --lib --for python pricing.flet</code> écrit en plus un paquet Python
+            dans <code>build/python</code> : vous n’avez alors aucun code <code>ctypes</code> à écrire.
+            L’option accepte ces noms : <code>cpp</code>, <code>csharp</code>, <code>dart</code>, <code>go</code>, <code>java</code>, <code>javascript</code>, <code>lua</code>, <code>nim</code>, <code>php</code>, <code>python</code>, <code>ruby</code>, <code>rust</code>, <code>swift</code>, <code>zig</code> ou <code>all</code>, pour tous à la fois.
+        </p>
+
+        <h2>Borner la mémoire et le ramassage des cycles depuis l’hôte</h2>
+        <p>
+            Chaque bibliothèque exporte les réglages et les compteurs de mémoire de son environnement d’exécution. Un hôte qui a peu de temps pour chaque image peut donner au ramassage des cycles un budget en nanosecondes, ou le remettre
+            aux images où il n’y a rien à faire :
+        </p>
+        <Code text={"FrogletWorldConfig cfg = { .size = sizeof(cfg), .gc_idle_only = true };\npricing_runtime *rt = NULL;\npricing_runtime_create_with(&rt, &cfg);\n\n/* entre deux images */\npricing_memory_collect(rt, 200000); /* 0,2 ms au plus */\nFrogletMemoryStats stats = { .size = sizeof(stats) };\npricing_memory_stats(rt, &stats);\npricing_memory_trim(rt, 0);"}/>
+
+        <Warning>
+            Une bibliothèque a tous les droits du programme qui la charge, et rien ne borne la durée d’un appel.
+            Construisez-la à partir d’un code en qui vous avez confiance.
+        </Warning>
+        <Note>
+            Le sens inverse, appeler le C depuis Froglet, est dans <Xref page="notes/call-c">Appeler une
+            bibliothèque C</Xref>.
+        </Note>
+    </Page>;
+}

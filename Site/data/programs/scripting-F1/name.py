@@ -1,6 +1,6 @@
 def nick(id: int) -> str | None:
     if id == 1:
-        return "Kero"
+        return "Lily"
     return None
 
 print("looking for number 2")

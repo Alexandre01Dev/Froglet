@@ -1,0 +1,87 @@
+// from: 50a4a63b
+// covers:
+include std.dom;
+import site.{Page, Example, Xref};
+
+export fun App(): Node {
+    return <Page needs={["notes/variables"]}>
+        <p>
+            Null est refusé là où le type n’a pas de point d’interrogation. Écrire <code>String?</code> l’autorise, et le
+            compilateur demande alors une vérification avant que la valeur serve de String.
+        </p>
+
+        <h2>Les types qui peuvent être null</h2>
+        <Example id="notes/nullability/nullable-types"/>
+        <p>
+            Une variable qui peut être null, déclarée sans valeur, commence à null. L’interpolation montre null sous la forme
+            de ce mot.
+        </p>
+        <Example id="notes/nullability/not-nullable-oops"/>
+
+        <h2>La valeur de repli avec ??</h2>
+        <Example id="notes/nullability/fallback"/>
+        <p>
+            L’opérateur <code>??</code> ne remplace que null : 0 et la chaîne vide sont des valeurs et sont gardées. La page de
+            la référence sur les <Xref page="reference/expressions/null-operators">opérateurs de null</Xref> donne ses
+            règles de typage.
+        </p>
+        <Example id="notes/nullability/fallback-is-lazy"/>
+        <p>
+            Le côté droit n’est évalué que si le côté gauche est null.
+        </p>
+        <Example id="notes/nullability/fallback-chain"/>
+        <p>
+            Les replis s’enchaînent : la première valeur qui n’est pas null l’emporte, et une dernière valeur qui ne peut pas
+            être null fait que le résultat ne peut pas l’être non plus.
+        </p>
+
+        <h2>Affecter seulement si null</h2>
+        <Example id="notes/nullability/assign-if-null"/>
+        <p>
+            L’opérateur <code>??=</code> n’affecte que si la variable contient null. La variable garde ensuite son type qui
+            peut être null : on l’affiche donc par interpolation.
+        </p>
+
+        <h2>Accéder sans risque à un membre</h2>
+        <Example id="notes/nullability/safe-member-access"/>
+        <p>
+            L’opérateur <code>?.</code> ne lit un membre que si la valeur à sa gauche n’est pas null, et donne null sinon :
+            une chaîne d’accès s’arrête donc au premier null.
+        </p>
+        <Example id="notes/nullability/safe-assign-oops"/>
+        <p>
+            Un accès de ce genre lit, et ne peut pas recevoir une affectation.
+        </p>
+
+        <h2>Préciser le type après un test</h2>
+        <Example id="notes/nullability/narrowing"/>
+        <p>
+            Après un test contre null, le compilateur sait que la variable n’est pas null : sous une branche qui sort de la
+            fonction, ou à droite de <code>{"&&"}</code>.
+        </p>
+
+        <h2>Optional</h2>
+        <Example id="notes/nullability/optional"/>
+        <p>
+            Le type <code>Optional{"<"}String{">"}</code> est la même valeur que <code>String?</code>, avec les
+            membres <code>hasValue</code>, <code>orElse</code> et <code>value</code>. Les deux formes s’affectent librement
+            l’une à l’autre.
+        </p>
+        <Example id="notes/nullability/optional-value-oops"/>
+        <p>
+            Lire <code>value</code> quand il n’y en a pas arrête le programme.
+        </p>
+
+        <h2>Les recherches qui peuvent échouer</h2>
+        <Example id="notes/nullability/map-lookups"/>
+        <p>
+            La méthode <code>get</code> d’une map typée répond une valeur qui peut être null, ou la valeur de repli qu’on lui
+            donne. La page <Xref page="notes/errors">Gérer les erreurs</Xref> montre l’exemple du dépôt sur les valeurs par
+            défaut, qui utilise aussi <code>??=</code>.
+        </p>
+
+        <p>
+            Pour aller plus loin : <Xref page="book/10-null-and-optional">Null et Optional</Xref> dans Apprendre ; <Xref page="reference/types/nullable">Les types qui peuvent être null</Xref> et <Xref page="reference/expressions/null-operators">Les opérateurs de null</Xref> dans la référence.
+        </p>
+    </Page>;
+}

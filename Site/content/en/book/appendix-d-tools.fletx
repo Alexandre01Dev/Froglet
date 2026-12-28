@@ -17,7 +17,8 @@ export fun App(): Node {
                 <tr><td><code>frog new</code>, <code>frog init</code></td><td>a project in a new folder, or in the folder where you are</td><td><Xref page="tools/frog/new">new</Xref></td></tr>
                 <tr><td><code>frog migrate</code></td><td>moves a project to another edition of the language</td><td><Xref page="tools/frog/migrate">migrate</Xref></td></tr>
                 <tr><td><code>frog run</code></td><td>makes a native program of a file or a project, and starts it</td><td><Xref page="tools/frog/run">run</Xref></td></tr>
-                <tr><td><code>frog check</code></td><td>compiles without running and shows every problem</td><td><Xref page="tools/frog/check">check</Xref></td></tr>
+                <tr><td><code>frog check</code></td><td>repairs what it is sure of, then compiles without running and shows every problem</td><td><Xref page="tools/frog/check">check</Xref></td></tr>
+                <tr><td><code>frog fix</code></td><td>applies the sure repairs to a file that is refused</td><td><Xref page="tools/frog/check">check</Xref></td></tr>
                 <tr><td><code>frog test</code></td><td>runs the <code>*_test.flet</code> files</td><td><Xref page="tools/frog/test">test</Xref></td></tr>
                 <tr><td><code>frog explain</code></td><td>what a diagnostic code means, with an example and its fix</td><td><Xref page="tools/frog/explain">explain</Xref></td></tr>
                 <tr><td><code>frog build</code></td><td>a native program, to give to somebody</td><td><Xref page="tools/frog/build">build</Xref></td></tr>
@@ -27,6 +28,8 @@ export fun App(): Node {
                 <tr><td><code>frog debug</code></td><td>the debug adapter an editor starts</td><td><Xref page="tools/frog/debug">debug</Xref></td></tr>
                 <tr><td><code>frog trace</code></td><td>the engine's newest black box report</td><td><Xref page="tools/frog/trace">trace</Xref></td></tr>
                 <tr><td><code>frog install</code>, <code>frog list</code></td><td>the packages that a project takes from folders, and <code>frog.lock</code></td><td><Xref page="tools/frog/packages">packages</Xref></td></tr>
+                <tr><td><code>frog search</code>, <code>add</code>, <code>remove</code>, <code>update</code></td><td>packages of Rust, Python, Java, C# and C</td><td><Xref page="ffi/foreign-files">other languages</Xref></td></tr>
+                <tr><td><code>frog example</code>, <code>doc</code>, <code>brief</code></td><td>examples, the members of a type or a package, the rules to read before writing</td><td><Xref page="tools/for-ai-agents">for AI agents</Xref></td></tr>
                 <tr><td><code>frog mcp</code>, <code>frog ai skills</code></td><td>Froglet's tools for an AI agent, over MCP</td><td><Xref page="tools/frog/mcp">mcp</Xref></td></tr>
                 <tr><td><code>frog doctor</code></td><td>says whether everything is there to build a program</td><td><Xref page="tools/frog/setup">doctor</Xref></td></tr>
             </tbody>
@@ -46,8 +49,7 @@ export fun App(): Node {
         </Note>
         <h3>Not in frog yet</h3>
         <ul>
-            <li><code>frog add</code>, <code>remove</code>, <code>update</code> and <code>search</code>, for the packages of a
-                registry (<Xref page="tools/frog/packages">packages</Xref>).</li>
+            <li><code>frog add</code>, <code>remove</code> and <code>update</code> for the Froglet packages of a registry (<Xref page="tools/frog/packages">packages</Xref>).</li>
             <li><code>frog publish</code>, <code>yank</code> and <code>key</code>, to publish a library
                 (<Xref page="tools/frog/publish">publish</Xref>), and <code>frog registry serve</code>, a registry on your
                 own machine (<Xref page="tools/frog/registry">registry</Xref>).</li>

@@ -9,5 +9,6 @@ error FLET1409: Value method 'Frog.toString' must have signature toString(): Str
   |
 8 |     fun toString(verbose: Bool): String {
   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-error: Compilation failed: 2 errors
-  → frog explain FLET1444 shows why, with an example and its fix.
+
+error: Compilation failed: 2 error(s)
+help: Froglet's rules in one page: frog brief

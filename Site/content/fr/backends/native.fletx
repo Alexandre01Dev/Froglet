@@ -1,4 +1,4 @@
-// from: 649539c4
+// from: 720642f7
 include std.dom;
 import site.{Page, Example, Code, Xref, Diag, Term};
 
@@ -56,11 +56,10 @@ export fun App(): Node {
 
         <h2>Ce qu’un programme natif n’a pas</h2>
         <p>
-            <code>std.dom</code> et <code>std.webgl</code> sont réservés aux pages, et <code>std.http</code> n’est pas encore dans
-            le runtime natif. Un programme qui s’en sert est construit quand même, avec un avertissement qui donne le nom et la
+            <code>std.dom</code> et <code>std.webgl</code> sont réservés aux pages. Un programme qui s’en sert est construit quand même, avec un avertissement qui donne le nom et la
             ligne (<Diag code="FLETC1502"/>). Il tourne, et s’arrête s’il arrive à cette ligne :
         </p>
-        <Code text={"FLET3001 A native program has no std.http.escapeHtml."}/>
+        <Code text={"FLET3001 A native program has no std.webgl.Float32Array."}/>
         <p>
             Servez-vous d’autre chose à cet endroit, ou attrapez l’échec avec <code>try</code>.
         </p>
@@ -71,8 +70,8 @@ export fun App(): Node {
 
         <h2>Ce qui peut vous surprendre</h2>
         <p>
-            Cette fonction promet un Int, et peut finir sans <code>return</code>. frog l’accepte, la fonction
-            rend <code>null</code>, et le programme continue avec cette valeur.
+            Cette fonction promet un Int, et peut finir sans <code>return</code>. <code>frog check</code> l’accepte.
+            Le programme s’arrête quand il arrive à cette fin, avec <Diag code="FLET2006"/>.
         </p>
         <Example id="backends/native/no-return"/>
         <p>Ajoutez <code>return 1;</code> comme dernière ligne de <code>depth</code>.</p>

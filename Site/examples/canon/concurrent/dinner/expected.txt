@@ -1,2 +1,2 @@
-Ok([Kero is full, Lily is full, Moss is full])
+Ok([Lily is full, Mint is full, Moss is full])
 never more than 2 at the table

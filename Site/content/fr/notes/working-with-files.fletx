@@ -1,0 +1,91 @@
+// from: 5e62145e
+// covers:
+include std.dom;
+import site.{Page, Example, Code, Diag, Note, Warning, Xref};
+
+export fun App(): Node {
+    return <Page needs={["notes/files"]}>
+        <p>
+            Voici des recettes avec des fichiers : lire un texte ligne par ligne, garder des données d’une exécution à
+            l’autre, ajouter une ligne à un journal, parcourir un dossier. Elles utilisent <Xref page="std/fs">std.fs</Xref>,
+            qui demande une ligne dans <code>project.pad</code>. Un chemin relatif part du dossier de <code>project.pad</code>.
+        </p>
+
+        <h2>Lire un fichier texte ligne par ligne</h2>
+        <Example id="notes/working-with-files/lines"/>
+        <p>
+            <code>readText</code> lit le fichier entier en UTF-8, jusqu’à 64 Mio. Remplacer
+            d’abord <code>\r\n</code> par <code>\n</code> fait qu’un fichier écrit sous Windows se découpe comme les
+            autres. Une dernière ligne sans retour à la ligne est gardée. La
+            ligne <code>capability fs-read "texts"</code> ne demande que la lecture, dans ce dossier et en dessous.
+        </p>
+        <p>
+            Une écriture à cet endroit, ou une lecture ailleurs, arrête le programme :
+            voyez <Xref page="notes/files">Fichiers et environnement</Xref>.
+        </p>
+
+        <h2>Garder des données d’une exécution à l’autre</h2>
+        <Example id="notes/working-with-files/save"/>
+        <p>
+            La première exécution ne trouve pas de fichier et part d’un état neuf. Chaque exécution réécrit l’état. La
+            deuxième et la troisième
+            affichent <code>run 2 score 65 best 65</code> et <code>run 3 score 90 best 90</code>. <code>writeText</code> crée
+            le fichier mais pas son dossier : d’où <code>createFolder</code>, qui ne fait rien quand le dossier existe.
+            La page <Xref page="notes/json-tasks">Des tâches en JSON</Xref> en dit plus
+            sur <code>encode</code> et <code>decode</code>.
+        </p>
+
+        <h2>Ajouter une ligne à un journal</h2>
+        <Example id="notes/working-with-files/append"/>
+        <p>
+            <code>std.fs</code> ne sait pas ajouter à la fin : <code>writeText</code> remplace le fichier entier. Lire ce qui est
+            là et le réécrire avec une ligne de plus fait la même chose pour un petit fichier. La sortie ci-dessus est celle
+            de la première exécution. Un journal qui grandit sans fin a sa place dans un journal en ajout seul, qui n’écrit que
+            ses nouveaux enregistrements (<Xref page="notes/caching">Caches bornés et journaux</Xref>).
+        </p>
+
+        <h2>Parcourir une arborescence</h2>
+        <Example id="notes/working-with-files/walk"/>
+        <p>
+            <code>list</code> répond les noms d’un dossier, triés, sans distinguer les fichiers des dossiers. Sur un fichier,
+            elle lève <Diag code="FLET3005"/>, et <code>children</code> répond donc null pour un fichier. Le parcours descend
+            dans chaque dossier tour à tour. Un dossier illisible est une erreur du même code, et ce programme le prendrait
+            pour un fichier. <code>list</code> suit les liens : avec un lien qui remonte vers un dossier parent, le parcours
+            tourne en rond jusqu’à ce qu’un chemin soit trop long, et le programme s’arrête
+            avec <Diag code="FLET3005"/>.
+        </p>
+
+        <h2>Avec la bibliothèque C</h2>
+        <p>
+            On peut faire la même chose avec le <code>stdio</code> de la bibliothèque C, par un bloc <code>extern</code>.
+        </p>
+        <Example id="notes/working-with-files/c-read"/>
+        <p>
+            <code>handle File close fclose</code> déclare un type <code>File</code> qui possède le <code>FILE*</code> de la
+            bibliothèque C : <code>using</code> le ferme à la fin du bloc, même sur une erreur
+            (<Xref page="reference/items/extern">les blocs extern</Xref>). <code>fopen</code> répond NULL pour un fichier qu’elle
+            ne peut pas ouvrir, que le résultat <code>File?</code> change en null. <code>fgetc</code> rend chaque octet, puis -1 à
+            la fin. Les octets sont décodés en UTF-8 avec <code>fromUtf8</code>. Ouvrir avec <code>"rb"</code> empêche Windows
+            de changer les fins de ligne. La ligne <code>native c</code> de <code>project.pad</code> autorise la bibliothèque.
+        </p>
+        <Example id="notes/working-with-files/c-write"/>
+        <p>
+            Une String passée au C arrive en UTF-8 terminé par un NUL : <code>fputs</code> écrit donc les octets UTF-8 du texte,
+            soit 26 octets pour 23 caractères, dont trois accentués. <code>remove</code> supprime le fichier et rend 0 quand elle
+            a pu. Un <code>return</code> à l’intérieur d’un <code>using</code> ferme quand même le fichier d’abord.
+        </p>
+        <Warning>
+            La bibliothèque C ne vérifie rien pour le compte du programme : avec un bloc <code>extern</code>, un programme peut
+            ouvrir tous les fichiers que son utilisateur peut ouvrir. Une déclaration qui ne correspond pas au prototype C
+            n’est pas détectée non plus.
+        </Warning>
+
+        <Note>
+            Lire du JSON une fois le texte en main est expliqué dans <Xref page="notes/json-tasks">Des tâches en JSON</Xref>, et
+            le découpage des lignes en champs
+            dans <Xref page="notes/text">Travailler avec du texte</Xref>. Les fichiers qui contiennent plus que la mémoire ne
+            devrait sont des collections paginées
+            (<Xref page="notes/paged-data">Garder de grandes données sur le disque</Xref>).
+        </Note>
+    </Page>;
+}

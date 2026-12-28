@@ -1,0 +1,103 @@
+// from: eb8ac9cb
+// covers: language.studio.nullability types.nullability types.nullability-delivered
+include std.dom;
+import site.{Page, Example, Code, Note, Warning, Term, Xref, Diag};
+
+export fun App(): Node {
+    return <Page needs={["reference/types/overview"]}>
+        <p>
+            La valeur <code>null</code> est refusée là où un <code>T</code> est nécessaire, sauf dans les <a href="#where-a-null-still-gets-through">cas</a> décrits plus
+            bas. Le type <code>T?</code> est la forme de <code>T</code> qui <Term id="nullable">accepte null</Term> : un <code>T</code> ou <code>null</code>. Le
+            type <code>{"Optional<T>"}</code> est un autre nom pour les mêmes valeurs, avec des membres pour les tester et les lire.
+            Les opérateurs qui travaillent sur ces valeurs sont dans <Xref page="reference/expressions/null-operators">?. ?? et ??=</Xref>, et les
+            tests qui précisent leur type dans <Xref page="reference/expressions/casts">Conversions et is</Xref>. Une
+            introduction se trouve dans <Xref page="book/10-null-and-optional">Apprendre</Xref>.
+        </p>
+        <Code text={"nullableType = qualifiedName [ typeArguments ] \"?\" ;\noptionalType = \"Optional\" \"<\" typeRef \">\" ;"}/>
+
+        <h2>T et T?</h2>
+        <ul>
+            <li>La valeur <code>null</code> est la seule du type <code>Null</code>. Elle peut être affectée à tout <code>T?</code> et à <code>Void</code>.
+                L’affecter à un <code>T</code> donne <Diag code="FLET1215"/> (<Diag code="FLET1216"/> en argument).</li>
+            <li>Un <code>T</code> peut être affecté à un <code>T?</code>. Un <code>T?</code> ne peut pas être affecté à un <code>T</code>, même quand il contient
+                une valeur : testez-le d’abord, ou donnez une valeur de repli avec <code>??</code>.</li>
+            <li>Un membre d’un <code>T?</code> se lit avec <code>?.</code>, ou après un test qui précise le type en <code>T</code>. L’écriture <code>x.member</code> donne <Diag code="FLET1245"/>. Il n’y a pas de <code>!</code> qui affirme qu’une valeur est là.</li>
+            <li>Une collection <code>T?</code> se parcourt avec <code>for (item in x?)</code>, qui ne fait aucun tour quand elle est null,
+                et dans le corps duquel <code>x</code> n’est pas null (<Xref page="reference/statements/loops">Boucles</Xref>).</li>
+            <li>Un <code>T?</code> déclaré sans valeur initiale vaut <code>null</code>.</li>
+            <li>Une valeur dont le type n’est pas connu, comme un élément d’une <code>List</code> sans argument de type, est
+                vérifiée quand on la met dans une variable : un null dans un <code>T</code> arrête le programme
+                avec <Diag code="FLET2005"/>.</li>
+            <li>Les fonctions <code>print</code> et <code>str</code> refusent un argument qui peut être null (<Diag code="FLET1216"/>), et
+                l’interpolation écrit <code>null</code>.</li>
+        </ul>
+        <Example id="reference/types/nullable/basics"/>
+        <Example id="reference/types/nullable/null-to-non-nullable"/>
+        <Example id="reference/types/nullable/nullable-to-plain"/>
+        <Example id="reference/types/nullable/member-on-nullable"/>
+        <Example id="reference/types/nullable/runtime-null"/>
+
+        <h2>Any et Any?</h2>
+        <p>
+            Un <code>Any</code> est n’importe quelle valeur sauf <code>null</code>, et un <code>Any?</code> est n’importe quelle valeur. Ce sont
+            deux types : écrire <code>Any value = null</code> donne <Diag code="FLET1215"/>, et un <code>Any?</code> ne peut pas être affecté à
+            une place typée sans un test (<Xref page="reference/types/any">Any et les valeurs dynamiques</Xref>).
+        </p>
+        <Example id="reference/types/nullable/any-not-null"/>
+
+        <h2>Optional</h2>
+        <table>
+            <thead><tr><th>Forme</th><th>Sens</th></tr></thead>
+            <tbody>
+                <tr><td><code>{"Optional<T>()"}</code>, une déclaration sans valeur initiale</td><td>absent : <code>null</code></td></tr>
+                <tr><td><code>{"Optional<T>(value)"}</code></td><td>présent</td></tr>
+                <tr><td><code>hasValue: Bool</code></td><td>dit s’il est présent</td></tr>
+                <tr><td><code>value: T</code></td><td>la valeur ; sur un Optional absent, <Diag code="FLET2005"/></td></tr>
+                <tr><td><code>orElse(fallback: T): T</code></td><td>la valeur, ou la valeur de repli</td></tr>
+            </tbody>
+        </table>
+        <ul>
+            <li>Les types <code>{"Optional<T>"}</code> et <code>T?</code> ont une seule représentation : rien n’est alloué pour envelopper
+                la valeur, et chacun peut être affecté à l’autre. La fonction <code>typeOf</code> donne le type de la valeur,
+                ou <code>Null</code>.</li>
+            <li>Un type de fonction ne peut pas prendre <code>?</code> : dans <code>fun(): Int?</code>, le <code>?</code> appartient au résultat.
+                Une fonction qui peut être absente est un <code>{"Optional<fun(...): T>"}</code>.</li>
+            <li>La fonction <code>print</code> refuse un Optional comme elle refuse un <code>T?</code>.</li>
+            <li>C n’a pas de <code>T?</code> : un type facultatif dans une fonction exportée
+                par <code>frog build --lib</code> est refusé (<Diag code="FLETC1515"/>).</li>
+        </ul>
+        <Example id="reference/types/nullable/optional"/>
+        <Example id="reference/types/nullable/optional-absent"/>
+        <Example id="reference/types/nullable/function-optional"/>
+
+        <h2>Les formes invalides</h2>
+        <p>
+            Une forme qui accepte null et n’ajoute rien donne <Diag code="FLET1235"/> : <code>{"Optional<Int?>"}</code>, <code>{"Optional<Int>?"}</code>, <code>Null?</code>, <code>Void?</code>. L’écriture <code>Int??</code> ne se lit pas
+            comme un type : elle est lue comme une expression et signalée par <Diag code="FLET1107"/>.
+        </p>
+        <Example id="reference/types/nullable/redundant"/>
+
+        <h2>Valeurs par défaut et affectation obligatoire</h2>
+        <p>
+            Une variable ou un champ dont le type accepte null peut être déclaré sans valeur, et commence à <code>null</code>.
+            Une variable qui n’accepte pas null a besoin d’une valeur, sauf si son type en a une par défaut : les
+            nombres, Bool, Duration, Angle, Length, les collections, et les structs et les classes que l’on peut
+            construire sans argument (<Xref page="reference/items/variables">Variables et constantes</Xref>). Un champ qui
+            n’accepte pas null n’a une valeur par défaut que s’il est un nombre, un Bool ou une collection. Un
+            constructeur doit affecter tous les autres champs sur tous les chemins, à
+            travers <code>try</code>, <code>catch</code> et <code>finally</code> (voyez la page <Xref page="reference/items/classes">Classes</Xref>).
+        </p>
+
+        <h2>Où un null passe quand même</h2>
+        <p>
+            Le compilateur accepte quatre programmes qui amènent un <code>null</code> dans un type sans <code>?</code>. L’un d’eux
+            s’arrête pendant l’exécution : une fonction qui arrive à sa fin sans son <code>return</code> (<Diag code="FLET2006"/>).
+            Les trois autres peuvent continuer avec le <code>null</code> :
+        </p>
+        <ul>
+            <li>Une variable du programme, testée contre null, puis vidée par une fonction avant d’être utilisée.</li>
+            <li>Une variable du programme lue avant que sa propre ligne se soit exécutée.</li>
+            <li>Un champ lu par une méthode que <code>init</code> appelle avant d’avoir posé ce champ.</li>
+        </ul>
+    </Page>;
+}

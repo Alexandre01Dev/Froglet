@@ -1,7 +1,7 @@
 {
     "id": "book/10-null-and-optional/try-greet",
     "exercise": {
-        "add": "print(greet(\"Kero\"), \"and\", greet(null));",
-        "prints": "hello, Kero and hello, you"
+        "add": "print(greet(\"Lily\"), \"and\", greet(null));",
+        "prints": "hello, Lily and hello, you"
     }
 }

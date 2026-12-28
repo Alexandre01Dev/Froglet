@@ -6,8 +6,8 @@ fun train(frog: Frog) {
     frog.jumps += 3;
 }
 
-const kero = Frog();
-const champion = kero;
-train(kero);
+const lily = Frog();
+const champion = lily;
+train(lily);
 train(champion);
-print(kero.jumps);
+print(lily.jumps);

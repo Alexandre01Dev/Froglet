@@ -1,0 +1,106 @@
+// from: f23799f9
+// covers:
+include std.dom;
+import site.{Page, Example, Diag, Code, Note, Warning, Xref};
+
+export fun App(): Node {
+    return <Page needs={["notes/functions", "notes/collections", "notes/errors"]}>
+        <p>
+            Avec <code>use frog.gpu</code>, une fonction annotée <code>@gpu</code> exécute sa boucle sur un intervalle en
+            parallèle : sur le GPU quand il y en a un et que les données sont assez grandes, sinon sur tous les cœurs du
+            processeur. L’appel est un appel ordinaire, et la fonction garde le sens du programme séquentiel que son corps
+            laisse lire.
+        </p>
+        <Note>
+            Pas encore dans <code>frog</code> : un <code>@gpu</code> donne <code>FLET1712</code>, avec ou
+            sans <code>use frog.gpu</code>. Sous chaque programme, il y a ce qu’il doit afficher, ou l’erreur qu’il doit
+            donner.
+        </Note>
+
+        <h2>Un premier noyau</h2>
+        <Example id="notes/gpu/celsius"/>
+        <p>
+            Chaque indice de l’intervalle est une itération, et les itérations s’exécutent en même temps. Le
+            mode <code>"gpu"</code> prend le GPU quelle que soit la taille, et <code>gpuLastTier()</code> dit où le dernier
+            appel a tourné : <code>gpu</code> ou <code>cpu</code>. La variable <code>FROG_GPU_MODE</code> l’emporte sur toutes
+            les annotations, et le résultat est le même des deux côtés :
+        </p>
+        <Code text={"FROG_GPU_MODE=cpu  →  [-40, 32, 99.5, 212]  cpu\nFROG_GPU_MODE=gpu  →  [-40, 32, 99.5, 212]  gpu"}/>
+
+        <h2>Les petites entrées restent sur le processeur</h2>
+        <Example id="notes/gpu/auto-threshold"/>
+        <p>
+            Sans options, le mode est <code>"auto"</code>. En dessous de <code>minItems</code> éléments, 65 536 sauf
+            indication contraire de l’annotation, copier les données vers le GPU coûte plus cher que le travail, et l’appel
+            tourne sur les cœurs du processeur. Au-dessus, les temps mesurés de chaque côté décident des appels suivants.
+        </p>
+
+        <h2>Un seul écrivain par élément</h2>
+        <Example id="notes/gpu/histogram"/>
+        <p>
+            Un histogramme qui ajoute un à la case de chaque valeur ferait écrire la même case par beaucoup d’itérations en
+            même temps. Ici, chaque itération est une case : elle compte ses propres valeurs avec une boucle intérieure,
+            ordinaire et séquentielle, et écrit son propre élément. Les variables déclarées dans l’itération lui
+            appartiennent.
+        </p>
+        <Example id="notes/gpu/shared-sum-oops"/>
+        <p>
+            Une somme est le cas inverse : toutes les itérations écriraient <code>sum</code>, ce qui
+            donne <code>FLET1929</code>, et rien ne peut suivre la boucle parallèle, sous peine
+            de <Diag code="FLET1920"/>. Le corps d’un noyau, ce sont des variables locales, puis la boucle, et rien après.
+            Un total se calcule par ligne ou par bloc dans une liste, qu’on additionne ensuite hors du noyau.
+        </p>
+
+        <h2>Ce qu’un noyau peut appeler</h2>
+        <Example id="notes/gpu/helper-call-oops"/>
+        <p>
+            Un noyau n’appelle que les fonctions mathématiques intégrées et les conversions. Une fonction du programme, même
+            toute petite, donne <code>FLET1925</code>. Écrivez plutôt son corps directement dans la boucle.
+        </p>
+        <Example id="notes/gpu/list-float-oops"/>
+        <p>
+            Le GPU calcule les nombres à virgule sur 32 bits. Une liste de ces nombres entre donc dans un noyau comme
+            une <code>{"List<Float32>"}</code>, jamais comme une <code>{"List<Float>"}</code>, sous peine
+            de <Diag code="FLET1921"/>. Le paramètre étant refusé, ses indices le sont aussi, avec <code>FLET1930</code>. Un
+            littéral comme <code>[1.0, 2.0]</code> est une <code>{"List<Float>"}</code> : donnez son type à la variable.
+        </p>
+
+        <h2>Les échecs</h2>
+        <Example id="notes/gpu/out-of-range"/>
+        <p>
+            La dernière itération lit <code>xs[4]</code>. Un indice hors d’une liste échoue
+            avec <Diag code="FLET2501"/>, sur le GPU comme sur le processeur, puisque le shader produit vérifie chaque accès,
+            et un <code>try</code> l’attrape.
+        </p>
+        <Example id="notes/gpu/required-mode"/>
+        <p>
+            Le mode <code>"required"</code> refuse le processeur : sans GPU, l’appel échoue
+            avec <code>FLET2030</code>. Avec un GPU, le même programme affiche <code>true</code>,
+            puis <code>[-1, 2] gpu</code>.
+        </p>
+
+        <h2>Des données qui restent sur le GPU</h2>
+        <Example id="notes/gpu/ping-pong"/>
+        <p>
+            Un <code>GpuArray</code> copie sa liste une seule fois : <code>rod</code> ne change pas. Passé d’un
+            appel <code>@gpu</code> au suivant, il reste dans la mémoire du GPU, et <code>toList</code> ou <code>get</code> le
+            relisent. Les deux tableaux échangent leurs rôles à chaque étape, puisqu’une itération ne doit pas lire ce
+            qu’une autre écrit. Après <code>release</code>, les valeurs restent lisibles, et un appel suivant les enverrait
+            de nouveau.
+        </p>
+
+        <h2>Les entiers</h2>
+        <Example id="notes/gpu/square-wrap"/>
+        <Warning>
+            Les entiers ont 32 bits sur le GPU. Une entrée trop grande envoie l’appel au processeur, mais un résultat trop
+            grand repasse à zéro puis aux négatifs : 50 000 au carré donne ici -1 794 967 296. Le même programme en
+            mode <code>"cpu"</code> affiche <code>[9, 2147395600, 2500000000]</code>. Gardez les résultats entiers dans
+            32 bits, ou calculez-les en <code>Float32</code>.
+        </Warning>
+
+        <p>
+            La page <Xref page="perf/gpu">Les calculs sur la carte graphique</Xref> dit quand une carte en vaut la peine, et ce que
+            vous pouvez utiliser aujourd’hui.
+        </p>
+    </Page>;
+}

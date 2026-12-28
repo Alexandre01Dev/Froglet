@@ -80,7 +80,7 @@ export fun App(): Node {
         </p>
 
         <p>
-            More: <Xref page="book/03-values">Data types</Xref> in the Book; <Xref page="reference/types/numbers">Numbers</Xref>, <Xref page="reference/types/bool">Bool</Xref> and <Xref page="reference/types/units">Units</Xref> in the Reference.
+            More: <Xref page="book/03-values">Data types</Xref> in Learn; <Xref page="reference/types/numbers">Numbers</Xref>, <Xref page="reference/types/bool">Bool</Xref> and <Xref page="reference/types/units">Units</Xref> in the Reference.
         </p>
     </Page>;
 }

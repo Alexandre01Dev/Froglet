@@ -1,4 +1,4 @@
-const text = "print(jump(\"Kero\", 40));";
+const text = "print(jump(\"Lily\", 40));";
 List<String> words = [];
 var word = "";
 

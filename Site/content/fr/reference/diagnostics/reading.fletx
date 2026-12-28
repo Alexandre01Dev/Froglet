@@ -1,0 +1,96 @@
+// from: 4d670046
+// covers: lang.diagnostics.format toolchain-cli.diagnostic-format toolchain-cli.diagnostics.runtime-one-line
+include std.dom;
+import site.{Page, Example, Note, Xref};
+
+export fun App(): Node {
+    return <Page>
+        <p>
+            Quand Froglet ne peut pas compiler un programme, <code>frog</code> écrit un message sur la sortie
+            d’erreur. Un message a toujours les mêmes parties. Un programme qui échoue pendant son exécution en
+            écrit un aussi, décrit plus bas.
+        </p>
+
+        <h2>Les parties d’un message</h2>
+        <Example id="reference/diagnostics/reading/one"/>
+        <ul>
+            <li><strong>La gravité</strong> vient en premier : <code>error</code> ou <code>warning</code>. Seules les
+                erreurs arrêtent une construction, et les avertissements s’affichent quand vous les demandez
+                avec <code>frog check --warnings</code>.</li>
+            <li><strong>Le code</strong>, ici <code>FLET1102</code>. Un code ne change jamais de sens : cherchez-le,
+                ou exécutez <code>frog explain FLET1102</code>, qui affiche sa raison, la façon de le corriger et,
+                pour les codes courants, un programme en échec à côté du même programme corrigé. La
+                commande <code>frog explain --json</code> donne tous les codes sous forme de
+                données, et <Xref page="reference/diagnostics/index">l’index</Xref> les énumère tous.</li>
+            <li><strong>Le message</strong>, une phrase en anglais qui dit ce qui ne va pas dans ce programme.</li>
+            <li><strong>L’endroit</strong>, après <code>--{">"}</code> : le fichier, la ligne et la colonne, comptées
+                à partir de 1. Ce site montre le seul nom du fichier. Dans votre terminal, le chemin est écrit
+                en entier.</li>
+            <li><strong>L’extrait</strong> : la ligne elle-même, avec son numéro, et des accents circonflexes sous
+                la partie exacte qui est fausse. Une tabulation compte pour une colonne : les accents restent donc
+                sous les bons caractères.</li>
+            <li><strong>L’aide</strong>, quand il y en a, sur une ligne qui commence
+                par <code>= help:</code> sous l’extrait. Quand frog est sûr de la réparation, une
+                ligne <code>= write:</code> donne le code à écrire, et <code>frog fix</code> l’écrit à votre
+                place.</li>
+        </ul>
+        <p>
+            Après les messages, une ligne compte les erreurs. La commande <code>frog check</code> n’exécute pas le
+            programme : elle écrit les réparations qui sont sûres, affiche chacune d’elles, puis affiche les
+            messages qui restent.
+        </p>
+
+        <h2>Plusieurs à la fois</h2>
+        <p>
+            Le compilateur ne s’arrête pas à la première faute. Il se reprend et continue : une seule exécution
+            signale toutes les erreurs qu’il peut trouver, dans l’ordre du fichier.
+        </p>
+        <Example id="reference/diagnostics/reading/several"/>
+        <p>
+            Corrigez-les en commençant par le haut. Une erreur peut en causer d’autres après elle : une parenthèse
+            qui manque rend illisible le reste de la ligne. La première est donc celle à croire. Relancez après
+            l’avoir corrigée.
+        </p>
+
+        <h2>À la compilation et à l’exécution</h2>
+        <p>
+            Un programme qui a une erreur de compilation ne s’exécute pas du tout : aucune de ses lignes ne tourne,
+            et <code>frog run</code> finit avec le statut 1. Une erreur d’exécution arrive pendant que le programme
+            tourne : ce qu’il a affiché avant reste, l’erreur suit, et le statut de sortie est 2.
+        </p>
+        <Example id="reference/diagnostics/reading/runtime"/>
+        <p>
+            Le premier appel a affiché <code>3</code>. Le second a demandé l’élément à la position 7 d’une liste
+            de trois, et le programme s’est arrêté là avec <code>FLET2501</code>. La
+            commande <code>frog run</code> montre aussi le fichier, la ligne et l’extrait. Un programme fait
+            par <code>frog build</code> écrit une seule ligne, avec le code et le message. Cherchez le code
+            dans <Xref page="reference/diagnostics/runtime">les erreurs des programmes en cours d’exécution</Xref>.
+            Dans une page web, cette ligne va dans la console du navigateur.
+        </p>
+
+        <h2>Les plages de codes</h2>
+        <table>
+            <thead><tr><th>Préfixe</th><th>Signalé par</th></tr></thead>
+            <tbody>
+                <tr><td><code>FLET1xxx</code></td><td>le compilateur : caractères et syntaxe (10, 11), noms et types (12), modules, feuilles de style, chaînes d’appels, contrats et shaders (13), déclarations (14), le manifeste du projet (15), fonctionnalités du langage et copies (16), paquets et HTML inclus (17), fichiers stricts, bibliothèques C, Java et Python (18), balisage, <code>await</code> et workers (19)</td></tr>
+                <tr><td><code>FLET2xxx</code></td><td>le programme en cours d’exécution : nombres, appels, objets, futures, workers et collections ; <code>FLET27xx</code> concerne <code>@allow</code></td></tr>
+                <tr><td><code>FLET3xxx</code></td><td>la bibliothèque standard (30), les bibliothèques C (31), les pages web, JSON et les autres formats de données (33)</td></tr>
+                <tr><td><code>FLET4xxx</code></td><td>ce que le programme a lancé et là où il commence (40), les plateformes (41), les permissions et les réglages d’une plateforme (42)</td></tr>
+                <tr><td><code>FLET5xxx</code></td><td>les limites d’un programme en cours d’exécution, et les fonctions exécutées à chaque image</td></tr>
+                <tr><td><code>FLET9xxx</code></td><td>la mémoire qui s’épuise, ce que les programmes natifs ne gardent pas, et les fautes de Froglet, à signaler</td></tr>
+                <tr><td><code>FLET6xxx</code>, <code>FLETVM</code>, <code>FLETJ</code>, <code>FLETJVM</code>, <code>FLETLLVM</code></td><td>un fichier compilé abîmé, et <Xref page="reference/diagnostics/engines">les machines que vous rencontrez rarement</Xref></td></tr>
+                <tr><td><code>FLETC</code></td><td>les programmes natifs, et les bibliothèques pour C (<code>frog build --lib</code>)</td></tr>
+                <tr><td><code>CCMEL</code>, <code>FLETSH</code></td><td>ce que frog ne peut pas construire</td></tr>
+                <tr><td><code>FLETJS</code></td><td>les pages web (<code>frog build --target web</code>)</td></tr>
+                <tr><td><code>FLINT</code>, <code>FROG</code></td><td>les règles qu’un projet active avec Flint</td></tr>
+                <tr><td><code>LF</code></td><td>les feuilles de style en MOSS</td></tr>
+                <tr><td><code>FLW</code></td><td>les langages qu’un projet définit</td></tr>
+                <tr><td><code>FD</code>, <code>FDW</code></td><td>la documentation d’un paquet, vérifiée par <code>frog-docs</code></td></tr>
+            </tbody>
+        </table>
+        <Note>
+            Les éditeurs montrent les mêmes messages, avec les mêmes codes et les mêmes endroits, grâce au serveur
+            de langage.
+        </Note>
+    </Page>;
+}

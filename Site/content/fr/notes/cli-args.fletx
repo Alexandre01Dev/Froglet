@@ -1,0 +1,58 @@
+// from: 8dc0c17d
+// covers:
+include std.dom;
+import site.{Page, Example, Code, Diag, Note, Xref};
+
+export fun App(): Node {
+    return <Page needs={["book/27-final-project"]}>
+        <p>
+            <code>frog run main.flet -- lily 3</code> donne au programme les mots <code>lily</code> et <code>3</code>.
+            Le module <code>std.cli</code> les lit, et <code>std.env</code> lit les variables d’environnement.
+        </p>
+
+        <h2>Lire les mots</h2>
+        <Code text={"// main.flet\ninclude std.cli as cli;\n\nconst words = cli.args()\nif (words.length == 0) {\n    cli.eprint(\"usage: greet <name>\")\n} else {\n    print(\"Hello, \" + words[0])\n}"}/>
+        <Code text={"frog run main.flet -- lily\nHello, lily\n\nfrog run main.flet\nusage: greet <name>"}/>
+        <p>
+            La fonction <code>args</code> donne une liste de chaînes, sans le nom du programme : un nombre arrive sous
+            forme de texte. La fonction <code>eprint</code> écrit une ligne sur l’erreur standard, pour qu’un message ne se
+            mélange pas à ce que le programme affiche. Un programme qui lit ce qu’on tape, ou ce qu’on lui envoie par un
+            tube, appelle <code>readLine</code>, ou <code>readAll</code> pour toute
+            l’entrée. <code>std.cli</code> ne demande aucune permission.
+        </p>
+
+        <h2>Lire des options</h2>
+        <Example id="notes/cli-args/options"/>
+        <p>
+            Froglet n’a pas d’analyseur d’options, et un petit analyseur tient en une boucle. Placée dans une fonction qui
+            reçoit une liste, elle peut être appelée avec des valeurs ordinaires, comme le font les dernières lignes, et les
+            tests peuvent faire de même. Un mot incorrect lève une <code>Error</code> dont le code, <code>Usage</code>, est
+            celui que le programme a choisi. L’exécution ci-dessus n’a reçu aucun mot. Avec deux options :
+        </p>
+        <Code text={"frog run main.flet -- --name=max --loud\nHELLO, MAX\nHELLO, LILY\nUsage 'lily' is not an option: write --key=value or --key"}/>
+
+        <h2>Lire une variable d’environnement</h2>
+        <Example id="notes/cli-args/env-std"/>
+        <p>
+            La fonction <code>get</code> répond null pour une variable qui n’est pas définie. Le projet nomme les variables
+            qu’il lit, entre guillemets, dans la ligne <code>capability env</code> de <code>project.pad</code>. Tout autre
+            nom donne <Diag code="FLET3006"/> (<Xref page="std/fs">std.fs et std.env</Xref>). Le shell définit une variable
+            pour une seule commande :
+        </p>
+        <Code text={"FROG_LEVEL=3 FROG_PLAYER=lily frog run main.flet\nlevel 3 for lily"}/>
+        <p>
+            La bibliothèque C a <code>getenv</code>, qui répond NULL pour une variable absente. Le type
+            déclaré <code>String?</code> en fait un null. La ligne <code>native c</code> de <code>project.pad</code> autorise
+            la bibliothèque C (<Xref page="reference/items/extern">les blocs extern</Xref>). C n’est pas tenu par
+            la ligne <code>capability env</code>.
+        </p>
+        <Example id="notes/cli-args/env"/>
+
+        <Note>
+            À lire ensuite : <Xref page="notes/build-cli-tool">un outil en ligne de commande en plusieurs fichiers</Xref>,
+            et <Xref page="notes/working-with-files">les fichiers qu’il lit</Xref>. Un programme construit comme une
+            bibliothèque est appelé depuis le C, qui passe ce qu’il veut aux fonctions exportées
+            (<Xref page="notes/expose-c">Appeler Froglet depuis le C</Xref>).
+        </Note>
+    </Page>;
+}

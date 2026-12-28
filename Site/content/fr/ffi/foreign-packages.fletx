@@ -1,0 +1,45 @@
+// from: 250723f0
+// covers: ffi.foreign-packages ffi.foreign-packages-lock ffi.foreign-packages-trust
+include std.dom;
+import site.{Page, Code, Note, Warning, Xref};
+
+export fun App(): Node {
+    return <Page needs={["ffi/foreign-files"]}>
+        <p>
+            Ce qui est sur crates.io, PyPI, Maven Central et NuGet peut être appelé depuis un programme Froglet. <code>frog</code> trouve un paquet, l’ajoute à votre projet, et le programme l’importe par son nom : il n’y a aucune liaison à écrire, ni à générer.
+        </p>
+        <Code text={"frog search rust regex      # find a package\nfrog add rust regex         # add it to project.pad and frog.lock\nfrog doc rust:regex         # what it offers to Froglet"}/>
+        <Code text={"import rust \"regex\" as regex\n\nmatch (regex.Regex.new(\"[a-z]+@[a-z]+\\\\.org\")) {\n    Ok(pattern) => {\n        for (found in pattern.find_iter(\"write to ann@example.org or bob@example.org\")) {\n            print(\"\${found.as_str} from \${found.start} to \${found.end}\");\n        }\n    },\n    Err(error) => print(\"wrong pattern: \${error}\")\n}"}/>
+
+        <h2>Les commandes</h2>
+        <ul>
+            <li><code>frog search python numpy</code> cherche des paquets. Sans langage, la commande en montre quelques-uns de chacun.</li>
+            <li><code>{"frog add java com.google.guava:guava"}</code> ajoute la version la plus récente et dit comment l’importer ; <code>name@1.10</code> demande une autre version.</li>
+            <li><code>frog remove</code> et <code>frog update</code> en retirent un, ou passent aux versions les plus récentes que <code>project.pad</code> permet.</li>
+            <li><code>frog install</code> apporte les paquets à une machine qui a le projet, mais pas ses paquets.</li>
+        </ul>
+        <p>Les langages sont <code>rust</code>, <code>python</code>, <code>java</code>, <code>csharp</code> et <code>c</code>. frog confie le travail à l’outil de chaque langage : un paquet est donc bien celui que ses auteurs ont publié. Une bibliothèque C est celle du système : frog dit quelle commande l’installe, et rien de plus.</p>
+
+        <h2>Ce qui est écrit</h2>
+        <Code text={"dependencies {\n    \"rust:regex\" = \"1.13\"\n    \"python:numpy\" = \"2.5\"\n    \"java:com.google.guava:guava\" = \"33.8.0-jre\"\n    \"csharp:Humanizer.Core\" = \"3.0.10\"\n}"}/>
+        <p><code>project.pad</code> dit ce que vous demandez. <code>frog.lock</code> garde la version exacte de chaque paquet, y compris de ceux dont un paquet a besoin, et l’empreinte de ce que chacun contient : mettez les deux sous gestion de versions.</p>
+
+        <h2>Ce à quoi on se fie, et quand</h2>
+        <ul>
+            <li>Seuls <code>frog search</code>, <code>add</code>, <code>update</code>, <code>remove</code> et <code>install</code> utilisent le réseau. Une vérification, l’éditeur, une construction et une exécution ne s’en servent jamais : un paquet qui manque est une erreur qui dit <code>frog install</code>.</li>
+            <li>Une archive dont l’empreinte n’est pas celle de <code>frog.lock</code> est refusée, quel que soit celui qui la donne.</li>
+            <li><code>forbid ffi</code> refuse ces paquets, et <code>frog audit</code> en donne la liste.</li>
+        </ul>
+        <Warning>
+            <p>Un paquet s’exécute dans votre programme, avec vos droits. Certains exécutent du code avant cela : une crate peut avoir un script de construction, ce que <code>frog add</code> vous signale, et un paquet Python sans fichier tout prêt pour votre machine est refusé tant que vous n’acceptez pas de le construire avec <code>--allow-build</code>.</p>
+        </Warning>
+
+        <h2>Les limites</h2>
+        <ul>
+            <li>PyPI ne laisse aucun programme le parcourir : <code>frog search python</code> cherche le nom exact, et ses variantes habituelles.</li>
+            <li><code>frog add python</code> et <code>frog add csharp</code> ne marchent pas encore sous Windows.</li>
+            <li>Un programme pour le web ne prend aucun de ces paquets.</li>
+        </ul>
+        <p>Pour un fichier à vous écrit dans un autre langage, voyez les <Xref page="ffi/foreign-files">fichiers d’autres langages</Xref>.</p>
+    </Page>;
+}

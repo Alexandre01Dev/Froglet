@@ -1,0 +1,114 @@
+// from: 73b1c2b1
+// covers:
+include std.dom;
+import site.{Page, Example, Xref};
+
+export fun App(): Node {
+    return <Page needs={["notes/flow"]}>
+        <p>
+            Les listes et les maps s’écrivent directement. Pour les autres collections, on appelle leur type. Toutes
+            peuvent changer et sont partagées par référence.
+        </p>
+
+        <h2>Les méthodes de List</h2>
+        <Example id="notes/collections/list-methods"/>
+        <p>
+            La méthode <code>removeAt</code> rend ce qu’elle a retiré. Une List sert aussi de pile : la
+            méthode <code>pop</code> retire le dernier élément, et la propriété <code>last</code> le lit.
+        </p>
+
+        <h2>Les tranches</h2>
+        <Example id="notes/collections/slices"/>
+        <p>
+            Une tranche <code>[start:end:step]</code> copie une partie d’une liste dans une nouvelle liste, sans la borne de
+            fin. Chaque borne est facultative et peut être négative : elle compte alors depuis la fin. Un pas négatif
+            avance à reculons.
+        </p>
+
+        <h2>Changer la taille</h2>
+        <Example id="notes/collections/resize-truncate"/>
+        <p>
+            La méthode <code>resize</code> agrandit ou raccourcit une liste à la longueur voulue, en remplissant avec son
+            second argument. La méthode <code>truncate</code> ne fait que raccourcir.
+        </p>
+
+        <h2>Les vues en lecture seule</h2>
+        <Example id="notes/collections/read-only-view"/>
+        <p>
+            Une ReadList est la même liste, vue par une référence qui ne peut pas la changer. Les changements faits par la
+            List se voient toujours, et <code>view[:]</code> la copie dans une List à soi.
+        </p>
+        <Example id="notes/collections/read-only-oops"/>
+
+        <h2>Les maps</h2>
+        <Example id="notes/collections/maps"/>
+        <p>
+            Une clé écrite comme un nom dans une map écrite à la main est une String. Toute autre clé s’écrit comme une
+            chaîne entre guillemets ou comme une expression. Une map garde ses clés dans l’ordre où elles ont été
+            ajoutées, et en retirer une garde l’ordre des autres.
+        </p>
+        <Example id="notes/collections/map-get"/>
+        <p>
+            La méthode <code>get</code> répond null, ou la valeur de repli qu’on lui donne, quand la clé est absente. Sur
+            une map typée, son type peut être null. Une clé calculée par une expression se met entre parenthèses.
+        </p>
+        <Example id="notes/collections/missing-key"/>
+        <p>
+            Lire une clé absente avec des crochets arrête le programme.
+        </p>
+
+        <h2>Les ensembles</h2>
+        <Example id="notes/collections/sets"/>
+        <p>
+            Un Set garde chaque valeur une seule fois, dans l’ordre d’arrivée. Sa méthode <code>add</code> répond false
+            quand la valeur y était déjà.
+        </p>
+
+        <h2>Les files à deux bouts</h2>
+        <Example id="notes/collections/deque-queue"/>
+        <p>
+            Une Deque ajoute et retire à ses deux bouts. Ajouter à l’arrière et retirer à l’avant en fait une file
+            d’attente.
+        </p>
+
+        <h2>Les files de priorité</h2>
+        <Example id="notes/collections/priority-queue"/>
+        <p>
+            La priorité la plus basse sort en premier, et les priorités égales sortent dans l’ordre d’arrivée.
+        </p>
+
+        <h2>Les maps triées</h2>
+        <Example id="notes/collections/sorted-map"/>
+        <p>
+            Une SortedMap parcourt ses clés dans l’ordre croissant. La méthode <code>floor</code> trouve la plus grande clé
+            qui ne dépasse pas une valeur, et la méthode <code>ceiling</code> la plus petite clé qui n’est pas en dessous.
+            La méthode <code>range</code> répond une liste persistante des clés, de la première borne à la seconde, qui est
+            exclue.
+        </p>
+
+        <h2>Les tables à poignées</h2>
+        <Example id="notes/collections/slot-map"/>
+        <p>
+            Une SlotMap donne une poignée pour chaque valeur. Une fois la valeur retirée, la poignée ne vaut plus jamais
+            rien, même quand une nouvelle valeur reprend la place.
+        </p>
+
+        <h2>Trier</h2>
+        <Example id="notes/collections/sort"/>
+        <p>
+            La méthode <code>sort</code> range sur place des nombres ou des chaînes. Les chaînes se comparent unité de code
+            par unité de code : les majuscules passent donc devant. La méthode accepte aussi une fonction de comparaison,
+            montrée dans la page <Xref page="notes/closures">Fermetures</Xref>.
+        </p>
+
+        <p>
+            Le programme <code>collections.flet</code> du dépôt (dans la
+            page <Xref page="notes/flow">Conditions et boucles</Xref>) montre ensemble les listes, les tranches et les maps,
+            et <Xref page="notes/data-structures">Choisir une structure de données</Xref> résout un problème avec chaque
+            collection.
+        </p>
+        <p>
+            Pour aller plus loin : <Xref page="book/11-collections">Les listes</Xref> et <Xref page="book/11-collections">les maps, les ensembles et les autres collections</Xref> dans Apprendre ; <Xref page="reference/types/collections">Collections</Xref> dans la référence ; <Xref page="std/collections">les collections de std</Xref>.
+        </p>
+    </Page>;
+}

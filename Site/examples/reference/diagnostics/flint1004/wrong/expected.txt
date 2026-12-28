@@ -1,0 +1,13 @@
+error FLINT1004: References are forbidden by this profile.
+  --> main.flet:1:11
+  |
+1 | fun raise(ref n: Int): Void { n += 1; }
+  |           ^^^^^^^^^^
+
+error FLINT1004: References are forbidden by this profile.
+  --> main.flet:3:7
+  |
+3 | raise(ref count);
+  |       ^^^^^^^^^
+
+error: Compilation failed: 2 error(s)

@@ -1,0 +1,9 @@
+error FLET1937: This markup is built and not returned: its value is thrown away.
+  --> view.fletx:3:5
+  |
+3 |     <p>Hello</p>;
+  |     ^
+  = help: The function returns its markup: write 'return' before the '<'.
+  = write: return <p>Hello</p>;
+
+error: Compilation failed: 1 error(s)

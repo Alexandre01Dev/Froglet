@@ -63,6 +63,7 @@ export fun App(): Node {
             <p><code>{"String interpolations nest more than … levels deep."}</code></p>
             <p>{"A string holds a value that holds a string that holds a value, and so on, more than eight deep."}</p>
             <p><strong>{"Fix."}</strong>{" "}{"Give one of the inner strings a name first, "}<code>{"const label = \"…\";"}</code>{", then use "}<code>{"\${label}"}</code>{"."}</p>
+            <p>{"See "}<Xref page="reference/lexical/strings">{"String literals and interpolation"}</Xref>{"."}</p>
         </section>
         <section id="FLET1109">
             <h3><code>{"FLET1109"}</code></h3>
@@ -75,7 +76,7 @@ export fun App(): Node {
         <h2>{"Something is missing"}</h2>
         <section id="FLET1101">
             <h3><code>{"FLET1101"}</code></h3>
-            <ul><li><code>{"A '…' header lists names separated by commas, then ends its line."}</code></li><li><code>{"Expected ';' or a line break between statements."}</code></li><li><code>{"Expected ';' or a line break between class members."}</code></li><li><code>{"'…' is a keyword and cannot name a record field."}</code></li></ul>
+            <ul><li><code>{"Expected ';' or a line break between statements."}</code></li><li><code>{"A '…' header lists names separated by commas, then ends its line."}</code></li><li><code>{"Expected ';' or a line break between class members."}</code></li><li><code>{"'…' is a keyword and cannot name a record field."}</code></li></ul>
             <details><summary>{"11 more messages with this code"}</summary><ul><li><code>{"Expected a record field, found …."}</code></li><li><code>{"Expected a comma or line break between record fields."}</code></li><li><code>{"Expected a comma, ';', or a line break between enum variants."}</code></li><li><code>{"Expected an enum variant, found '…'."}</code></li><li><code>{"Expected ';' or a line break between interface members."}</code></li><li><code>{"Expected ';' or a line break between declarations."}</code></li><li><code>{"Expected a comma or line break between record updates."}</code></li><li><code>{"Optional indexing '?[' cannot be used with a slice."}</code></li><li><code>{"A type parameter list requires at least one name."}</code></li><li><code>{"Expected a comma, ';', or a line break between match arms."}</code></li><li><code>{"Expected a comma, ';', or a line break between 'when platform' arms."}</code></li></ul></details>
             <p>{"Two things follow each other with nothing between them: two statements on one line, two fields, two cases of an enum or of a "}<code>{"match"}</code>{". A record's field named by a keyword, such as "}<code>{"class"}</code>{", gives the same code."}</p>
             <p><strong>{"Fix."}</strong>{" "}{"Put each one on its own line, or separate them: "}<code>{";"}</code>{" between statements, "}<code>{","}</code>{" between fields and cases."}</p>
@@ -86,6 +87,7 @@ export fun App(): Node {
         <section id="FLET1102">
             <h3><code>{"FLET1102"}</code></h3>
             <ul><li><code>{"Expected an expression before the block of a bare condition."}</code></li><li><code>{"Expected an expression, found '…'."}</code></li><li><code>{"Expected the end of the string interpolation expression."}</code></li><li><code>{"Expected … in the if expression."}</code></li></ul>
+            <details><summary>{"1 more messages with this code"}</summary><ul><li><code>{"Expected an expression, found '<'."}</code></li></ul></details>
             <p>{"A value was expected here (after "}<code>{"="}</code>{", between parentheses, in "}<code>{"\${…}"}</code>{") and something else came."}</p>
             <p><strong>{"Fix."}</strong>{" "}{"Write the missing value. When this line looks right, look at the end of the line before it. If the form comes from another language, the "}<code>{"help"}</code>{" line gives Froglet's."}</p>
             <Example id="reference/diagnostics/flet1102/wrong"/>
@@ -138,7 +140,7 @@ export fun App(): Node {
         </section>
         <section id="FLET1108">
             <h3><code>{"FLET1108"}</code></h3>
-            <ul><li><code>{"A try statement requires at least one catch or a finally block."}</code></li><li><code>{"A type can have only one nullable suffix."}</code></li></ul>
+            <ul><li><code>{"A try statement requires at least one catch or a finally block."}</code></li><li><code>{"A field can have '…' only once."}</code></li><li><code>{"A type can have only one nullable suffix."}</code></li></ul>
             <p>{"A "}<code>{"try"}</code>{" with neither "}<code>{"catch"}</code>{" nor "}<code>{"finally"}</code>{" changes nothing, so it is refused. So is a type with two question marks."}</p>
             <p><strong>{"Fix."}</strong>{" "}{"Add "}<code>{"catch (e: Error) { … }"}</code>{" or "}<code>{"finally { … }"}</code>{". Write "}<code>{"String?"}</code>{" with one question mark."}</p>
             <Example id="reference/statements/try/try-alone"/>

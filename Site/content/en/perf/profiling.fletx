@@ -38,8 +38,8 @@ export fun App(): Node {
         <Code text={"var frogs: Set<Int>;"}/>
         <p>Build it and run it again: the hundred days are over at once.</p>
         <p>
-            Without <code>--chunks 1</code>, the functions of a small program have numbers in place of names, such
-            as <code>flcall_flet_fn_1</code>. We tried all this on a Mac only. On Linux, the tool
+            Without <code>--chunks 1</code>, the names of your functions may be missing from the report: here the whole
+            program shows as <code>flet_top</code>. We tried all this on a Mac only. On Linux, the tool
             is <code>perf</code>.
         </p>
 

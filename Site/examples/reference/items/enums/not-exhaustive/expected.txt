@@ -2,7 +2,7 @@ error FLET1254: Match on 'Load' is not exhaustive; missing: Failed.
   --> main.flet:4:12
   |
 4 |     return match (l) {
-  |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |            ^^^^^^^^^^^
 
 error: Compilation failed: 1 error(s)
 help: Froglet's rules in one page: frog brief

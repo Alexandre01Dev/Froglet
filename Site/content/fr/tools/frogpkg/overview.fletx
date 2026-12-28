@@ -1,0 +1,43 @@
+// from: c312be68
+// covers: registry.frogpkg registry.frogpkg.published registry.frogpkg.ui-fletx-moss registry.overview
+// covers: registry.site-design registry.site-in-froglet
+include std.dom;
+import site.{Page, Code, Note, Term, Xref};
+
+export fun App(): Node {
+    return <Page needs={["tools/packages/overview"]}>
+        <p>
+            frogpkg est le <Term id="registry">registre</Term> hébergé de Froglet, avec son site. Il est à Froglet ce que crates.io et docs.rs sont à Rust : on cherche et on lit les paquets sur le site, <code>frog</code> les installe, et chaque version publiée reçoit sa documentation. C’est un seul programme, <code>frogpkg</code>, un serveur qui n’exécute jamais le code des paquets.
+        </p>
+        <Note>
+            frogpkg n’est pas encore publié, et <code>frog</code> ne parle pas encore à un registre. Cette partie décrit frogpkg d’après ses sources.
+        </Note>
+
+        <h2>Ce qu’il apporte</h2>
+        <table>
+            <thead><tr><th>Pour</th><th>Quoi</th></tr></thead>
+            <tbody>
+                <tr><td>les lecteurs</td><td>une page d’accueil avec la recherche, les paquets mis à jour récemment et les plus téléchargés ; une page par paquet et par version : README, code, versions, dépendances, paquets qui en dépendent, permissions et changements depuis la version précédente, taille, SHA-256, signature, retrait et délai d’attente ; les pages des auteurs (<Xref page="tools/frogpkg/using">utiliser frogpkg</Xref>)</td></tr>
+                <tr><td>la documentation</td><td>le paquet de documentation de chaque version, vérifié à la publication et présenté sous forme de guides, avec l’API par module, une recherche et les exemples, munis de boutons Run (<Xref page="tools/packages/docs">documenter un paquet</Xref>, <Xref page="tools/frogpkg/runnable">exemples exécutables</Xref>)</td></tr>
+                <tr><td>les outils d’IA</td><td><code>llms.txt</code> pour le registre, pour chaque paquet et chaque version, chaque page en Markdown, <code>api.json</code> et <code>api.md</code></td></tr>
+                <tr><td>les auteurs</td><td>des comptes, des jetons d’API avec leurs droits, des clés de signature Ed25519, des propriétaires, le retrait et la remise en service (<Xref page="tools/frogpkg/publishing">publier</Xref>, <Xref page="tools/frogpkg/signing">signatures</Xref>, <Xref page="tools/frogpkg/rules">les règles</Xref>)</td></tr>
+                <tr><td><code>frog</code></td><td>le protocole v1, et la v2 sous <code>/api/v2</code> (<Xref page="tools/frogpkg/api">l’API</Xref>)</td></tr>
+                <tr><td>les exploitants</td><td>un seul programme ; SQLite ou Postgres ; le disque ou un bucket S3 ; une copie statique de v1 pour un CDN ; des sauvegardes ; des tâches partagées par tous les nœuds ; des routes de santé (<Xref page="tools/frogpkg/operating">exploiter frogpkg</Xref>)</td></tr>
+            </tbody>
+        </table>
+
+        <h2>frogpkg et frog registry serve</h2>
+        <p>
+            frog a son propre petit registre, <code>frog registry serve</code> : aucune dépendance, un dossier d’archives, des jetons dans un fichier, pour une équipe ou un ordinateur portable (<Xref page="tools/frogpkg/server">le petit serveur</Xref>). Les deux parlent le même protocole v1. <code>frog add</code>, <code>install</code>, <code>search</code> et <code>publish</code> fonctionnent donc de la même façon avec l’un ou l’autre. frogpkg ajoute les comptes, les signatures, le site, la documentation et un stockage qui grandit d’une petite machine à plusieurs.
+        </p>
+        <Code text={"frogpkg admin user add alice                                # affiche un mot de passe à usage unique\nfrogpkg admin token add alice --scopes publish,yank,keys    # affiche un jeton, une seule fois\nfrogpkg serve\nfrogpkg on http://127.0.0.1:8790/ · store sqlite:… · blobs file:frogpkg-data/blobs\nCtrl+C to stop."}/>
+        <p>
+            Sauf indication contraire, il n’écoute que sur l’adresse de bouclage. <code>frogpkg help</code>, ou l’absence de commande, affiche le mode d’emploi. Une commande inconnue sort avec le code 64. Un mauvais argument affiche <code>error: message</code> et sort avec le code 1. Pour diriger frog vers lui, utilisez <code>--registry</code>, <code>FROG_REGISTRY</code> ou la ligne <code>registry</code> du manifeste (<Xref page="tools/frog/registry">frog registry</Xref>).
+        </p>
+
+        <h2>Le site</h2>
+        <p>
+            Le site est écrit en Froglet. Chaque page est un composant <code>.fletx</code>, dessiné sur le serveur, avec une seule feuille de style MOSS pour toutes, sans framework, sans CDN, sans police ni script venus d’ailleurs. Son apparence repose sur un jeu de variables de style (typographie, grille d’espacement de 8 px, rayons, gris neutres avec le vert grenouille pour seul accent, couleurs de syntaxe) partagé avec le thème de l’outil de documentation. Le thème est clair par défaut, sombre selon le réglage du système ou le bouton du lecteur, lisible jusqu’à 360 px de large, et il respecte la réduction des animations. Le code Froglet est coloré sur le serveur par le lexeur du compilateur. Deux petits scripts ne font qu’enrichir les pages (boutons de copie, bouton de thème, <code>/</code> et Ctrl+K pour chercher, suggestions sous le champ de recherche) : toutes les pages fonctionnent sans eux, et la politique de sécurité du contenu n’autorise que les fichiers du site.
+        </p>
+    </Page>;
+}

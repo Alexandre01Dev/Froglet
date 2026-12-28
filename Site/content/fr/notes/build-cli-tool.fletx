@@ -1,0 +1,99 @@
+// from: 511ddf1d
+// covers:
+include std.dom;
+import site.{Page, Example, Code, Note, Term, Xref, Diag};
+
+export fun App(): Node {
+    return <Page needs={["book/27-final-project", "book/17-errors", "book/18-testing"]}>
+        <p>
+            <Xref page="book/27-final-project">Le dernier chapitre d’Apprendre</Xref> a construit <code>seek</code>, un
+            petit chercheur de lignes. Ce projet va plus loin et construit <code>logstat</code>, un analyseur de journaux
+            structurés. Il a des sous-commandes (<code>summary</code>, <code>filter</code>, <code>slow</code>), des options
+            nommées
+            (<code>--level</code>, <code>--service</code>, <code>--min-ms</code>, <code>--format</code>),
+            plusieurs formats de sortie (texte, CSV et JSON) et des erreurs signalées clairement.
+        </p>
+        <p>
+            Comme dans ce chapitre, le texte du journal vient d’un petit module, <code>source.flet</code>. Tout le reste
+            s’exécute et se teste donc sans fichier. La ligne de commande et le fichier viennent à la fin.
+        </p>
+
+        <h2>L’organisation du projet</h2>
+        <p>
+            Répartissez l’outil en cinq fichiers dans un dossier <code>logstat</code> :
+        </p>
+        <ul>
+            <li><code>parser.flet</code> : découpe les lignes, lit les champs <code>key=value</code> et vérifie les nombres.</li>
+            <li><code>query.flet</code> : transforme la sous-commande et les options en un record typé <code>Query</code>.</li>
+            <li><code>stats.flet</code> : filtre les entrées, additionne les durées et les comptes par niveau, et met la sortie en forme.</li>
+            <li><code>source.flet</code> : fournit le texte du journal (le seul fichier qui change quand on lit des fichiers).</li>
+            <li><code>cli.flet</code> : lit la ligne de commande.</li>
+        </ul>
+
+        <h2>Étape 1 : lire les lignes du journal</h2>
+        <p>
+            Chaque ligne du journal porte <code>level</code>, <code>service</code>, <code>ms</code> et, à la fin, un
+            message facultatif : <code>level=ERROR service=auth ms=142 msg=token expired</code>. Les chaînes n’ont pas
+            de <code>split</code> ni de lecture des nombres : <code>parser.flet</code> fournit donc les deux
+            avec <code>indexOf</code> et <code>substring</code>. Une ligne invalide rend un <code>Err</code> avec son
+            numéro, sans faire planter toute l’exécution, et <code>?</code> transmet les échecs de lecture des entiers :
+        </p>
+        <Example id="notes/build-cli-tool/parser"/>
+
+        <h2>Étape 2 : des sous-commandes et des options typées</h2>
+        <p>
+            <code>query.flet</code> représente la sous-commande et le format de sortie par
+            des <Term id="enum">enums</Term> nommés <code>Command</code> et <code>Format</code>. La suite du code ne peut
+            donc pas mal écrire un mode. Chaque option prend une valeur. Une valeur absente, un mauvais nombre ou une option
+            inconnue rend un <code>Err</code> qui explique comment corriger la commande :
+        </p>
+        <Example id="notes/build-cli-tool/query"/>
+
+        <h2>Étape 3 : filtrer, additionner et sortir en trois formats</h2>
+        <p>
+            <code>stats.flet</code> charge toutes les entrées valides et compte les lignes mal formées qu’il saute. Il les
+            filtre par niveau, service et durée minimale, puis met le résultat en texte lisible, en CSV ou en lignes JSON.
+            Les comptes par niveau sont dans une <code>{"Map<String, Int>"}</code> lue
+            avec <code>byLevel.get(e.level, 0)</code>.
+        </p>
+        <Example id="notes/build-cli-tool/stats"/>
+        <Note>
+            Quand vous coupez une longue concaténation de chaînes sur plusieurs lignes (comme dans <code>source.flet</code>),
+            placez l’opérateur <code>+</code> à la <em>fin</em> de chaque ligne. Un <code>+</code> au début de la ligne
+            suivante laisse Froglet terminer l’instruction <code>return</code> au retour à la ligne et ignorer le reste.
+        </Note>
+
+        <h2>Étape 4 : piloter l’outil depuis la ligne de commande</h2>
+        <p>
+            <code>cli.flet</code> lit les mots que <code>frog run</code> transmet après <code>--</code>. Le premier est la
+            commande, les autres sont ses options. Sur un <code>Err</code>, il lève l’erreur : le programme affiche le
+            message et finit avec le <Term id="exit-code">code de sortie</Term> 2 (<Diag code="FLET4000"/>) :
+        </p>
+        <Code text={"include std.cli as cli;\nimport query.{parseQuery};\nimport stats.{runQuery};\nimport source.{sampleLog};\n\nconst words = cli.args();\nconst command = if (words.length > 0) words[0] else \"summary\";\nvar options = \"\";\nfor (i in 1..words.length) {\n    options += words[i] + \" \";\n}\n\nmatch (parseQuery(command, options)) {\n    Ok(q) => {\n        for (line in runQuery(sampleLog(), q)) {\n            print(line);\n        }\n    }\n    Err(err) => {\n        throw err;\n    }\n}"}/>
+        <p>Avec une demande valide, puis avec un format qui n’existe pas :</p>
+        <Code text={"frog run cli.flet -- summary --format json\n{\"count\":5,\"skipped\":1,\"minMs\":18,\"avgMs\":101,\"maxMs\":210}\n\nfrog run cli.flet -- filter --format xml\nFLET4000: unknown format 'xml': use text, json, or csv"}/>
+
+        <h2>Étape 5 : lire de vrais fichiers journaux</h2>
+        <p>
+            Toutes les fonctions qui lisent ou mettent en forme prennent une simple <code>String</code>. Lire un vrai
+            fichier ne change donc que <code>project.pad</code> et <code>source.flet</code> :
+        </p>
+        <Code text={"project logstat {\n    include std\n    capability fs-read \"logs\"\n}"}/>
+        <Code text={"include std.fs as fs;\n\nexport fun sampleLog(): String {\n    return fs.readText(\"logs/service.log\");\n}"}/>
+        <p>
+            Le projet doit nommer le dossier qu’il lit, sinon le programme ne se compile pas (<Diag code="FLET4202"/>).
+            Il lit alors ce dossier et rien d’autre : tout autre chemin l’arrête
+            avec <Diag code="FLET3006"/> (<Xref page="notes/files">Fichiers et environnement</Xref>). Quand le fichier
+            n’est pas là, le programme s’arrête avec <code>FLET3005: File cannot be read.</code>
+        </p>
+
+        <h2>Aller plus loin</h2>
+        <ul>
+            <li>Ajoutez une suite de tests <code>parser_test.flet</code> et <code>query_test.flet</code>, et lancez-la
+                avec <code>frog test</code> (<Xref page="book/18-testing">Tester</Xref>).</li>
+            <li>Ajoutez à <code>slow</code> une option <code>--top N</code> qui ne garde que les N requêtes les plus lentes.</li>
+            <li>Lisez les pages sur <Xref page="notes/cli-args">les arguments de la ligne de
+                commande</Xref>, <Xref page="notes/working-with-files">les fichiers</Xref> et <Xref page="book/26-capabilities">les permissions</Xref>.</li>
+        </ul>
+    </Page>;
+}

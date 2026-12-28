@@ -1,0 +1,93 @@
+// from: e53bd7f9
+// covers: examples.basics
+include std.dom;
+import site.{Page, Example, Xref};
+
+export fun App(): Node {
+    return <Page needs={["notes/expressions"]}>
+        <p>
+            Froglet a <code>if</code>, <code>while</code> et <code>for</code>. Un corps est toujours un bloc entre
+            accolades : les parenthèses autour d’une condition peuvent donc être omises,
+            comme dans <code>{"if ready { … }"}</code>.
+        </p>
+
+        <h2>if et else</h2>
+        <Example id="notes/flow/if-else"/>
+        <p>
+            Une chaîne de <code>else if</code> teste ses conditions dans l’ordre et exécute le premier bloc dont la condition
+            est vraie. La page de la référence sur <Xref page="reference/statements/if">if</Xref> donne la forme complète.
+        </p>
+
+        <h2>Ce qui compte comme vrai</h2>
+        <Example id="notes/flow/truthiness"/>
+        <p>
+            Dans l’édition graduelle, celle par défaut, une condition peut être n’importe quelle valeur. false, null, 0,
+            0.0, la chaîne vide, la liste vide et la map vide comptent comme faux, et toute autre valeur comme vraie.
+        </p>
+
+        <h2>while</h2>
+        <Example id="notes/flow/while"/>
+        <p>
+            La condition est testée avant chaque tour : le corps peut donc ne jamais s’exécuter.
+        </p>
+
+        <h2>for sur une collection</h2>
+        <Example id="notes/flow/for-list-and-map"/>
+        <p>
+            Un <code>for</code> parcourt une List, une Map, un Set ou une Deque. Sur une map, il donne les clés, dans
+            l’ordre où elles ont été ajoutées.
+        </p>
+
+        <h2>for sur un intervalle</h2>
+        <Example id="notes/flow/ranges"/>
+        <p>
+            L’intervalle <code>a..b</code> commence à <code>a</code> et s’arrête avant <code>b</code>. Un pas peut être
+            négatif pour compter à rebours, et un intervalle dont la fin est déjà atteinte ne fait aucun tour. La page de la
+            référence sur les <Xref page="reference/statements/loops">boucles</Xref> liste toutes les formes.
+        </p>
+        <Example id="notes/flow/bounds-once"/>
+        <p>
+            Les bornes et le pas sont évalués une seule fois, avant le premier tour : changer une variable qui les compose
+            ne change pas la boucle.
+        </p>
+
+        <h2>break et continue</h2>
+        <Example id="notes/flow/break-continue"/>
+        <p>
+            L’instruction <code>continue</code> passe au tour suivant, et <code>break</code> quitte la boucle.
+        </p>
+        <Example id="notes/flow/nested-break"/>
+        <p>
+            Il n’y a pas d’étiquettes : <code>break</code> ne quitte que la boucle la plus intérieure.
+        </p>
+
+        <h2>Une variable neuve à chaque tour</h2>
+        <Example id="notes/flow/fresh-loop-variable"/>
+        <p>
+            Chaque tour a sa propre variable de boucle : chaque fonction créée dans la boucle garde donc la valeur de son
+            tour.
+        </p>
+
+        <h2>Les chaînes ne sont pas des collections</h2>
+        <Example id="notes/flow/no-string-loop"/>
+        <p>
+            Un <code>for</code> ne peut pas parcourir une String. Bouclez sur les indices et lisez chaque caractère avec la
+            méthode <code>substring</code>.
+        </p>
+
+        <h2>Les exemples du dépôt</h2>
+        <Example id="notes/flow/control-flow-file"/>
+        <p>
+            C’est le programme <code>Examples/Froglet/control_flow.flet</code> du dépôt de Froglet. À côté, le
+            programme <code>functions.flet</code> montre la récursivité et deux fonctions qui s’appellent l’une
+            l’autre (<Xref page="notes/functions">Fonctions</Xref>), le programme <code>classes.flet</code> une classe avec
+            un constructeur et une méthode (<Xref page="notes/classes">Classes</Xref>), et le
+            programme <code>collections.flet</code> des listes, des tranches et des maps
+            (<Xref page="notes/collections">Collections</Xref>).
+        </p>
+
+        <p>
+            Pour aller plus loin : <Xref page="book/05-deciding-and-repeating">Décider et répéter</Xref> dans Apprendre ; <Xref page="reference/statements/if">if</Xref> et <Xref page="reference/statements/loops">Boucles</Xref> dans la référence.
+        </p>
+    </Page>;
+}

@@ -1,0 +1,13 @@
+error FLET1916: Expected '(' after for: {for (item in items) …}.
+  --> view.fletx:3:16
+  |
+3 |     return <ul>{for name in ["Ada", "Alan"] <li>{name}</li>}</ul>;
+  |                ^
+
+error FLET1915: A '}' in text is written {"}"}.
+  --> view.fletx:3:60
+  |
+3 |     return <ul>{for name in ["Ada", "Alan"] <li>{name}</li>}</ul>;
+  |                                                            ^
+
+error: Compilation failed: 2 error(s)

@@ -8,5 +8,5 @@ struct Spot {
     }
 }
 
-var lily = Spot(3, 2);
-print(lily);
+var mint = Spot(3, 2);
+print(mint);

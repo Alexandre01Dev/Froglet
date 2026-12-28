@@ -113,6 +113,24 @@ export fun App(): Node {
         </p>
         <Code text={"export abstract fun processId(): Int\n\n@platform(windows)\nextern \"kernel32\" fun GetCurrentProcessId(): UInt32\n@platform(unix)\nextern \"c\" fun getpid(): Int32\n\n@platform(windows)\nexport fun processId(): Int { return Int(GetCurrentProcessId()) }\n@platform(native)\nexport fun processId(): Int { return Int(getpid()) }\n@platform(web)\nexport fun processId(): Int { return 0 }"}/>
 
+        <h2>Targets</h2>
+        <p>
+            The target says what frog makes: <code>native</code> (a program or a C library), <code>web</code> (a page)
+            or <code>jvm</code> (a Java jar). The same forms choose by target.
+        </p>
+        <ul>
+            <li><code>@target(native, web, jvm)</code> goes before a declaration, as <code>@platform</code> does, and both
+                may stand on one declaration.</li>
+            <li><code>when target {"{ … }"}</code> chooses an arm, as <code>when platform</code> does. Every targeted
+                target is covered once, or by <code>_</code>.</li>
+            <li>A file may start with a <code>target</code> line, a <code>platform</code> line, or both, such
+                as <code>target jvm</code>: every declaration of the file then belongs to them. A declaration may narrow
+                its file, never widen it (<Diag code="FLET4129"/>).</li>
+            <li><code>jvm</code> is checked when the <code>targets</code> line of <code>project.pad</code> lists it, and
+                when you build for it.</li>
+        </ul>
+        <Example id="reference/platforms/target"/>
+
         <h2>Per-platform files</h2>
         <ul>
             <li>Beside <code>dir/name.flet</code>, a file <code>dir/name.n.flet</code> for any platform name <code>n</code> replaces

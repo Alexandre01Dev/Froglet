@@ -1,10 +1,6 @@
-// The code of a package runs in frog's own machine, which a page does not have.
-import Extensions.PackageCode.{PackageCodeCall, PackageCodeAnswer, PackageCodeRunner};
+// The machine that runs the code of a package while compiling is not in the page: a syntax that needs it is refused (FLET1750).
+import Extensions.PackageCode.{PackageCodeCall, PackageCodeRunner};
 
 export class MachineOfPackageCode extends PackageCodeRunner {
-    fun answerPackageCode(call: PackageCodeCall): PackageCodeAnswer {
-        PackageCodeAnswer answer = PackageCodeAnswer();
-        answer.problem = "a page does not run the code of a package";
-        return answer;
-    }
+    fun acceptsKernel(call: PackageCodeCall): Bool { return false; }
 }

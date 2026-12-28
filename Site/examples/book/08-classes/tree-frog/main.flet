@@ -13,7 +13,7 @@ class TreeFrog extends Frog {
     override fun sound(): String { return "crick"; }
 }
 
-List<Frog> pond = [Frog("Kero"), TreeFrog("Lily")];
+List<Frog> pond = [Frog("Lily"), TreeFrog("Mint")];
 for (frog in pond) {
     print(frog.greet());
 }

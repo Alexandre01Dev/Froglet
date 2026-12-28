@@ -10,8 +10,8 @@ export fun App(): Node {
         </p>
         <Code text={"<script type=\"application/froglet\" src=\"logic.flet\"></script>"}/>
         <p>
-            In this small site, one script opens the menu and the other answers the form. A visitor who writes Kero in the form
-            reads "Kero, your lily pad is waiting." The command below, given in the folder of the site, makes the page.
+            In this small site, one script opens the menu and the other answers the form. A visitor who writes Lily in the form
+            reads "Lily, your lily pad is waiting." The command below, given in the folder of the site, makes the page.
         </p>
         <Code text={"frog build --target web . -o out"}/>
         <Example id="web/page-logic/menu-and-form"/>
@@ -58,7 +58,7 @@ export fun App(): Node {
         <Example id="web/page-logic/who-jumps"/>
         <p>
             The block has no page around it, so the frogs go in <code>document.body</code>. In your page, choose the
-            place: <code>{"document.getElementById(\"pond\").append(<Frog name=\"Kero\"/>);"}</code>.
+            place: <code>{"document.getElementById(\"pond\").append(<Frog name=\"Lily\"/>);"}</code>.
         </p>
         <p>
             The HTML of your tags is kept in the page itself, in <code>{"<template>"}</code> elements between two

@@ -1,0 +1,119 @@
+// from: 7802ef4d
+// covers: lang.strings.members std.conversions std.min-max-clamp std.number.tofixed std.strings.repeat-pad
+include std.dom;
+import site.{Page, Example, Code, Note, Warning, Xref};
+
+export fun App(): Node {
+    return <Page needs={["std/prelude"]}>
+        <p>
+            Les membres de <code>String</code>, d’<code>Int</code> et de <code>Float</code> que <code>std</code> déclare, et les
+            fonctions globales qui convertissent et comparent les nombres. Les types eux-mêmes (largeurs, littéraux, calcul,
+            dépassement) sont décrits dans <Xref page="reference/types/numbers">les nombres</Xref> et <Xref page="reference/types/text">le texte</Xref> ; cette page est la bibliothèque qui les entoure.
+        </p>
+
+        <h2>String</h2>
+        <p>
+            Une String est un texte UTF-16 que rien ne change. Chaque membre qui semble la modifier rend une nouvelle String.
+            Les recherches comparent les unités de code, sans tenir compte de la langue ni de la casse.
+        </p>
+        <table>
+            <thead><tr><th>Membre</th><th>Ce qu’il rend</th><th>Temps réel</th></tr></thead>
+            <tbody>
+                <tr><td><code>length: Int</code></td><td>le nombre d’unités de code UTF-16</td><td>sûr</td></tr>
+                <tr><td><code>isEmpty: Bool</code></td><td>si la longueur vaut 0</td><td>sûr</td></tr>
+                <tr><td><code>utf8Length: Int</code></td><td>le nombre d’octets du texte en UTF-8 (<Xref page="std/utf8">UTF-8</Xref>)</td><td>non sûr, sans allocation</td></tr>
+                <tr><td><code>contains(search: String): Bool</code></td><td>si le texte s’y trouve</td><td>sûr</td></tr>
+                <tr><td><code>startsWith(prefix: String): Bool</code></td><td>si la String commence par le préfixe</td><td>sûr</td></tr>
+                <tr><td><code>endsWith(suffix: String): Bool</code></td><td>si la String finit par le suffixe</td><td>sûr</td></tr>
+                <tr><td><code>indexOf(search: String): Int</code></td><td>l’indice de la première occurrence, ou -1</td><td>sûr</td></tr>
+                <tr><td><code>substring(start: Int, length?: Int): String</code></td><td>les <em>length</em> unités de code à partir de <em>start</em>, ou tout le reste</td><td>non sûr</td></tr>
+                <tr><td><code>replace(search: String, replacement: String): String</code></td><td>le texte avec chaque occurrence remplacée</td><td>non sûr</td></tr>
+                <tr><td><code>trim(): String</code></td><td>le texte sans les espaces des deux bouts</td><td>non sûr</td></tr>
+                <tr><td><code>toUpper(): String</code>, <code>toLower(): String</code></td><td>en majuscules ou en minuscules, de la même façon dans toutes les langues</td><td>non sûr</td></tr>
+                <tr><td><code>repeat(count: Int): String</code></td><td>le texte autant de fois, comme le donne <code>text * count</code> ; <code>FLET3002</code> pour un nombre négatif</td><td>non sûr</td></tr>
+                <tr><td><code>padStart(width: Int, fill?: String): String</code>, <code>padEnd(width: Int, fill?: String): String</code></td><td>complété jusqu’à <em>width</em>, avant ou après le texte, avec des espaces ou avec <em>fill</em> ; un texte plus long reste tel quel</td><td>non sûr</td></tr>
+            </tbody>
+        </table>
+        <Example id="std/core/string-members"/>
+        <Example id="std/core/pad"/>
+        <p>
+            Le second argument de <code>substring</code> est un nombre d’unités, pas un indice de fin. Sans lui, la String est
+            prise jusqu’au bout. Un début ou un nombre qui dépasse la fin donne <code>FLET3002</code>.
+        </p>
+        <Example id="std/core/substring"/>
+        <Example id="std/core/substring-past-end"/>
+        <p>
+            <code>indexOf</code> et <code>replace</code> comparent exactement : <code>Frog</code> ne correspond pas
+            à <code>frog</code>. Le changement de casse suit les correspondances simples d’Unicode, sans langue : une lettre
+            dont la majuscule fait deux lettres, comme <code>ß</code>, reste telle quelle.
+        </p>
+        <Example id="std/core/search-replace"/>
+        <p>
+            <code>length</code> compte les unités de code UTF-16 : un caractère hors du plan multilingue de base, comme un
+            emoji, compte donc pour 2. <code>len(s)</code> donne le même nombre.
+        </p>
+        <Example id="std/core/length-units"/>
+        <p>
+            Les String n’ont pas encore de <code>split</code> ni de lecture de nombres : bouclez avec <code>indexOf</code> et <code>substring</code>,
+            comme le montre <Xref page="book/03-values">le chapitre sur les textes</Xref>.
+        </p>
+
+        <h2>toFixed</h2>
+        <p>
+            <code>Int.toFixed(digits)</code> et <code>Float.toFixed(digits)</code> écrivent le nombre avec exactement ce nombre
+            de chiffres après la virgule, de 0 à 20, en arrondissant une moitié en s’éloignant de zéro.
+        </p>
+        <Example id="std/core/tofixed"/>
+
+        <h2>Int et Float</h2>
+        <p>
+            <code>Int(value)</code> rend un entier tel quel et tronque vers zéro un <code>Float</code> ou un <code>Float32</code> : <code>Int(2.7)</code> vaut 2, <code>Int(-2.7)</code> vaut -2. Un NaN, un infini ou une
+            valeur hors des 64 bits donne <code>FLET2009</code> ; la conversion ne reboucle jamais et ne plafonne jamais.
+            Le plus grand Float qui se convertit est 9223372036854774784.0 : 9223372036854775807.0 est arrondi à 2<sup>63</sup>,
+            qui n’y tient pas.
+        </p>
+        <p>
+            <code>Float(value)</code> donne le Float le plus proche, exact jusqu’à 2<sup>53</sup> et arrondi au pair au-delà.
+            La conversion n’échoue jamais, et un Float revient tel quel (-0, NaN et les infinis compris).
+        </p>
+        <p>
+            Toutes deux prennent un <code>Int</code>, un <code>Float</code>, toute largeur d’entier ou de nombre à virgule, un <code>Number</code> ou un <code>Any</code>, et leur résultat a exactement le type <code>Int</code> ou <code>Float</code>. Aucune
+            n’est faite pour lire du texte : une String, un Bool, une Duration, un Angle ou une valeur qui peut être nulle
+            donnent <code>FLET1216</code> à la compilation. Un <code>Any</code> qui ne contient pas un nombre
+            donne <code>FLET3002</code> pendant l’exécution, sauf pour un texte fait de chiffres, qu’un programme natif lit.
+            Les deux sont sûres en temps réel et n’allouent rien.
+        </p>
+        <p>
+            <code>String(value)</code> est <code>str(value)</code> : le texte d’affichage, qui alloue.
+        </p>
+        <Example id="std/core/int-float"/>
+        <Example id="std/core/int-fails"/>
+        <Example id="std/core/int-from-text"/>
+
+        <h2>min, max et clamp</h2>
+        <p>
+            <code>min(a, b)</code> et <code>max(a, b)</code> comparent exactement deux Int et rendent un Int ; sinon, les deux
+            valeurs deviennent des Float : <code>min(1, 2.5)</code> est donc le Float 1. Un NaN donne NaN, et -0.0 compte comme
+            plus petit que 0.0, comme dans le minimum et le maximum d’IEEE 754-2019, et non comme dans
+            le <code>fmin</code> du C. Le type statique suit celui des calculs : deux Int32 donnent un Int32, un Number ou un
+            Any donne un Number.
+        </p>
+        <Example id="std/core/min-max"/>
+        <p>
+            Avec un seul argument, <code>min(values)</code> et <code>max(values)</code> donnent le plus petit et le plus grand
+            nombre d’une List. Un Set et une Deque marchent aussi. Une collection vide échoue
+            avec <code>FLET2507</code> : regardez d’abord sa longueur. Une Map, une PriorityQueue ou un seul nombre
+            donnent <code>FLET1216</code> à la compilation.
+        </p>
+        <Example id="std/core/min-max-list"/>
+        <Example id="std/core/min-empty"/>
+        <p>
+            <code>clamp(value, minimum, maximum)</code> vaut <code>min(max(value, minimum), maximum)</code>. Donnez les bornes
+            dans cet ordre, et pas de NaN : tout le reste donne <code>FLET3002</code> à l’exécution. Un argument qui n’est pas
+            un nombre donne <code>FLET1216</code>. Les trois sont sûres en temps réel et n’allouent rien.
+        </p>
+        <Example id="std/core/clamp"/>
+        <Example id="std/core/clamp-bad-bounds"/>
+
+    </Page>;
+}

@@ -1,0 +1,88 @@
+// from: d5f22f00
+// covers: lang.errors.try-catch-finally language.errors-cleanup-delivered language.studio.errors-try-catch
+include std.dom;
+import site.{Page, Example, Code, Note, Warning, Xref, Diag};
+
+export fun App(): Node {
+    return <Page needs={["reference/statements/overview"]}>
+        <p>
+            Le mot <code>throw</code> arrête le code en cours avec une erreur. La forme <code>try</code> attrape les erreurs lancées dans
+            son bloc, et fait le nettoyage quelle que soit la façon de sortir du bloc. Le type <code>Error</code>, ses champs,
+            les classes d’erreurs et les codes des erreurs de l’exécution sont
+            dans <Xref page="reference/runtime/errors">Erreurs d’exécution</Xref>. Une leçon se trouve
+            dans <Xref page="book/17-errors">Erreurs, Result et ?</Xref>.
+        </p>
+        <Code text={"tryStatement = \"try\" block { catchClause } [ \"finally\" block ] ;   (* one catch or the finally, at least *)\ncatchClause  = \"catch\" \"(\" IDENT [ \":\" typeRef ] \")\" block ;\nthrow        = \"throw\" expression ;                        (* also an expression *)\nrethrow      = \"throw\" ;                                   (* in a catch block only *)"}/>
+
+        <h2>try et catch</h2>
+        <ul>
+            <li>Un <code>try</code> demande au moins un <code>catch</code> ou un <code>finally</code> (<Diag code="FLET1108"/>).</li>
+            <li>Les clauses <code>catch</code> sont essayées dans l’ordre écrit, selon le type qu’a l’erreur quand elle est lancée.
+                La première qui l’accepte s’exécute, et aucune autre. Mettez le type le plus précis en premier.</li>
+            <li>Le type du paramètre est <code>Error</code> ou une classe qui l’étend (<Diag code="FLET1238"/>). La
+                forme <code>catch (e)</code>, sans type, est <code>catch (e: Error)</code> et accepte toute erreur. Les parenthèses et le nom
+                sont obligatoires.</li>
+            <li>Une erreur qu’aucune clause n’accepte passe au <code>try</code> extérieur suivant, puis à l’appelant. Une erreur
+                qui sort du programme l’arrête avec le code de sortie 2, et affiche le code et le message de
+                l’erreur.</li>
+            <li>Les erreurs lancées par l’exécution (un indice hors des bornes, une clé absente, une division par zéro,
+                une conversion impossible, <code>assert</code>, <code>panic</code>) sont des valeurs <code>Error</code> avec leur code, et
+                s’attrapent de la même façon.</li>
+        </ul>
+        <Example id="reference/statements/try/forms"/>
+        <Example id="reference/statements/try/runtime-errors"/>
+        <Example id="reference/statements/try/uncaught"/>
+        <Example id="reference/statements/try/catch-type"/>
+        <Example id="reference/statements/try/try-alone"/>
+
+        <h2>throw</h2>
+        <ul>
+            <li>La forme <code>throw value</code> lance une <code>Error</code>, ou une instance d’une classe qui l’étend. Toute autre valeur
+                est enveloppée dans une <code>Error</code> dont le code est <code>FLET4000</code> et dont le message est le texte de la
+                valeur. Un <code>Error("text")</code> à un seul argument a le même code.</li>
+            <li>Le mot <code>throw</code> forme aussi une expression, de type <code>Never</code>. C’est un type du vérificateur que l’on ne peut
+                pas écrire. Il convient partout où une valeur est attendue, le plus souvent après <code>??</code> ou dans une
+                branche d’une expression <code>if</code> ou <code>match</code>. Il prend tout ce qui est à sa droite jusqu’à la fin de
+                l’expression : <code>throw a ?? b</code> lance <code>a ?? b</code>.</li>
+            <li>Un <code>throw;</code> seul, dans un bloc <code>catch</code>, relance l’erreur attrapée, sans la changer. Ailleurs, il est
+                refusé (<Diag code="FLET1240"/>).</li>
+        </ul>
+        <Example id="reference/statements/try/thrown-values"/>
+        <Example id="reference/statements/try/throw-expression"/>
+        <Example id="reference/statements/try/rethrow"/>
+        <Example id="reference/statements/try/bare-throw-outside"/>
+
+        <h2>finally</h2>
+        <ul>
+            <li>Le bloc <code>finally</code> s’exécute une fois quand on sort de l’instruction, de quelque façon que ce soit : la
+                fin du bloc, un <code>return</code>, un <code>break</code> ou un <code>continue</code>, une erreur attrapée ou non, une erreur lancée
+                par un <code>catch</code>, ou le <code>?</code> d’un Result.</li>
+            <li>Sur un <code>return</code>, il s’exécute après l’évaluation de la valeur rendue et avant que la fonction rende la
+                main. Une erreur non attrapée continue sa route après qu’il s’est exécuté.</li>
+            <li>Un <code>return</code> ou un <code>throw</code> dans le bloc <code>finally</code> remplace la façon dont on sortait de
+                l’instruction : la valeur rendue, ou l’erreur.</li>
+        </ul>
+        <Example id="reference/statements/try/finally-order"/>
+        <Example id="reference/statements/try/finally-return"/>
+        <Warning>
+            Un <code>return</code> dans un bloc <code>finally</code> abandonne une erreur qui était en train de sortir. Gardez le
+            nettoyage dans <code>finally</code>, et les décisions en dehors.
+        </Warning>
+
+        <h2>Les portées</h2>
+        <p>
+            Le bloc <code>try</code>, chaque bloc <code>catch</code> et le bloc <code>finally</code> sont des blocs. Il y a une exception : une
+            variable déclarée directement dans le bloc <code>try</code> reste visible après l’instruction quand
+            chaque <code>catch</code> sort (par <code>return</code> ou <code>throw</code>), puisqu’on n’atteint alors la ligne suivante que si le bloc
+            entier s’est exécuté. Sinon, elle n’est pas visible après (<Diag code="FLET1202"/>). Quand le bloc <code>try</code> contient
+            un <code>await</code>, elle n’est jamais visible après.
+        </p>
+        <Example id="reference/statements/try/try-scope"/>
+        <Example id="reference/statements/try/try-scope-wrong"/>
+        <p>
+            Un <code>try</code> dont le bloc et tous les <code>catch</code> sortent compte comme une sortie pour la précision des types
+            (<Xref page="reference/expressions/casts">Conversions et is</Xref>). Pour un nettoyage lié à une portée plutôt
+            qu’à une instruction, voyez <Xref page="reference/statements/using">using et defer</Xref>.
+        </p>
+    </Page>;
+}

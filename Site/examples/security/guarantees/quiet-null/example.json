@@ -1,3 +1,7 @@
 {
-    "id": "security/guarantees/quiet-null"
+    "id": "security/guarantees/quiet-null",
+    "expectCodes": [
+        "FLET2005"
+    ],
+    "expectExit": 2
 }

@@ -1,0 +1,6 @@
+OK main.flet (229 functions, 4027 instructions)
+warning FLET1778: The class 'crad' is defined by none of the stylesheets this page links (app.css); they define 'card'.
+  --> page.html:3:27
+  |
+3 | <body><p id="line" class="crad">Hello</p></body></html>
+  |                           ^^^^

@@ -2,7 +2,7 @@ page	rows	also
 index	-	docs-tooling.docsite.rust-book-site lang.vision installers.github-release process.licences workbench.modular.languages perf.ai-writing backends.today
 install	installers.npm installers.github-release	installers.zero-config
 compare/index	-	lang.vision perf.today-not-compared
-benchmarks	-	perf-memory.web-build-size perf.start perf.compile-times.today perf.register perf.today-not-compared
+benchmarks	perf.today-not-compared	perf-memory.web-build-size perf.start perf.compile-times.today perf.register perf.today-not-compared
 enterprise	process.licences process.enterprise-offer	packages.lockfile toolchain-cli.audit security.guarantees security.supply-chain.defences
 search	-	-
 404	-	-
@@ -390,7 +390,6 @@ perf/memory	docs-tooling.collections-page perf-memory.allocator perf-memory.allo
 perf/profiling	tracing.frog-diagnose-tracy tracing.tracy perf.profiling.system	perf.start
 perf/compile-times	perf-memory.compile-times perf.auto.kept-work perf.compile-times.today	toolchain-cli.frog-run-native-parallel toolchain-cli.native-compile-speed toolchain-cli.build.native perf.start perf.native.windows-writer backends.needs
 perf/benchmarks	perf-memory.ecs perf-memory.froglet-page.measurements perf-memory.il-runtime perf-memory.package-speed perf-memory.serialization perf-memory.tiers-suite-2026-11-21 perf-memory.value-layout perf-memory.vm-speed-work perf-memory.vm-value-size perf-memory.web-bench-vs-frameworks perf-memory.workers-scaling perf.register	backends.wasm-route2-native-c internals.testing.benchmarks packages.core-ecs packages.measurements perf-memory.compile-times perf-memory.web-build-size web.wasm-route2 perf.today-not-compared
-perf/tier-benchmarks	perf.bench.tiers-2026-12-13 perf.bench.jit-vs-rust perf.today-not-compared	-
 perf/ai-writing	perf.ai-writing	-
 perf/paged-collections	packages.append_log packages.append_log.format packages.append_log.guarantees packages.block_storage packages.bounded_cache packages.byte_buffer packages.family-guide packages.file_storage packages.lz4_block packages.measurements packages.overview packages.paged_list packages.paged_list.codecs packages.paged_list.design packages.paged_list.future packages.paged_map packages.paged_queue packages.paged-append-log packages.paged-byte-buffer packages.paged-list-queue-map packages.result-and-int-forms	perf-memory.package-speed
 perf/frog-memory	examples.frog_memory.frame_loop examples.frog_memory.worker packages.frog_memory packages.frog_memory.threads packages.frog-memory packages.frog-memory-package perf-memory.frog-memory.bindings perf-memory.frog-memory.config perf-memory.frog-memory.froglet-contract perf-memory.frog-memory.governor perf-memory.frog-memory.job-steps perf-memory.frog-memory.os-pressure perf-memory.frog-memory.overview	packages.frog_memory.tooling

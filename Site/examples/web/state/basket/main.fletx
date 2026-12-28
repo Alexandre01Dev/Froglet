@@ -9,6 +9,6 @@ export fun App(): Node {
     return <main>
         <p>Flies: {flies}. To pay: {total} coins.</p>
         <button disabled={tooMuch} onClick={more}>One more</button>
-        {if (tooMuch) <p>Lily has only 20 coins.</p>}
+        {if (tooMuch) <p>Mint has only 20 coins.</p>}
     </main>;
 }

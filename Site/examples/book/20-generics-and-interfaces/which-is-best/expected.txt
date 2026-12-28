@@ -5,3 +5,4 @@ error FLET1224: Operator '>' requires numeric operands, but found 'T' and 'T'.
   |             ^^^^^^^^^^^^^^
 
 error: Compilation failed: 1 error(s)
+help: Froglet's rules in one page: frog brief

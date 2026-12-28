@@ -27,7 +27,7 @@ export fun App(): Node {
                 <tr><td><code>{"defer { a(); b(); }"}</code></td><td>a syntax error</td><td><code>defer</code> with one call</td></tr>
                 <tr><td>an arm <code>null</code> or <code>_</code> after <code>{"Frog frog =>"}</code>, for a <code>Frog?</code></td><td><Diag code="FLET1255"/></td><td>the arm <code>null</code> first</td></tr>
                 <tr><td><code>{"on rain { }"}</code></td><td>a syntax error</td><td><code>{"on rain() { }"}</code></td></tr>
-                <tr><td><code>{"on visit(name) when name == \"Lily\" { }"}</code></td><td>a syntax error</td><td>an <code>if</code> in the handler</td></tr>
+                <tr><td><code>{"on visit(name) when name == \"Mint\" { }"}</code></td><td>a syntax error</td><td>an <code>if</code> in the handler</td></tr>
                 <tr><td><code>budget 1ms</code> and <code>at 60hz</code> on a handler</td><td>a syntax error</td><td>nothing yet</td></tr>
                 <tr><td><code>e.kind</code>, <code>e.context</code>, <code>e.cause</code> on an error</td><td><Diag code="FLET1213"/></td><td><code>e.code</code> and <code>e.message</code></td></tr>
                 <tr><td><code>File.read</code>, <code>Json.parse</code>, <code>Memory.stats</code></td><td><Diag code="FLET1202"/></td><td><Xref page="std/fs">std.fs</Xref>, <Xref page="std/json">std.json</Xref>, <Xref page="std/memory">std.memory</Xref></td></tr>
@@ -76,7 +76,8 @@ export fun App(): Node {
         <Example id="reference/spec-differences/short-case"/>
         <p>
             <strong>What is shown when a program stops.</strong> The specification shows the line and every call that
-            led there. Frog shows the message, such as <code>FLET2002: Division by zero.</code>
+            led there. <code>frog run</code> shows the message and the line, not the calls. A built program shows the
+            message, such as <code>FLET2002: Division by zero.</code>
         </p>
         <p>
             <strong>An object that is printed.</strong> Give its class a <code>toString()</code>. Without one, a page

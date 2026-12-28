@@ -1,4 +1,4 @@
-const team = ["Kero", "Lily"];
+const team = ["Lily", "Mint"];
 const same = team;
 const copy = team[:];
 

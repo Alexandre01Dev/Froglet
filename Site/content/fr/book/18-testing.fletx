@@ -1,11 +1,11 @@
-// from: 3171f926
+// from: 61c52fca
 include std.dom;
 import site.{Page, Lead, Example, Code, Margin, Note, Recap, Exercise, Diag, Xref, Term};
 
 export fun App(): Node {
     return <Page needs={["book/17-errors"]}>
         <Lead>
-            Kero dit qu’il a sauté 215 cm. Dans un concours, on ne le croit pas sur parole : un juge mesure le saut, puis
+            Lily dit qu’elle a sauté 215 cm. Dans un concours, on ne le croit pas sur parole : un juge mesure le saut, puis
             mesure le suivant de la même façon. Un test est un juge pour votre programme. Vous l’écrivez une fois, et il
             mesure de nouveau chaque fois que vous le demandez.
         </Lead>
@@ -56,14 +56,14 @@ export fun App(): Node {
             Un test qui n’a jamais échoué ne vérifie peut-être rien. Dans <code>contest.flet</code>,
             remplacez <code>{"jump > longest"}</code> par <code>{"jump < longest"}</code>, et relancez les tests.
         </p>
-        <Code text={"frog test\nFAIL  contest_test.flet › testThreeJumps\n      error FLET2011: Assertion failed\nok    contest_test.flet › testNoJump (1 ms)\nerror: 1 of 2 tests failed"}/>
+        <Code text={"frog test\nFAIL  contest_test.flet › testThreeJumps\n      error FLET2011: Assertion failed\n        --> contest_test.flet:4:5\n        |\n      4 |     assert(best([180, 215, 190]) == 215);\n        |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n\nok    contest_test.flet › testNoJump (1 ms)\nerror: 1 of 2 tests failed"}/>
         <p>
-            Le nom dit quel test a échoué, et guère plus. Un message qui donne la valeur obtenue en dit davantage.
+            Le nom dit quel test a échoué, et à quelle ligne. Il ne dit pas ce qui est sorti. Un message qui donne la valeur obtenue le dit.
             Un <code>print</code> aussi : ce qu’un test affiche est montré quand il échoue, et passé sous silence quand il
             réussit.
         </p>
         <Code text={"fun testThreeJumps() {\n    const found = best([180, 215, 190]);\n    print(\"best jump:\", found);\n    assert(found == 215, \"expected 215, got \${found}\");\n}"}/>
-        <Code text={"frog test\nFAIL  contest_test.flet › testThreeJumps\n      error FLET2011: expected 215, got 0\n      printed:\n        best jump: 0\nok    contest_test.flet › testNoJump (1 ms)\nerror: 1 of 2 tests failed"}/>
+        <Code text={"frog test\nFAIL  contest_test.flet › testThreeJumps\n      error FLET2011: expected 215, got 0\n        --> contest_test.flet:6:5\n        |\n      6 |     assert(found == 215, \"expected 215, got \${found}\");\n        |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n      printed:\n        best jump: 0\n\nok    contest_test.flet › testNoJump (1 ms)\nerror: 1 of 2 tests failed"}/>
         <p>
             Toute autre erreur qui sort de la fonction fait échouer le test elle aussi.
         </p>

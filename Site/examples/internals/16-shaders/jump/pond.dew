@@ -1,4 +1,4 @@
-/// How high Kero is, from 0 to 1, while the time goes from 0 to 1.
+/// How high Lily is, from 0 to 1, while the time goes from 0 to 1.
 export fun height(time: Float): Float {
     return sin(time * PI)
 }

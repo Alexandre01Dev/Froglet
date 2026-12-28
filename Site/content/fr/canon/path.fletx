@@ -1,4 +1,4 @@
-// from: b84babae
+// from: fb33c6bc
 // covers: canon.path
 include std.dom;
 import site.{Page, Example, Note, Xref, Diag};
@@ -6,7 +6,7 @@ import site.{Page, Example, Note, Xref, Diag};
 export fun App(): Node {
     return <Page needs={["canon/index"]}>
         <p>
-            Kero a une image, <code>pond/photos/kero.png</code>, et il en fait un JPEG qui doit porter le même
+            Lily a une image, <code>pond/photos/lily.png</code>, et elle en fait un JPEG qui doit porter le même
             nom. <code>canon.path</code> coupe un chemin de fichier en morceaux, et sait aussi faire un chemin avec des
             morceaux.
         </p>
@@ -55,8 +55,8 @@ export fun App(): Node {
         <table>
             <thead><tr><th>Fonction</th><th>Ce qu’elle donne</th></tr></thead>
             <tbody>
-                <tr><td><code>{"fileName(path: String): String"}</code></td><td>le dernier morceau : <code>kero.png</code></td></tr>
-                <tr><td><code>{"stem(path: String): String"}</code></td><td>le même sans l’extension : <code>kero</code></td></tr>
+                <tr><td><code>{"fileName(path: String): String"}</code></td><td>le dernier morceau : <code>lily.png</code></td></tr>
+                <tr><td><code>{"stem(path: String): String"}</code></td><td>le même sans l’extension : <code>lily</code></td></tr>
                 <tr><td><code>{"extension(path: String): String"}</code></td><td>l’extension sans son point : <code>png</code>, et <code>gz</code> pour <code>a.tar.gz</code>. Un nom comme <code>.gitignore</code> n’en a pas : <code>""</code></td></tr>
                 <tr><td><code>{"withExtension(path: String, ext: String): String"}</code></td><td>le chemin avec une autre extension, écrite sans point ; <code>""</code> l’enlève</td></tr>
                 <tr><td><code>{"parent(path: String): String?"}</code></td><td>le dossier où il se trouve, ou <code>null</code> pour un nom seul et pour une racine</td></tr>

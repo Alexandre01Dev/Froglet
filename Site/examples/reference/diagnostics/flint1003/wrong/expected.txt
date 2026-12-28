@@ -1,0 +1,7 @@
+error FLINT1003: Declare mutability explicitly with var, const or readonly.
+  --> main.flet:1:5
+  |
+1 | Int count = 0;
+  |     ^^^^^
+
+error: Compilation failed: 1 error(s)

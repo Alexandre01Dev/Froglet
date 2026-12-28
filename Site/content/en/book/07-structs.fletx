@@ -5,8 +5,8 @@ import site.{Page, Lead, Example, Code, Margin, Recap, Exercise, Diag, Xref, Ter
 export fun App(): Node {
     return <Page needs={["book/06-records"]}>
         <Lead>
-            Lily notes where she is on the pond: three to the right, two ahead. Kero copies her note. When Lily hops, she
-            corrects her own, and Kero’s still tells the old place. A struct is such a note: a few values that you can
+            Mint notes where she is on the pond: three to the right, two ahead. Lily copies her note. When Mint hops, she
+            corrects her own, and Lily’s still tells the old place. A struct is such a note: a few values that you can
             correct, and that are copied when they go to somebody else.
         </Lead>
 
@@ -18,7 +18,7 @@ export fun App(): Node {
         <Example id="book/07-structs/spot"/>
         <p>
             <code>Spot()</code> makes a new one, with every field at its first value. A field of
-            a <Xref page="book/06-records">record</Xref> cannot be assigned. These can: change <code>lily.x</code> to
+            a <Xref page="book/06-records">record</Xref> cannot be assigned. These can: change <code>mint.x</code> to
             another number.
         </p>
 
@@ -28,9 +28,9 @@ export fun App(): Node {
         </p>
         <Example id="book/07-structs/copies"/>
         <p>
-            Kero moves, and Lily stays where she was. <code>ahead</code> moves its own copy, and gives it back
+            Lily moves, and Mint stays where she was. <code>ahead</code> moves its own copy, and gives it back
             with <code>return</code>. The spot of the caller is the same as before. To keep the new one,
-            write <code>lily = ahead(lily);</code>.
+            write <code>mint = ahead(mint);</code>.
         </p>
 
         <h2>Say where it starts</h2>
@@ -57,7 +57,7 @@ export fun App(): Node {
         <Example id="book/07-structs/methods"/>
         <p>
             In a method, <code>this</code> is the struct before the dot. <code>hop</code> changes it, <code>isHome</code> only
-            looks at it. Send Lily back with <code>lily.hop(-3, -2);</code> and ask again.
+            looks at it. Send Mint back with <code>mint.hop(-3, -2);</code> and ask again.
         </p>
 
         <h2>In a list, and in a loop</h2>

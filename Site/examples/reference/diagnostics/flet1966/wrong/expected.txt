@@ -1,0 +1,7 @@
+error FLET1966: A constructor cannot await: it must return the new object, not a Future of it. Move the asynchronous work into an async method.
+  --> main.flet:3:26
+  |
+3 |     init() { this.text = await load(); }
+  |                          ^^^^^
+
+error: Compilation failed: 1 error(s)

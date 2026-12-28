@@ -1,0 +1,67 @@
+// from: 457310c5
+// covers:
+include std.dom;
+import site.{Page, Example, Diag, Code, Note, Xref};
+
+export fun App(): Node {
+    return <Page needs={["notes/errors", "notes/modules"]}>
+        <p>
+            Un test est une fonction dont le nom commence par <code>test</code>, dans un fichier dont le nom finit
+            par <code>_test.flet</code>. Il échoue quand il lève une erreur, et <code>assert</code> en lève une quand sa
+            condition est fausse. Le chapitre <Xref page="book/18-testing">Tester</Xref> écrit les premiers tests. Les
+            programmes ci-dessous traitent les cas suivants.
+        </p>
+        <Note>
+            La page exécute <code>main.flet</code>. La sortie de <code>frog test</code>, lancé dans le dossier de l’exemple,
+            est sous chaque projet. Ses temps changent d’une exécution à l’autre.
+        </Note>
+
+        <h2>Un message paresseux</h2>
+        <Example id="notes/testing/assert-lazy"/>
+        <p>
+            Le second argument d’<code>assert</code> n’est calculé que quand la condition est fausse : un message qui coûte
+            quelque chose ne coûte donc rien tant que l’assertion tient. Une assertion qui échoue
+            lève <Diag code="FLET2011"/>, qu’un <code>try</code> peut attraper comme toute erreur.
+        </p>
+
+        <h2>Plusieurs cas dans un test</h2>
+        <Example id="notes/testing/table-cases"/>
+        <p>
+            Une liste de records contient les cas, et une seule boucle les vérifie tous. Le message nomme le cas qui a
+            échoué, avec ce qu’il a donné et ce qui était attendu.
+        </p>
+
+        <h2>Chaque test repart de zéro</h2>
+        <Example id="notes/testing/fresh-machine"/>
+        <Code text={"frog test\nok    counter_test.flet › testFirst (20 ms)\nok    counter_test.flet › testAlsoFirst (1 ms)\nok    counter_test.flet › testLater (111 ms)\n3 tests passed\n  1 file · 453 ms"}/>
+        <p>
+            En une seule exécution du programme, le compteur continue de compter. Sous <code>frog test</code>, chaque test
+            tourne dans son propre processus, après le code du haut de son fichier : chaque test voit donc le compteur à 0,
+            et leur ordre ne compte pas. Un test peut être async, et <code>frog test</code> l’attend.
+        </p>
+        <p>
+            Les fichiers et les dossiers donnés après la commande sont les seuls exécutés :
+        </p>
+        <Code text={"frog test counter_test.flet"}/>
+
+        <h2>Ce qui n’est pas un test, et ce qui ne finit jamais</h2>
+        <Example id="notes/testing/not-run"/>
+        <Code text={"frog test --max-seconds 2\n  warning: testWith takes parameters: a test takes none, so it was not run.\nFAIL  counter_test.flet › testForever\n      error FLET5001: The time limit was exceeded: the program was stopped before it ended.\nok    setup_test.flet › (top-level code) (3 ms)\nerror: 1 of 2 tests failed"}/>
+        <ul>
+            <li>Une fonction nommée <code>test…</code> qui prend des paramètres n’est pas exécutée, avec un avertissement.</li>
+            <li>Un test qui ne finit jamais est arrêté quand son temps est écoulé, et échoue
+                avec <Diag code="FLET5001"/>. Les autres continuent. Un test a 120 secondes, sauf si l’option dit autre
+                chose.</li>
+            <li>Un fichier de test sans fonction de test est un seul test, <code>(top-level code)</code>, qui réussit quand
+                son code du haut s’exécute jusqu’au bout. Ce qu’il affiche n’est montré que s’il échoue.</li>
+            <li>La commande finit avec le code de sortie 1, puisqu’un test a échoué.</li>
+        </ul>
+
+        <p>
+            Toutes les options de la commande sont dans <Xref page="tools/frog/test">frog test</Xref>.
+        </p>
+        <p>
+            Pour aller plus loin : <Xref page="book/18-testing">Tester</Xref> dans Apprendre ; <Xref page="tools/frog/test">frog test</Xref> et <Xref page="tools/frog/check">frog check</Xref> ; <Xref page="std/prelude">Les globales et le prélude</Xref> pour assert et panic.
+        </p>
+    </Page>;
+}

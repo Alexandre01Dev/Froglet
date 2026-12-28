@@ -1,0 +1,73 @@
+// from: b5deb771
+// covers: lang.diagnostics.analyzers-allow language.analyzers-allow tools.host-analyzers-allow
+include std.dom;
+import site.{Page, Example, Code, Diag, Note, Warning, Term, Xref};
+
+export fun App(): Node {
+    return <Page needs={["reference/notation"]}>
+        <p>
+            Une <Term id="annotation">annotation</Term> s’écrit <code>@Name</code> ou <code>@Name(arguments)</code> sur sa
+            propre ligne, avant une déclaration. Trois sont intégrées au
+            langage : <code>@allow</code>, <code>@platform</code> et <code>@symbol</code>. Les autres viennent des paquets
+            d’extension du langage qui sont actifs, et qui déclarent leurs noms, leurs cibles et leurs arguments.
+        </p>
+        <Code text={"annotation    = \"@\" IDENT { \".\" IDENT } [ \"(\" [ annotationArg { \",\" annotationArg } ] \")\" ] NL ;\nannotationArg = [ IDENT ( \":\" | \"=\" ) ] expression ;"}/>
+
+        <h2>Les règles générales</h2>
+        <ul>
+            <li>Une annotation tient sur sa propre ligne, et plusieurs annotations vont sur plusieurs lignes. Deux sur
+                une même ligne sont une erreur de syntaxe (<Diag code="FLET1101"/>).</li>
+            <li>Une annotation qu’aucune partie intégrée et aucun paquet actif ne déclarent
+                donne <Diag code="FLET1712"/>. L’annotation d’un paquet posée sur une cible qu’elle ne permet pas
+                donne <Diag code="FLET1713"/>. Avec de mauvais arguments, ou répétée alors qu’elle ne peut pas l’être,
+                elle donne <Diag code="FLET1714"/>. Aucun paquet ne peut
+                déclarer <code>allow</code> ni <code>platform</code> (<Diag code="FLET1744"/>). Voyez <Xref page="workbench/extension-packages">Ajouter
+                un mot à Froglet</Xref>.</li>
+        </ul>
+        <Example id="reference/items/attributes/unknown"/>
+        <Example id="reference/items/attributes/stacked"/>
+        <Example id="reference/items/attributes/same-line"/>
+
+        <h2>@allow</h2>
+        <Code text={"allowAnnotation = \"@\" 'allow' \"(\" CODE \",\" 'reason' \":\" STRING \")\" ;"}/>
+        <ul>
+            <li><code>@allow(CODE, reason: "…")</code> note, à côté d’une déclaration, qu’elle enfreint une règle exprès,
+                et pourquoi. <Xref page="tools/frog/audit">frog audit</Xref> les donne toutes.</li>
+            <li>La raison est une chaîne littérale qui n’est pas vide (<Diag code="FLET2721"/> sans elle).</li>
+            <li>Elle se place juste avant la déclaration d’une classe, d’une fonction ou d’une variable
+                (<Diag code="FLET2722"/> partout ailleurs, devant une instruction ou à la fin d’un fichier par
+                exemple).</li>
+            <li>Elle ne fait rien taire : le compilateur signale toujours ses erreurs et ses avertissements, même quand
+                un allow nomme leur code.</li>
+        </ul>
+        <Example id="reference/items/attributes/allow"/>
+        <Example id="reference/items/attributes/allow-reason"/>
+        <Example id="reference/items/attributes/allow-target"/>
+        <Example id="reference/items/attributes/no-target"/>
+        <Example id="reference/items/attributes/allow-compiler"/>
+
+        <h2>@platform</h2>
+        <p>
+            <code>@platform(name, …)</code> fait qu’une déclaration au niveau du module n’existe que sur les plateformes
+            nommées : une fonction, un extern, une variable ou un type. Les déclarations d’un même nom forment un groupe.
+            Celle qui n’a pas l’annotation est la version par défaut, et la variante la plus précise pour la plateforme
+            que l’on construit l’emporte. Ailleurs que devant une déclaration au niveau du module, elle
+            donne <Diag code="FLET4126"/>. Une plateforme inconnue donne <Diag code="FLET4101"/>. Une variante pour une
+            plateforme que le projet ne vise pas donne l’avertissement <Diag code="FLET4110"/>, et n’est ni vérifiée ni
+            compilée. Les règles complètes sont
+            dans <Xref page="platforms/expect-actual">@platform : une version par plateforme</Xref>.
+        </p>
+        <Example id="reference/items/attributes/platform"/>
+        <Example id="reference/items/attributes/platform-local"/>
+
+        <h2>@symbol</h2>
+        <p>
+            <code>@symbol("name")</code> placé avant une fonction, un constructeur ou une méthode exportés lui donne ce
+            symbole C dans une bibliothèque construite par <code>frog build --lib</code>. Il ne change rien dans un
+            programme. Un nom qui n’est pas un identificateur C, une cible qui n’est pas exportée, deux sur une même
+            déclaration ou une collision
+            donnent <Diag code="FLETC1516"/> (<Xref page="ffi/c-abi">L’ABI C d’une bibliothèque Froglet</Xref>).
+        </p>
+        <Example id="reference/items/attributes/symbol"/>
+    </Page>;
+}

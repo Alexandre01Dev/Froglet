@@ -1,0 +1,77 @@
+// from: bd59ad27
+// covers:
+include std.dom;
+import site.{Page, Example, Xref};
+
+export fun App(): Node {
+    return <Page needs={["notes/functions"]}>
+        <p>
+            Un record est une valeur qui ne change pas, avec des champs nommés et typés. Deux records aux mêmes champs sont
+            égaux, et on fait une copie modifiée avec <code>with</code>.
+        </p>
+
+        <h2>Déclarer et construire</h2>
+        <Example id="notes/records/declare"/>
+        <p>
+            On construit un record en nommant tous les champs, dans l’ordre qu’on veut. Il s’affiche sous son nom, suivi des
+            valeurs de ses champs dans l’ordre de la déclaration.
+        </p>
+
+        <h2>with</h2>
+        <Example id="notes/records/with"/>
+        <p>
+            L’expression <code>kat with {"{"} wet: false {"}"}</code> est un nouveau record dont les autres champs sont
+            copiés de <code>kat</code>. Le record <code>kat</code>, lui, ne change pas. La page de la référence sur
+            les <Xref page="reference/items/records">records</Xref> donne toutes les règles.
+        </p>
+        <Example id="notes/records/empty-with"/>
+        <p>
+            Une mise à jour vide est permise et fait une copie égale à l’original.
+        </p>
+
+        <h2>L’égalité et les clés de map</h2>
+        <Example id="notes/records/equality"/>
+        <p>
+            Les records se comparent champ par champ : un record construit deux fois avec les mêmes valeurs trouve donc la
+            même entrée de map.
+        </p>
+
+        <h2>Des records dans des records</h2>
+        <Example id="notes/records/nested"/>
+        <p>
+            Pour changer un champ d’un record intérieur, construisez la copie intérieure avec <code>with</code> et placez-la
+            dans la copie extérieure.
+        </p>
+
+        <h2>Passer et rendre un record</h2>
+        <Example id="notes/records/as-parameters"/>
+        <p>
+            Une fonction ne peut pas changer un record qu’elle reçoit, et n’a pas besoin de le copier : elle en rend un
+            nouveau.
+        </p>
+
+        <h2>Les champs de type enum</h2>
+        <Example id="notes/records/with-enum-field"/>
+        <p>
+            Là où le type du champ est connu, un cas d’enum peut s’écrire avec un point seulement,
+            comme <code>.Calm</code>.
+        </p>
+
+        <h2>Les records se distinguent par leur nom</h2>
+        <Example id="notes/records/nominal"/>
+        <p>
+            Deux types de record aux mêmes champs restent deux types : un Size n’est jamais un Point.
+        </p>
+
+        <h2>Des champs seulement</h2>
+        <Example id="notes/records/no-methods-oops"/>
+        <p>
+            Le corps d’un record contient des champs et rien d’autre : pas de méthodes, pas de constructeur, pas de valeurs
+            par défaut. Écrivez des fonctions qui prennent le record, ou utilisez une classe ou un struct.
+        </p>
+
+        <p>
+            Pour aller plus loin : <Xref page="book/06-records">Records</Xref> dans Apprendre ; <Xref page="reference/items/records">Records</Xref> et <Xref page="reference/expressions/with">with</Xref> dans la référence.
+        </p>
+    </Page>;
+}

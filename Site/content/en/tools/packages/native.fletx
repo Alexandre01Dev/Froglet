@@ -31,8 +31,11 @@ export fun App(): Node {
 
         <h2>The four forms of a library</h2>
         <Note>
-            Bringing a library with <code>frog install</code> is not in <code>frog</code> yet. Put the library beside your
-            program, under the name that the system expects: <code>libfnv.dylib</code>, <code>libfnv.so</code> or <code>fnv.dll</code> for <code>native fnv</code>.
+            Your project's own entry works today. <code>frog run</code> and <code>frog build</code> use the file
+            of <code>platform = "path"</code>. On macOS and Linux they also build <code>source = "folder"</code> when a
+            program calls the library, without the <code>froglet_boundary.hpp</code> header described below. Bringing
+            the library of a package with <code>frog install</code>, downloading a file and building a crate are not
+            in <code>frog</code> yet: give the file in your <code>project.pad</code>.
         </Note>
         <Code text={"native mylib {\n    osx-arm64 = \"native/libmylib.dylib\"                                  // a file the archive ships\n    win-x64 { url = \"https://example.org/v1/mylib.dll\", sha256 = \"<hex>\" }  // a file frog downloads\n}\nnative fnv { source = \"csrc\", files = [\"fnv1a.c\"], defines = [\"FNV_UNROLL=4\"] }   // C or C++ that frog builds\nnative rfnv { cargo = \"crate\" }                                         // a Rust crate built with cargo"}/>
         <table>

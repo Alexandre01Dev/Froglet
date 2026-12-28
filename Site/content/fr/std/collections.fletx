@@ -1,0 +1,168 @@
+// from: cd094d98
+// covers: std.collections-delivered std.list.sort std.list.sort~e std.list.join
+include std.dom;
+import site.{Page, Example, Code, Note, Warning, Xref};
+
+export fun App(): Node {
+    return <Page needs={["std/prelude"]}>
+        <p>
+            Dix types de collection sont intégrés à <code>std</code> : aucun include n’est nécessaire pour les nommer. Cette
+            page donne les membres de chacun, ce qu’ils rendent et comment ils échouent. Leur typage (<code>{"List<T>"}</code>,
+            vérification des éléments, variance) est dans <Xref page="reference/types/collections">la référence</Xref>, et le
+            coût de chaque opération et la mémoire par élément dans <Xref page="perf/memory">la mémoire en pratique</Xref>.
+        </p>
+        <table>
+            <thead><tr><th>Type</th><th>Ce que c’est</th><th>Parcourable</th></tr></thead>
+            <tbody>
+                <tr><td><code>{"List<T>"}</code></td><td>un tableau qui peut grandir, qui sert aussi de pile</td><td>oui</td></tr>
+                <tr><td><code>{"Map<K, V>"}</code></td><td>une table de hachage, dans l’ordre d’insertion</td><td>ses clés</td></tr>
+                <tr><td><code>{"Set<T>"}</code></td><td>un ensemble à hachage, dans l’ordre d’insertion</td><td>oui</td></tr>
+                <tr><td><code>{"Deque<T>"}</code></td><td>un tampon circulaire ouvert aux deux bouts, qui sert aussi de file</td><td>de l’avant vers l’arrière</td></tr>
+                <tr><td><code>{"PriorityQueue<T>"}</code></td><td>un tas binaire, le plus petit d’abord</td><td>non (<code>FLET1219</code>)</td></tr>
+                <tr><td><code>{"PersistentList<T>"}</code></td><td>une liste immuable qui partage sa structure</td><td>oui</td></tr>
+                <tr><td><code>{"PersistentMap<K, V>"}</code></td><td>une map immuable qui partage sa structure</td><td>ses clés</td></tr>
+                <tr><td><code>{"SortedSet<T>"}</code></td><td>un ensemble ordonné, sur un arbre B+</td><td>dans l’ordre</td></tr>
+                <tr><td><code>{"SortedMap<K, V>"}</code></td><td>une map ordonnée, sur un arbre B+</td><td>ses clés, dans l’ordre</td></tr>
+                <tr><td><code>{"SlotMap<T>"}</code></td><td>des valeurs derrière des poignées Int à générations</td><td>oui, sans trous</td></tr>
+            </tbody>
+        </table>
+        <p>
+            Les dix marchent dans un programme natif comme dans une page, avec le même ordre de parcours. Une collection ne
+            doit pas changer pendant qu’un <code>for</code> la parcourt (<code>FLET2504</code>). Le hachage est déterministe :
+            une valeur a la même empreinte dans tous les processus, si bien que même une PersistentMap, rangée selon les
+            empreintes, se parcourt de la même façon à chaque exécution. Les membres qui peuvent faire grandir une collection
+            allouent, et un callback en temps réel ne peut pas les appeler (<code>FLET5004</code>) ; les lectures, <code>pop</code> et <code>last</code> sont sûrs en temps réel.
+        </p>
+
+        <h2>List</h2>
+        <table>
+            <thead><tr><th>Membre</th><th>Ce qu’il fait</th></tr></thead>
+            <tbody>
+                <tr><td><code>add(value): Void</code></td><td>ajoute à la fin</td></tr>
+                <tr><td><code>pop(): T</code></td><td>retire et rend la dernière valeur ; <code>FLET2507</code> si la liste est vide</td></tr>
+                <tr><td><code>last: T</code></td><td>la dernière valeur ; <code>FLET2507</code> si la liste est vide</td></tr>
+                <tr><td><code>removeAt(index: Int): T</code></td><td>retire et rend la valeur à un indice</td></tr>
+                <tr><td><code>contains(value): Bool</code>, <code>indexOf(value): Int</code></td><td>une recherche depuis le début ; -1 si la valeur est absente</td></tr>
+                <tr><td><code>join(separator?): String</code></td><td>une seule String faite des éléments, avec le séparateur entre deux, ou rien s’il est omis. Les éléments sont des String : <code>FLET3002</code> pour tout autre type</td></tr>
+                <tr><td><code>length: Int</code>, <code>clear(): Void</code></td><td>le nombre ; vide la liste</td></tr>
+                <tr><td><code>resize(length, fill)</code>, <code>truncate(length)</code></td><td>donne sa taille à la liste (<Xref page="std/utf8">tampons d’octets</Xref>)</td></tr>
+                <tr><td><code>sort(compare?)</code></td><td>trie sur place (voir plus bas)</td></tr>
+            </tbody>
+        </table>
+        <Example id="std/collections/list"/>
+        <Example id="std/collections/list-empty"/>
+        <Example id="std/collections/join"/>
+        <p>
+            Un indice négatif compte depuis la fin (<code>xs[-1]</code> est la dernière valeur) ; un indice hors de la liste
+            donne <code>FLET2501</code>.
+        </p>
+
+        <h3>Trier</h3>
+        <p>
+            <code>list.sort()</code> trie sur place, en ordre croissant, et laisse les éléments égaux dans leur ordre. Sans
+            comparateur, les nombres sont rangés exactement et les String selon leurs unités de code UTF-16 (les majuscules
+            avant les minuscules). Un NaN, ou des nombres mêlés à des String, donnent <code>FLET2508</code>.
+        </p>
+        <p>
+            Un comparateur est une <code>{"fun(a, b): Int"}</code> : négatif quand <em>a</em> passe avant, positif
+            quand c’est <em>b</em>, zéro en cas d’égalité. Un comparateur qui change la liste donne <code>FLET2504</code>, un
+            comparateur qui rend autre chose qu’un Int <code>FLET3002</code>, et un argument qui n’est pas une
+            fonction <code>FLET2028</code>.
+        </p>
+        <Example id="std/collections/sort"/>
+        <Example id="std/collections/sort-comparator"/>
+        <p>
+            Les éléments égaux gardent leur ordre : <code>lily</code> reste avant <code>tom</code>.
+        </p>
+
+        <h2>Map</h2>
+        <table>
+            <thead><tr><th>Membre</th><th>Ce qu’il fait</th></tr></thead>
+            <tbody>
+                <tr><td><code>m[key]</code></td><td>la valeur ; <code>FLET2502</code> quand la clé manque</td></tr>
+                <tr><td><code>get(key, fallback?): V?</code></td><td>la valeur, la valeur de repli, ou null</td></tr>
+                <tr><td><code>set(key, value): V</code>, <code>m[key] = value</code></td><td>range la valeur, et la rend</td></tr>
+                <tr><td><code>containsKey(key): Bool</code></td><td>si la clé est là</td></tr>
+                <tr><td><code>remove(key): Bool</code></td><td>retire en temps constant ; dit si la clé était là</td></tr>
+                <tr><td><code>length: Int</code>, <code>clear(): Void</code></td><td>le nombre ; vide la map</td></tr>
+            </tbody>
+        </table>
+        <p>
+            Les entrées gardent l’ordre de leur première insertion, même après des retraits. Les clés se comparent par leur
+            contenu pour les String, les nombres et les records, par identité pour les objets et les collections qui changent.
+        </p>
+        <Example id="std/collections/map"/>
+        <Example id="std/collections/missing-key"/>
+        <Example id="std/collections/map-changed"/>
+
+        <h2>Set</h2>
+        <p>
+            <code>Set()</code> ou <code>{"Set<T>()"}</code> en construit un ; un élément du mauvais type
+            donne <code>FLET1226</code>. Les éléments se comparent comme les clés d’une Map. <code>add(value): Bool</code> répond
+            si la valeur était absente (une valeur présente reste à sa
+            place), <code>remove(value): Bool</code> si elle était là ; <code>contains</code>, <code>length</code> et <code>clear</code> comme pour une Map.
+        </p>
+        <Example id="std/collections/set"/>
+
+        <h2>Deque</h2>
+        <p>
+            <code>pushBack(value)</code> et <code>pushFront(value)</code> ajoutent à un bout ou à l’autre ; <code>popFront()</code> et <code>popBack()</code> retirent et rendent, <code>front</code> et <code>back</code> lisent. Chaque lecture ou
+            retrait échoue sur une Deque vide (<code>FLET2507</code>). Les indices comptent depuis l’avant, un indice négatif
+            depuis l’arrière. Avec <code>pushBack</code> et <code>popFront</code>, une Deque est une file.
+        </p>
+        <Example id="std/collections/deque"/>
+
+        <h2>PriorityQueue</h2>
+        <p>
+            <code>push(item, priority: Number)</code> ajoute un élément ; la plus petite priorité sort en premier, et des
+            priorités égales sortent dans l’ordre d’ajout. Une priorité NaN est refusée. <code>pop()</code> et <code>peek()</code> échouent quand la file est vide (<code>FLET2507</code>) ; <code>length</code> et <code>clear()</code> comme d’habitude. Une PriorityQueue ne se parcourt pas avec <code>for</code>.
+        </p>
+        <Example id="std/collections/priority-queue"/>
+        <Example id="std/collections/priority-not-iterable"/>
+
+        <h2>PersistentList et PersistentMap</h2>
+        <p>
+            Ce sont des valeurs immuables : chaque changement rend une nouvelle collection, qui partage la plus grande part de
+            sa structure avec l’ancienne, et celle-ci reste comme elle était. Elles se comparent et se hachent par leur
+            contenu : elles peuvent donc être des champs de record et des clés de
+            Map. <code>PersistentList</code> a <code>add(value)</code>, <code>set(index, value)</code>, <code>removeLast()</code>, <code>last</code>, <code>contains</code> et <code>length</code>. <code>PersistentMap</code> a <code>set(key, value)</code>, <code>remove(key)</code>, <code>get(key, fallback?)</code>, <code>containsKey</code> et <code>length</code>. Une écriture par indice, ou un
+            appel dont on laisse tomber la nouvelle collection, donne <code>FLET1259</code>.
+        </p>
+        <Example id="std/collections/persistent-list"/>
+        <Example id="std/collections/persistent-map"/>
+        <Example id="std/collections/persistent-write"/>
+
+        <h2>SortedSet et SortedMap</h2>
+        <p>
+            Ils restent rangés sur un arbre B+. Les clés sont toutes des nombres ou toutes des String, comparées
+            exactement : un type de clé qu’on ne peut pas ordonner donne <code>FLET1249</code>, une clé de l’autre sorte
+            rencontrée pendant l’exécution <code>FLET2508</code>. Les deux
+            ont <code>first</code> et <code>last</code> (qui échouent quand la collection est vide), <code>floor(key)</code> (la
+            plus grande clé qui ne la dépasse pas, ou null), <code>ceiling(key)</code> (la plus petite qui n’est pas
+            en dessous, ou null) et <code>range(from, to)</code>, une PersistentList des clés de <em>from</em> compris
+            à <em>to</em> non compris. Le set a <code>add</code>, <code>remove</code>, <code>contains</code> ; la map
+            a <code>set</code>, <code>get</code>, <code>remove</code>, <code>containsKey</code>.
+        </p>
+        <Example id="std/collections/sorted-set"/>
+        <Example id="std/collections/sorted-map"/>
+        <Example id="std/collections/sorted-mixed"/>
+
+        <h2>SlotMap</h2>
+        <p>
+            <code>insert(value)</code> range une valeur et rend sa poignée, un Int qui n’est jamais 0. Une poignée désigne sa
+            valeur jusqu’à <code>remove(handle)</code> ; ensuite elle est périmée, même quand la case sert à nouveau, parce
+            que la poignée porte un numéro de génération. <code>get(handle)</code> répond null pour une poignée
+            périmée, <code>set(handle, value)</code> false, <code>contains(handle)</code> dit si elle est vivante ; un accès par
+            indice avec une poignée périmée donne <code>FLET2509</code>. insert, get, set et remove prennent un temps constant.
+            Le parcours est sans trous, et <code>handleAt(index)</code> donne la poignée à une position de ce
+            parcours. <code>clear()</code> périme toutes les poignées.
+        </p>
+        <Example id="std/collections/slot-map"/>
+
+        <h2>Optional</h2>
+        <p>
+            <code>{"Optional<T>"}</code> est une vue sur une valeur qui peut être nulle, et elle n’alloue rien ; elle est
+            décrite avec <Xref page="reference/types/optional-result">Optional et Result</Xref>.
+        </p>
+    </Page>;
+}

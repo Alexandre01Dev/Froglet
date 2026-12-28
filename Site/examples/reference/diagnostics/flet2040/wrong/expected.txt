@@ -1,0 +1,7 @@
+warning: cycle collection may be needed (2 creation sites including List in main).
+error FLET2040: Argument 1 of Worker.spawn is a mutable List, which cannot cross to a worker: give it up with 'move', or pass an immutable value (a record, a PersistentList).
+  --> main.flet:4:20
+  |
+4 |     const worker = Worker.spawn(size, all);
+  |                    ^^^^^^^^^^^^^^^^^^^^^^^
+error: Runtime error

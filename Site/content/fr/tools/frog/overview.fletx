@@ -1,0 +1,132 @@
+// from: 8204ee11
+// covers: toolchain-cli.overview toolchain-cli.frog-one-cli toolchain-cli.argument-syntax toolchain-cli.help
+// covers: toolchain-cli.version toolchain-cli.output-modes toolchain-cli.interactive-questions toolchain-cli.showcase
+// covers: toolchain-cli.frogletcli-alias tools.frogletcli toolchain-cli.options-that-do-nothing
+include std.dom;
+import site.{Page, Code, Note, Term, Xref};
+
+export fun App(): Node {
+    return <Page needs={["book/01-hello"]}>
+        <p>
+            <code>frog</code> est le seul outil en ligne de commande de Froglet. Le même programme crée les projets, exécute
+            et vérifie le code, construit des programmes, des bibliothèques et des pages web, lit vos paquets, et sert le
+            compilateur aux éditeurs et aux agents IA. Il n’y a pas de second outil à apprendre.
+        </p>
+
+        <h2>Syntaxe</h2>
+        <Code text={"frog <command> [arguments…] [options…]\nfrog help [command]\nfrog --version"}/>
+        <p>
+            Le premier mot sans tiret est la <Term id="command">commande</Term> ; les suivants sont ses arguments.
+            Une <Term id="command-line-option">option</Term> peut venir n’importe où après la commande.
+        </p>
+
+        <h2>Les commandes</h2>
+        <table>
+            <thead><tr><th>Commande</th><th>Ce qu’elle fait</th><th>Page</th></tr></thead>
+            <tbody>
+                <tr><td><code>new</code>, <code>init</code></td><td>créer un projet, ou en faire un d’un dossier</td><td><Xref page="tools/frog/new">frog new</Xref></td></tr>
+                <tr><td><code>config</code></td><td>lire et changer les réglages de <code>project.pad</code></td><td><Xref page="tools/frog/config">frog config</Xref></td></tr>
+                <tr><td><code>migrate</code></td><td>faire passer un projet à une autre édition du langage</td><td><Xref page="tools/frog/migrate">frog migrate</Xref></td></tr>
+                <tr><td><code>run</code></td><td>compiler et exécuter un fichier ou le projet</td><td><Xref page="tools/frog/run">frog run</Xref></td></tr>
+                <tr><td><code>build</code></td><td>un programme, une bibliothèque C, une page web ou un fichier de bytecode</td><td><Xref page="tools/frog/build">frog build</Xref></td></tr>
+                <tr><td><code>check</code></td><td>compiler sans exécuter, montrer tous les problèmes</td><td><Xref page="tools/frog/check">frog check</Xref></td></tr>
+                <tr><td><code>fix</code></td><td>appliquer les corrections sûres</td><td><Xref page="tools/frog/fix">frog fix</Xref></td></tr>
+                <tr><td><code>test</code></td><td>lancer les fichiers <code>*_test.flet</code></td><td><Xref page="tools/frog/test">frog test</Xref></td></tr>
+                <tr><td><code>explain</code></td><td>ce que veut dire un code de message, avec un exemple</td><td><Xref page="tools/frog/explain">frog explain</Xref></td></tr>
+                <tr><td><code>brief</code>, <code>example</code>, <code>doc</code></td><td>les règles en une page, un exemple, les membres d’un type</td><td><Xref page="tools/frog/lookup">chercher une information</Xref></td></tr>
+                <tr><td><code>audit</code></td><td>ce qu’un projet croit sans le vérifier</td><td><Xref page="tools/frog/audit">frog audit</Xref></td></tr>
+                <tr><td><code>dew</code></td><td>le GLSL que devient un shader DEW</td><td><Xref page="tools/frog/dew">frog dew</Xref></td></tr>
+                <tr><td><code>lower</code></td><td>le Froglet que devient un fichier d’un autre langage</td><td><Xref page="tools/frog/lower">frog lower</Xref></td></tr>
+                <tr><td><code>lsp</code></td><td>le serveur de langage, pour les éditeurs</td><td><Xref page="tools/editors/lsp">le serveur de langage</Xref></td></tr>
+                <tr><td><code>debug</code></td><td>l’adaptateur de débogage que lance un éditeur</td><td><Xref page="tools/frog/debug">frog debug</Xref></td></tr>
+                <tr><td><code>trace</code></td><td>le dernier rapport de boîte noire</td><td><Xref page="tools/frog/trace">frog trace</Xref></td></tr>
+                <tr><td><code>install</code> (<code>i</code>), <code>list</code> (<code>ls</code>)</td><td>les dépendances</td><td><Xref page="tools/frog/packages">les commandes de paquets</Xref></td></tr>
+                <tr><td><code>bundled</code></td><td>les paquets fournis avec Froglet</td><td><Xref page="tools/packages/bundled">paquets fournis</Xref></td></tr>
+                <tr><td><code>mcp</code>, <code>ai</code></td><td>les outils du compilateur pour les agents IA</td><td><Xref page="tools/frog/mcp">frog mcp</Xref></td></tr>
+                <tr><td><code>doctor</code></td><td>vérifier le compilateur C et le runtime</td><td><Xref page="tools/frog/setup">frog doctor</Xref></td></tr>
+                <tr><td><code>bench</code></td><td>chronomètre des programmes natifs les uns contre les autres, en Froglet, C, C++, Rust ou Go</td><td><code>frog help bench</code></td></tr>
+                <tr><td><code>translate</code></td><td>écrit dans un autre langage de l’atelier un fichier écrit dans l’un d’eux</td><td><code>frog help translate</code></td></tr>
+                <tr><td><code>help</code></td><td>l’aide de frog ou d’une commande</td><td>ci-dessous</td></tr>
+            </tbody>
+        </table>
+        <p>
+            Deux autres commandes servent aux outils. <code>frog facts</code> compte ce que déclare un fichier compilé,
+            et <code>frog examples check [path…]</code> lance les exemples exécutables de dossiers et de pages Markdown,
+            et échoue quand l’un d’eux affiche autre chose.
+        </p>
+        <Note>
+            <code>publish</code>, <code>yank</code>, <code>key</code>, <code>login</code>, <code>logout</code>, <code>registry</code>, <code>setup</code>, <code>tool</code>, <code>x</code>, <code>bind</code>, <code>extension</code> et <code>fmt</code> ne
+            sont pas encore
+            dans <code>frog</code>. <code>add</code>, <code>remove</code>, <code>update</code> et <code>search</code> ne
+            le sont pas non plus pour un paquet écrit en Froglet : elles servent
+            les <Xref page="ffi/foreign-files#packages-of-other-languages">paquets d’autres langages</Xref>.
+        </Note>
+        <p>
+            Les mots entre parenthèses sont des alias : <code>frog ls</code> vaut <code>frog list</code>. Une commande mal
+            écrite est une faute d’usage, avec la commande la plus proche quand il y en a une :
+        </p>
+        <Code text={"frog hepl\nerror: Invalid command\n  unknown command 'hepl'. Did you mean 'frog help'?\n  → Help: frog help"}/>
+
+        <h2>Les options et les arguments</h2>
+        <p>
+            Une option s’écrit <code>--name value</code> ou <code>--name=value</code>, après la commande et dans
+            n’importe quel ordre
+            : <code>frog run --entry=main game.flet</code> et <code>frog run game.flet --entry main</code> reviennent au
+            même. Un drapeau ne prend pas de valeur ; <code>--plain=yes</code> est une erreur.
+        </p>
+        <ul>
+            <li>Formes courtes
+                : <code>-h</code> vaut <code>--help</code>, <code>-y</code> vaut <code>--yes</code>, <code>-q</code> vaut <code>--quiet</code>, <code>-v</code> et <code>-V</code> valent <code>--version</code>, <code>-o folder</code> vaut <code>--output folder</code>.</li>
+            <li><code>--</code> termine les options : tous les mots qui suivent vont au programme sans être touchés
+                (<code>frog run game.flet -- --level 3</code>).</li>
+            <li>Un mot qui commence par <code>-</code> suivi d’un chiffre est un argument, pas une option.</li>
+        </ul>
+        <p>
+            Chaque commande ne lit que les options que liste sa page. Une option d’une autre commande peut être acceptée et
+            n’avoir aucun effet.
+        </p>
+        <p>
+            Une ligne de commande fausse est une faute d’usage : <code>frog</code> dit ce qui ne va pas sur la sortie
+            d’erreur et se termine avec le <Term id="exit-code">code de sortie</Term> 64. Une option inconnue, ou une option
+            sans sa valeur, est refusée avant que la commande démarre :
+        </p>
+        <Code text={"frog run game.flet --bogus\nfrog: unknown option '--bogus'.\nHelp: frog help\n\nfrog run game.flet --entry\nfrog: option --entry needs a value.\nHelp: frog help"}/>
+        <p>
+            Tous les codes avec lesquels <code>frog</code> peut sortir sont à la
+            page <Xref page="tools/frog/exit-codes">Codes de sortie</Xref>.
+        </p>
+
+        <h2>L’aide et la version</h2>
+        <p>
+            <code>frog help</code>, <code>frog -h</code> et <code>frog --help</code> affichent la liste des
+            commandes. <code>frog help run</code>, <code>frog run --help</code> et <code>frog run -h</code> affichent
+            l’aide détaillée d’une commande : sa ligne d’usage et ce que fait chaque option. Un sujet qui n’est pas une
+            commande affiche l’aide générale. L’aide sort toujours avec
+            0. <code>frog --version</code> (ou <code>-v</code>, <code>-V</code>) affiche la version.
+        </p>
+
+        <h2>L’affichage</h2>
+        <p>
+            <code>frog</code> écrit du texte brut, en UTF-8, le même dans un terminal et dans un fichier. Les erreurs vont
+            sur la sortie d’erreur, pour que la sortie d’un programme puisse être redirigée. Aucune commande ne pose de
+            question : quand il faut votre accord, la commande s’arrête et nomme l’option qui le donne.
+        </p>
+        <Code text={"frog run scores.flet > scores.txt"}/>
+
+        <h2>Sur quel projet travaille une commande</h2>
+        <p>
+            Une commande qui a besoin d’un projet cherche son manifeste, <code>project.pad</code>, dans le dossier
+            courant puis dans chaque dossier au-dessus. Les
+            commandes <code>frog run file.flet</code> et <code>frog check file.flet</code> prennent le projet qui
+            contient le fichier, d’où qu’on les lance ; un fichier hors de tout projet s’exécute avec la seule
+            bibliothèque standard. La page <Xref page="tools/manifest/project-pad">project.pad</Xref> décrit le
+            manifeste.
+        </p>
+
+        <Note>
+            La page <Xref page="tools/frog/env">Variables d’environnement</Xref> liste toutes les variables que
+            lit <code>frog</code>, et <Xref page="tools/frog/files">Fichiers et dossiers</Xref> tous les fichiers qu’il lit
+            et écrit.
+        </Note>
+    </Page>;
+}

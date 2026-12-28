@@ -1,0 +1,94 @@
+// from: ddc61a29
+// covers: lang.strings.display types.string-semantics lang.strings.display.native std.strings.index
+include std.dom;
+import site.{Page, Example, Code, Note, Warning, Xref, Diag};
+
+export fun App(): Node {
+    return <Page needs={["reference/types/overview", "reference/lexical/strings"]}>
+        <p>
+            Une <code>String</code> est un texte Unicode qui ne change jamais, gardé sous forme d’unités de code UTF-16.
+            Froglet n’a pas de type séparé pour un caractère : un caractère est une String d’une unité de code, ou de
+            deux pour un caractère hors du plan multilingue de base. Les littéraux et l’interpolation sont
+            dans <Xref page="reference/lexical/strings">Chaînes littérales et interpolation</Xref>, et les membres
+            (<code>substring</code>, <code>indexOf</code>, <code>replace</code> et les autres) dans <Xref page="std/core">std.core</Xref>.
+        </p>
+
+        <h2>Le type String</h2>
+        <ul>
+            <li>Une String est une valeur : <code>==</code> compare les unités de code, et une String sert de clé de dictionnaire
+                par son contenu. Deux String qui se ressemblent peuvent différer : <code>{"\"e\\u0301\""}</code>, un e suivi d’un
+                accent combinant, n’est pas <code>"é"</code>. Aucune normalisation n’est faite.</li>
+            <li>Elle ne change jamais. L’opérateur <code>+</code> et les membres qui semblent la modifier rendent une nouvelle
+                String. On ne peut pas affecter sa <code>length</code>.</li>
+            <li>Le membre <code>length</code> compte les unités de code UTF-16 : <code>"é".length</code> vaut 1, la plupart des émojis comptent pour 2, et un émoji composé pour davantage.</li>
+            <li>L’écriture <code>text[i]</code> donne l’unité de code à la place <code>i</code>, sous forme de String, et s’arrête
+                avec <Diag code="FLET2501"/> au-delà de la fin. La commande <code>frog build --bytecode</code> la refuse
+                (<Diag code="FLET2503"/>). La forme <code>text.substring(i, 1)</code> marche partout.</li>
+            <li>L’opérateur <code>+</code> joint deux String et rien d’autre : une String et un nombre
+                donnent <Diag code="FLET1224"/> (<Xref page="reference/types/conversions">Conversions</Xref>).</li>
+            <li>Une String n’a pas de valeur par défaut : une <code>String</code> déclarée sans valeur initiale
+                donne <Diag code="FLET1234"/>. Écrivez <code>""</code>, ou employez <code>String?</code>.</li>
+            <li>Une String vide compte comme fausse dans une condition (<Xref page="reference/types/bool">Bool</Xref>).</li>
+        </ul>
+        <Example id="reference/types/text/strings"/>
+
+        <h2>Pas de type Char</h2>
+        <p>
+            Le mot <code>Char</code> n’est pas un type (<Diag code="FLET1214"/>), et une apostrophe droite ne commence pas un littéral
+            (<Diag code="FLET1001"/>). La forme <code>text.substring(i, 1)</code> donne l’unité de code à la place <code>i</code>, sous forme de
+            String.
+        </p>
+        <Example id="reference/types/text/no-char"/>
+        <Example id="reference/types/text/characters"/>
+
+        <h2>Ce qu’une String ne fait pas</h2>
+        <ul>
+            <li><strong>Les tranches.</strong> L’écriture <code>text[a:b]</code> donne <Diag code="FLET2503"/>, tout comme l’affectation d’un
+                caractère, <code>text[i] = "x"</code>. Écrivez <code>text.substring(start, count)</code>.</li>
+            <li><strong>Le parcours.</strong> La boucle <code>for (c in text)</code> donne <Diag code="FLET1219"/>.</li>
+            <li><strong>L’ordre.</strong> Les opérateurs <code>&lt;</code>, <code>&lt;=</code>, <code>&gt;</code> et <code>&gt;=</code> sur des String
+                donnent <Diag code="FLET1224"/>, et il n’y a pas de <code>compareTo</code>. Un <code>SortedSet</code> ou une <code>SortedMap</code> range
+                les clés String par unité de code UTF-16 (<Xref page="reference/types/collections">Collections</Xref>).
+                Deux String gardées dans des variables <code>Any</code> se comparent dans cet ordre.</li>
+            <li><strong>Découper et lire.</strong> Il n’y a pas de <code>split</code> : faites une boucle avec <code>indexOf</code> et <code>substring</code>. Ni <code>Int(text)</code> ni <code>Float(text)</code> ne lisent un nombre. L’appel <code>{"json.decode<Int>(text)"}</code> le fait
+                (<Xref page="reference/types/conversions">Conversions</Xref>).</li>
+        </ul>
+        <Example id="reference/types/text/no-index"/>
+        <Example id="reference/types/text/no-iteration"/>
+        <Example id="reference/types/text/no-ordering"/>
+        <Example id="reference/types/text/ordering"/>
+
+        <h2>L’affichage</h2>
+        <p>
+            Les formes <code>print</code>, <code>str</code>, <code>String(x)</code> et l’interpolation changent une valeur en texte de la même façon :
+        </p>
+        <table>
+            <thead><tr><th>Valeur</th><th>Texte</th></tr></thead>
+            <tbody>
+                <tr><td><code>null</code></td><td><code>null</code> (dans l’interpolation ; <code>print</code> et <code>str</code> refusent un argument qui peut être null, <Diag code="FLET1216"/>)</td></tr>
+                <tr><td>une String</td><td>elle-même, sans guillemets</td></tr>
+                <tr><td>un Int</td><td>ses chiffres</td></tr>
+                <tr><td>un Float</td><td>le texte le plus court qui se relit comme la même valeur, écrit de la même façon dans tous les pays : <code>2</code>, <code>0.30000000000000004</code>, <code>1E+17</code>, <code>1E-05</code>, <code>-0</code>, <code>NaN</code>, <code>Infinity</code></td></tr>
+                <tr><td>un Bool</td><td><code>true</code>, <code>false</code></td></tr>
+                <tr><td>un record</td><td><code>Point(1, 2)</code> : le nom et les valeurs des champs dans l’ordre</td></tr>
+                <tr><td>une valeur d’enum</td><td><code>Off</code>, <code>Level(3)</code> : la variante sans le nom de l’enum</td></tr>
+                <tr><td>un objet</td><td>son <code>toString()</code> ; sans lui, un programme natif s’arrête avec <Diag code="FLET9032"/> et une page écrit <code>&lt;Name #1&gt;</code></td></tr>
+                <tr><td>une List, une Map</td><td><code>[1, 2]</code>, <code>{"{k: v}"}</code> ; les autres collections avec leur nom, <code>{"Set{1}"}</code>, <code>{"Deque[1]"}</code></td></tr>
+                <tr><td>un Duration, un Angle</td><td>les secondes ou les radians, comme un Float</td></tr>
+                <tr><td>un Length</td><td>son nombre et son unité : <code>32px</code>, <code>50%</code></td></tr>
+                <tr><td><code>Ok</code>, <code>Err</code>, une Error</td><td><code>Ok(1)</code>, <code>Err(x)</code>, <code>Error(FLET4000): message</code></td></tr>
+                <tr><td>une fonction</td><td><code>&lt;function&gt;</code></td></tr>
+            </tbody>
+        </table>
+        <p>
+            La fonction <code>print</code> écrit ses arguments séparés par une espace, puis un retour à la ligne.
+        </p>
+        <Example id="reference/types/text/display"/>
+        <Warning>
+            Dans une page, l’affichage d’une String est coupé après 16 370 unités de code, et <code>&lt;output-limit&gt;</code> est ajouté.
+            Cela vaut aussi pour <code>str</code> et pour l’interpolation : <code>{"\"\${text}\""}</code> appliqué à une String plus longue ne
+            donne donc pas la même String. Joignez les longues String avec <code>+</code>.
+        </Warning>
+        <Example id="reference/types/text/output-limit"/>
+    </Page>;
+}

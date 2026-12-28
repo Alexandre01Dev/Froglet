@@ -7,7 +7,7 @@ export fun App(): Node {
         <p>
             A test is a function whose name starts with <code>test</code>, in a file whose name ends
             in <code>_test.flet</code>. It fails when it throws, and <code>assert</code> throws when its condition
-            is false. The Book's chapter <Xref page="book/18-testing">Writing tests with frog test</Xref> writes
+            is false. The chapter <Xref page="book/18-testing">Writing tests with frog test</Xref> writes
             the first tests; the programs below take the cases after them.
         </p>
         <Note>
@@ -60,7 +60,7 @@ export fun App(): Node {
             Every option of the command is in <Xref page="tools/frog/test">frog test</Xref>.
         </p>
         <p>
-            More: <Xref page="book/18-testing">Writing tests with frog test</Xref> in the Book; <Xref page="tools/frog/test">frog test</Xref> and <Xref page="tools/frog/check">frog check</Xref>; <Xref page="std/prelude">Globals and the prelude</Xref> for assert and panic.
+            More: <Xref page="book/18-testing">Writing tests with frog test</Xref> in Learn; <Xref page="tools/frog/test">frog test</Xref> and <Xref page="tools/frog/check">frog check</Xref>; <Xref page="std/prelude">Globals and the prelude</Xref> for assert and panic.
         </p>
     </Page>;
 }

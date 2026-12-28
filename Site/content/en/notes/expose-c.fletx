@@ -23,14 +23,16 @@ export fun App(): Node {
         </p>
         <Code text={"frog build --lib pricing.flet\ncc -std=c11 -I build main.c build/libpricing.a -lm -o price"}/>
         <p>
-            On macOS, the static library needs <code>llvm-ar</code> on the <code>PATH</code>. Without it,
-            pass <code>--shared</code> and link <code>build/libpricing.dylib</code>.
+            On macOS, the static library is made with <code>llvm-ar</code>, or with the <code>ar</code> of Apple's
+            developer tools. With neither, pass <code>--shared</code> and link <code>build/libpricing.dylib</code>.
         </p>
         <Code text={"/* main.c */\n#include <stdio.h>\n#include \"pricing.h\"\n\nint main(void) {\n    pricing_runtime *rt = NULL;\n    if (pricing_runtime_create(&rt) != PRICING_OK) {\n        fprintf(stderr, \"init failed: %s\\n\", pricing_error_message(rt));\n        pricing_runtime_destroy(rt);\n        return 1;\n    }\n    pricing_LineItem order = { .unitCents = 1200, .qty = 3, .taxable = true };\n    int64_t total = 0;\n    if (pricing_totalCents(rt, order, pricing_Tier_Member, &total) == PRICING_OK) {\n        printf(\"%lld\\n\", (long long)total); /* 3888 */\n    }\n    pricing_runtime_destroy(rt);\n    return 0;\n}"}/>
         <p>
-            Every exported function takes the runtime first and an optional output pointer last (pass <code>NULL</code> to
-            discard the result). One runtime per library may be alive at a time, and one thread may call into it at a
-            time; destroying it frees every global and handle.
+            Every exported function takes the runtime first and an optional output pointer last
+            (pass <code>NULL</code> to discard the result). Any thread may call. One call goes in at a time, and the
+            others wait. <code>runtime_create</code> gives one runtime at a time, and destroying it frees every global
+            and handle. Parts of a program that do not know each other
+            call <code>pricing_runtime_shared</code> instead, and each gets a runtime of its own for its errors.
         </p>
 
         <h2>Return strings and errors with Result</h2>
@@ -78,6 +80,11 @@ export fun App(): Node {
             imports the header through a bridging header or module map with <code>OpaquePointer</code> for the
             runtime and handles. To cross-compile, compile what <code>build/src/</code> holds with clang for the
             target: the module's LLVM code, the C wrappers and the runtime's C sources.
+        </p>
+        <p>
+            The command <code>frog build --lib --for python pricing.flet</code> also writes a Python package
+            in <code>build/python</code>, so that you write no <code>ctypes</code> code yourself.
+            The option takes these names: <code>cpp</code>, <code>csharp</code>, <code>dart</code>, <code>go</code>, <code>java</code>, <code>javascript</code>, <code>lua</code>, <code>nim</code>, <code>php</code>, <code>python</code>, <code>ruby</code>, <code>rust</code>, <code>swift</code>, <code>zig</code> or <code>all</code>, for all of them.
         </p>
 
         <h2>Bound memory and cycle collection from the host</h2>

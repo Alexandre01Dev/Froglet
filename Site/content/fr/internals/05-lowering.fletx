@@ -1,4 +1,4 @@
-// from: 5b56f4db
+// from: 1f10188a
 include std.dom;
 import site.{Page, Example, Code, Xref};
 
@@ -10,12 +10,12 @@ export fun App(): Node {
             s’appelle « lowering ».
         </p>
         <p>
-            <Xref page="internals/index">Nos quatre lignes</Xref> n’ont rien à réécrire. Laissez Kero respirer avant de sauter, et
+            <Xref page="internals/index">Nos quatre lignes</Xref> n’ont rien à réécrire. Laissez Lily respirer avant de sauter, et
             il y a du travail.
         </p>
         <Example id="internals/05-lowering/with-await"/>
         <p>
-            La ligne sur la mare est écrite en dernier, et elle s’affiche en premier : pendant que Kero attend, le programme
+            La ligne sur la mare est écrite en dernier, et elle s’affiche en premier : pendant que Lily attend, le programme
             continue. Écrivez <code>0ms</code>, et elle passe encore en premier. Ce qui suit un <code>await</code> ne s’exécute
             jamais tout de suite, et l’ordre ne dépend donc pas de la vitesse de la réponse.
         </p>

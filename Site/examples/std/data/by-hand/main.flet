@@ -12,4 +12,4 @@ fun cells(line: String): List<String> {
     found.add(cell);
     return found;
 }
-print(cells("1,Kero,60"));
+print(cells("1,Lily,60"));

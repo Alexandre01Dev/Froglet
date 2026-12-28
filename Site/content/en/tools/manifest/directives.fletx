@@ -78,7 +78,8 @@ export fun App(): Node {
             What <code>frog run</code> starts when it is given no file: a file whose top-level code runs, then the
             function, if you name one. Without the setting, <code>frog run</code>
             starts <code>main.flet</code>. The file is a relative <code>.flet</code> path inside the project;
-            anything else is <Diag code="FLET1505"/>, and a second <code>startup</code> is <Diag code="FLET1506"/>. <Xref page="reference/runtime/startup">Startup</Xref> gives the order in which
+            anything else is <Diag code="FLET1505"/>, and a second <code>startup</code> is <Diag code="FLET1506"/>. The file may
+            also be <Xref page="tools/manifest/project-pad#computed">chosen from a file of data</Xref>. <Xref page="reference/runtime/startup">Startup</Xref> gives the order in which
             things run.
         </p>
 
@@ -105,7 +106,7 @@ export fun App(): Node {
         <Code text={"capabilities net, fs                      // what the code may reach\n\ncapability fs \"scores\"                    // what the program asks for when it runs\ncapability process \"To start git.\""}/>
         <p>
             <code>capabilities</code> says what the code of a package reaches outside the
-            program: <code>net</code>, <code>fs</code>, <code>process</code>, <code>env</code> and <code>ffi</code>, and the device capabilities. A package
+            program: <code>net</code>, <code>fs</code>, <code>process</code>, <code>env</code>, <code>ffi</code> and <code>system</code>, and the device capabilities. A package
             without the line may reach none. A project that has the line is held to it too. A module or
             an <code>extern</code> beyond the list is <Diag code="FLET1736"/>:
         </p>
@@ -178,7 +179,8 @@ export fun App(): Node {
             applies the setting when it starts. <code>frog trace</code> prints the newest report.
         </p>
         <p>
-            An invalid entry stops nothing: it is ignored.
+            An invalid entry stops nothing: it is ignored, and <code>frog check --warnings</code> says so
+            (<code>FLET1521</code>).
         </p>
         <Example id="tools/manifest/directives/blackbox-ignored"/>
         <p>
@@ -196,7 +198,7 @@ export fun App(): Node {
         </p>
 
         <h2>sources and site</h2>
-        <Code text={"sources = \"src\"     // the paths of modules start in src/\nsite    = \"ui\"      // the folder of the screens"}/>
+        <Code text={"sources = \"src\"     // the paths of modules start in src/\nsite    = \"ui\"      // the folder of the screens\npublic  = \"assets\"  // files copied beside the pages"}/>
         <p>
             The folders of the project, written from the manifest's own folder. With <code>sources</code>, the
             module <code>text.greet</code> is the file <code>src/text/greet.flet</code>:
@@ -204,7 +206,8 @@ export fun App(): Node {
         <Example id="tools/manifest/directives/sources"/>
         <p>
             With <code>site</code>, <code>frog build</code> alone builds the screens of that folder,
-            into <code>build/web</code>.
+            into <code>build/web</code>. The files of the <code>public</code> folder are copied there too. A folder that
+            is not inside the project, or one named twice, is <Diag code="FLET1526"/>.
         </p>
 
         <h2>Settings with a page of their own</h2>
@@ -220,6 +223,38 @@ export fun App(): Node {
                 <tr><td><code>using</code></td><td>the languages whose files every file of the project may import, <code>interop.c</code> or <code>interop.python</code> for example (<Xref page="ffi/foreign-files">files of other languages</Xref>)</td></tr>
             </tbody>
         </table>
+
+        <h2>How a native program is built</h2>
+        <Code text={"allocator      = mimalloc    // auto, malloc or mimalloc\nparallel       = off         // on by default\ngc-warning     = off         // on by default\ngc-preallocate = on          // auto by default\nhybrid         = llvm        // off, on or llvm"}/>
+        <table>
+            <thead><tr><th>Setting</th><th>What it does</th><th>A wrong value</th></tr></thead>
+            <tbody>
+                <tr><td><code>allocator</code></td><td>the memory allocator of native builds; <code>--malloc</code> wins over it</td><td><code>FLET1530</code></td></tr>
+                <tr><td><code>parallel</code></td><td><code>off</code> runs <code>std.parallel</code> one item after the other, and <code>std.cpuCount</code> gives 1</td><td><code>FLET1533</code></td></tr>
+                <tr><td><code>gc-warning</code></td><td><code>off</code> hides the warning that <code>frog build</code> and <code>frog run</code> give when cycle collection may be needed; <code>--gc-warning</code> wins over it</td><td><code>FLET1534</code></td></tr>
+                <tr><td><code>gc-preallocate</code></td><td><code>on</code> reserves the collector's buffers at startup</td><td><code>FLET1535</code></td></tr>
+                <tr><td><code>hybrid</code></td><td>the hybrid mode of native programs. The line is checked; the mode is not in <code>frog</code> yet</td><td><code>FLET1532</code></td></tr>
+            </tbody>
+        </table>
+
+        <h2>Registries and command-line tools</h2>
+        <Code text={"registries  { work = \"https://your-registry/\" }\ntools       { alice.fmt = \"^1.4\" }\ncommands    { fmt = main }\nsandbox     { fs = [cwd] }\njson-errors { pond = 1 }"}/>
+        <p>
+            <code>registries</code> names registries for the dependencies that ask for
+            one. The <code>tools</code> block lists the tools a project runs with <code>frog x</code>. The block <code>commands</code> gives a
+            package's terminal commands, each with the function it starts; <code>sandbox</code> narrows what they may
+            reach, and <code>json-errors</code> shapes the refusals of a command run with <code>--json</code>. These
+            lines are read and checked by <code>frog</code> today. Installing from a registry and running a tool are not
+            in it yet.
+        </p>
+
+        <h2>The project's own file kinds and spellings</h2>
+        <Code text={"languages { calc = \"calc.fgram\" }     // .calc files are read by that grammar\ndatasets  { stock = \"items.csv\" }     // include stock; reads that file\nrename    { si = if }                 // another spelling of a keyword\nreplace   { allocator = arena }       // a module that stands for another\nprofile   = shader                    // no allocation and no recursion"}/>
+        <p>
+            <code>rename</code> counts in the project's own files. A setting that is wrong or given twice
+            is <Diag code="FLET1763"/>. Grammars are described
+            in <Xref page="workbench/extension-packages">extension packages</Xref>.
+        </p>
 
         <h2>targets</h2>
         <p>

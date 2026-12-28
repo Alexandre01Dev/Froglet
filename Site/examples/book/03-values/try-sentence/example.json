@@ -1,7 +1,7 @@
 {
     "id": "book/03-values/try-sentence",
     "exercise": {
-        "add": "print(result(\"Kero\", 2.0, 2.5));",
-        "prints": "Kero jumped 4.5 meters"
+        "add": "print(result(\"Lily\", 2.0, 2.5));",
+        "prints": "Lily jumped 4.5 meters"
     }
 }

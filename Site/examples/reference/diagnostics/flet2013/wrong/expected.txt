@@ -1,0 +1,7 @@
+warning: cycle collection may be needed (2 creation sites including Node in top level).
+error FLET2013: deepClone: the value is nested deeper than 1000 levels; is there a cycle?
+  --> main.flet:4:13
+  |
+4 | Node copy = first.deepClone();
+  |             ^^^^^^^^^^^^^^^^^
+error: Runtime error

@@ -1,0 +1,140 @@
+// from: 24f89b47
+// covers: lang.modules.import-include-export language.modules.exclude language.modules.import language.modules.include language.modules.include-path-providers language.modules.module-variables
+// covers: language.modules.export-constants language.modules.dew-files
+include std.dom;
+import site.{Page, Example, Code, Note, Warning, Xref, Diag};
+
+export fun App(): Node {
+    return <Page needs={["reference/names/scopes", "reference/items/visibility"]}>
+        <p>
+            Un programme est un graphe de fichiers source dont la racine est son fichier d’entrée. Un fichier en atteint
+            un autre avec <code>import</code> ou <code>include</code>, et ne voit que ce que ce fichier exporte. Le graphe est
+            résolu et lié en un seul module à la compilation : aucun nom n’est cherché pendant l’exécution. Ce
+            que <code>export</code> peut marquer est décrit dans <Xref page="reference/items/visibility">Visibilité</Xref>. Le chapitre <Xref page="book/19-modules-and-projects">Modules</Xref> de la
+            partie Apprendre parcourt un projet.
+        </p>
+        <Code text={"importDecl  = \"import\" modulePath \".\" ( identifier | \"{\" identifier { \",\" identifier } \"}\" | \"*\" ) ;\nincludeDecl = \"include\" ( modulePath | stringLiteral ) [ \"as\" identifier ] ;\naliasImport = \"import\" modulePath \"as\" identifier ;\nexcludeDecl = \"exclude\" modulePath ;\nuseDecl     = \"use\" modulePath ;\nmodulePath  = identifier { \".\" identifier } ;"}/>
+
+        <h2>Les chemins de modules</h2>
+        <ul>
+            <li>Pour vos propres modules, les parties du chemin désignent un fichier <code>.flet</code> ou <code>.fletx</code>, à partir du
+                dossier du fichier d’entrée : <code>game.math</code> est <code>game/math.flet</code>. Dans un <code>import</code>, la dernière partie
+                est le nom importé. Ainsi, <code>import game.math.isOdd</code> lit <code>game/math.flet</code>. Quand aucun des deux fichiers
+                n’existe, c’est <code>game/math.dew</code> qui est lu : un fichier de shaders est aussi un module
+                (<Xref page="shaders/froglet">Des shaders depuis Froglet</Xref>).</li>
+            <li>Un chemin comme <code>std</code> ou <code>std.json</code> désigne un module livré avec
+                frog (<Xref page="std/index">std</Xref>).</li>
+            <li>Un import d’une seule partie, sans <code>as</code>, est refusé (<Diag code="FLET1301"/>). Un fichier que l’on ne
+                peut pas lire aussi (<Diag code="FLET1302"/>), ainsi qu’un cycle dans le graphe (<Diag code="FLET1303"/>).</li>
+            <li>Les imports, les inclusions, les exclusions et <code>use</code> s’écrivent seulement au niveau du module
+                (<Diag code="FLET1309"/>). Leur place parmi les autres déclarations du module ne compte pas.</li>
+        </ul>
+        <Example id="reference/names/modules/bad-path"/>
+        <Example id="reference/names/modules/module-scope"/>
+
+        <h2>import</h2>
+        <ul>
+            <li>La forme <code>import m.name</code> amène un nom exporté dans le fichier, et <code>{"import m.{a, b}"}</code> en
+                amène plusieurs. La forme <code>import m.*</code> amène tous les exports : fonctions, contrats d’événements,
+                classes, structs, interfaces, records, enums, newtypes, externs et constantes.</li>
+            <li>Un nom qui n’est pas exporté, ou pas déclaré, est refusé (<Diag code="FLET1306"/>). Les déclarations d’un
+                fichier sont privées tant qu’elles ne sont pas marquées <code>export</code>.</li>
+            <li>Un nom importé deux fois, ou qui est déjà celui d’une déclaration du fichier, est
+                refusé (<Diag code="FLET1308"/>), y compris quand il vient d’un joker : rien n’est masqué en silence.</li>
+            <li>Un import n’exporte pas à son tour : un fichier ne peut pas importer un nom depuis un module qui ne fait
+                que l’importer.</li>
+        </ul>
+        <Example id="reference/names/modules/import-forms"/>
+        <Example id="reference/names/modules/wildcard"/>
+        <Example id="reference/names/modules/private"/>
+        <Example id="reference/names/modules/conflict"/>
+
+        <h2>include</h2>
+        <p>
+            Les formes <code>import m as alias</code> et <code>include m as alias</code> veulent dire la même chose : le chemin entier
+            est le module. La commande <Xref page="tools/frog/migrate">frog migrate</Xref> réécrit la seconde en la première. Un groupe ou <code>*</code> ne
+            prend pas de <code>as</code>.
+        </p>
+        <Example id="reference/names/modules/import-as"/>
+        <ul>
+            <li>Avec <code>include m as alias</code>, les exports du module s’atteignent à travers
+                l’alias : <code>alias.f()</code>, <code>alias.LIMIT</code>, <code>alias.Type</code>, <code>alias.Enum.Variant</code>. Les noms ne sont pas ajoutés
+                à la portée du fichier. Les noms qualifiés sont décrits
+                dans <Xref page="reference/names/qualified">Noms qualifiés</Xref>.</li>
+            <li>La forme <code>include m</code>, sans alias, ajoute tous les exports à la portée du fichier, comme le
+                fait <code>import m.*</code>.</li>
+            <li>Un alias est un nom du fichier : il entre en conflit avec toute autre déclaration de ce nom
+                (<Diag code="FLET1308"/>).</li>
+            <li>Deux types importés qui ont le même nom déclaré sont refusés (<Diag code="FLET1310"/>), même à travers des
+                alias différents.</li>
+        </ul>
+        <Example id="reference/names/modules/include-alias"/>
+        <Example id="reference/names/modules/include-plain"/>
+        <Example id="reference/names/modules/same-type-name"/>
+
+        <h2>Les modules livrés avec frog</h2>
+        <p>
+            Les mêmes formes les prennent : <code>include std.json as json</code>, <code>import std.json.quote</code> et <code>{"import std.{print, str}"}</code>. Les types que tout programme connaît, comme <code>List</code>, <code>Error</code> ou <code>Duration</code>,
+            n’appartiennent à aucun module et ne s’importent pas.
+        </p>
+        <Example id="reference/names/modules/native"/>
+
+        <h2>Les inclusions automatiques et exclude</h2>
+        <ul>
+            <li>Chaque fichier source d’un projet voit les fonctions des modules que son manifeste inclut
+                automatiquement, comme s’il commençait par <code>import m.*</code> pour chacun. Sans manifeste, la liste se
+                réduit à <code>std</code>. La ligne <code>include</code> du manifeste est décrite
+                dans <Xref page="tools/manifest/directives">Directives du manifeste</Xref>.</li>
+            <li>Les imports écrits et les déclarations du fichier passent avant les noms inclus automatiquement. Quand
+                deux modules inclus automatiquement donnent le même nom, il est ambigu, et son usage est refusé.</li>
+            <li>La forme <code>exclude m</code> retire une inclusion automatique à ce fichier seulement. Un import plus étroit
+                peut la suivre : <code>exclude std</code> puis <code>import std.print</code>.</li>
+        </ul>
+        <Example id="reference/names/modules/exclude"/>
+
+        <h2>Ce qu’un module peut contenir</h2>
+        <ul>
+            <li>Un module atteint par <code>import</code> ou <code>include</code> contient des déclarations : imports, inclusions,
+                exclusions, fonctions, contrats d’événements, classes, structs, interfaces, records, enums, newtypes et
+                externs. Il peut aussi déclarer des variables à lui (voir plus bas).</li>
+            <li>Les instructions qui s’exécutent et les gestionnaires d’événements appartiennent au fichier d’entrée.
+                Ailleurs, ils sont refusés (<Diag code="FLET1307"/>).</li>
+            <li>Seul le fichier d’entrée peut exporter une variable. Dans un autre module, c’est
+                refusé (<Diag code="FLET1305"/>).</li>
+        </ul>
+        <Example id="reference/names/modules/statements"/>
+        <p>
+            Un module importé peut déclarer des variables, comme <code>var count = 0</code>. Elles ne sont jamais exportées :
+            ce sont les fonctions du module qui les lisent et les écrivent. Elles reçoivent leur valeur avant que le
+            fichier d’entrée s’exécute, et chaque module après ceux qu’il importe. Une constante peut être exportée, avec
+            sa valeur écrite en toutes lettres : <code>export const LIMIT: Int = 10</code>, un Int, un Float, une String ou un
+            Bool.
+        </p>
+        <Example id="reference/names/modules/module-variables"/>
+
+        <h2>include avec un chemin de fichier</h2>
+        <ul>
+            <li>La forme <code>include "path" as alias</code> désigne un fichier par son chemin, à partir du fichier qui
+                l’inclut. Un fichier <code>.flet</code> ou <code>.dew</code> est un module comme un autre.</li>
+            <li>frog lit aussi les feuilles de style, <code>.moss</code> et <code>.css</code>, et les fichiers <code>.html</code>. Un tel fichier devient
+                un ensemble de constantes, lues à travers son alias, qui est alors obligatoire (<Diag code="FLET1281"/>).
+                Les fichiers d’autres langages, comme <code>.h</code>, <code>.rs</code> ou <code>.py</code>, ont leurs propres
+                lecteurs (<Xref page="ffi/index">FFI</Xref>). Une extension que rien ne lit est refusée (<Diag code="FLET1280"/>).</li>
+            <li>Un chemin vide, ou qui n’est pas relatif, est refusé (<Diag code="FLET1190"/>).</li>
+        </ul>
+        <Example id="reference/names/modules/path-include"/>
+        <Example id="reference/names/modules/path-include-provider"/>
+        <Example id="reference/names/modules/path-include-empty"/>
+
+        <h2>Pages liées</h2>
+        <ul>
+            <li>Le mot <code>export</code> sur chaque sorte de déclaration, et le privé par défaut : <Xref page="reference/items/visibility">Visibilité</Xref>.</li>
+            <li>Les enums exportés et importés, simples, avec des valeurs portées ou génériques : <Xref page="reference/items/enums">Enums</Xref>.</li>
+            <li>La forme <code>use vendor.feature</code> active une extension du langage installée pour le projet : <Xref page="workbench/extension-packages">Paquets d’extension</Xref>.</li>
+            <li>La liste des modules que le manifeste inclut automatiquement : <Xref page="tools/manifest/directives">Directives du manifeste</Xref>.</li>
+            <li>Les écrans, c’est-à-dire les fichiers <code>.fletx</code> : <Xref page="web/index">Le web</Xref>.</li>
+            <li>Les fichiers réservés à une plateforme (<code>name.web.flet</code>) : <Xref page="reference/platforms">Plateformes</Xref>.</li>
+            <li>Les feuilles de style incluses avec <code>{"include \"x.moss\" as s"}</code> : <Xref page="web/moss">Des styles avec MOSS</Xref>, <Xref page="web/include-css">Inclure une feuille de style</Xref>.</li>
+        </ul>
+    </Page>;
+}

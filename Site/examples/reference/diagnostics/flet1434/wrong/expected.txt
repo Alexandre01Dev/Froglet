@@ -1,0 +1,7 @@
+error FLET1434: No inherited method 'eat' is available through super.
+  --> main.flet:3:23
+  |
+3 |     fun eat() { super.eat(); }
+  |                       ^^^
+
+error: Compilation failed: 1 error(s)

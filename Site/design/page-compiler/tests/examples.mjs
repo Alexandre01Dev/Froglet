@@ -9,6 +9,7 @@
 import { appendFileSync, existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { Worker } from "node:worker_threads";
+import { tmpdir } from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 const options = { limit: "20" }, roots = [];
@@ -61,7 +62,7 @@ for (const folder of roots.flatMap(examples)) {
       } else row.asPage = "not run by the site";
     }
     if (options.frog) {
-      const out = mkdtempSync("/private/tmp/claude-501/s/111398923007/scratchpad/page-compiler/x-");
+      const out = mkdtempSync(path.join(tmpdir(), "examples-"));
       const native = spawnSync(options.frog, ["build", "--target", "web", path.join(folder, entry), "-o", out, "--no-direct-js"], { encoding: "utf8", env: { ...process.env, USERPROFILE: options.home ?? process.env.USERPROFILE, FROG_NO_CACHE: "1" } });
       if (native.status === 0) {
         const js = readdirSync(out).filter((f) => f.endsWith(".js") && f != "froglet-vm.js").map((f) => readFileSync(path.join(out, f), "utf8"))[0] ?? "";

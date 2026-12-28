@@ -3,5 +3,6 @@ error FLET1442: Function 'show(value: Scored)' overlaps 'show(value: Named)' (li
    |
 10 | fun show(value: Scored): String { return "${value.score()}" }
    |     ^^^^
-error: Compilation failed: 1 error
-  → frog explain FLET1442 shows why, with an example and its fix.
+
+error: Compilation failed: 1 error(s)
+help: Froglet's rules in one page: frog brief

@@ -1,0 +1,40 @@
+// from: 8cdd41ff
+// Written by Site/tools/diagnostics.mjs. Change coverage/diagnostics-text.fr.jsonl or diagnostics-pages.fr.jsonl, never this page.
+// covers: docs-tooling.frogdoc.codes
+include std.dom;
+import site.{Page, Xref};
+
+export fun App(): Node {
+    return <Page needs={["reference/diagnostics/reading"]}>
+        <p>{"Ces codes ne viennent pas de "}<code>{"frog"}</code>{". Ce sont ceux de "}<code>{"frog-docs"}</code>{", l’outil qui vérifie la documentation d’un paquet écrite au format "}<code>{"frogdoc/1"}</code>{". "}<Xref page="tools/packages/docs">{"La documentation d’un paquet"}</Xref>{" décrit ce format."}</p>
+        <h2>{"frog-docs refuse la documentation"}</h2>
+        <table>
+            <thead><tr><th>Code</th><th>Ce qu’il dit</th><th>Que faire</th></tr></thead>
+            <tbody>
+                <tr id="FD001"><td><code>{"FD001"}</code></td><td><div><code>{"`frogdoc.json` is missing or cannot be read, or the archive cannot be"}</code></div></td><td>{"Mettez "}<code>{"docs/frogdoc.json"}</code>{" dans le paquet."}</td></tr>
+                <tr id="FD002"><td><code>{"FD002"}</code></td><td><div><code>{"`format` is not `frogdoc/1`"}</code></div></td><td>{"Écrivez "}<code>{"\"format\": \"frogdoc/1\""}</code>{"."}</td></tr>
+                <tr id="FD003"><td><code>{"FD003"}</code></td><td><div><code>{"A path is not allowed: a segment such as `..`, an absolute path, one that is too long, a link in the archive"}</code></div></td><td>{"Écrivez chaque chemin depuis le dossier "}<code>{"docs"}</code>{", 200 octets au plus."}</td></tr>
+                <tr id="FD004"><td><code>{"FD004"}</code></td><td><div><code>{"A page that the manifest lists is missing"}</code></div></td><td>{"Ajoutez la page, ou retirez-la de la liste."}</td></tr>
+                <tr id="FD005"><td><code>{"FD005"}</code></td><td><div><code>{"A page is over 512 KiB"}</code></div></td><td>{"Coupez-la en deux."}</td></tr>
+                <tr id="FD006"><td><code>{"FD006"}</code></td><td><div><code>{"There is no page, or there are more than 500"}</code></div></td><td>{"Une documentation compte de 1 à 500 pages."}</td></tr>
+                <tr id="FD007"><td><code>{"FD007"}</code></td><td><div><code>{"The package is over 8 MiB, or its archive over 2,000 entries or 12.25 MiB once unpacked"}</code></div></td><td>{"Retirez ce dont les lecteurs n’ont pas besoin, les grandes images d’abord."}</td></tr>
+                <tr id="FD008"><td><code>{"FD008"}</code></td><td><div><code>{"`api.json` is missing, is not valid, or is too large"}</code></div></td><td>{"Laissez l’outil le récrire à partir des sources."}</td></tr>
+                <tr id="FD010"><td><code>{"FD010"}</code></td><td><div><code>{"A picture is not allowed: SVG, an address elsewhere, another format, or over 1 MiB"}</code></div></td><td>{"Utilisez un fichier PNG, JPEG, GIF, WebP ou AVIF du paquet, 1 MiB au plus."}</td></tr>
+                <tr id="FD013"><td><code>{"FD013"}</code></td><td><div><code>{"Two paths differ only by their capitals"}</code></div></td><td>{"Renommez l’un des deux : certains systèmes n’en voient qu’un."}</td></tr>
+                <tr id="FD014"><td><code>{"FD014"}</code></td><td><div><code>{"A field of the manifest is unknown, missing, or has a value that it does not take"}</code></div></td><td>{"Suivez les champs que donne "}<Xref page="tools/packages/docs">{"la documentation d’un paquet"}</Xref>{"."}</td></tr>
+                <tr id="FD015"><td><code>{"FD015"}</code></td><td><div><code>{"A page is not UTF-8, or starts with a byte order mark"}</code></div></td><td>{"Enregistrez-la en UTF-8, sans marque."}</td></tr>
+            </tbody>
+        </table>
+        <h2>{"frog-docs l’accepte, avec un avertissement"}</h2>
+        <table>
+            <thead><tr><th>Code</th><th>Ce qu’il dit</th><th>Que faire</th></tr></thead>
+            <tbody>
+                <tr id="FDW01"><td><code>{"FDW01"}</code></td><td><div><code>{"A page holds HTML, which is shown as text"}</code></div></td><td>{"Écrivez-le en Markdown."}</td></tr>
+                <tr id="FDW02"><td><code>{"FDW02"}</code></td><td><div><code>{"A link was removed, or leads to a page that does not exist"}</code></div></td><td>{"Utilisez "}<code>{"https"}</code>{", "}<code>{"mailto"}</code>{" ou le chemin d’une page."}</td></tr>
+                <tr id="FDW03"><td><code>{"FDW03"}</code></td><td><div><code>{"A link names a symbol that does not exist"}</code></div></td><td>{"Corrigez le nom entre les crochets."}</td></tr>
+                <tr id="FDW04"><td><code>{"FDW04"}</code></td><td><div><code>{"A file of `docs/` is not used"}</code></div></td><td>{"Sortez-le du dossier."}</td></tr>
+                <tr id="FDW05"><td><code>{"FDW05"}</code></td><td><div><code>{"A picture has no text for those who cannot see it"}</code></div></td><td>{"Écrivez-le entre les crochets : "}<code>{"![the pond at night](_assets/pond.png)"}</code>{"."}</td></tr>
+            </tbody>
+        </table>
+    </Page>;
+}

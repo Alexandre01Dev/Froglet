@@ -1,0 +1,7 @@
+error FLET1220: A range end must be an Int, but this expression is 'Float'.
+  --> main.flet:2:18
+  |
+2 |     for (i in 0..width) { print(i); }
+  |                  ^^^^^
+
+error: Compilation failed: 1 error(s)

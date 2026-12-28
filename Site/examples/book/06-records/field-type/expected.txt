@@ -3,5 +3,6 @@ error FLET1275: Record field 'y' expects 'Int', but received 'String'.
   |
 3 | const p = Point(x: 1, y: "2")
   |                          ^^^
-error: Compilation failed: 1 error
-  → frog check lists every problem of the project without running it.
+
+error: Compilation failed: 1 error(s)
+help: Froglet's rules in one page: frog brief

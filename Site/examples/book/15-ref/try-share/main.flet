@@ -3,7 +3,7 @@ fun give(giver: Int, taker: Int, flies: Int) {
     taker += flies;
 }
 
-var kero = 12;
-var lily = 3;
-give(kero, lily, 4);
-print(kero, lily);
+var lily = 12;
+var mint = 3;
+give(lily, mint, 4);
+print(lily, mint);

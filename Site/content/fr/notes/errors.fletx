@@ -1,0 +1,120 @@
+// from: 5d7cb753
+// covers: examples.errors-cleanup
+include std.dom;
+import site.{Page, Example, Diag, Xref};
+
+export fun App(): Node {
+    return <Page needs={["notes/classes", "notes/enums"]}>
+        <p>
+            Froglet a deux façons d’échouer. Une Error levée remonte les appels jusqu’à ce qu’un <code>catch</code> l’attrape.
+            Un Result est une valeur ordinaire, Ok ou Err, que l’appelant doit regarder.
+        </p>
+
+        <h2>throw et catch</h2>
+        <Example id="notes/errors/throw-and-catch"/>
+        <p>
+            Le constructeur <code>Error(code, message)</code> fabrique une erreur avec un code et un message. Le reste du
+            bloc <code>try</code> est sauté. La page de la référence
+            sur <Xref page="reference/statements/try">try</Xref> donne l’instruction complète.
+        </p>
+
+        <h2>Ses propres classes d’erreur</h2>
+        <Example id="notes/errors/custom-errors"/>
+        <p>
+            Une classe qui étend Error reçoit un constructeur qui prend ses champs dans l’ordre, et son code est le nom de
+            la classe. Les catch sont essayés dans l’ordre : les classes précises viennent donc avant Error.
+        </p>
+        <Example id="notes/errors/subclass-constructor-oops"/>
+        <p>
+            Ce constructeur ne prend que les champs de la classe elle-même : une sous-classe d’une classe d’erreur, sans
+            champ à elle, ne prend aucun argument.
+        </p>
+
+        <h2>finally</h2>
+        <Example id="notes/errors/finally-on-return"/>
+        <p>
+            Un bloc <code>finally</code> s’exécute quelle que soit la façon dont le <code>try</code> se termine, même par
+            un <code>return</code>.
+        </p>
+
+        <h2>Les erreurs d’exécution sont des Error</h2>
+        <Example id="notes/errors/runtime-errors-are-errors"/>
+        <p>
+            Un indice hors limites ou une clé absente d’une map lève une Error dont le code est celui du message,
+            ici <Diag code="FLET2501"/> et <Diag code="FLET2502"/>, et elle s’attrape comme les autres.
+        </p>
+
+        <h2>Relancer une erreur</h2>
+        <Example id="notes/errors/rethrow"/>
+        <p>
+            Un <code>throw</code> seul dans un catch relance l’erreur attrapée, vers un <code>try</code> plus extérieur.
+        </p>
+
+        <h2>throw dans une expression</h2>
+        <Example id="notes/errors/throw-as-expression"/>
+        <p>
+            Un <code>throw</code> est aussi une expression, qui convient à n’importe quel type : après <code>??</code>, il
+            transforme une valeur absente en erreur.
+        </p>
+
+        <h2>Les variables déclarées dans try</h2>
+        <Example id="notes/errors/try-scope"/>
+        <p>
+            Une variable déclarée dans un bloc <code>try</code> reste visible après lui quand tous les catch sortent de la
+            fonction. La suite du code ne s’exécute alors que si le bloc est allé au bout.
+        </p>
+
+        <h2>Result</h2>
+        <Example id="notes/errors/result"/>
+        <p>
+            Une fonction qui rend <code>Result{"<"}Int, String{">"}</code> répond <code>Ok(value)</code> ou
+            l’erreur <code>Err(error)</code>, et l’appelant l’ouvre avec un match.
+        </p>
+        <Example id="notes/errors/question-mark"/>
+        <p>
+            L’opérateur <code>?</code>, placé après une valeur, sort le contenu d’un Ok, ou fait aussitôt rendre le Err par
+            la fonction courante. Le troisième appel s’arrête à son premier Err. La page de la référence
+            sur <Xref page="reference/types/optional-result">Optional et Result</Xref> donne ses règles.
+        </p>
+        <Example id="notes/errors/question-mark-oops"/>
+        <p>
+            L’opérateur <code>?</code> ne marche que dans une fonction dont le type de résultat est un Result.
+        </p>
+
+        <h2>Les erreurs non attrapées</h2>
+        <Example id="notes/errors/uncaught"/>
+        <p>
+            Une erreur que personne n’attrape termine le programme avec le code de sortie 2. La dernière ligne donne son
+            code et son message.
+        </p>
+        <Example id="notes/errors/observer"/>
+        <p>
+            Un gestionnaire <code>on runtime.error</code> est prévenu d’une erreur non attrapée avant l’arrêt du programme.
+            Il observe, sans rien réparer. Une page ne l’appelle pas. <code>frog run</code> affiche la
+            ligne <code>observed:</code> avant l’erreur.
+        </p>
+
+        <h2>Les boucles sans fin</h2>
+        <Example id="notes/errors/budget"/>
+        <p>
+            Rien n’arrête une boucle sans fin sous <code>frog run</code> : elle continue jusqu’à ce que vous appuyiez sur
+            Ctrl+C. Ce site arrête un exemple qui occupe la page plus de 0,4 seconde, avec <Diag code="FLET5001"/>.
+        </p>
+
+        <h2>L’exemple du dépôt</h2>
+        <Example id="notes/errors/repository-example"/>
+        <p>
+            Le programme <code>error_handling.flet</code> réunit une classe d’erreur avec un champ, des catch dans l’ordre, un bloc <code>finally</code>,
+            l’observateur, <code>??</code> avec <code>throw</code>, et un
+            test <code>is SaveError saveError</code> qui nomme l’erreur une fois son type connu. Les
+            instructions de nettoyage <code>defer</code> et <code>using</code> sont dans la
+            page <Xref page="notes/resources">Libérer des ressources</Xref>. Optional, le résultat du <code>get</code> d’une
+            map, qui peut être null, et les valeurs par défaut avec <code>??=</code> sont dans la
+            page <Xref page="notes/nullability">Null et valeurs par défaut</Xref>.
+        </p>
+
+        <p>
+            Pour aller plus loin : <Xref page="book/17-errors">Les erreurs</Xref> et <Xref page="book/17-errors">Result et Optional</Xref> dans Apprendre ; <Xref page="reference/statements/try">try</Xref>, <Xref page="reference/types/optional-result">Optional et Result</Xref> et <Xref page="reference/runtime/errors">Les erreurs d’exécution</Xref> dans la référence.
+        </p>
+    </Page>;
+}

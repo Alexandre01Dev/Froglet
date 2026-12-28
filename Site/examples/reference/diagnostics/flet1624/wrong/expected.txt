@@ -1,0 +1,7 @@
+error FLET1624: 'clone' has no effect on 'Int': the function cannot change the caller's value through it.
+  --> main.flet:1:10
+  |
+1 | fun show(clone n: Int) { print(n); }
+  |          ^^^^^
+
+error: Compilation failed: 1 error(s)

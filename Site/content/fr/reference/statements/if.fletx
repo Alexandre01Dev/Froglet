@@ -1,0 +1,95 @@
+// from: 91fa3937
+// covers: lang.control.if lang.control.if-expression language.grammar.if-expression language.if-expressions-coalescing
+// covers: language.headers.bare-conditions
+include std.dom;
+import site.{Page, Example, Code, Note, Xref, Diag};
+
+export fun App(): Node {
+    return <Page needs={["reference/statements/overview"]}>
+        <p>
+            L’instruction <code>if</code> exécute l’un de deux blocs, ou donne l’une de deux valeurs. Froglet n’a
+            pas de <code>?:</code> : la valeur conditionnelle est l’expression <code>if</code>. Une visite guidée se trouve
+            dans <Xref page="notes/flow">Conditions et boucles</Xref>.
+        </p>
+        <Code text={"ifStatement  = \"if\" condition block [ \"else\" ( ifStatement | block ) ] ;\ncondition    = \"(\" expression \")\" | expression ;\nifExpression = \"if\" { NL } \"(\" { NL } expression { NL } \")\" { NL } expression\n               { NL } \"else\" { NL } expression ;"}/>
+
+        <h2>L’instruction if</h2>
+        <ul>
+            <li>Chaque corps est un bloc entre accolades. Les parenthèses autour de la condition peuvent
+                s’omettre : <code>if ready {"{ … }"}</code>. La première <code>{"{"}</code> ouvre alors le bloc. Une condition qui
+                contient un dictionnaire littéral ou un <code>with</code> garde donc ses parenthèses.</li>
+            <li>Le <code>else</code> est facultatif. La forme <code>else if</code> enchaîne une autre instruction <code>if</code>. Le <code>else</code> peut se
+                trouver sur la ligne qui suit l’accolade fermante.</li>
+            <li>La condition est évaluée une fois, puis un corps s’exécute, ou aucun.</li>
+            <li>Au début d’une instruction, <code>if (...)</code> suivi de <code>{"{"}</code> est une instruction <code>if</code>. Suivi d’autre chose,
+                c’est une expression <code>if</code> employée comme instruction, et elle demande
+                son <code>else</code> (<Diag code="FLET1110"/>).</li>
+        </ul>
+        <Example id="reference/statements/if/statement"/>
+        <Example id="reference/statements/if/missing-else"/>
+
+        <h2>Les conditions</h2>
+        <ul>
+            <li>Une condition est testée comme vraie ou fausse : <code>false</code>, <code>null</code>, <code>0</code>, <code>0.0</code>, <code>""</code> et une collection
+                vide sont fausses, et toute autre valeur est vraie. Le même test s’applique
+                à <code>while</code>, <code>!</code>, <code>&amp;&amp;</code> et <code>||</code> (<Xref page="reference/expressions/operators">Opérateurs</Xref>).</li>
+            <li>Dans du code strict (<Xref page="reference/lexical/source-files">Fichiers source</Xref>), la condition d’une
+                expression <code>if</code> doit être un <code>Bool</code> (<Diag code="FLET1801"/>). La condition d’une instruction <code>if</code> n’est
+                pas vérifiée : elle est toujours testée comme vraie ou fausse.</li>
+        </ul>
+        <Example id="reference/statements/if/truthiness"/>
+        <Example id="reference/statements/if/strict-condition"/>
+
+        <h2>L’expression if</h2>
+        <ul>
+            <li>Les parenthèses et le <code>else</code> sont obligatoires (<Diag code="FLET1110"/>).</li>
+            <li>Chaque branche est une expression, et non un bloc : <code>{"{ 1 }"}</code> se lit comme un dictionnaire littéral
+                (<Diag code="FLET1103"/>). Mettez le travail dans une fonction, ou employez une expression <code>match</code>.</li>
+            <li>Une branche peut être une autre expression <code>if</code>. Un <code>else</code> appartient au <code>if</code> le plus proche qui n’en
+                a pas, et <code>if (a) x else if (b) y else z</code> s’enchaîne donc.</li>
+            <li>Des retours à la ligne peuvent se placer entre les parties et juste à l’intérieur des parenthèses. À
+                l’intérieur d’une partie, une ligne continue après un opérateur binaire, préfixe ou d’affectation.</li>
+            <li>La condition est évaluée une fois, puis seulement la branche qu’elle choisit.</li>
+            <li>L’expression prend tout jusqu’à la fin de sa branche <code>else</code> : dans <code>if (k) 10 else 20 + 1</code>,
+                le <code>+ 1</code> appartient à la branche <code>else</code>. Mettez l’expression entière entre parenthèses pour
+                appliquer un opérateur à son résultat.</li>
+        </ul>
+        <Example id="reference/statements/if/expression"/>
+        <Example id="reference/statements/if/only-one-branch"/>
+        <Example id="reference/statements/if/block-branches"/>
+        <Example id="reference/statements/if/trailing-operator"/>
+
+        <h2>Le type d’une expression if</h2>
+        <p>Les deux branches sont vérifiées à la compilation, et leurs types sont réunis :</p>
+        <table>
+            <thead><tr><th>Branches</th><th>Type</th></tr></thead>
+            <tbody>
+                <tr><td>le même type <code>T</code></td><td><code>T</code></td></tr>
+                <tr><td>deux types de nombres</td><td>le plus large, comme en arithmétique : <code>Int</code> et <code>Float</code> donnent <code>Float</code>, et l’Int est converti</td></tr>
+                <tr><td><code>T</code> et <code>null</code></td><td><code>T?</code></td></tr>
+                <tr><td><code>T</code> et un <code>throw</code></td><td><code>T</code> : une branche qui lance une erreur convient à tout type</td></tr>
+                <tr><td>toute autre paire</td><td><Diag code="FLET1299"/></td></tr>
+            </tbody>
+        </table>
+        <Example id="reference/statements/if/branch-types"/>
+        <Example id="reference/statements/if/branch-types-wrong"/>
+        <p>
+            Une expression <code>match</code> réunit les types de ses branches de la même façon
+            (<Xref page="reference/statements/match">match</Xref>). Pour une valeur par défaut quand une valeur est null,
+            écrivez <code>value ?? fallback</code> plutôt qu’un <code>if</code> sur <code>!= null</code> (<Xref page="reference/expressions/null-operators">Opérateurs de null</Xref>).
+        </p>
+
+        <h2>La précision du type</h2>
+        <p>
+            Dans la branche où la condition est vraie, <code>x != null</code> assure que <code>x</code> n’est pas null,
+            et <code>x is T</code> en fait un <code>T</code>. Les tests <code>x == null</code> et <code>!(x is T)</code> font la même chose dans la
+            branche <code>else</code>. Quand une branche d’une instruction <code>if</code> sort toujours
+            (<code>return</code>, <code>throw</code>, <code>break</code>, <code>continue</code>), la suite du bloc garde la
+            précision de l’autre branche.
+            Sinon, rien n’est précisé après une instruction <code>if</code>. Une variable de premier niveau ne suit que la
+            première de ces règles. Les règles complètes sont
+            dans <Xref page="reference/expressions/casts">Conversions et is</Xref>.
+        </p>
+        <Example id="reference/statements/if/narrowing"/>
+    </Page>;
+}

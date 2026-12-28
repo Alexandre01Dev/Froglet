@@ -1,0 +1,81 @@
+// from: 54736dfc
+// covers: language.grammar.await-postfix-question
+include std.dom;
+import site.{Page, Example, Code, Note, Warning, Xref, Diag};
+
+export fun App(): Node {
+    return <Page needs={["reference/concurrency/async"]}>
+        <p>
+            <code>await future</code> suspend la fonction qui le contient jusqu’à ce que le future soit terminé, puis
+            donne sa valeur, ou lève son erreur à l’endroit de l’<code>await</code>. Les futures, les fonctions async et
+            l’ordonnanceur sont décrits dans <Xref page="reference/concurrency/async">les fonctions async et les
+            futures</Xref>. Une visite guidée se trouve dans <Xref page="book/22-async">async et await</Xref>.
+        </p>
+        <Code text={"awaitExpr    = 'await' ( awaitExpr | postfixNoTry ) { \"?\" | call | \".\" IDENT | \"[\" expression \"]\" } ;\npostfixNoTry = primary { call | \".\" IDENT | \"?.\" IDENT | \"[\" expression \"]\" | slice } ;   (* stops before a ? *)\nforAwait     = \"for\" 'await' ( \"(\" IDENT \"in\" expression \")\" | IDENT \"in\" expression ) block ;"}/>
+
+        <h2>Les règles</h2>
+        <ul>
+            <li>L’opérande doit être un <code>{"Future<T>"}</code> (<Diag code="FLET1960"/>), et la valeur est
+                un <code>T</code>. Un future en échec lève son erreur à l’<code>await</code>, où un <code>try</code> peut
+                l’attraper.</li>
+            <li>Une fonction qui contient un <code>await</code> est async, qu’elle soit déclarée <code>async</code> ou
+                non. Elle rend un <code>{"Future<T>"}</code> pour le <code>T</code> qu’elle déclare
+                (<code>{"Future<Any>"}</code> si elle n’en déclare pas). Le code placé avant le
+                premier <code>await</code> s’exécute tout de suite. La suite s’exécute plus tard, sur l’ordonnanceur,
+                même quand le future est déjà terminé.</li>
+            <li><code>await</code> prend une expression postfixe : <code>await store.load()</code> attend le résultat de
+                l’appel, et <code>await f() + 1</code> ajoute 1 à la valeur attendue.</li>
+            <li>L’opérande s’arrête avant un <code>?</code> final, qui s’applique à la valeur
+                attendue : <code>await parse(text)?</code> vaut <code>(await parse(text))?</code>, la propagation d’un
+                Result (<Xref page="reference/types/optional-result">Optional et Result</Xref>).</li>
+            <li><code>await</code> n’est un mot du langage que si un opérande le suit sur la même ligne : un nom, un
+                littéral, <code>(</code>, <code>[</code>, <code>fun</code>, <code>if</code> ou un
+                autre <code>await</code>. Ailleurs, c’est un nom ordinaire.</li>
+        </ul>
+        <Example id="reference/expressions/await/basic"/>
+        <Example id="reference/expressions/await/precedence"/>
+        <Example id="reference/expressions/await/errors-thrown"/>
+        <Example id="reference/expressions/await/name"/>
+
+        <h2>Où await est refusé</h2>
+        <table>
+            <thead><tr><th>Endroit</th><th>Code</th></tr></thead>
+            <tbody>
+                <tr><td>le code de premier niveau et les valeurs de départ des champs</td><td><Diag code="FLET1962"/></td></tr>
+                <tr><td>un constructeur</td><td><Diag code="FLET1966"/></td></tr>
+                <tr><td>un bloc d’enfants placé après un appel</td><td><Diag code="FLET1963"/></td></tr>
+                <tr><td>un gestionnaire d’événement qui n’est pas déclaré <code>async</code></td><td><Diag code="FLET1965"/></td></tr>
+            </tbody>
+        </table>
+        <Example id="reference/expressions/await/where-not"/>
+
+        <h2>Un future que personne n’attend</h2>
+        <p>
+            Une instruction qui n’est qu’une expression, ou un <code>defer</code>, dont la valeur est un future
+            reçoit <Diag code="FLET1961"/> : un avertissement dans du code graduel,
+            que <code>frog check --warnings</code> affiche, et une erreur dans du code strict. Attendez-le,
+            appelez <code>then</code> ou <code>detach</code> dessus, ou gardez-le dans une variable.
+        </p>
+        <Example id="reference/expressions/await/ignored"/>
+
+        <h2>for await</h2>
+        <p>
+            <code>for await (item in source)</code> attend chaque élément d’une source asynchrone : une valeur
+            dont <code>next()</code> rend le future d’une valeur avec les
+            champs <code>done</code> et <code>value</code>, comme un Channel
+            de <code>std.sync</code> (<Xref page="std/sync">std.sync</Xref>). C’est un <code>await</code> : la fonction qui le contient est async,
+            et hors d’une fonction il donne <Diag code="FLET1962"/>.
+        </p>
+        <Example id="reference/expressions/await/for-await"/>
+
+        <h2>L’ordre de part et d’autre d’un await</h2>
+        <p>
+            Chaque construction garde son sens de part et d’autre d’un <code>await</code>. Les opérandes évalués avant
+            lui sont conservés. <code>&amp;&amp;</code>, <code>||</code>, <code>??</code>, <code>if</code> et <code>match</code> n’attendent
+            que dans la branche qu’ils prennent. Les boucles gardent
+            leurs <code>break</code> et <code>continue</code>. <code>finally</code>, <code>defer</code> et <code>using</code> s’exécutent
+            après les await de leur portée. Une variable déclarée dans un <code>try</code> qui contient un await n’est
+            pas visible après le <code>try</code>.
+        </p>
+    </Page>;
+}

@@ -7,7 +7,7 @@ List<Step> jump = [
     Step.LoadLocal(1), Step.Text, Step.Add,
     Step.LoadConstant(" cm"), Step.Add, Step.Return,
 ];
-List<Any> locals = ["Kero", 40];
+List<Any> locals = ["Lily", 40];
 List<Any> stack = [];
 
 for (step in jump) {

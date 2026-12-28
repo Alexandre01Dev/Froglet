@@ -1,0 +1,6 @@
+OK main.flet (0 functions, 4 instructions)
+warning FLET1758: 'ranges' in syntax.deny names no installed syntax yet; it will refuse one that a library brings under this name.
+  --> project.pad:3:20
+  |
+3 |     syntax.deny = [ranges]
+  |                    ^^^^^^

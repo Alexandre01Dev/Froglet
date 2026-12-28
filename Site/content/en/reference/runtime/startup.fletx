@@ -80,6 +80,8 @@ export fun App(): Node {
             </tbody>
         </table>
         <ul>
+            <li><code>startup</code> may also be an expression, such as <code>startup = if (mode == "prod")
+                build.release else build.dev</code> (<Xref page="tools/manifest/project-pad">project.pad</Xref>).</li>
             <li>The path is relative to <code>project.pad</code>, ends in <code>.flet</code> and stays inside the
                 project; otherwise nothing runs (<Diag code="FLET1505"/>). A block names <code>file</code> and <code>function</code>.
                 A project has one startup entry: a second is an error (<Diag code="FLET1506"/>).</li>

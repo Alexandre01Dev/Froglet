@@ -11,5 +11,5 @@ fun tell(name: String, jump: Int): String {
 }
 
 print(tell(180));
-print(tell("Lily"));
-print(tell("Lily", 180));
+print(tell("Mint"));
+print(tell("Mint", 180));

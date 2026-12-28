@@ -1,4 +1,4 @@
-// from: 7fe78160
+// from: a654e305
 // covers: canon.text
 include std.dom;
 import site.{Page, Example, Note, Xref, Diag};
@@ -6,7 +6,7 @@ import site.{Page, Example, Note, Xref, Diag};
 export fun App(): Node {
     return <Page needs={["canon/index"]}>
         <p>
-            Vous demandez combien de mouches Kero a mangées, et quelqu’un tape <code>three</code>. <code>canon.text</code> lit le
+            Vous demandez combien de mouches Lily a mangées, et quelqu’un tape <code>three</code>. <code>canon.text</code> lit le
             nombre écrit dans un texte, et dit ce qui ne va pas quand il n’y en a pas.
         </p>
         <Example id="canon/text/number"/>

@@ -1,9 +1,9 @@
-> feed Kero -c 3 --loud
-Kero eats 3
+> feed Lily -c 3 --loud
+Lily eats 3
 RIBBIT!
-> feed Lily
-Lily eats 1
-> feed Kero --cuont 3
+> feed Mint
+Mint eats 1
+> feed Lily --cuont 3
 unknown option '--cuont'
 > feed --help
 feed — Gives flies to a frog.

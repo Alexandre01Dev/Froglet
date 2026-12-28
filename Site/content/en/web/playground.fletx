@@ -10,7 +10,7 @@ export fun App(): Node {
         </p>
         <Example id="web/playground/jumps"/>
         <p>
-            Make Moss jump 9 meters, or give Lily a sister. Most of the programs of this site can be changed in the same way.
+            Make Moss jump 9 meters, or give Mint a sister. Most of the programs of this site can be changed in the same way.
         </p>
 
         <h2>The buttons and the keys</h2>

@@ -1,0 +1,25 @@
+// from: 7e4a80ba
+// Written by Site/tools/diagnostics.mjs. Change coverage/diagnostics-text.fr.jsonl or diagnostics-pages.fr.jsonl, never this page.
+// covers: backends.js-refusal-codes-full backends.js-refusals
+include std.dom;
+import site.{Diag, Page, Xref};
+
+export fun App(): Node {
+    return <Page needs={["reference/diagnostics/reading"]}>
+        <p><code>{"frog build --target web"}</code>{" accepte plus que ce qu’une page peut exécuter. Ce qu’une page n’a pas, un worker par exemple, n’est pas refusé à la construction : la page s’arrête quand elle y arrive, avec "}<Diag code="FLET3301"/>{" dans la console du navigateur. Les autres codes d’une page sont avec ceux des "}<Xref page="reference/diagnostics/runtime">{"programmes en cours d’exécution"}</Xref>{"."}</p>
+        <h2>{"Les pages"}</h2>
+        <section id="FLETJS005">
+            <h3><code>{"FLETJS005"}</code> <small>{"dans une page web"}</small></h3>
+            <p><code>{"A Float, a record, an enum value or a collection as a Map key is not in the web build yet."}</code></p>
+            <p>{"Dans une page web, un dictionnaire a une clé qui n’est ni un nombre entier, ni une chaîne, ni un "}<code>{"Bool"}</code>{" : un "}<code>{"Float"}</code>{", un cas d’un "}<code>{"enum"}</code>{", un record ou une collection. La page s’arrête quand elle utilise le dictionnaire."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Utilisez une chaîne faite à partir de la valeur : "}<code>{"prices[str(kind)]"}</code>{"."}</p>
+        </section>
+        <section id="FLETJS011">
+            <h3><code>{"FLETJS011"}</code></h3>
+            <p><code>{"…: the page's Froglet script must name a .flet or .fletx file beside the page (src=\"logic.flet\"), not '…'."}</code></p>
+            <p>{"La page charge son code Froglet depuis un fichier qui n’est pas à côté d’elle, ou qui ne finit pas par "}<code>{".flet"}</code>{" ou "}<code>{".fletx"}</code>{"."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Écrivez le nom d’un fichier du même dossier : "}<code>{"<script type=\"application/froglet\" src=\"logic.flet\"></script>"}</code>{"."}</p>
+            <p>{"Voir "}<Xref page="tools/frog/build-web">{"frog build --target web"}</Xref>{", "}<Xref page="web/page-logic">{"Froglet dans une page HTML"}</Xref>{"."}</p>
+        </section>
+    </Page>;
+}

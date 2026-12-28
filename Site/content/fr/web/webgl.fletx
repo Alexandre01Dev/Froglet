@@ -1,4 +1,4 @@
-// from: 2a946047
+// from: 206d63c6
 include std.dom;
 import site.{Page, Example, Code, Xref, Diag, Term};
 
@@ -108,7 +108,7 @@ export fun App(): Node {
         <table>
             <thead><tr><th>Page</th><th>Ses scripts</th><th>Compressés</th></tr></thead>
             <tbody>
-                <tr><td><code>print("Kero");</code></td><td>19,2 Ko</td><td>7,8 Ko</td></tr>
+                <tr><td><code>print("Lily");</code></td><td>19,2 Ko</td><td>7,8 Ko</td></tr>
                 <tr><td>Le bouton du <Xref page="web/playground">bac d’essai</Xref></td><td>42,7 Ko</td><td>14,5 Ko</td></tr>
                 <tr><td>L’eau de cette page</td><td>56,7 Ko</td><td>18,4 Ko</td></tr>
                 <tr><td>La même eau, construite avec <code>--keep-all</code></td><td>139,2 Ko</td><td>39,2 Ko</td></tr>

@@ -1,3 +1,8 @@
-// A page has no frog installed and no checkout of its repository.
-export fun findRepoRootFrom(start: String?): String? { return null; }
-export fun frogFolder(): String? { return null; }
+// A page has no installed frog and no checkout of Froglet, so nothing leads to the files of either.
+export fun findRepoRootFrom(start: String?): String? {
+    return null;
+}
+
+export fun frogFolder(): String? {
+    return null;
+}

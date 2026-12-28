@@ -1,2 +1,2 @@
 2 0.5 1 none
-FLET2005: Expected a value of type 'Bool', found 'Int'.
+FLET2005: Expected a value of type 'Bool', found 'Float'.

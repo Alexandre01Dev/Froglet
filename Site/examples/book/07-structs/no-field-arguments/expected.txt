@@ -9,5 +9,6 @@ error FLET1290: Constructor 'Vec2' has no parameter named 'y'.
   |
 6 | var v = Vec2(x: 1.0, y: 2.0)   // without an init, the only constructor is Vec2()
   |                      ^
-error: Compilation failed: 2 errors
-  → frog check lists every problem of the project without running it.
+
+error: Compilation failed: 2 error(s)
+help: Froglet's rules in one page: frog brief

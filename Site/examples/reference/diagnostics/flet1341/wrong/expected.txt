@@ -1,0 +1,7 @@
+error FLET1341: The class '.card-title' and the class '.cardTitle' of app.css both give the name 'cardTitle' in Froglet: rename one.
+  --> app.css:2:2
+  |
+2 | .cardTitle { color: blue; }
+  |  ^^^^^^^^^
+
+error: Compilation failed: 1 error(s)

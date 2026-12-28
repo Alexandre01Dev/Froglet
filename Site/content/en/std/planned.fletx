@@ -38,7 +38,8 @@ export fun App(): Node {
         <Planned>
             <p>
                 A network client and TLS: <code>std.net</code>, <code>std.tls</code> and a <code>fetch</code> client,
-                behind the capability <code>net</code>. The server of <Xref page="std/http">std.http</Xref> is planned too.
+                behind the capability <code>net</code>. The server side is
+                there: <Xref page="std/http">std.http</Xref>.
             </p>
         </Planned>
 

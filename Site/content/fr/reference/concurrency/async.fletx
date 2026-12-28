@@ -1,0 +1,151 @@
+// from: 95ae6890
+// covers: lang.async.await lang.async.for-await lang.async.future lang.async.scheduling-semantics
+// covers: lang.scheduling-syntax language.async-await language.async-future lang.async.all-any
+include std.dom;
+import site.{Page, Example, Code, Note, Warning, Planned, Xref, Diag};
+
+export fun App(): Node {
+    return <Page needs={["reference/items/functions", "reference/types/optional-result"]}>
+        <p>
+            En Froglet, le code asynchrone s’exécute sur un seul thread. Un <code>Future</code> est une valeur qui
+            n’est pas encore prête. Une fonction async en rend un, et <code>await</code> suspend une fonction jusqu’à
+            ce qu’un future soit terminé. L’ordonnanceur exécute ce qui est prêt, un morceau à la fois : il n’y a donc
+            ni accès concurrent aux données ni verrou. Les threads sont des workers
+            (<Xref page="reference/concurrency/workers">Workers</Xref>). L’expression <code>await</code> elle-même est
+            décrite dans <Xref page="reference/expressions/await">await</Xref>.
+        </p>
+        <Code text={"functionDecl      = [ 'async' ] \"fun\" IDENT [ typeParameters ] \"(\" [ parameters ] \")\" [ \":\" typeRef ] block ;\nanonymousFunction = [ 'async' ] \"fun\" \"(\" [ parameters ] \")\" [ \":\" typeRef ] ( block | lambdaBody ) ;\neventHandler      = \"on\" IDENT { \".\" IDENT } \"(\" [ parameters ] \")\" [ 'async' ] block ;\nawaitExpr         = 'await' ( awaitExpr | postfixNoTry ) { \"?\" | call | \".\" IDENT | \"[\" expression \"]\" } ;\nforAwait          = \"for\" 'await' ( \"(\" IDENT \"in\" expression \")\" | IDENT \"in\" expression ) block ;"}/>
+        <p>
+            <code>async</code> et <code>await</code> sont contextuels : ce sont des mots du langage à ces endroits
+            seulement, et des noms ailleurs.
+        </p>
+
+        <h2>Future</h2>
+        <p>
+            Un <code>{"Future<T>"}</code> se termine exactement une fois, avec
+            un <code>{"Result<T, Error>"}</code> : <code>Ok(value)</code> ou <code>Err(error)</code>.
+        </p>
+        <table>
+            <thead><tr><th>Forme</th><th>Ce qu’elle donne</th></tr></thead>
+            <tbody>
+                <tr><td><code>Future.resolved(value)</code></td><td>un future déjà terminé avec <code>Ok(value)</code></td></tr>
+                <tr><td><code>Future.failed(error)</code></td><td>un future déjà en échec avec une <code>Error</code> (<Diag code="FLET1970"/> pour toute autre valeur)</td></tr>
+                <tr><td><code>Future.from(executor)</code></td><td>un future en attente. L’exécuteur est appelé tout de suite avec une fonction de fin, <code>{"fun(Result<T, Error>): Void"}</code>, que l’on peut garder et appeler plus tard</td></tr>
+                <tr><td><code>Future.all(futures)</code></td><td>un future d’une liste : toutes les valeurs, dans l’ordre des futures donnés. Il échoue au premier échec. Une liste vide donne <code>[]</code></td></tr>
+                <tr><td><code>Future.any(futures)</code></td><td>un future de la première valeur qui arrive. Il n’échoue que si tous ont échoué, avec l’erreur du premier de la liste. Pour une liste vide, le code de l’erreur est <code>FutureEmpty</code></td></tr>
+                <tr><td><code>future.then(callback)</code></td><td>appelle la fonction avec le Result dès que le future est terminé</td></tr>
+                <tr><td><code>future.detach()</code></td><td>laisse le future s’exécuter sans que personne l’attende</td></tr>
+                <tr><td><code>Future.race(futures)</code></td><td>comme <code>Future.any</code>, puis annule les autres que rien d’autre n’attend</td></tr>
+                <tr><td><code>Future.withTimeout(future, limit)</code></td><td>la valeur du future si elle arrive avant la fin de la Duration <code>limit</code>, sinon l’erreur <code>TimedOut</code>, et le future est annulé à moins que quelque chose d’autre l’attende</td></tr>
+                <tr><td><code>future.cancel()</code></td><td>arrête un future en attente et donne true. Donne false pour un future déjà terminé, ou dont l’arrêt a déjà été demandé (voir plus bas)</td></tr>
+            </tbody>
+        </table>
+        <ul>
+            <li><code>Future.from</code> prend <code>T</code> dans l’annotation de la fonction de fin, sinon dans le
+                type attendu, sinon c’est <code>Any</code>. Un exécuteur qui ne peut pas recevoir la fonction de fin
+                est refusé avec <Diag code="FLET1971"/>. Une erreur lancée par l’exécuteur va à celui qui
+                appelle <code>Future.from</code>.</li>
+            <li>Terminer un future une deuxième fois donne <Diag code="FLET2031"/>, que l’on peut attraper. La
+                première valeur reste.</li>
+            <li>Une fonction donnée à <code>then</code> dont le seul paramètre n’a pas de type reçoit le type du
+                Result. Une fonction qui ne peut pas recevoir le Result est refusée
+                avec <Diag code="FLET1972"/>.</li>
+            <li><code>{"Future<T>"}</code> est covariant : un <code>{"Future<Int>"}</code> est
+                un <code>{"Future<Any>"}</code>. Les futures sont comparés par identité,
+                et <code>typeOf</code> dit <code>Future</code>.</li>
+            <li><code>Future</code>, <code>Ok</code>, <code>Err</code> et <code>Error</code> sont des noms que le
+                compilateur connaît. <code>then</code> et <code>detach</code> sont aussi accessibles sur une valeur de
+                type <code>Any</code>, pendant l’exécution.</li>
+        </ul>
+        <Example id="reference/concurrency/async/futures"/>
+        <Example id="reference/concurrency/async/from"/>
+        <Example id="reference/concurrency/async/all-any"/>
+        <Example id="reference/concurrency/async/complete-twice"/>
+        <Example id="reference/concurrency/async/failed-not-error"/>
+        <Example id="reference/concurrency/async/executor"/>
+        <Example id="reference/concurrency/async/then-callback"/>
+
+        <h2>Annuler</h2>
+        <ul>
+            <li>Un <code>sleep</code> annulé ne se termine jamais.</li>
+            <li>Une fonction async reçoit l’erreur <code>Cancelled</code> à l’<code>await</code> où elle se trouve.
+                Ses blocs s’exécutent comme pour toute autre erreur : <code>catch</code>, <code>finally</code>, <code>defer</code> et <code>using</code> aussi.</li>
+            <li>Un future créé par <code>Future.from</code> échoue avec <code>Cancelled</code>. Si son exécuteur a
+                rendu une fonction, l’appel à <code>cancel()</code> l’exécute, pour arrêter le travail qui se trouve
+                derrière le future.</li>
+            <li>Annuler n’interrompt ni le code en cours d’exécution ni un autre thread. Un programme qui annule un
+                future n’est pas obligé de l’attendre.</li>
+        </ul>
+        <Example id="reference/concurrency/async/cancel"/>
+
+        <h2>Les fonctions async</h2>
+        <ul>
+            <li>Une fonction, une méthode, une fonction locale ou une lambda est async quand son corps contient
+                un <code>await</code>, ou quand elle est déclarée <code>async</code>. Une fonction déclarée comme rendant
+                un <code>T</code> rend un <code>{"Future<T>"}</code> à tous : aux appelants, aux valeurs de fonction, aux
+                redéfinitions et aux vérifications d’interface. Une fonction qui ne déclare pas de type rend
+                un <code>{"Future<Any>"}</code>.</li>
+            <li>Le code placé avant le premier <code>await</code> s’exécute tout de suite, chez l’appelant. La suite
+                s’exécute plus tard, sur l’ordonnanceur. Un <code>return</code> termine le future, et une erreur qui
+                sort de la fonction le fait échouer.</li>
+            <li>Un gestionnaire d’événement qui contient un <code>await</code> est déclaré <code>on name(…) async</code> (sinon <Diag code="FLET1965"/>).
+                Un <code>emit</code> le démarre et continue.</li>
+            <li>Le code de premier niveau, les valeurs de départ des champs, les constructeurs et les blocs d’enfants
+                placés après un appel ne peuvent pas utiliser <code>await</code> (<Diag code="FLET1962"/>, <Diag code="FLET1966"/>, <Diag code="FLET1963"/>).
+                Le tableau et les exemples sont dans <Xref page="reference/expressions/await">await</Xref>.</li>
+            <li>Une instruction qui n’est qu’une expression, ou un <code>defer</code>, dont la valeur est un future
+                laissé tel quel, reçoit <Diag code="FLET1961"/> : un avertissement dans du code graduel, une erreur
+                dans du code strict. L’attendre, appeler <code>then</code> ou <code>detach</code> dessus, ou le garder
+                dans une variable, c’est l’utiliser.</li>
+        </ul>
+        <Example id="reference/concurrency/async/async-functions"/>
+        <Example id="reference/concurrency/async/async-handler"/>
+
+        <h2>L’ordonnanceur</h2>
+        <ul>
+            <li>La suite d’un travail ne s’exécute jamais sur-le-champ. Une fonction donnée à <code>then</code> et le
+                code qui suit un <code>await</code> sont toujours mis dans la file de l’ordonnanceur, même quand le
+                future est déjà terminé. Un programme voit un seul ordre, qu’une valeur ait été prête ou non.</li>
+            <li>L’ordonnanceur est une file. Un programme arrivé à la fin de son code de premier niveau exécute la
+                file jusqu’à ce qu’elle soit vide, et attend ses minuteries. Un programme à qui il ne reste
+                qu’un <code>sleep(10min)</code> met donc dix minutes à finir.</li>
+            <li>Une fonction de rappel qui échoue fait échouer l’exécution avec son erreur. Un future qui a échoué
+                sans que rien l’observe la fait échouer
+                avec <Diag code="FLET2032"/> (<Xref page="reference/runtime/errors">Erreurs d’exécution et panics</Xref>).</li>
+            <li>Les minuteries se déclenchent par échéance, puis par ordre de création : deux pauses qui finissent au
+                même instant se terminent dans l’ordre où elles ont commencé.</li>
+        </ul>
+        <Example id="reference/concurrency/async/always-posted"/>
+        <Example id="reference/concurrency/async/sleep-cancel"/>
+
+        <h2>De part et d’autre d’un await</h2>
+        <p>
+            Chaque construction garde son sens de part et d’autre d’un <code>await</code>. Les opérandes sont évalués
+            dans l’ordre. <code>&amp;&amp;</code>, <code>||</code>, <code>??</code>, <code>if</code> et <code>match</code> n’attendent
+            que dans la branche qu’ils prennent. <code>while</code> et <code>for</code> deviennent des boucles qui ne
+            font pas grandir la pile. Un <code>for … in</code> refuse toujours une collection changée pendant son
+            parcours. <code>try</code>, <code>catch</code> et <code>finally</code> attrapent une erreur levée après un
+            await, et <code>defer</code> et <code>using</code> s’exécutent après les await de leur portée. Une nouvelle
+            déclaration qu’un découpage rendrait permise reçoit toujours <Diag code="FLET1201"/>, et une variable
+            déclarée dans un <code>try</code> qui contient un await n’est pas visible après lui.
+        </p>
+        <p>
+            <code>for await (item in source)</code> attend chaque élément d’une source dont <code>next()</code> rend
+            le future d’une valeur avec les champs <code>done</code> et <code>value</code> : un Channel
+            de <Xref page="std/sync">std.sync</Xref>, un Stream de <Xref page="std/streams">std.streams</Xref>, un
+            WorkerChannel. La fonction qui le contient est async.
+        </p>
+        <p>
+            Les bibliothèques construites là-dessus sont <Xref page="std/sync">std.sync</Xref> (les sémaphores et les
+            canaux, décrits plus loin dans <Xref page="reference/concurrency/sync">La synchronisation</Xref>), <Xref page="std/streams">std.streams</Xref> et <Xref page="std/actors">std.actors</Xref>.
+        </p>
+
+        <Planned>
+            Une syntaxe de planification qui ne bloque jamais un thread : <code>task loadLevel() {"{"} … {"}"}</code>,
+            compilé en machine à états, <code>after 3s {"{"} … {"}"}</code> et <code>every 500ms {"{"} … {"}"}</code>, avec une
+            différence entre le temps d’une image, le temps fixe de la simulation, le temps de jeu mis à l’échelle et le
+            temps sans échelle. Ces mots sont des noms ordinaires
+            (<Xref page="reference/lexical/tokens">Mots, identificateurs et mots-clés</Xref>). Seuls <code>async</code> et <code>await</code> existent.
+        </Planned>
+    </Page>;
+}

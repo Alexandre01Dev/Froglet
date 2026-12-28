@@ -148,7 +148,7 @@ test | tests | testing | unit test | unit tests | jest | pytest | junit | cargo 
 fixture | setup and teardown | before each	notes/testing#each-test-starts-afresh	
 debugger | debug | breakpoint | breakpoints | gdb | lldb | step through	tools/editors/debugger tools/frog/debug	
 profiler | profiling | flamegraph | slow program | why is it slow	notes/profile perf/profiling perf/fast-code	
-benchmark | benchmarks | stopwatch | timeit | criterion | measure time | performance test	notes/measuring-time#measure-how-long-code-takes benchmarks perf/tier-benchmarks	
+benchmark | benchmarks | stopwatch | timeit | criterion | measure time | performance test	notes/measuring-time#measure-how-long-code-takes benchmarks	
 performance | speed | fast | optimize | optimization | hot path	perf/index perf/fast-code perf/automatic	
 vscode | vs code | visual studio code | editor | ide | syntax highlighting | autocomplete | intellisense | extension	tools/editors/overview tools/editors/vscode	
 language server | lsp	tools/editors/lsp	

@@ -4,7 +4,7 @@ import main.{question};
 
 export fun App(): Node {
     state asking = false;
-    const field: Element = <input placeholder="Kero"/>;
+    const field: Element = <input placeholder="Lily"/>;
     fun ask() {
         asking = true;
         flush();

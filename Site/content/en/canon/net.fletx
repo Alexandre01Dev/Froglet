@@ -6,7 +6,7 @@ export fun App(): Node {
     return <Page needs={["canon/index", "notes/errors", "notes/resources"]}>
         <p>
             Two programs can talk through the network, on the same computer or far apart. One listens, the other
-            calls. <code>canon.net</code> gives both ends. Here Kero asks a question, and Lily answers:
+            calls. <code>canon.net</code> gives both ends. Here Lily asks a question, and Mint answers:
         </p>
         <Example id="canon/net/one-line"/>
         <p>

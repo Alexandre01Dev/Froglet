@@ -1,11 +1,11 @@
-// from: 23fb2b85
+// from: d5d1c14b
 include std.dom;
 import site.{Page, Lead, Example, Margin, Note, Recap, Exercise, Diag, Xref};
 
 export fun App(): Node {
     return <Page needs={["book/11-collections"]}>
         <Lead>
-            Il y a cinq mouches dans le bocal, et Lily en veut neuf. Un programme rencontre ce genre de chose toute la
+            Il y a cinq mouches dans le bocal, et Mint en veut neuf. Un programme rencontre ce genre de chose toute la
             journée. Il peut s’arrêter et appeler à l’aide, ou répondre non et dire pourquoi.
         </Lead>
 
@@ -16,7 +16,7 @@ export fun App(): Node {
         </p>
         <Example id="book/17-errors/jar"/>
         <p>
-            Lily ne sera jamais rassasiée : la fin du bloc <code>try</code> est sautée, et le programme reprend après
+            Mint ne sera jamais rassasiée : la fin du bloc <code>try</code> est sautée, et le programme reprend après
             le <code>catch</code>. Remplacez <code>9</code> par <code>4</code>, et tout se passe bien.
         </p>
         <p>
@@ -87,9 +87,9 @@ export fun App(): Node {
             même quand elles y sont toutes.
         </p>
         <Margin kind="careful">
-            Froglet ne dit rien quand vous appelez <code>share(12, 0);</code> sans regarder la réponse. L’échec passe alors
-            inaperçu. La règle <code>must-use-result</code> de <Xref page="reference/diagnostics/flint">Flint</Xref> trouve
-            ces appels, une fois que vous avez activé Flint.
+            Un appel comme <code>share(12, 0);</code> laisse tomber la réponse, et l’échec passe inaperçu. Dans un projet
+            créé par <code>frog new</code>, frog le refuse (<Diag code="FLINT1006"/>) : lisez la réponse avec un <code>match</code>,
+            ou écrivez <code>var _ = share(12, 0);</code> pour la laisser de côté exprès. Un fichier seul n’a pas ce contrôle.
         </Margin>
 
         <h2>Faire suivre avec ?</h2>
@@ -143,7 +143,7 @@ export fun App(): Node {
             </ul>
         </Recap>
         <Exercise id="book/17-errors/try-splash">
-            Kero saute par-dessus 80 cm d’eau, pas plus. Faites
+            Lily saute par-dessus 80 cm d’eau, pas plus. Faites
             répondre <code>Err("splash")</code> à <code>jump</code> quand l’écart, <code>gap</code>, est plus grand.
         </Exercise>
     </Page>;

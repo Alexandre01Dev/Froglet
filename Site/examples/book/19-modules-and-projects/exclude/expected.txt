@@ -3,5 +3,6 @@ error FLET1204: Undefined function 'max'.
   |
 5 | print(max(1, 2))
   |       ^^^
-error: Compilation failed: 1 error
-  → frog explain FLET1204 shows why, with an example and its fix.
+
+error: Compilation failed: 1 error(s)
+help: Froglet's rules in one page: frog brief

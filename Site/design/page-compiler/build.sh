@@ -13,7 +13,7 @@
 # About two minutes of processor time and 400 MB. The repository is read with git only (REPO).
 set -euo pipefail
 export PATH=/opt/homebrew/bin:$PATH
-here=$(cd "$(dirname "$0")" && pwd); repo=${REPO:-$(cd "$here/../../.." && pwd)}
+here=$(cd "$(dirname "$0")" && pwd); repo=${REPO:-$(cd "$here/../.." && pwd)}
 commit=$1; frog=$2; ai=$3; work=$4; out=$5
 mkdir -p "$work" "$out"; work=$(cd "$work" && pwd); out=$(cd "$out" && pwd)
 export USERPROFILE=$work/home; mkdir -p "$USERPROFILE"
@@ -27,9 +27,7 @@ node "$here/runtime.mjs" "$work/lib.js" "$work/vm.js" "$out/froglet-run.js" --pa
 
 say "the page compiler"
 "$here/assemble.sh" "$commit" "$work/compiler-src"
-# stage1.mjs reads the module's bytecode. A frog that has no --no-direct-js writes it by itself.
-machine=; if "$frog" help build 2>/dev/null | grep -q -- --no-direct-js; then machine=--no-direct-js; fi
-"$frog" build --target web "$work/compiler-src/main.flet" -o "$work/compiler-web" $machine > "$work/compiler-web.txt" 2>&1 || { tail -20 "$work/compiler-web.txt"; exit 1; }
+"$frog" build --target web "$work/compiler-src/main.flet" -o "$work/compiler-web" > "$work/compiler-web.txt" 2>&1 || { tail -20 "$work/compiler-web.txt"; exit 1; }
 node "$here/stage1.mjs" "$work/compiler-web/page_compiler.js" "$work/compiler-src" "$work/compiler.json"
 node "$here/translate.mjs" "$work/compiler.json" "$work/runtime.mjs" "$work/compiler.mjs"
 cp "$work/compiler.mjs" "$out/compiler.js"
@@ -37,7 +35,7 @@ cp "$here"/page/*.js "$here/page/index.html" "$out/"
 
 say "the command line, compiled by the page compiler"
 rm -rf "$work/tree" "$work/cli-src"; mkdir -p "$work/tree"
-git -C "$repo" archive "$commit" Tools/FrogCliSelfHost Tools/FletSelfHost Tools/Ccmel Tools/FletLlvm Tools/FletJvm Tools/FletVm Examples/modular/kernels | tar -x -C "$work/tree"
+git -C "$repo" archive "$commit" Examples/modular/kernels/froglet.kernel Tools/FrogCliSelfHost Tools/FletSelfHost Tools/Ccmel Tools/FletLlvm Tools/FletJvm Tools/FletVm | tar -x -C "$work/tree"
 (cd "$work/tree" && bash Tools/FrogCliSelfHost/assemble.sh "$work/cli-src" > "$work/cli-src.txt" 2>&1) || { tail -20 "$work/cli-src.txt"; exit 1; }
 node "$here/cli/overlay.mjs" "$work/cli-src"
 node --stack-size=8000 "$here/cli/compile.mjs" "$work/compiler.mjs" "$work/cli-src" "$work/cli.json" | cut -c1-200

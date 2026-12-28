@@ -1,12 +1,12 @@
-// from: bda67be1
+// from: b4c93bd0
 include std.dom;
 import site.{Page, Lead, Example, Margin, Recap, Exercise, Diag, Xref, Term};
 
 export fun App(): Node {
     return <Page needs={["book/07-structs"]}>
         <Lead>
-            Kero saute, et le compte de ses sauts augmente. Le tableau des scores l’affiche, le juge le lit, et tous les deux
-            doivent voir le même nombre. Il n’y a qu’un Kero, qui change, et tout le monde regarde la même
+            Lily saute, et le compte de ses sauts augmente. Le tableau des scores l’affiche, le juge le lit, et tous les deux
+            doivent voir le même nombre. Il n’y a qu’une Lily, qui change, et tout le monde regarde la même
             grenouille. Dans un programme, c’est un objet. Une classe dit ce qu’il sait et ce qu’il sait faire.
         </Lead>
 
@@ -20,7 +20,7 @@ export fun App(): Node {
         </p>
         <Example id="book/08-classes/frog"/>
         <p>
-            <code>Frog("Kero")</code> en crée une. Créez-en une deuxième en dessous, faites-la sauter et affichez ses sauts :
+            <code>Frog("Lily")</code> en crée une. Créez-en une deuxième en dessous, faites-la sauter et affichez ses sauts :
             chaque grenouille a son propre compte.
         </p>
         <p>
@@ -51,13 +51,13 @@ export fun App(): Node {
 
         <h2>Deux noms pour une seule grenouille</h2>
         <p>
-            Kero gagne la course, alors le programme l’appelle aussi le champion. Cela ne fait pas une deuxième grenouille.
+            Lily gagne la course, alors le programme l’appelle aussi le champion. Cela ne fait pas une deuxième grenouille.
         </p>
         <Example id="book/08-classes/two-names"/>
         <p>
-            Le champion a sauté, et le compte de Kero a augmenté. C’est pareil quand vous donnez une grenouille à une fonction ou
+            Le champion a sauté, et le compte de Lily a augmenté. C’est pareil quand vous donnez une grenouille à une fonction ou
             que vous la mettez dans une liste : rien n’est copié. Entre deux objets, <code>==</code> demande si c’est le même.
-            Lily a sauté une fois, elle aussi, et elle reste une autre grenouille.
+            Mint a sauté une fois, elle aussi, et elle reste une autre grenouille.
         </p>
         <p>
             Avec <code>const</code>, le nom reste sur la même grenouille, et elle peut encore changer. Pour une chose qui ne

@@ -1,0 +1,79 @@
+// from: 9f32470d
+// covers: language.modules.export language.modules.internal ffi.constants-exported
+include std.dom;
+import site.{Page, Example, Code, Diag, Note, Warning, Xref};
+
+export fun App(): Node {
+    return <Page needs={["reference/notation"]}>
+        <p>
+            La visibilité joue à deux niveaux. Entre les fichiers, une déclaration est privée à son module tant qu’elle
+            n’est pas exportée. Dans une classe ou un struct, les membres sont publics, sauf un champ <code>private</code>.
+            La façon dont les modules sont trouvés, importés et inclus est
+            dans <Xref page="reference/names/modules">Modules, import et include</Xref>.
+        </p>
+        <Code text={"exportedDecl  = \"export\" ( functionDecl | recordDecl | enumDecl | classDecl | structDecl\n                       | interfaceDecl | newtypeDecl | eventDecl | externDecl ) ;\nexportedConst = \"export\" \"const\" ( IDENT [ \":\" typeRef ] | typeRef IDENT ) \"=\" constantLiteral ;\nentryExport   = \"export\" typeFirstDecl ;   (* entry module only *)"}/>
+
+        <h2>Ce qu’un module exporte</h2>
+        <ul>
+            <li>Les fonctions, records, enums, classes, structs, interfaces, newtypes, contrats d’événements et externs
+                peuvent être exportés. Chacun n’est visible d’un autre module que s’il est exporté. Importer un élément
+                qui ne l’est pas donne <Diag code="FLET1306"/>.</li>
+            <li>Un nom exporté n’est déclaré qu’une fois par module, toutes sortes confondues : une fonction et un record
+                exportés sous un même nom donnent <Diag code="FLET1304"/>.</li>
+            <li>Un type exporté garde son identité : les valeurs construites dans un module et passées à un autre sont du
+                même type. Un autre module le nomme comme il l’a importé, ou qualifié par un
+                alias : <code>models.Player</code> après <code>include player as models</code>.</li>
+            <li>Un bloc extern exporte tous ses membres avec <code>export extern</code>, ou un seul
+                avec <code>export</code> devant lui (<Xref page="reference/items/extern">Blocs extern</Xref>). Une
+                constante du bloc s’importe alors par son nom, <code>import lib.LIMIT</code> : un alias ne l’atteint
+                pas.</li>
+            <li><code>internal</code>, à la place de <code>export</code>, ne montre une fonction, un type ou une constante
+                qu’aux modules de son propre paquet. Un autre paquet ne peut pas l’importer par son nom
+                (<Diag code="FLET1311"/>), et <code>*</code> le laisse de côté
+                (<Xref page="tools/packages/api">ce qu’un paquet montre</Xref>).</li>
+        </ul>
+        <Example id="reference/items/visibility/kinds"/>
+        <Example id="reference/items/visibility/qualified"/>
+        <Example id="reference/items/visibility/private-import"/>
+        <Example id="reference/items/visibility/duplicate-export"/>
+
+        <h2>Ce qu’un module importé peut contenir</h2>
+        <p>
+            Un module importé ou inclus contient des déclarations : des imports, des includes, des fonctions, des
+            contrats d’événements, des types et des externs. Les instructions de premier niveau et les gestionnaires
+            d’événements appartiennent au fichier d’entrée (<Diag code="FLET1307"/>), et une variable n’est pas exportée
+            entre modules (<Diag code="FLET1305"/>).
+        </p>
+        <Example id="reference/items/visibility/module-statement"/>
+        <p>
+            Un module importé peut déclarer ses propres variables, qui reçoivent leur valeur avant l’exécution de
+            l’entrée. Elles ne sont jamais exportées. Une constante peut l’être, quand sa valeur est un Int, un Float, un
+            String ou un Bool écrit en toutes lettres :
+        </p>
+        <Example id="reference/items/visibility/exported-constant"/>
+
+        <h2>Les variables exportées du module d’entrée</h2>
+        <p>
+            Le module d’entrée peut exporter des variables typées, <code>export Player player = Player()</code>. Le code
+            Froglet les utilise comme des variables globales ordinaires. Une bibliothèque faite
+            par <code>frog build --lib</code> les laisse de côté, avec l’avertissement <Diag code="FLETC1518"/> :
+            exportez une fonction qui rend la valeur.
+        </p>
+        <Example id="reference/items/visibility/entry-export"/>
+
+        <h2>Les membres</h2>
+        <ul>
+            <li>Les champs, les méthodes, les constructeurs et les membres statiques sont publics : tout ce qui peut
+                atteindre l’objet ou le type les atteint.</li>
+            <li><code>private</code> s’applique aux champs, d’instance ou statiques, et les réserve au code de la classe
+                elle-même (<Diag code="FLET1411"/> ailleurs). <code>private fun</code> est une erreur de syntaxe.</li>
+            <li><code>readonly</code> laisse tout le monde lire un champ et seul le code de la classe l’écrire
+                (<Diag code="FLET1412"/>). Un champ <code>const</code> n’est écrit par personne
+                (<Diag code="FLET1404"/>).</li>
+            <li>Il n’y a ni mot-clé <code>protected</code> ni mot-clé <code>public</code>.</li>
+        </ul>
+        <p>
+            Des exemples de chacun sont dans <Xref page="reference/items/classes">Classes</Xref>.
+        </p>
+    </Page>;
+}

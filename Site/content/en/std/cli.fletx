@@ -31,10 +31,10 @@ export fun App(): Node {
         <p>
             Write two dashes, then your words.
         </p>
-        <Code text={"frog run main.flet -- Lily 3"}/>
+        <Code text={"frog run main.flet -- Mint 3"}/>
         <Example id="std/cli/args"/>
         <p>
-            With <code>Lily</code> it would say hello. Here there were no words, so <code>args()</code> is
+            With <code>Mint</code> it would say hello. Here there were no words, so <code>args()</code> is
             empty. <code>eprint</code> writes its message on the standard error, apart from the results: when someone
             sends what you print into a file, the message still shows on the screen.
         </p>

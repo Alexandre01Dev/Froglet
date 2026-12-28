@@ -1,1 +1,7 @@
-FLET2502: Map does not contain key 'bob'.
+warning: cycle collection may be needed (unsupported operation at instruction 2 (CreateMap)).
+error FLET2502: Map does not contain key 'bob'.
+  --> main.flet:2:7
+  |
+2 | print(ages["bob"]);
+  |       ^^^^^^^^^^^
+error: Runtime error

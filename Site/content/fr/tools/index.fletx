@@ -1,0 +1,99 @@
+// from: 6a0039b7
+// covers:
+include std.dom;
+import site.{Page, Xref};
+
+export fun App(): Node {
+    return <Page>
+        <p>
+            La chaîne d’outils de Froglet tient dans un seul outil en ligne de commande, <code>frog</code>, et dans ce qui l’entoure : le manifeste du projet, les paquets et leur registre, les éditeurs, et des outils qui montrent un programme sous d’autres angles. Cette page en liste toutes les parties, avec les pages qui les décrivent.
+        </p>
+
+        <h2>frog, la commande</h2>
+        <p>
+            <code>frog</code> crée, lance, vérifie, teste et construit des programmes Froglet. Commencez par <Xref page="tools/frog/overview">la vue d’ensemble</Xref> : ses arguments, sa sortie et son aide.
+        </p>
+        <table>
+            <thead><tr><th>Page</th><th>Commandes</th></tr></thead>
+            <tbody>
+                <tr><td><Xref page="tools/frog/new">frog new et init</Xref></td><td>créer un projet, à partir d’un modèle, ou un langage d’atelier</td></tr>
+                <tr><td><Xref page="tools/frog/run">frog run</Xref></td><td>compiler et lancer un programme</td></tr>
+                <tr><td><Xref page="tools/frog/build">frog build</Xref></td><td>un programme, une bibliothèque, une page web ou un fichier de bytecode</td></tr>
+                <tr><td><Xref page="tools/frog/build-lib">frog build --lib</Xref></td><td>une bibliothèque C et son en-tête</td></tr>
+                <tr><td><Xref page="tools/frog/build-web">frog build --target web</Xref></td><td>une page ou un module en HTML, CSS et JavaScript ordinaires</td></tr>
+                <tr><td><Xref page="tools/frog/check">frog check</Xref></td><td>compiler sans lancer, et montrer tous les problèmes</td></tr>
+                <tr><td><Xref page="tools/frog/fix">frog fix</Xref></td><td>faire les réparations qui sont sûres</td></tr>
+                <tr><td><Xref page="tools/frog/test">frog test</Xref></td><td>lancer les fichiers <code>*_test.flet</code></td></tr>
+                <tr><td><Xref page="tools/frog/fmt">frog fmt</Xref></td><td>réservée au formateur à venir</td></tr>
+                <tr><td><Xref page="tools/frog/explain">frog explain</Xref></td><td>le sens d’un code de message, avec un exemple et sa correction</td></tr>
+                <tr><td><Xref page="tools/frog/lookup">frog brief, example, doc</Xref></td><td>les règles en une page, un exemple, les membres d’un type</td></tr>
+                <tr><td><Xref page="tools/frog/config">frog config</Xref></td><td>lire et changer les réglages de <code>project.pad</code></td></tr>
+                <tr><td><Xref page="tools/frog/audit">frog audit</Xref></td><td>ce qu’un projet accepte sans le vérifier</td></tr>
+                <tr><td><Xref page="tools/frog/debug">frog debug</Xref></td><td>l’adaptateur de débogage qu’un éditeur lance</td></tr>
+                <tr><td><Xref page="tools/frog/trace">frog trace</Xref></td><td>les rapports de la boîte noire</td></tr>
+                <tr><td><Xref page="tools/frog/dew">frog dew</Xref></td><td>le GLSL que devient un shader DEW</td></tr>
+                <tr><td><Xref page="tools/frog/lower">frog lower</Xref></td><td>le Froglet que devient un fichier d’un langage d’atelier</td></tr>
+                <tr><td><Xref page="tools/frog/migrate">frog migrate</Xref></td><td>faire passer un projet à une autre édition du langage</td></tr>
+                <tr><td><Xref page="tools/frog/packages">frog add, remove, install, update, list, search</Xref></td><td>les dépendances d’un projet</td></tr>
+                <tr><td><Xref page="tools/frog/publish">frog publish, doc, key, yank</Xref></td><td>publier une bibliothèque</td></tr>
+                <tr><td><Xref page="tools/frog/registry">frog registry</Xref></td><td>quel registre est utilisé ; en servir un, et ses jetons</td></tr>
+                <tr><td><Xref page="tools/frog/tool">frog tool et frog x</Xref></td><td>les commandes livrées par des paquets</td></tr>
+                <tr><td><Xref page="tools/frog/bind">frog bind</Xref></td><td>un paquet à partir des en-têtes d’une bibliothèque C ou C++</td></tr>
+                <tr><td><Xref page="tools/frog/setup">frog doctor et setup</Xref></td><td>si votre machine peut construire un programme, et ce qui accompagne frog</td></tr>
+                <tr><td><Xref page="tools/frog/mcp">frog mcp et ai skills</Xref></td><td>des outils et une fiche (skill) pour les agents d’IA</td></tr>
+                <tr><td><Xref page="tools/frog/env">Variables d’environnement</Xref></td><td>toutes les variables que lisent frog et ses programmes</td></tr>
+                <tr><td><Xref page="tools/frog/files">Fichiers et dossiers</Xref></td><td>tous les fichiers que frog lit et écrit</td></tr>
+                <tr><td><Xref page="tools/frog/exit-codes">Codes de sortie</Xref></td><td>ce que renvoie chaque commande</td></tr>
+            </tbody>
+        </table>
+
+        <p>
+            Certaines de ces commandes ne sont pas encore dans <code>frog</code>. La page de chacune le dit.
+        </p>
+
+        <h2>Le manifeste</h2>
+        <ul>
+            <li><Xref page="tools/manifest/project-pad">project.pad</Xref> : le fichier qui fait d’un dossier un projet.</li>
+            <li><Xref page="tools/manifest/directives">Toutes les directives</Xref> qu’il peut contenir.</li>
+            <li><Xref page="tools/manifest/dependencies">Dépendances et plages de versions</Xref>.</li>
+        </ul>
+
+        <h2>Les paquets</h2>
+        <ul>
+            <li><Xref page="tools/packages/overview">Les paquets</Xref> : ce qu’est un paquet, et comment frog l’installe.</li>
+            <li><Xref page="tools/packages/names">Les noms de paquets</Xref>, <code>owner.name</code>.</li>
+            <li><Xref page="tools/packages/lock">frog.lock, l’installation et le cache</Xref>.</li>
+            <li><Xref page="tools/packages/native">Les paquets avec des bibliothèques natives</Xref>.</li>
+            <li><Xref page="tools/packages/git">Sources Git et dépendances de dossier</Xref>.</li>
+            <li><Xref page="tools/packages/packs">Les packs</Xref>.</li>
+            <li><Xref page="tools/packages/bundled">Les paquets fournis avec frog</Xref> : la bibliothèque standard.</li>
+            <li><Xref page="tools/packages/docs">Documenter un paquet</Xref>.</li>
+        </ul>
+
+        <h2>frogpkg, le registre</h2>
+        <ul>
+            <li><Xref page="tools/frogpkg/overview">frogpkg</Xref>, et comment y <Xref page="tools/frogpkg/using">trouver et lire des paquets</Xref>.</li>
+            <li><Xref page="tools/frogpkg/publishing">Publier</Xref>, les <Xref page="tools/frogpkg/signing">signatures et les clés</Xref>, les <Xref page="tools/frogpkg/runnable">exemples exécutables</Xref>.</li>
+            <li><Xref page="tools/frogpkg/rules">Noms, réservations, sosies, retraits et délai d’attente</Xref>.</li>
+            <li><Xref page="tools/frogpkg/private">Registres privés et jetons de lecture</Xref>.</li>
+            <li><Xref page="tools/frogpkg/server">Faire tourner un registre</Xref>, <Xref page="tools/frogpkg/operating">exploiter frogpkg</Xref>, et <Xref page="tools/frogpkg/api">l’API du registre</Xref>.</li>
+        </ul>
+
+        <h2>Les éditeurs</h2>
+        <ul>
+            <li><Xref page="tools/editors/overview">Les éditeurs</Xref> : ce que chacun reçoit.</li>
+            <li><Xref page="tools/editors/vscode">VS Code</Xref>, <Xref page="tools/editors/jetbrains">les IDE JetBrains</Xref>, <Xref page="tools/editors/neovim">Neovim</Xref>.</li>
+            <li><Xref page="tools/editors/lsp">Le serveur de langage</Xref> et <Xref page="tools/editors/debugger">le débogueur</Xref>, que tous les éditeurs partagent.</li>
+        </ul>
+
+        <h2>L’installation</h2>
+        <p>
+            La première version installable de Froglet sera disponible sur GitHub. La page <Xref page="tools/installers">Installer</Xref> dit ce dont <code>frog</code> aura besoin sur votre machine.
+        </p>
+
+        <h2>Les autres outils</h2>
+        <ul>
+            <li><Xref page="tools/frog-docs">frog-docs</Xref> : la documentation des paquets, et les paquets de documentation.</li>
+        </ul>
+    </Page>;
+}

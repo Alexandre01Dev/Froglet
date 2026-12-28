@@ -1,0 +1,62 @@
+// from: 6b0f7528
+// covers:
+include std.dom;
+import site.{Page, Example, Xref, Diag, Term};
+
+export fun App(): Node {
+    return <Page needs={["reference/notation"]}>
+        <p>
+            Une <Term id="target">cible</Term> est ce que frog fabrique à partir d’un programme : un programme natif, une
+            bibliothèque, une page web ou du bytecode. Les règles du langage et leurs codes sont les mêmes pour toutes.
+            Il peut manquer quelque chose à une cible, et quelques programmes n’obtiennent pas partout la même réponse :
+            les deux sont listés ci-dessous. La part du langage et de la bibliothèque que chaque cible possède est
+            dans <Xref page="backends/matrix">Tableau de ce qui marche où</Xref>. Pour choisir,
+            voyez <Xref page="backends/index">Ce que devient un programme</Xref>.
+        </p>
+        <table>
+            <thead><tr><th>Cible</th><th>Fabriquée par</th><th>Quand le programme se sert de ce qui lui manque</th></tr></thead>
+            <tbody>
+                <tr><td><Xref page="backends/native">programme natif</Xref></td><td><code>frog run</code>, <code>frog build</code></td><td>il est construit, et s’arrête avec <Diag code="FLET3001"/> s’il arrive à cet endroit</td></tr>
+                <tr><td><Xref page="ffi/c-library">bibliothèque</Xref></td><td><code>frog build --lib</code></td><td>comme un programme natif ; une fonction exportée dont les types ne peuvent pas passer en C est refusée (<Diag code="FLETC1515"/>)</td></tr>
+                <tr><td><Xref page="backends/js">page web</Xref></td><td><code>frog build --target web</code></td><td>un module qu’une page ne peut pas avoir, comme <code>std.fs</code>, est refusé (<Diag code="FLET1725"/>) ; pour une fonction, frog avertit, et le programme s’arrête avec <Diag code="FLET3301"/> s’il arrive à cet endroit</td></tr>
+                <tr><td><Xref page="backends/vm">bytecode</Xref></td><td><code>frog build --bytecode</code></td><td>FletVm, la machine virtuelle qui l’exécute, refuse d’ouvrir le programme (<Diag code="FLETVM02"/>)</td></tr>
+            </tbody>
+        </table>
+
+        <h2>Ce qui est pareil</h2>
+        <ul>
+            <li>L’arithmétique : un Int est exact sur ses 64 bits, deux Int se comparent exactement
+                au-delà de 2<sup>53</sup>, un dépassement est <Diag code="FLET2003"/> et une division par zéro <Diag code="FLET2002"/>.</li>
+            <li>Le texte : les nombres, les records et les collections s’écrivent de la même façon.</li>
+            <li>L’ordre dans lequel on parcourt une Map, un Set ou une collection triée.</li>
+            <li>Les copies de structs, le partage des objets, et ce qu’une fermeture garde.</li>
+        </ul>
+        <Example id="reference/tiers/same-result"/>
+
+        <h2>Ce qui diffère</h2>
+        <table>
+            <thead><tr><th>Le programme</th><th>Programme natif</th><th>Page web</th><th>Pour avoir une seule réponse</th></tr></thead>
+            <tbody>
+                <tr><td>affiche un objet dont la classe n’a pas de <code>toString</code></td><td><Diag code="FLET9032"/></td><td><code>&lt;Plain #1&gt;</code></td><td>écrivez <code>toString</code></td></tr>
+                <tr><td>montre un texte de plus de 16 370 caractères</td><td>le texte entier</td><td>coupé là</td><td>joignez les textes avec <code>+</code></td></tr>
+                <tr><td>donne à <code>Int</code> ou <code>Float</code> un texte de chiffres gardé dans un <code>Any</code></td><td>le nombre</td><td><Diag code="FLET3002"/></td><td><Xref page="reference/types/conversions">lisez les chiffres</Xref></td></tr>
+                <tr><td>lit <code>word[-1]</code> sur une String</td><td><Diag code="FLET2501"/></td><td>le dernier caractère</td><td><code>word[word.length - 1]</code></td></tr>
+                <tr><td>compare une fonction nommée avec elle-même, <code>jump == jump</code></td><td>faux</td><td>vrai</td><td>comparez une variable qui la contient</td></tr>
+                <tr><td>échoue après le démarrage, dans une minuterie par exemple, et rien n’attrape l’erreur</td><td>les gestionnaires de <code>runtime.error</code> s’exécutent, puis le programme s’arrête</td><td>seule la console du navigateur montre l’erreur, et la page continue</td><td>attrapez l’erreur avec <Xref page="reference/statements/try">try</Xref></td></tr>
+            </tbody>
+        </table>
+        <p>
+            Une variable qui a un type est vérifiée partout. C’est donc l’endroit où vérifier une valeur qui vient du
+            dehors :
+        </p>
+        <Example id="reference/tiers/typed-first"/>
+
+        <h2>FletVm est plus strict</h2>
+        <p>
+            La commande <code>frog build --bytecode</code> refuse deux formes que les autres acceptent : <code>word[0]</code> sur une String
+            (<Diag code="FLET2503"/>), et une lambda sans les types de ses paramètres, donnée à une fonction qui en attend une
+            typée (<Diag code="FLET2005"/>). La commande <code>frog check --bytecode</code> trouve les deux, et réécrit la ligne pour
+            vous. Sous <Xref page="tools/frog/debug">frog debug</Xref>, qui utilise aussi FletVm, les deux marchent.
+        </p>
+    </Page>;
+}

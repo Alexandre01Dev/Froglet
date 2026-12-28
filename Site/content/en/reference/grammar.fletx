@@ -26,7 +26,7 @@ export fun App(): Node {
         <p>
             A file is a sequence of declarations and statements, at module scope or in a block alike. The rules are in <Xref page="reference/statements/overview">Statements</Xref> and <Xref page="reference/lexical/source-files">Source files</Xref>.
         </p>
-        <Code text={"program     = [ 'strict' \";\" ] separators { fileHeader } { declaration separators } ;\nfileHeader  = ( 'target' | 'platform' ) IDENT { \",\" IDENT } SEP ;\nseparators  = { NL | \";\" } ;\nSEP         = ( NL | \";\" ) separators ;\nFIELDSEP    = ( \",\" | NL | \";\" ) separators ;\nblock       = \"{\" separators { declaration separators } \"}\" ;\ndeclaration = importDecl | includeDecl | useDecl | excludeDecl | exportDecl\n            | annotation | classDecl | structDecl | interfaceDecl | recordDecl | enumDecl\n            | newtypeDecl | eventDecl | handler | externDecl | functionDecl | variableDecl\n            | extensionForm | statement ;\nstatement   = block | ifStatement | whileStatement | forStatement | matchStatement\n            | whenPlatform | tryStatement | throwStatement | usingStatement | deferStatement\n            | returnStatement | \"break\" | \"continue\" | emitStatement | expression ;"}/>
+        <Code text={"program     = [ 'strict' \";\" ] separators { fileHeader } { declaration separators } ;\nfileHeader  = ( 'target' | 'platform' ) IDENT { \",\" IDENT } SEP\n            | ( 'using' 'interop' \".\" IDENT | 'interop' IDENT ) SEP ;          (* the files of another language that this file imports *)\nseparators  = { NL | \";\" } ;\nSEP         = ( NL | \";\" ) separators ;\nFIELDSEP    = ( \",\" | NL | \";\" ) separators ;\nblock       = \"{\" separators { declaration separators } \"}\" ;\ndeclaration = importDecl | includeDecl | useDecl | excludeDecl | exportDecl\n            | annotation | classDecl | structDecl | interfaceDecl | recordDecl | enumDecl\n            | newtypeDecl | eventDecl | handler | externDecl | functionDecl | variableDecl\n            | extensionForm | statement ;\nstatement   = block | ifStatement | whileStatement | forStatement | matchStatement\n            | whenPlatform | tryStatement | throwStatement | usingStatement | deferStatement\n            | returnStatement | \"break\" | \"continue\" | emitStatement | expression ;"}/>
         <p>
             A statement ends at the end of its line. The line goes on only where the grammar still needs a token: after a binary operator, after the opening parenthesis of a call and around the commas between its arguments, inside brackets and braces. A line that starts with an operator is a statement of its own.
         </p>
@@ -39,13 +39,13 @@ export fun App(): Node {
         <p>
             The rules are in <Xref page="reference/names/modules">Modules</Xref> and <Xref page="reference/items/visibility">Visibility</Xref>. An import list may go over several lines.
         </p>
-        <Code text={"importDecl  = \"import\" modulePath \".\" ( IDENT | \"*\" | \"{\" IDENT { { NL } \",\" { NL } IDENT } \"}\" ) ;\nincludeDecl = \"include\" ( modulePath | STRING ) [ \"as\" IDENT ] ;\nuseDecl     = \"use\" modulePath ;               (* activates a package's feature *)\nexcludeDecl = \"exclude\" modulePath ;\nexportDecl  = ( \"export\" | 'internal' ) declaration ;   (* the checker takes only the forms of Visibility *)\nmodulePath  = IDENT { \".\" IDENT } ;"}/>
+        <Code text={"importDecl  = \"import\" modulePath [ \".\" ( \"*\" | \"{\" IDENT { { NL } \",\" { NL } IDENT } \"}\" ) ]\n              [ \"using\" modulePath ] [ \"as\" IDENT ] [ syntaxChoice ]   (* \"as\": not after * or a group *)\n            | \"import\" IDENT STRING [ \"as\" IDENT ] ;                   (* a module of another language *)\nincludeDecl = \"include\" ( modulePath | STRING ) [ \"using\" modulePath ] [ \"as\" IDENT ] [ syntaxChoice ] ;\nsyntaxChoice = ( 'with' | 'without' ) 'syntax' ;\nuseDecl     = \"use\" modulePath ;               (* activates a package's feature *)\nexcludeDecl = \"exclude\" modulePath ;\nexportDecl  = ( \"export\" | 'internal' ) declaration ;   (* the checker takes only the forms of Visibility *)\nmodulePath  = IDENT { \".\" IDENT } ;"}/>
 
         <h2>Annotations</h2>
         <p>
             An annotation stands on a line of its own before a declaration; two on one line are a parse error. The rules are in <Xref page="reference/items/attributes">Attributes</Xref>, and those of the platform names in <Xref page="reference/platforms">Platforms</Xref>.
         </p>
-        <Code text={"annotation     = \"@\" IDENT { \".\" IDENT } [ \"(\" [ annotationArgs ] \")\" ] NL ;\nannotationArgs = namedArg { \",\" namedArg }\n               | expression { \",\" namedArg }               (* @allow and @symbol: the first by position *)\n               | platformName { \",\" platformName } ;       (* @platform *)\nnamedArg       = IDENT ( \":\" | \"=\" ) expression ;\nplatformName   = 'windows' | 'macos' | 'linux' | 'android' | 'ios' | 'web'\n               | 'desktop' | 'mobile' | 'apple' | 'unix' | 'native' ;"}/>
+        <Code text={"annotation     = \"@\" IDENT { \".\" IDENT } [ \"(\" [ annotationArgs ] \")\" ] NL ;\nannotationArgs = namedArg { \",\" namedArg }\n               | expression { \",\" namedArg }               (* @allow and @symbol: the first by position *)\n               | platformName { \",\" platformName } ;       (* @platform and @target *)\nnamedArg       = IDENT ( \":\" | \"=\" ) expression ;\nplatformName   = 'windows' | 'macos' | 'linux' | 'android' | 'ios' | 'web'\n               | 'desktop' | 'mobile' | 'apple' | 'unix' | 'native' ;\n                                                     (* @target: native, web, jvm *)"}/>
 
         <h2>Variables</h2>
         <p>
@@ -57,7 +57,7 @@ export fun App(): Node {
         <p>
             Declarations, type parameters, <code>ref</code> parameters and default values are in <Xref page="reference/items/functions">Functions</Xref>; <code>async</code> in <Xref page="reference/concurrency/async">async</Xref>; the module-scope <code>abstract fun</code> in <Xref page="reference/platforms">Platforms</Xref>. The modifiers come in any order.
         </p>
-        <Code text={"functionDecl     = { functionModifier } \"fun\" IDENT [ typeParameters ]\n                   \"(\" [ parameters ] \")\" [ \":\" typeRef ] [ separators block ] ;\nfunctionModifier = 'async' | \"static\" | \"override\" | \"abstract\" ;\ntypeParameters   = \"<\" IDENT { \",\" IDENT } \">\" ;\nparameters       = parameter { \",\" parameter } ;\nparameter        = [ \"ref\" ] IDENT [ \":\" typeRef ] [ \"=\" expression ] ;   (* a constant: FLET1295 *)"}/>
+        <Code text={"functionDecl     = { functionModifier } \"fun\" IDENT [ typeParameters ]\n                   \"(\" [ parameters ] \")\" [ \":\" typeRef ] [ separators block ] ;\nfunctionModifier = 'async' | \"static\" | \"override\" | \"abstract\" ;\ntypeParameters   = \"<\" IDENT { \",\" IDENT } \">\" ;\nparameters       = parameter { \",\" parameter } ;\nparameter        = [ \"ref\" | \"readonly\" | 'clone' ] IDENT [ \":\" typeRef ] [ 'count' typeRef ]   (* count: extern only *)\n                   [ \"=\" binary ] ;                       (* a constant: FLET1295 *)\ncomputeFunction  = 'compute' functionDecl ;                (* at module scope only: the same as @compute *)\nstoreField       = 'store' variableDecl ;                  (* at module scope: its type and first value, FLET1945 *)"}/>
 
         <h2>Classes, structs and interfaces</h2>
         <p>
@@ -88,7 +88,7 @@ export fun App(): Node {
         <p>
             The rules are in <Xref page="reference/types/overview">Types</Xref>, <Xref page="reference/types/generics">Generics</Xref> and <Xref page="reference/types/nullable">Nullable types</Xref>.
         </p>
-        <Code text={"typeRef       = qualifiedName [ typeArguments ] [ \"?\" ]\n              | functionType ;\nqualifiedName = IDENT { \".\" IDENT } ;\ntypeArguments = \"<\" typeRef { \",\" typeRef } \">\" ;\nfunctionType  = \"fun\" \"(\" [ typeRef { \",\" typeRef } ] \")\" \":\" typeRef ;"}/>
+        <Code text={"typeRef       = qualifiedName [ typeArguments ] [ \"?\" ]\n              | functionType ;\nqualifiedName = IDENT { \".\" IDENT } ;\ntypeArguments = \"<\" typeRef { \",\" typeRef } \">\" ;\nfunctionType  = [ 'worker' ] \"fun\" \"(\" [ typeRef { \",\" typeRef } ] \")\" \":\" typeRef ;"}/>
 
         <h2>Control statements</h2>
         <p>
@@ -106,9 +106,9 @@ export fun App(): Node {
 
         <h2>when platform</h2>
         <p>
-            The rules are in <Xref page="reference/platforms">Platforms</Xref>. It is a statement, or an expression when its arms are values.
+            The rules are in <Xref page="reference/platforms">Platforms</Xref>, with those of <code>when target</code>. It is a statement, or an expression when its arms are values.
         </p>
-        <Code text={"whenPlatform = 'when' 'platform' \"{\" separators whenArm { FIELDSEP whenArm } separators \"}\" ;\nwhenArm      = ( platformName { \",\" platformName } | \"_\" ) \"=>\" ( block | expression ) ;"}/>
+        <Code text={"whenPlatform = 'when' ( 'platform' | 'target' ) \"{\" separators whenArm { FIELDSEP whenArm } separators \"}\" ;\nwhenArm      = ( platformName { \",\" platformName } | \"_\" ) \"=>\" ( block | expression ) ;   (* target: native, web, jvm *)"}/>
 
         <h2>Expressions and operators</h2>
         <p>

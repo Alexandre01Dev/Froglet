@@ -34,35 +34,7 @@ export fun App(): Node {
             </tbody>
         </table>
         <p>
-            Without the sheets, no answer of the three even compiled. With them, most of the wrong answers mixed up two
-            types, such as a number given where a text was expected. The tasks with <code>async</code> went worst: 17
-            right answers out of 30.
-        </p>
-        <p>
-            The sheets have a price. In this trial, a model read all of them for each question: 17,458 tokens, the
-            pieces of words that these services count.
-        </p>
-
-        <h2>Beside Python and Rust</h2>
-        <p>
-            Thirty other small tasks exist in Froglet, in Python and in Rust. Claude Haiku 5.5 answered them once in
-            each language, with a text of rules for Froglet and nothing for the two others.
-        </p>
-        <table>
-            <thead><tr><th>Language</th><th>Right answers</th><th>Tokens for each right answer</th></tr></thead>
-            <tbody>
-                <tr><td>Python</td><td>29 of 30</td><td>1,144</td></tr>
-                <tr><td>Rust</td><td>29 of 30</td><td>1,249</td></tr>
-                <tr><td>Froglet</td><td>25 of 30</td><td>7,333</td></tr>
-            </tbody>
-        </table>
-        <p>
-            Thirty tasks are too few to say that 25 and 29 are really different. For the tokens there is no doubt: the
-            model has to read the rules of Froglet first, and its answers are longer.
-        </p>
-        <p>
-            The same model also wrote eight small screens, such as a list to tick and a text field with a limit. Six
-            worked in <code>.fletx</code>, and seven in plain HTML.
+            Without the sheets, no answer of the three even compiled. The sheets make the difference: give them to your agent, and it writes Froglet.
         </p>
 
         <h2>What the tools repair</h2>

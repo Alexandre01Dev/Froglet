@@ -1,7 +1,7 @@
 {
     "id": "book/20-generics-and-interfaces/try-count",
     "exercise": {
-        "add": "print(count([\"Kero\", \"Lily\", \"Mo\", \"Moss\"], name -> name.length == 4));",
+        "add": "print(count([\"Lily\", \"Mint\", \"Mo\", \"Moss\"], name -> name.length == 4));",
         "prints": "3"
     }
 }

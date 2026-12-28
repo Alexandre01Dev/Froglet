@@ -1,0 +1,85 @@
+// from: 4287d11c
+// covers: packages.yank-client registry.frogpkg.prefix-reservations registry.immutable-versions-and-yank
+// covers: registry.moderation registry.prefix-reservations registry.reserved-names registry.reserved-names.normalized
+// covers: registry.yank
+include std.dom;
+import site.{Page, Code, Note, Warning, Planned, Term, Xref};
+
+export fun App(): Node {
+    return <Page needs={["tools/frogpkg/publishing"]}>
+        <p>
+            Un registre n’est utile que si ce qu’il servait hier est ce qu’il sert aujourd’hui, et si un nom dit qui en répond. frogpkg garantit les deux par quelques règles : une version publiée ne change jamais, une mauvaise version est <Term id="yank">retirée</Term> (« yank ») au lieu d’être supprimée, certains noms sont réservés, et un nouveau nom trop proche de celui de quelqu’un d’autre est refusé.
+        </p>
+
+        <Note>frogpkg n’est pas encore publié, et <code>frog</code> ne parle pas encore à un registre.</Note>
+
+        <h2>Une version publiée ne change jamais</h2>
+        <p>
+            Un nom et une version ne sont publiés qu’une fois. Les publier à nouveau est refusé avec 409, quel que soit le gagnant d’une course, et rien ne supprime ni ne remplace une version : un correctif est une nouvelle version. L’archive est rangée sous son SHA-256, si bien que deux publications n’écrasent jamais les octets l’une de l’autre, et <code>frog.lock</code> fixe ce SHA-256 (<Xref page="tools/packages/lock">le fichier lock</Xref>).
+        </p>
+
+        <h2>Retirer une version</h2>
+        <p>
+            Le retrait suit le modèle de Cargo. Une version retirée reste dans l’index, marquée <code>"yanked": true</code>, et reste téléchargeable : les projets dont le lock la contient l’installent encore. En revanche, les plages de versions, <code>frog add</code> sans version et la dernière version de l’index l’ignorent. La remettre en service annule tout cela.
+        </p>
+        <ul>
+            <li>Un propriétaire retire une version avec <code>frog yank name@version</code> et la remet en service avec <code>--undo</code>, à l’aide d’un jeton qui a le droit <code>yank</code> (<Xref page="tools/frog/publish">frog yank</Xref>). Il peut aussi utiliser les boutons Yank et Restore de la page des réglages du paquet, ou l’API (<Xref page="tools/frogpkg/api">l’API</Xref>). Le retrait passe uniquement par frogpkg : un registre dossier et <code>frog registry serve</code> ne l’ont pas.</li>
+            <li>Le site signale la version retirée dans son en-tête, dans sa liste des versions et par un bandeau : "… is yanked: frog add and version ranges no longer pick it; projects whose lock holds it still install it." Le sélecteur de version de la documentation l’écarte.</li>
+            <li>La résolution préfère la version fixée par un lock, retirée ou non. Une version exacte peut toujours être demandée. Quand seules des versions retirées conviendraient, le conflit le dit.</li>
+        </ul>
+        <p>
+            Supposons que <code>words 1.5.0</code> soit retirée après qu’un premier projet l’a verrouillée. Ce projet l’installe encore. Dans un nouveau projet, la plage <code>^1.2</code> prend la 1.4.2. La version exacte est toujours prise quand on la nomme.
+        </p>
+
+        <h2>Le délai d’attente</h2>
+        <p>
+            Une version publiée depuis moins de 24 heures n’est pas prise par une plage, sauf si on la demande. frogpkg l’affiche avec un badge "new: 24 h cooldown", et frog la prend quand sa version exacte est nommée ou avec <code>--allow-new</code>. La page sur <Xref page="security/supply-chain">la chaîne d’approvisionnement</Xref> explique pourquoi, et comment un lock retient les versions.
+        </p>
+
+        <h2>Les noms</h2>
+        <p>
+            Un nom nouveau, et lui seul, est vérifié dans cet ordre :
+        </p>
+        <ol>
+            <li>une réservation faite par un administrateur : le nom exact d’abord, puis le plus long préfixe réservé ; un nom réservé n’est donné qu’à son propriétaire, et refusé à tous les autres, administrateurs compris : <code>'x' is reserved (reason).</code></li>
+            <li>les noms réservés aux paquets du projet lui-même, refusés à toute personne qui n’est pas administrateur : <code>'x' is reserved for the project's own packages.</code></li>
+            <li>le test des sosies contre tous les paquets existants, qui refuse le nom quand l’autre paquet appartient à quelqu’un d’autre.</li>
+        </ol>
+        <table>
+            <thead><tr><th>Réservés</th><th>Noms</th></tr></thead>
+            <tbody>
+                <tr><td>noms</td><td><code>std</code>, <code>http</code>, <code>dom</code>, <code>froglet</code>, <code>frog</code>, <code>frogpkg</code>, <code>frogengine</code>, <code>lilyframe</code>, <code>lily</code>, <code>admin</code>, <code>api</code>, <code>docs</code>, <code>static</code></td></tr>
+                <tr><td>préfixes</td><td><code>lilyframe_</code>, <code>frog_</code>, <code>froglet_</code>, <code>frogengine_</code></td></tr>
+            </tbody>
+        </table>
+        <p>
+            Ces listes sont dans le code de frogpkg, pas dans ses réglages, et les noms réservés ne peuvent pas non plus servir de noms de compte. Un administrateur en réserve d’autres avec <code>frogpkg admin reserve</code>, un nom ou un préfixe qui finit par <code>*</code> : <code>frogpkg admin reserve 'frog_*' --owner frogengine</code> attribue tout nouveau nom en <code>frog_</code> à cet auteur (<Xref page="tools/frogpkg/operating">exploiter frogpkg</Xref>).
+        </p>
+
+        <h3>Les sosies</h3>
+        <p>
+            Deux noms différents sont pris l’un pour l’autre dans trois cas :
+        </p>
+        <ul>
+            <li>ils sont égaux une fois les <code>_</code> supprimés et les <code>0</code> et <code>1</code> lus comme <code>o</code> et <code>l</code> : <code>my_json</code>, <code>myjson</code>, <code>js0n</code> ;</li>
+            <li>ou l’un est une faute de frappe de l’autre, quand le plus long a au moins 4 caractères : deux lettres voisines inversées (<code>jsno</code>), ou une lettre ajoutée, supprimée ou doublée (<code>jsonn</code>, <code>htp</code>) ;</li>
+            <li>ou une lettre diffère et les deux ont au moins 5 caractères (<code>colors</code>, <code>colprs</code>). Des noms plus courts qui diffèrent d’une lettre, comme <code>path</code> et <code>math</code>, sont des mots distincts et sont permis.</li>
+        </ul>
+        <Warning>
+            Les réservations sont comparées lettre à lettre, et le test des sosies ne compare un nouveau nom qu’aux paquets qui existent déjà. <code>fr0g_gpu</code> est donc refusé une fois <code>frog_gpu</code> publié, mais pas avant : jusque-là, n’importe qui peut prendre un nom qui imite un nom réservé. Cela suffit à un registre dont les comptes sont sur invitation, pas à un registre public.
+        </Warning>
+        <Planned>
+            <p>
+                Avant tout registre public, les réservations seront comparées sur des noms normalisés, avec <code>_</code> gardé comme limite d’un préfixe : casse ignorée, <code>0</code> lu comme <code>o</code>, <code>1</code> comme <code>l</code>, <code>-</code> comme <code>_</code>. Alors <code>frog_*</code> refusera <code>fr0g_gpu</code> aux autres dès le départ, tandis que <code>froggy</code> restera libre. Avec des noms préfixés par leur propriétaire, les préfixes réservés deviennent inutiles (<Xref page="tools/packages/names">noms de paquets</Xref>).
+            </p>
+        </Planned>
+        <Planned>
+            <p>
+                La modération : il n’existe pas encore d’outil pour désactiver un compte, supprimer un paquet ou le confier à quelqu’un d’autre, ni de page d’administration. L’administration se fait avec la commande <code>frogpkg admin</code> sur le serveur. Un compte désactivé est déjà pris en compte (il ne peut pas se connecter, ses jetons échouent, sa page d’auteur est introuvable), mais rien ne le désactive. L’inscription reste sur invitation tant que la modération n’existe pas.
+            </p>
+        </Planned>
+        <Note>
+            Un registre dossier et <code>frog registry serve</code> appliquent aussi l’immuabilité, la propriété et le test des sosies, sans les réservations (<Xref page="tools/frogpkg/server">le petit serveur</Xref>).
+        </Note>
+    </Page>;
+}

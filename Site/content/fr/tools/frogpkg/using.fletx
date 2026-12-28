@@ -1,0 +1,119 @@
+// from: b1291922
+// covers: docs-tooling.package-doc-site registry.code-tab registry.docs.ai registry.docs.pages registry.docs.search
+// covers: registry.docs.versions-selector registry.download-counts registry.frogpkg.doc-display
+// covers: registry.frogpkg.package-pages registry.search-suggest registry.site.code-tab registry.site.home-search
+// covers: registry.site.markdown-safety registry.site.package-page registry.site.publisher-page
+include std.dom;
+import site.{Page, Code, Note, Xref};
+
+export fun App(): Node {
+    return <Page needs={["tools/frogpkg/overview"]}>
+        <p>
+            Cette page parcourt le site de frogpkg comme le découvre un lecteur : l’accueil et la recherche, la page d’un paquet et ses onglets, la page d’un auteur, puis la documentation de chaque version, avec les fichiers destinés aux outils d’IA. Toutes les pages sont rendues sur le serveur et fonctionnent sans script.
+        </p>
+
+        <Note>frogpkg n’est pas encore publié, et <code>frog</code> ne parle pas encore à un registre.</Note>
+
+        <h2>Accueil et recherche</h2>
+        <ul>
+            <li><code>/</code> montre un champ de recherche (un nom, un mot-clé ou une description, 200 caractères au plus), la ligne <code>frog add package</code>, le nombre de paquets, de versions et de téléchargements, et deux rangées de neuf cartes : les mises à jour récentes et les plus téléchargés. Une carte donne le nom, la dernière version, la description, les téléchargements et l’âge.</li>
+            <li><code>/search?q=</code> montre jusqu’à 50 cartes, classées comme le fait l’API (<Xref page="tools/frogpkg/api">l’API</Xref>), ou "Nothing matches".</li>
+            <li><code>/</code> ou Ctrl+K (Cmd+K) place le curseur dans le champ de recherche.</li>
+            <li>Les deux champs de recherche proposent des paquets pendant la frappe : les 8 premiers résultats de <code>GET /search/suggest?q=</code>. Les flèches les parcourent, Entrée ouvre le paquet, Échap ferme la liste.</li>
+        </ul>
+
+        <h2>La page d’un paquet</h2>
+        <p>
+            <code>/packages/name</code> montre la dernière version, <code>/packages/name/version</code> une autre.
+        </p>
+        <ul>
+            <li>L’en-tête donne le nom ; un menu des 50 versions les plus récentes, les versions retirées étant signalées ; des badges pour signé, retiré, dernière version, préversion et "new: 24 h cooldown", dont l’infobulle dit à partir de quand frog la prend par une plage, ou dès maintenant avec <code>--allow-new</code> ou sa version exacte ; la description ; et la ligne <code>frog add name</code>, avec <code>@version</code> pour une version plus ancienne.</li>
+            <li>L’onglet Readme, ouvert par défaut, commence par ce qui a changé depuis la version précédente : permissions gagnées ou perdues, dépendances ajoutées, modifiées ou supprimées, nouvel auteur, nouvelle clé de signature ou version qui n’est plus signée. La première version le dit.</li>
+            <li>La fiche d’informations donne la ligne d’installation ; la signature (signataire, identifiant de clé, valide ou non, clé révoquée ou non enregistrée) ; la date et l’auteur, avec la marque de vérification ; les téléchargements, au total et pour cette version ; la licence ; les permissions, ou "none: computation only" ; les liens vers le projet d’origine ; la taille et la version de Froglet ; le SHA-256 avec un bouton de copie ; l’état de la documentation, avec ses <code>llms.txt</code> et <code>api.json</code> ; les propriétaires ; les mots-clés, qui lancent chacun une recherche.</li>
+        </ul>
+        <table>
+            <thead><tr><th>Onglet (<code>?tab=</code>)</th><th>Montre</th></tr></thead>
+            <tbody>
+                <tr><td>Readme</td><td>le README, rendu sans risque</td></tr>
+                <tr><td>Code</td><td>les fichiers de l’archive de la version</td></tr>
+                <tr><td>Versions</td><td>les 200 plus récentes, signées ou retirées, avec la date et les téléchargements, et une comparaison de deux versions</td></tr>
+                <tr><td>Dependencies</td><td>chaque dépendance avec la plage demandée</td></tr>
+                <tr><td>Dependents</td><td>50 paquets qui en dépendent, avec leurs plages</td></tr>
+                <tr><td>Docs</td><td>un lien vers la documentation de la version</td></tr>
+                <tr><td>Settings</td><td>pour les propriétaires : les propriétaires, le retrait et la remise en service (<Xref page="tools/frogpkg/publishing">publier</Xref>)</td></tr>
+            </tbody>
+        </table>
+
+        <h3>L’onglet Code</h3>
+        <p>
+            <code>?tab=code</code> liste les fichiers de l’archive publiée, les octets mêmes que vérifie <code>frog install</code>, avec leurs tailles. Il en affiche un : <code>?file=</code> suivi du nom exact de l’entrée, par défaut le premier <code>.flet</code> à la racine. Les fichiers texte sont affichés avec des numéros de ligne (<code>.flet .fleti .pad .md .txt .json .toml .yml .yaml .lock .c .h .rs .cs .js .css .html .svg</code>, ainsi que <code>LICENSE</code>, <code>README</code>, <code>NOTICE</code>). Le code Froglet est coloré par le lexeur du compilateur, et coupé après 256 KiB. Les autres fichiers sont listés sans être affichés. Rien dans un fichier n’est jamais exécuté ni rendu comme une page.
+        </p>
+
+        <h3>Téléchargements</h3>
+        <p>
+            Chaque demande d’archive, servie ou redirigée, compte un téléchargement. Un nœud garde ses compteurs en mémoire et les écrit toutes les 30 secondes et à l’arrêt, par version, par paquet et par jour. Si une écriture échoue, ils sont gardés pour la suivante. Les compteurs apparaissent sur les cartes, sur la fiche d’informations, sur l’accueil et dans le JSON de paquet v2. Ils classent "Most downloaded" et <code>llms.txt</code>.
+        </p>
+
+        <h3>Un README sans danger</h3>
+        <ul>
+            <li>Le Markdown est rendu avec le HTML brut désactivé : une balise ressort sous forme de texte.</li>
+            <li>Les adresses des liens et des images sont vérifiées dans l’arbre syntaxique : seuls <code>http</code>, <code>https</code>, <code>mailto</code> et les chemins relatifs ordinaires passent, tout le reste devient <code>#</code>. Les images extérieures ne sont jamais chargées : chacune devient un lien, si bien que lire une page n’apprend à aucun autre serveur qui l’a lue. Les liens reçoivent <code>rel="nofollow noopener noreferrer ugc"</code>.</li>
+            <li>La sortie est revérifiée d’après les balises que le moteur de rendu écrit, et se rabat sur du texte échappé. Tous les autres textes d’une page sont encodés par construction.</li>
+            <li>Les blocs <code>froglet</code> sont colorés. Dans les pages de documentation, <code>[`sym`]</code> et <code>[text](sym:x)</code> renvoient vers des symboles, et les liens relatifs restent à l’intérieur du paquet.</li>
+        </ul>
+
+        <h2>La page d’un auteur</h2>
+        <p>
+            <code>/users/name</code> montre l’auteur, un badge de vérification quand un administrateur l’a accordé, les clés de signature (identifiant avec bouton de copie, libellé, date, active ou révoquée), ou "No signing key: This publisher's packages are unsigned.", et les paquets qu’il possède. Pour un auteur inconnu ou désactivé, la réponse est "There is no publisher 'x'."
+        </p>
+
+        <h2>Documentation</h2>
+        <p>
+            Comme docs.rs pour crates.io : le paquet de documentation de chaque version, produit par <code>frog doc</code> et <code>frog publish</code> (<Xref page="tools/packages/docs">documenter un paquet</Xref>), est vérifié à la publication, puis rendu par une tâche de fond avec le thème du site.
+        </p>
+        <table>
+            <thead><tr><th>Route</th><th>Montre</th></tr></thead>
+            <tbody>
+                <tr><td><code>/docs/name</code></td><td>redirige vers <code>/docs/name/latest/</code></td></tr>
+                <tr><td><code>/docs/name/latest/path</code></td><td>redirige vers la dernière version</td></tr>
+                <tr><td><code>/docs/name/version/</code></td><td>la première page, ou l’index de l’API</td></tr>
+                <tr><td><code>…/page</code></td><td>une page, son chemin sans <code>.md</code></td></tr>
+                <tr><td><code>…/api</code>, <code>…/api/module</code></td><td>l’API par module, chaque symbole avec son ancre (<code>sym-json.quote</code>), son fichier et sa ligne, et ses exemples exécutables</td></tr>
+                <tr><td><code>…/examples</code></td><td>les exemples</td></tr>
+                <tr><td><code>…/search?q=</code></td><td>une recherche dans les pages et les symboles de la version</td></tr>
+            </tbody>
+        </table>
+        <ul>
+            <li>Les pages ont trois colonnes : la navigation, le contenu à 75 caractères par ligne, et "On this page". Les chemins qui commencent par <code>_</code> sont réservés au registre.</li>
+            <li>Les fichiers bruts sont servis tels quels, mis en cache définitivement : le <code>.md</code> de chaque page en <code>text/markdown</code>, <code>api.json</code>, <code>api.md</code>, <code>llms.txt</code>, les images et les exemples.</li>
+            <li>Une version dont la documentation n’est pas encore construite répond 404 : "The docs of this version are being built. Come back in a minute."</li>
+            <li>La recherche se fait sur le serveur : les titres d’abord, puis le texte, sans tenir compte de la casse ni des accents, avec 50 résultats au plus, pour une requête coupée à 100 caractères.</li>
+            <li>Aucun script ne s’exécute sur une page de documentation, hormis celui du site, pour les exemples exécutables (<Xref page="tools/frogpkg/runnable">exemples exécutables</Xref>).</li>
+        </ul>
+
+        <h3>Le sélecteur de version</h3>
+        <table>
+            <thead><tr><th>Route</th><th>Donne</th></tr></thead>
+            <tbody>
+                <tr><td><code>/docs/name/versions.json</code></td><td><code>{"{package, latest, versions}"}</code>, les plus récentes d’abord, les versions finales avant les préversions, sans les versions retirées</td></tr>
+                <tr><td><code>/docs/name/versions.js</code></td><td>la même chose sous la forme <code>window.__FD_VERSIONS__=…;</code>, pour les pages ouvertes depuis le disque</td></tr>
+                <tr><td><code>/docs/name/versions.html</code></td><td>une liste HTML de toutes les versions</td></tr>
+            </tbody>
+        </table>
+        <p>
+            Ces routes suivent les conventions du sélecteur de version de <Xref page="tools/frog-docs">frog-docs</Xref>.
+        </p>
+
+        <h3>Pour les outils d’IA</h3>
+        <ul>
+            <li><code>/llms.txt</code> : l’index du registre à la manière de llmstxt.org, les paquets les plus téléchargés en tête (1 000 au plus, "Most used packages (n of total)"), et l’organisation des fichiers de chaque paquet.</li>
+            <li><code>/docs/name/llms.txt</code> : les versions d’un paquet ; <code>/docs/name/version/llms.txt</code> : les pages et l’API d’une version.</li>
+            <li>Pour chaque version aussi : chaque page en Markdown, <code>api.json</code> tel qu’il est livré, et <code>api.md</code>, toute l’API en une seule page Markdown.</li>
+            <li>Les liens sont absolus quand le registre connaît son adresse publique. La navigation de la documentation a une section "For AI agents".</li>
+        </ul>
+        <Code text={"curl http://127.0.0.1:8790/docs/json/llms.txt"}/>
+        <Note>
+            <code>frog doc --json</code> affiche le même <code>api.json</code> sur votre machine, avant toute publication.
+        </Note>
+    </Page>;
+}

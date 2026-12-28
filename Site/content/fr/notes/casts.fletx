@@ -1,0 +1,106 @@
+// from: 4b7d9ffa
+// covers: examples.casts-constructors
+include std.dom;
+import site.{Page, Example, Diag, Xref};
+
+export fun App(): Node {
+    return <Page needs={["notes/classes"]}>
+        <p>
+            Froglet sépare deux opérations. Une conversion comme <code>Int(x)</code> fabrique une nouvelle valeur d’un
+            autre type. Un cast comme <code>x as Frog</code> ne fabrique rien : il vérifie que la valeur est déjà un Frog,
+            et laisse le compilateur la traiter comme tel.
+        </p>
+
+        <h2>Les conversions</h2>
+        <Example id="notes/casts/conversions"/>
+        <p>
+            La fonction <code>Int</code> tronque un Float vers zéro, la fonction <code>Float</code> transforme n’importe
+            quel nombre en Float, et la fonction <code>String</code> donne le texte que <code>print</code> montre.
+        </p>
+        <Example id="notes/casts/number-cast-oops"/>
+        <p>
+            Un cast ne convertit jamais un nombre. Un cast entre deux types de nombres est donc refusé, et le message nomme
+            la conversion à écrire à la place.
+        </p>
+
+        <h2>Descendre vers une sous-classe avec as</h2>
+        <Example id="notes/casts/downcast"/>
+        <p>
+            La variable <code>pet</code> est déclarée comme un Animal et contient un Frog. Le cast vérifie la valeur
+            pendant l’exécution et lui donne le type statique Frog.
+        </p>
+        <Example id="notes/casts/downcast-fails"/>
+        <p>
+            Quand la valeur n’est pas un Frog, le cast arrête le programme avec <Diag code="FLET2012"/> : il ne donne jamais
+            une valeur de la mauvaise classe. L’erreur s’attrape comme les autres :
+        </p>
+        <Example id="notes/casts/catch-failed-cast"/>
+
+        <h2>as? donne null à la place</h2>
+        <Example id="notes/casts/safe-cast"/>
+        <p>
+            Le cast <code>as?</code> donne la valeur ou null : son type peut donc être null. Les parenthèses sont
+            nécessaires. L’opérateur <code>?.</code> ne lit le champ que si le cast a réussi, et
+            l’opérateur <code>??</code> fournit la valeur par défaut.
+        </p>
+
+        <h2>Les valeurs de type Any</h2>
+        <Example id="notes/casts/from-any"/>
+        <p>
+            Une Map sans types précisés contient des valeurs de type Any, comme un document que l’on a décodé. Chaque
+            lecture est convertie par un cast vers le type que le programme attend, et le cast <code>as?</code> teste sans
+            échouer.
+        </p>
+
+        <h2>is précise le type d’une variable</h2>
+        <Example id="notes/casts/is-narrows"/>
+        <p>
+            Quand <code>animal is Frog</code> est vrai, la variable est un Frog dans la branche : aucun cast n’est
+            nécessaire. Une branche qui sort de la fonction quand le test échoue précise le type pour tout le reste de la
+            fonction. La forme <code>pet is Frog frog</code> teste et donne un nouveau nom en une seule fois.
+        </p>
+
+        <h2>Les motifs de type</h2>
+        <Example id="notes/casts/type-patterns"/>
+        <p>
+            Dans un match, une branche comme <code>Frog f</code> prend une valeur de ce type et lui donne un nom. Les
+            branches sont essayées dans l’ordre : la classe la plus précise vient donc en premier. Un match sur des types a
+            toujours besoin de la branche <code>_</code>, puisqu’une classe peut gagner des sous-classes.
+        </p>
+
+        <h2>Les casts que le compilateur refuse</h2>
+        <Example id="notes/casts/impossible-oops"/>
+        <p>
+            Un cast qui ne peut jamais réussir est une erreur de compilation. Le cast à la manière du C en est une aussi,
+            car Froglet ne l’a pas :
+        </p>
+        <Example id="notes/casts/c-style-oops"/>
+        <Example id="notes/casts/redundant-warning"/>
+        <p>
+            Un cast qui ne peut pas échouer se compile et s’exécute, et <code>frog check --warnings</code> signale qu’il
+            est inutile (<Diag code="FLET1471"/>).
+        </p>
+
+        <h2>Des surcharges choisies pendant l’exécution</h2>
+        <Example id="notes/casts/overload-choice"/>
+        <p>
+            Deux fonctions peuvent porter le même nom quand aucun argument ne convient aux deux. Un argument typé choisit
+            sa surcharge à la compilation. Une valeur de type Any est testée au moment de l’appel. Un cast choisit la
+            surcharge à l’avance.
+        </p>
+
+        <h2>Constructeurs et surcharges</h2>
+        <Example id="notes/casts/constructors"/>
+        <p>
+            Une classe peut avoir plusieurs constructeurs <code>init</code> sans nom qui prennent des arguments
+            différents, et des constructeurs nommés comme <code>Point.onAxis</code>. Un constructeur peut d’abord lancer un
+            constructeur de sa classe de base avec <code>super(…)</code>. Les méthodes se surchargent comme les fonctions,
+            et un constructeur nommé est aussi une valeur de fonction. La
+            page <Xref page="notes/classes">Classes</Xref> montre chacun d’eux à part.
+        </p>
+
+        <p>
+            Pour aller plus loin : <Xref page="book/20-generics-and-interfaces">les surcharges</Xref> dans Apprendre ; <Xref page="reference/expressions/casts">Casts</Xref>, <Xref page="reference/types/conversions">Conversions</Xref> et <Xref page="reference/patterns">Motifs</Xref> dans la référence.
+        </p>
+    </Page>;
+}

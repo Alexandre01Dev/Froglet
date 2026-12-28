@@ -7,7 +7,7 @@ Map<String, String> messages = {
 
 fun flies(tag: String, count: Int): Result<String, I18nError> {
     Locale locale = Locale.of(tag)?;
-    return locale.format(messages.get(tag) ?? "", {"count": "${count}", "name": "Kero"});
+    return locale.format(messages.get(tag) ?? "", {"count": "${count}", "name": "Lily"});
 }
 
 for (tag in ["en", "fr"]) {

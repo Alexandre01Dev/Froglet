@@ -1,0 +1,96 @@
+// from: 12d60914
+// covers: lang.functions.lambdas language.closures language.closures-delivered language.grammar.anonymous-function
+// covers: language.lambdas.arrow
+include std.dom;
+import site.{Page, Example, Code, Note, Warning, Xref, Diag};
+
+export fun App(): Node {
+    return <Page needs={["reference/expressions/overview", "reference/items/functions"]}>
+        <p>
+            Une lambda est une fonction écrite comme une expression. Sa valeur est une valeur de fonction, comme le nom
+            d’une fonction déclarée que l’on emploie sans l’appeler. Les lambdas et les fonctions locales sont des
+            fermetures : elles voient les variables qui les entourent. Une visite guidée se trouve
+            dans <Xref page="book/12-lambdas">Les fermetures</Xref>.
+        </p>
+        <Code text={"anonymousFunction = [ 'async' ] \"fun\" \"(\" [ parameters ] \")\" [ \":\" typeRef ] ( block | lambdaBody )\n                  | ( [ \"ref\" ] IDENT | \"(\" [ parameters ] \")\" ) lambdaBody ;\nlambdaBody        = \"->\" ( block | expression ) | \"=>\" expression ;\nparameters        = parameter { \",\" parameter } ;\nparameter         = [ \"ref\" ] IDENT [ \":\" typeRef ] ;"}/>
+
+        <h2>Les formes</h2>
+        <ul>
+            <li>Une lambda, ce sont ses paramètres, une flèche et un corps : <code>(x: Int) -&gt; x * 2</code>, <code>(a, b) -&gt; a + b</code>, <code>() -&gt; 0</code>. Un
+                paramètre seul et sans type n’a pas besoin de parenthèses : <code>x -&gt; x + 1</code>.</li>
+            <li>Après <code>-&gt;</code>, le corps est une expression, dont la valeur est rendue, ou un bloc. Quand la
+                dernière ligne du bloc est une expression, c’est la valeur. <code>return</code> marche aussi. Un littéral
+                de dictionnaire se met entre parenthèses : <code>{"() -> ({a: 1})"}</code>.</li>
+            <li><code>fun(x: Int): Int -&gt; x + 1</code> donne aussi le type du résultat. Une telle lambda peut également
+                avoir un bloc ordinaire, <code>fun(x: Int): Int {"{ … }"}</code> : elle ne rend alors une valeur qu’avec <code>return</code>,
+                et arriver à la fin du bloc rend <code>null</code>.</li>
+            <li>La flèche peut aussi s’écrire <code>=&gt;</code>. Une <code>{"{"}</code> placée après elle commence un
+                littéral de dictionnaire, pas un bloc.</li>
+            <li>Un paramètre sans type accepte toute valeur, et l’usage qu’en fait le corps est vérifié pendant
+                l’exécution. Le type du résultat, quand il est donné, est vérifié à chaque <code>return</code> quand le
+                programme compile.</li>
+            <li>Un paramètre peut être <code>ref</code> : <code>ref n -&gt; n += 1</code> change la variable d’un appel
+                écrit <code>step(ref count)</code>. Un type de fonction n’a aucun moyen de le dire.</li>
+            <li>Une lambda n’a ni nom, ni paramètres de type, ni valeurs par défaut. Une valeur par défaut
+                après <code>fun</code> donne <Diag code="FLET1298"/> (son message parle de gestionnaires d’événement). Les
+                fonctions génériques se déclarent au premier niveau d’un fichier, et un <code>fun</code> local avec des
+                paramètres de type donne <Diag code="FLET1277"/>.</li>
+            <li>Une lambda qui contient un <code>await</code>, ou qui est écrite <code>async fun</code>, est async et
+                rend un <code>Future</code> (<Xref page="reference/concurrency/async">les fonctions async et les
+                futures</Xref>).</li>
+        </ul>
+        <Example id="reference/expressions/lambdas/forms"/>
+
+        <h2>Les variables capturées</h2>
+        <p>
+            Une lambda ou une fonction locale capture les variables qu’elle nomme dans les fonctions qui l’entourent, et
+            les variables de premier niveau de son fichier. Elle capture la variable elle-même, pas sa valeur : une
+            affectation faite d’un côté est vue de l’autre, et la variable vit aussi longtemps qu’une fermeture qui la
+            détient. <Xref page="reference/names/scopes">Les noms et les portées</Xref> donne les règles de portée qui
+            décident quelle variable un nom désigne.
+        </p>
+        <ul>
+            <li>Chaque appel d’une fonction fait de nouvelles variables locales : deux fermetures faites par deux appels
+                ne les partagent donc pas.</li>
+            <li>Une boucle <code>for</code> fait une nouvelle variable de boucle à chaque tour : une fermeture faite dans
+                le corps garde donc la valeur de son tour. Une variable déclarée avant une
+                boucle <code>while</code> est une seule variable pour tous les tours.</li>
+            <li>Un paramètre <code>ref</code> ou un alias <code>ref</code> ne peut pas être capturé
+                (<Diag code="FLET1287"/>) : la fermeture pourrait vivre plus longtemps que la variable qu’il
+                désigne.</li>
+            <li>Une variable à laquelle une fermeture donne une valeur n’est jamais rétrécie par un test de null ou de
+                type. Une lambda faite après un test compte sur lui
+                (<Xref page="reference/expressions/casts">Conversions et is</Xref>) : ne donnez donc plus de valeur à la
+                variable ensuite, car la lambda lit la nouvelle.</li>
+        </ul>
+        <Example id="reference/expressions/lambdas/capture"/>
+        <Example id="reference/expressions/lambdas/loop-binding"/>
+        <Example id="reference/expressions/lambdas/no-ref-capture"/>
+
+        <h2>Les types</h2>
+        <p>
+            Le type d’une lambda est construit à partir de ce qu’elle déclare : <code>fun(x: Int): Int -&gt; x + 1</code> est
+            un <code>fun(Int): Int</code>. Les types de fonction sont exacts : une lambda dont tous les types sont écrits
+            ne convient à un type de fonction que s’ils sont les mêmes
+            (<Xref page="reference/types/functions">Les types de fonction</Xref>). Quand un type manque, le compilateur
+            prend la lambda telle qu’elle est, et ce qui ne convient pas se voit pendant l’exécution.
+        </p>
+        <Warning>
+            Les types des paramètres d’une lambda ne sont pas déduits du type de fonction auquel on la donne :
+            dans <code>x -&gt; x * 3</code>, <code>x</code> est un <code>Any</code>, même là où l’on attend
+            un <code>fun(Int): Int</code>, et le compilateur ne peut pas vérifier ce que le corps en fait. Écrivez les
+            types. <code>frog build --bytecode</code> les exige (<Diag code="FLET2005"/>).
+        </Warning>
+        <Example id="reference/expressions/lambdas/typed-parameter"/>
+        <Example id="reference/expressions/lambdas/exact-type"/>
+
+        <h2>Les appels et l’égalité</h2>
+        <p>
+            Un appel qui passe par une lambda donne tous les arguments par position
+            (<Xref page="reference/expressions/calls">Les appels</Xref>). Deux valeurs de fonction ne sont égales que si
+            c’est la même valeur : deux lambdas au texte identique sont différentes.
+        </p>
+        <Example id="reference/expressions/lambdas/async-lambda"/>
+        <Example id="reference/expressions/lambdas/identity"/>
+    </Page>;
+}

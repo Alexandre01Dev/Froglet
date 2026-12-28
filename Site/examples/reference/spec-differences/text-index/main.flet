@@ -1,2 +1,2 @@
-const name = "Kero";
+const name = "Lily";
 print(name[0]);

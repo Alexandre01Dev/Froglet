@@ -1,0 +1,61 @@
+// from: 799f848c
+// covers: ffi.future-callbacks-structs-variadics-bindgen
+include std.dom;
+import site.{Page, Note, Planned, Xref, Diag};
+
+export fun App(): Node {
+    return <Page needs={["ffi/types", "ffi/ownership"]}>
+        <p>
+            Un <code>extern</code> ne peut pas encore donner à C une fonction Froglet, comme le demanderaient le comparateur
+            de <code>qsort</code>, la fonction de ligne de <code>sqlite3_exec</code> ou la fonction d’écriture de curl : un
+            paramètre qui est une fonction est refusé avec <Diag code="FLET1852"/>. L’autre sens marche : une fonction
+            exportée par <code>frog build --lib</code> peut prendre une fonction, que son appelant lui donne.
+        </p>
+
+        <h2>Ce qui est prévu pour les callbacks</h2>
+        <Planned>
+            <p>
+                Un callback donné à un <code>extern</code> demande deux pièces qui travaillent ensemble :
+            </p>
+            <ul>
+                <li><strong>Un trampoline généré par signature :</strong> une fonction C statique, pour que C reçoive un pointeur
+                de fonction C ordinaire, avec exactement la bonne ABI.</li>
+                <li><strong>Un propriétaire pour la durée de vie :</strong> il garde en vie la lambda Froglet et ce qu’elle a
+                capturé aussi longtemps que la bibliothèque native peut appeler le callback, sans fuite une fois que la
+                bibliothèque a fini.</li>
+            </ul>
+            <p>
+                Les callbacks viennent d’abord, avant les structs par pointeur et les fonctions à nombre variable d’arguments.
+            </p>
+        </Planned>
+
+        <h2>Que faire en attendant</h2>
+        <p>
+            Laissez frog lire l’en-tête de la bibliothèque, avec <code>import c "sqlite3.h" as sqlite</code>, au lieu d’écrire
+            un <code>extern</code> : là, un pointeur de fonction prend une fonction Froglet. Voyez <Xref page="ffi/foreign-files#c">le
+            C, dans les fichiers d’autres langages</Xref>.
+        </p>
+        <p>
+            Beaucoup de bibliothèques C proposent, à la place des callbacks, d’avancer pas à pas ou d’interroger : par
+            exemple <code>sqlite3_prepare_v2</code> et <code>sqlite3_step</code> au lieu de <code>sqlite3_exec</code>. Cela
+            marche avec des <Xref page="ffi/handles">poignées</Xref>.
+        </p>
+
+        <h2>Les autres extensions prévues d’extern</h2>
+        <Planned>
+            <p>
+                Après les callbacks :
+            </p>
+            <ul>
+                <li><strong>Les structs par pointeur et les champs de record qui sont des pointeurs ou des textes</strong> (ce qui
+                ouvre <code>z_stream</code> et <code>struct tm</code>) : il faut pour cela des records <code>ref</code> et des champs pointeurs.</li>
+                <li><strong>Les fonctions C à nombre variable d’arguments</strong> (<code>printf</code>, <code>sqlite3_mprintf</code>, <code>curl_easy_setopt</code>) : en dernier, parce que macOS sur arm64 passe ces arguments
+                sur la pile, contrairement aux autres.</li>
+                <li><strong>Les textes rendus par <code>char **</code></strong> (comme le message d’erreur
+                de <code>sqlite3_exec</code>) : on les reçoit en <code>Pointer?</code> et on les libère avec la fonction de la bibliothèque.</li>
+                <li><strong>Les constantes extern exportées</strong> et un <strong>marqueur <code>borrowed</code></strong> pour les
+                poignées rendues, afin qu’un pointeur prêté garde son type de poignée sans que vous en deveniez propriétaire.</li>
+            </ul>
+        </Planned>
+    </Page>;
+}

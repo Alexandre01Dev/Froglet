@@ -1,4 +1,4 @@
-let frogs = ["Kero", "Lily"];
+let frogs = ["Lily", "Mint"];
 frogs.push("Moss");
 for (const frog of frogs) {
     print("Hello, " + frog);

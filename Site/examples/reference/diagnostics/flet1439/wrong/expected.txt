@@ -1,0 +1,19 @@
+error FLET1439: Class 'Coin' cannot redeclare value method 'equals'; equals and hashCode are final once declared by base class 'Money'.
+  --> main.flet:7:5
+  |
+7 |     fun equals(other: Coin): Bool { return true; }
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error FLET1439: Class 'Coin' cannot redeclare value method 'hashCode'; equals and hashCode are final once declared by base class 'Money'.
+  --> main.flet:8:5
+  |
+8 |     fun hashCode(): Int { return 1; }
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error FLET1425: Method 'Coin.equals(other: Coin)' must match the inherited signature of 'Money.equals(other: Money)' to override it, or differ from it in a parameter whose types cannot hold the same value to overload it.
+  --> main.flet:7:5
+  |
+7 |     fun equals(other: Coin): Bool { return true; }
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: Compilation failed: 3 error(s)

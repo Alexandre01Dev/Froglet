@@ -1,0 +1,180 @@
+// from: ee26b051
+// covers: ui.fletx.attributes ui.fletx.control-flow ui.fletx.elements ui.fletx.events ui.fletx.fragments
+// covers: ui.fletx.holes ui.fletx.markup-position ui.fletx.text ui.fletx.jsx-habits
+include std.dom;
+import site.{Page, Example, Code, Note, Warning, Xref, Diag};
+
+export fun App(): Node {
+    return <Page needs={["reference/expressions/overview", "std/dom"]}>
+        <p>
+            Dans un fichier <code>.fletx</code>, une expression peut être du balisage : des éléments HTML, des
+            composants et des valeurs, écrits comme en JSX. Une expression de balisage construit
+            un <code>Node</code> de <code>std.dom</code>. La façon d’écrire un écran avec elle est
+            dans <Xref page="web/components">Composants</Xref>, <Xref page="web/state">L’état</Xref> et <Xref page="web/moss">Des styles avec MOSS</Xref>.
+            Cette page donne la forme et les règles du balisage lui-même. Ce site est écrit ainsi.
+        </p>
+        <Code text={"markup    = element ;                                   (* one root *)\nelement   = \"<\" TAG { attribute } ( \"/>\" | \">\" { child } \"</\" TAG \">\" )\n          | \"<\" COMPONENT { argument } ( \"/>\" | \">\" { child } \"</\" COMPONENT \">\" ) ;\nattribute = ATTRNAME [ \"=\" ( STRING | \"{\" expression \"}\" ) ]\n          | 'onEvent' \"(\" STRING \",\" expression \")\" ;\nargument  = IDENT [ \"=\" ( STRING | \"{\" expression \"}\" ) ] ;\nchild     = TEXT | element\n          | \"{\" expression \"}\"\n          | \"{\" \"if\" \"(\" expression \")\" child [ \"else\" child ] \"}\"\n          | \"{\" \"for\" \"(\" IDENT \"in\" expression \")\" [ 'key' \"(\" expression \")\" ] child \"}\"\n          | \"{\" COMMENT \"}\" ;\n(* TAG: an HTML name in lower case, or an SVG name inside <svg>; COMPONENT: a name starting with an upper-case letter, or holding a dot *)"}/>
+
+        <h2>Où commence le balisage</h2>
+        <ul>
+            <li>Seulement dans un fichier <code>.fletx</code>. Le nom du fichier en décide, rien d’autre.</li>
+            <li>Un <code>&lt;</code> suivi d’une lettre commence une balise là où une expression peut commencer :
+                après <code>return</code>, <code>=</code>, <code>(</code>, <code>,</code>, <code>-&gt;</code> ou un mot
+                clé. Après une valeur, <code>&lt;</code> compare ou ouvre des arguments de type, comme dans tout
+                fichier : <code>n &lt;limit</code> et <code>{"List<Node>"}</code> ne sont pas du balisage. Écrivez les
+                comparaisons avec des espaces autour de <code>&lt;</code>.</li>
+            <li>Une expression de balisage a exactement un élément racine. Un fragment <code>{"<>…</>"}</code> est
+                refusé (<Diag code="FLET1910"/>) : entourez les éléments d’un seul, ou rendez
+                une <code>{"List<Node>"}</code>.</li>
+            <li>L’analyseur lexical change le balisage en Froglet ordinaire, des appels à <code>std.ui</code> au-dessus
+                de <code>std.dom</code> : l’analyseur syntaxique ne le voit donc jamais.
+                Chaque <code>{"{expression}"}</code> garde sa place dans le code source, et ses messages pointent à cet
+                endroit.</li>
+        </ul>
+        <Example id="reference/expressions/markup/comparison"/>
+        <Example id="reference/expressions/markup/fragment"/>
+
+        <h2>Les éléments</h2>
+        <ul>
+            <li>Les éléments propres à HTML, en minuscules, et ceux de SVG à l’intérieur de <code>{"<svg>"}</code>. Un
+                nom que les standards n’ont pas, ou un nom HTML qui n’est pas en minuscules,
+                donne <Diag code="FLET1913"/>.</li>
+            <li>Chaque élément se ferme : <code>{"<br/>"}</code> ou <code>{"<div></div>"}</code>. Une balise, une valeur
+                ou un trou laissés ouverts, ou une balise fermante qui nomme un autre élément,
+                donnent <Diag code="FLET1914"/>.</li>
+            <li><code>script</code>, <code>style</code>, <code>iframe</code>, <code>frame</code>, <code>object</code>, <code>embed</code>, <code>base</code>, <code>meta</code>, <code>link</code>, <code>template</code> et
+                les parties du document lui-même (<code>html</code>, <code>head</code>, <code>body</code>, <code>title</code>) sont
+                refusés (<Diag code="FLET1912"/>). Le sont
+                aussi <code>frameset</code>, <code>applet</code>, <code>noscript</code>, <code>portal</code>, <code>fencedframe</code> et,
+                dans un SVG, les éléments qui animent ou qui contiennent d’autres
+                documents (<code>animate</code>, <code>set</code>, <code>foreignObject</code> et les autres du même genre).
+                Le <code>title</code> propre à SVG est permis.</li>
+            <li>Les éléments peuvent s’imbriquer sur 128 niveaux (<Diag code="FLET1911"/>).</li>
+            <li>Une balise dont le nom commence par une majuscule, ou contient un point
+                (<code>{"<ui.Button/>"}</code>), est un composant : un appel de la fonction de ce nom, avec ses attributs
+                comme arguments nommés (un attribut sans valeur vaut <code>true</code>) et son contenu
+                comme <code>children</code>. Ci-dessous, la balise Badge
+                appelle <code>Badge(label: "new", strong: true, children: …)</code>. <code>{"<Div/>"}</code> est donc un
+                composant, pas un élément. Un composant peut aussi recevoir des fonctions comme attributs
+                (<Xref page="web/components">Composants</Xref>).</li>
+        </ul>
+        <Code text={"<svg viewBox=\"0 0 10 10\"><circle cx=\"5\" cy=\"5\" r=\"4\"/></svg>\n<Badge label=\"new\" strong>\n    <b>!</b>\n</Badge>"}/>
+        <Example id="reference/expressions/markup/unknown-element"/>
+        <Example id="reference/expressions/markup/refused-element"/>
+        <Example id="reference/expressions/markup/not-closed"/>
+
+        <h2>Le texte</h2>
+        <ul>
+            <li>Le texte est rogné comme le fait JSX : un saut de ligne et les blancs qui l’entourent servent à la mise
+                en page et disparaissent. Les blancs à l’intérieur d’une ligne font partie du texte.</li>
+            <li>Les entités <code>&amp;amp; &amp;lt; &amp;gt; &amp;quot; &amp;apos; &amp;nbsp;</code>, <code>&amp;#N;</code> et <code>&amp;#xN;</code> sont
+                lues.</li>
+            <li><code>{"{"}</code>, <code>{"}"}</code> et <code>{"<"}</code> dans un texte s’écrivent comme des trous qui
+                contiennent une chaîne : <code>{"{\"{\"}"}</code>. Un <code>{"<"}</code> ou un <code>{"}"}</code> nus, ou
+                un <code>&amp;name;</code> inconnu, donnent <Diag code="FLET1915"/>.</li>
+        </ul>
+        <Code text={"<h2>{title} &amp; more {\"{\"}braces{\"}\"}</h2>"}/>
+        <Example id="reference/expressions/markup/text-brace"/>
+
+        <h2>Les attributs</h2>
+        <ul>
+            <li>Les attributs propres à l’élément, les attributs globaux, <code>data-*</code> et <code>aria-*</code>, en
+                minuscules. Un attribut que l’élément n’a pas, ou <code>className</code>,
+                donne <Diag code="FLET1920"/>.</li>
+            <li>Une valeur est une chaîne littérale ou <code>{"{expression}"}</code> de
+                type <code>String</code>, <code>Int</code>, <code>Float</code>, <code>Bool</code>, <code>Style</code> (un
+                style MOSS) ou <code>String?</code>, où <code>null</code> retire l’attribut. Un attribut écrit deux fois,
+                ou une valeur d’aucune de ces sortes, donne <Diag code="FLET1917"/>.</li>
+            <li>Un <code>Bool</code> met l’attribut ou le laisse de côté (<code>{"hidden={done}"}</code>), sauf
+                sur <code>aria-*</code> et <code>data-*</code>, qui reçoivent <code>true</code> ou <code>false</code>. Un
+                attribut sans valeur est présent.</li>
+            <li><code>{"style={…}"}</code> prend une <code>{"Map<String, String>"}</code> de propriétés CSS, posées une par
+                une. Leurs noms ne sont pas encore vérifiés. <code>{"value={…}"}</code> règle la valeur du contrôle, pas
+                l’attribut.</li>
+            <li>Une adresse littérale en <code>javascript:</code>, <code>vbscript:</code> ou <code>data:text/html</code> donne <Diag code="FLET1921"/>.
+                Ce qu’un programme y met pendant l’exécution est vérifié aussi, et refusé
+                avec <Diag code="FLET3305"/> (<Xref page="std/dom">std.dom</Xref>).
+                Un <code>style</code> écrit comme une chaîne ne
+                contient ni <code>url(</code>, ni <code>@import</code>, ni <code>image-set(</code>, ni barre oblique
+                inverse, sous le même code.</li>
+        </ul>
+        <Code text={"<section class=\"card\" aria-busy={busy} title={note} style={{\"width\": \"10em\"}}>\n<li hidden={t.done}>{t.text}</li>\n<input value={title} disabled={busy}/>"}/>
+        <Example id="reference/expressions/markup/attribute-twice"/>
+        <Example id="reference/expressions/markup/class-name"/>
+        <Example id="reference/expressions/markup/script-address"/>
+
+        <h2>Les événements</h2>
+        <ul>
+            <li><code>{"onClick={listener}"}</code> vaut <code>addEventListener("click", listener)</code> : le nom qui
+                suit <code>on</code>, en minuscules (<code>onPointerMove</code>, <code>onKeyDown</code>).</li>
+            <li>Un événement dont le nom ne peut pas s’écrire ainsi (un tiret, un événement à vous)
+                s’écrit <code>onEvent("my-event", listener)</code>, dans la balise. Sans le nom sous forme de chaîne puis
+                la fonction qui écoute, c’est <Diag code="FLET1918"/>.</li>
+            <li>Un événement prend une fonction. Une chaîne, ou un <code>onclick</code> en minuscules,
+                donne <Diag code="FLET1919"/>. Il n’y a pas de modificateurs :
+                appelez <code>e.preventDefault()</code> dans la fonction qui écoute.</li>
+        </ul>
+        <Code text={"<button onClick={fun(e: Event) { e.preventDefault(); }} onEvent(\"my-event\", fun(e: Event) { })>Go</button>"}/>
+        <Example id="reference/expressions/markup/event-string"/>
+
+        <h2>Les valeurs dans le balisage</h2>
+        <ul>
+            <li>Un enfant <code>{"{expression}"}</code> montre un <code>String</code>, un <code>Int</code>,
+                un <code>Float</code>, un nœud (<code>Node</code>, <code>Element</code>, <code>Text</code>, <code>DocumentFragment</code>),
+                une <code>{"List<Node>"}</code> ou une <code>{"List<Element>"}</code>, ou l’un d’eux pouvant être
+                null : <code>null</code> ne montre rien.</li>
+            <li>Une chaîne reste toujours du texte : rien dans une valeur n’est jamais lu comme du balisage.</li>
+            <li>Tout autre type, <code>Bool</code> compris, donne <Diag code="FLET1922"/>, et une valeur dont le type
+                n’est pas connu là où on la montre aussi. Une <code>const</code> garde le type de sa valeur.
+                Une <code>var</code> déclarée sans type qui contient un Int, un Float ou un Bool n’en garde aucun :
+                écrivez <code>var n: Int = 3;</code>.</li>
+            <li><code>{"{/* a comment */}"}</code> ne montre rien. Un trou que l’on ne peut pas lire
+                (<code>{"{if x}"}</code>, une valeur d’attribut vide) donne <Diag code="FLET1916"/>.</li>
+        </ul>
+        <Code text={"const extra = <em>extra</em>;\n…\n<p>{count} items, {ratio} done {/* a comment */}</p>\n{extra}\n{note ?? null}"}/>
+        <Example id="reference/expressions/markup/hole-types"/>
+
+        <h2>if et for dans le balisage</h2>
+        <ul>
+            <li><code>{"{if (c) a}"}</code> montre <code>a</code> quand <code>c</code> est vrai, et rien
+                sinon. <code>{"{if (c) a else b}"}</code> montre l’un ou l’autre.</li>
+            <li><code>{"{for (x in xs) key(k) a}"}</code> montre <code>a</code> pour chaque élément. <code>key(k)</code> est
+                facultatif, et sans lui la clé est la position. Sur un état, un <code>for</code> avec clé garde les nœuds
+                de chaque élément : les nouveaux éléments sont affichés, un élément dont la valeur a changé (son <code>str</code>)
+                est refait, les éléments retirés sont enlevés, et seuls ceux qui ne sont plus à leur place sont déplacés
+                (<Xref page="web/state">L’état : ce qu’un écran retient</Xref>).</li>
+            <li>Ce sont les seules formes de contrôle dans le balisage. En dehors, tout Froglet s’exécute.</li>
+        </ul>
+        <Code text={"{if (count == 0) <p>Empty</p> else <p>Not empty</p>}\n{if (busy) <p>Busy</p>}\n<ul>{for (t in todos) key(t.id) <li hidden={t.done}>{t.text}</li>}</ul>"}/>
+        <Note>
+            Les extraits de cette page viennent d’un composant compilé avec <code>frog build --target web</code>. Une
+            expression de balisage a besoin d’une page pour s’exécuter, comme un navigateur : seuls les programmes qui
+            ne compilent pas s’exécutent donc ici. <code>frog run</code> arrête un composant qui construit des nœuds
+            avec <Diag code="FLET3001"/>.
+        </Note>
+
+        <h2>Si vous venez de JSX</h2>
+        <table>
+            <thead><tr><th>En JSX</th><th>En Froglet</th></tr></thead>
+            <tbody>
+                <tr><td><code>{"{c ? a : b}"}</code></td><td><code>{"{if (c) a else b}"}</code></td></tr>
+                <tr><td><code>{"{c && <b>yes</b>}"}</code></td><td><code>{"{if (c) <b>yes</b>}"}</code></td></tr>
+                <tr><td><code>{"{leaves.map(l => <li key={l.id}>{l.name}</li>)}"}</code></td><td><code>{"{for (l in leaves) key(l.id) <li>{l.name}</li>}"}</code></td></tr>
+                <tr><td><code>className</code>, <code>htmlFor</code></td><td><code>class</code>, <code>for</code> : les noms de HTML (<Diag code="FLET1920"/>)</td></tr>
+            </tbody>
+        </table>
+        <p>
+            Les deux branches d’un <code>if</code> sont de la même sorte : deux nœuds, ou deux textes. Après la première
+            branche, le balisage se met entre parenthèses : <code>{"{if (a) <b/> else if (c) (<i/>) else (<u/>)}"}</code>.
+            La fonction qui montre une page est exportée (<Diag code="FLET1936"/>) et rend son balisage
+            (<Diag code="FLET1937"/>).
+        </p>
+
+        <h2>Ce que la page en fait</h2>
+        <p>
+            La partie fixe de chaque élément racine est un <code>{"<template>"}</code> cloné une fois par usage, puis seuls
+            les trous sont remplis. Une page est faite
+            par <code>frog build --target web</code> (<Xref page="web/build">Construire pour le web</Xref>).
+        </p>
+    </Page>;
+}

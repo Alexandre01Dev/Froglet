@@ -1,4 +1,4 @@
-// from: 4b1eb582
+// from: fab8a249
 // covers:
 include std.dom;
 import site.{Page, Example, Diag, Xref};
@@ -21,6 +21,6 @@ export fun App(): Node {
         <Example id="notes/time/debounce"/>
         <p>Chaque frappe annule la minuterie en cours et en lance une nouvelle. La recherche démarre après 300 ms sans nouvelle frappe. Quand vous annulez un <code>sleep</code>, il ne se termine jamais et son rappel ne s’exécute pas.</p>
         <p>La page <Xref page="std/clock">Horloges et minuteries</Xref> précise l’ordre des réveils à échéance égale et les attentes qu’un programme doit terminer avant de quitter.</p>
-        <p>Pour approfondir, consultez <Xref page="book/22-async">async et await</Xref>, <Xref page="reference/types/units">Unités et nouveaux types</Xref> et la fiche <Xref page="notes/measuring-time">Mesurer le temps</Xref>.</p>
+        <p>Pour aller plus loin : <Xref page="book/22-async">async et await</Xref> dans Apprendre ; <Xref page="std/clock">Horloges et minuteries</Xref> ; <Xref page="reference/types/units">Unités et nouveaux types</Xref> dans la référence ; <Xref page="notes/measuring-time">Mesurer le temps</Xref>.</p>
     </Page>;
 }

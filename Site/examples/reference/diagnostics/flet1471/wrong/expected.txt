@@ -1,0 +1,6 @@
+OK main.flet (0 functions, 6 instructions)
+warning FLET1471: This cast is redundant: an 'Enemy' is always a 'Base', so the cast cannot fail. Remove it, or declare the variable with that type.
+  --> main.flet:4:11
+  |
+4 | var b = e as Base;
+  |           ^^^^^^^

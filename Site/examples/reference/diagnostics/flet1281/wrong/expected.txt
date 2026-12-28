@@ -1,0 +1,7 @@
+error FLET1281: A constant module needs an alias: include "theme.moss" as name.
+  --> main.flet:1:1
+  |
+1 | include "theme.moss";
+  | ^^^^^^^^^^^^^^^^^^^^
+
+error: Compilation failed: 1 error(s)

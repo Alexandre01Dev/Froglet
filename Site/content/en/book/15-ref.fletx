@@ -5,7 +5,7 @@ import site.{Page, Lead, Example, Margin, Recap, Exercise, Diag, Xref, Term};
 export fun App(): Node {
     return <Page needs={["book/14-shared-or-copied"]}>
         <Lead>
-            Tell Lily your score, and she can add ten to it in her head. The scoreboard still shows the old number. To change
+            Tell Mint your score, and she can add ten to it in her head. The scoreboard still shows the old number. To change
             the board, she needs the chalk. A function is told your numbers in the same way, and <code>ref</code> hands it
             the chalk.
         </Lead>
@@ -52,12 +52,12 @@ export fun App(): Node {
 
         <h2>Lend one place in a list</h2>
         <p>
-            You can lend one item of a list, one entry of a map or one field of an object. Kero and Moss trade their flies here,
-            and Lily, in the middle, keeps hers.
+            You can lend one item of a list, one entry of a map or one field of an object. Lily and Moss trade their flies here,
+            and Mint, in the middle, keeps hers.
         </p>
         <Example id="book/15-ref/trade"/>
         <p>
-            Change the <code>2</code> to a <code>1</code>, and Kero trades with Lily. Change it to a <code>0</code>, and frog
+            Change the <code>2</code> to a <code>1</code>, and Lily trades with Mint. Change it to a <code>0</code>, and frog
             refuses: one call cannot borrow the same place twice (<Diag code="FLET1232"/>). It also
             refuses <code>ref flies[i]</code> with <code>ref flies[j]</code>, because <code>i</code> and <code>j</code> could
             be the same number.
@@ -101,7 +101,7 @@ export fun App(): Node {
             </ul>
         </Recap>
         <Exercise id="book/15-ref/try-share">
-            Kero has 12 flies and gives four of them to Lily, who has 3. The program still prints <code>12 3</code>. Repair it, so
+            Lily has 12 flies and gives four of them to Mint, who has 3. The program still prints <code>12 3</code>. Repair it, so
             that it prints <code>8 7</code>.
         </Exercise>
     </Page>;

@@ -1,4 +1,4 @@
-// from: 0ebc13e9
+// from: b28a5fef
 // covers: canon.data
 include std.dom;
 import site.{Page, Example, Code, Xref};
@@ -25,8 +25,8 @@ export fun App(): Node {
             records qu’il devient :
         </p>
         <Pair>
-            <File name="frogs.csv" text={"name,jumps\nKero,60\n\"Lily, the small\",25"}/>
-            <File name="Les records" text={"Frog(name: \"Kero\", jumps: 60)\nFrog(name: \"Lily, the small\", jumps: 25)"}/>
+            <File name="frogs.csv" text={"name,jumps\nLily,60\n\"Mint, the small\",25"}/>
+            <File name="Les records" text={"Frog(name: \"Lily\", jumps: 60)\nFrog(name: \"Mint, the small\", jumps: 25)"}/>
         </Pair>
         <Example id="canon/data/csv-records"/>
         <p>
@@ -49,8 +49,8 @@ export fun App(): Node {
             objet dont les clés restent dans l’ordre. Un fichier lu dans un format peut donc être écrit dans un autre.
         </p>
         <Pair>
-            <File name="pond.toml" text={"name = \"Lily pond\"\n\n[water]\ndepth = 3\nfish = [\"Nila\", \"Koi\"]"}/>
-            <File name="pond.json" text={"{\n  \"name\": \"Lily pond\",\n  \"water\": {\n    \"depth\": 3,\n    \"fish\": [\n      \"Nila\",\n      \"Koi\"\n    ]\n  }\n}"}/>
+            <File name="pond.toml" text={"name = \"Mint pond\"\n\n[water]\ndepth = 3\nfish = [\"Nila\", \"Koi\"]"}/>
+            <File name="pond.json" text={"{\n  \"name\": \"Mint pond\",\n  \"water\": {\n    \"depth\": 3,\n    \"fish\": [\n      \"Nila\",\n      \"Koi\"\n    ]\n  }\n}"}/>
         </Pair>
         <Example id="canon/data/toml-json"/>
         <p>

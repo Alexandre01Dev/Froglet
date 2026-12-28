@@ -1,0 +1,241 @@
+// from: d33c840a
+// covers: perf.auto.ladder perf.auto.register-code perf.auto.jit perf.auto.native-tier perf.auto.tier-serve
+// covers: perf.auto.hot-reload perf.auto.declared-types perf.auto.float-store perf.auto.call-promotion
+// covers: perf.auto.fallback perf.auto.simd perf.auto.llvm perf.auto.il-frozen perf.auto.verbose
+include std.dom;
+import site.{Page, Lead, Margin, Code, Warning, Planned, Xref, Diag, Term};
+
+export fun App(): Node {
+    return <Page needs={["book/appendix-c-tiers"]}>
+        <Lead>
+            Vous écrivez du Froglet ordinaire et typé, et Froglet décide comment exécuter chaque fonction. Rien dans la
+            source ne demande de la vitesse : ni annotation, ni attribut, ni appel pour s’échauffer. Cette page dit quels
+            mécanismes rendent un programme rapide, quand ils s’appliquent et où ils s’arrêtent.
+        </Lead>
+
+        <h2>Deux façons d’aller vite</h2>
+        <ul>
+            <li><strong>Avant que le programme ne démarre.</strong> <code>frog run</code> et <code>frog build</code> changent
+            tout le programme en code machine. La page <Xref page="backends/native">Les programmes natifs</Xref> montre les étapes.</li>
+            <li><strong>Pendant qu’il s’exécute.</strong> FletVm (<code>Tools/FletVm</code>), la machine qui lit le
+            bytecode, commence chaque fonction sur son interpréteur et la passe d’elle-même à un code plus rapide, quand elle
+            peut prouver que ce passage ne change rien à ce que voit le programme. C’est elle qui exécute les pages d’une
+            application LilyFrame pendant le développement, et elle prend la nouvelle version à chaque enregistrement.</li>
+        </ul>
+        <p>
+            Le reste de la page parle de la seconde façon.
+        </p>
+
+        <h2>L’échelle</h2>
+        <table>
+            <thead><tr><th>Couche</th><th>Quand elle est construite</th><th>Ce qu’elle prend</th></tr></thead>
+            <tbody>
+                <tr><td>Interpréteur (la boucle lente)</td><td>toujours là</td><td>tout</td></tr>
+                <tr><td>Superinstructions et code à registres</td><td>une fois, au chargement du module</td><td>toute fonction dont il sait suivre la pile</td></tr>
+                <tr><td>JIT par copie et retouche</td><td>au chargement du module, en quelques microsecondes ; sur x86-64 seulement</td><td>les fonctions d’Int, de Float et de Bool, les petits records faits de ces types, les listes de ceux-ci et les objets de classes simples</td></tr>
+                <tr><td>Niveau natif (une bibliothèque C par module)</td><td>en arrière-plan, puis gardé en cache</td><td>les fonctions d’Int, de Float et de Bool qui ne touchent à aucun état partagé</td></tr>
+            </tbody>
+        </table>
+        <p>
+            Chaque couche donne la même sortie que l’interpréteur. Un appel interroge trois endroits tour à tour : la
+            bibliothèque du niveau natif, quand elle contient la fonction, puisque le code de clang est le meilleur sur les
+            boucles chaudes ; sinon le JIT ; sinon l’interpréteur. La question est posée en tête de chaque appel qui a un
+            point de retour : une fonction change donc à son prochain appel, jamais au milieu d’un appel.
+        </p>
+
+        <h2>Au chargement : code à registres et superinstructions</h2>
+        <p>
+            Avant la première instruction, FletVm lit une fois le bytecode de chaque fonction et en tire deux formes plus
+            rapides. Aucune n’a besoin d’un compilateur C, et toutes deux rendent l’instruction à la boucle lente dès qu’elles
+            rencontrent un cas qu’elles ne traitent pas, sans avoir rien changé.
+        </p>
+        <ul>
+            <li><strong>Code à registres</strong> (<code>Runtime/TypedProgram.flet</code>) : la lecture d’une variable locale
+            ou d’une constante devient un opérande. <code>total = total + step</code> est donc une seule opération, et une
+            comparaison suivie de son saut aussi. Une addition ou une comparaison de deux Int devient une opération d’une
+            sorte à part, choisie au chargement. Il prend toute fonction dont la profondeur de pile est la même sur tous les
+            chemins qui mènent à chaque instruction.</li>
+            <li><strong>Superinstructions</strong> (<code>Runtime/FastProgram.flet</code>) : des suites courantes fondues en
+            un seul pas, comme une vérification de bornes et son saut, un calcul sur une variable locale et une constante
+            rangé à nouveau, un tour de boucle sur une liste, une lecture, addition et écriture dans une map, ou une
+            multiplication et addition sur un champ. Une fonction où l’on a trouvé l’un des grands motifs (une boucle
+            entière, une mise à jour de map, un appel de méthode intégré sur place) garde cette forme au lieu du code à
+            registres.</li>
+        </ul>
+        <p>
+            Un endroit qui rend son instruction seize fois de suite n’est plus essayé.
+        </p>
+
+        <h2>Au chargement : le JIT</h2>
+        <p>
+            Le JIT (<code>Host/JitTier.flet</code>, <code>Host/native/fletvm_jit.c</code>) change en code machine x86-64, au
+            chargement du module, chaque fonction qu’il prend. Cela prend quelques millisecondes pour un petit module : le code
+            qu’un rechargement à chaud vient de changer tourne donc compilé dès son premier appel.
+        </p>
+        <Margin kind="hood">
+            Copie et retouche : chaque opération est un petit morceau de code machine, un pochoir, compilé une fois par clang
+            à l’avance et gardé dans les sources sous le nom <code>fletvm_jit_stencils.h</code>. Pendant l’exécution, le JIT
+            copie les pochoirs l’un derrière l’autre et remplit leurs trous avec les constantes, les cibles des sauts et les
+            positions dans le cadre. Construire FletVm ne demande ni Python ni un second passage de clang.
+        </Margin>
+        <ul>
+            <li>Il abaisse le bytecode en code à trois adresses, puis propage les constantes et les copies, replie les
+            calculs, mène un Bool droit à son branchement, et retire les blocs inatteignables et les définitions mortes.</li>
+            <li>Les valeurs restent dans des registres entre les opérations : onze registres généraux pour les Int et les
+            Bool, et huit registres <code>xmm</code> pour les Float, attribués par un balayage linéaire.</li>
+            <li>Une division ou un reste par une constante devient une multiplication, et par une puissance de deux un
+            décalage. Une comparaison d’Int dont on peut prouver qu’ils restent sous 2<sup>53</sup> est exacte, sans passer
+            par des doubles.</li>
+            <li>Un record d’Int, de Float et de Bool est aplati en ses champs, chacun dans son registre ou sa case, jusqu’à
+            16 valeurs et quatre niveaux d’imbrication.</li>
+            <li>Une <code>{"List<Int>"}</code>, une <code>{"List<Float>"}</code>, une <code>{"List<Bool>"}</code> ou une liste
+            de tels records reste native : ses valeurs se suivent de huit octets en huit octets dans un seul bloc, et
+            l’accès par indice, l’écriture, les appels <code>add</code>, <code>pop</code>, <code>removeAt</code> et <code>clear</code>, les tranches et les
+            boucles sur elle s’exécutent en code compilé. Une telle liste compte ses références : une liste seulement
+            empruntée ne coûte donc rien.</li>
+            <li>Un objet d’une classe simple est pris aussi, comme un bloc de ses champs : une classe qui n’est ni
+            abstraite, ni une interface, ni un struct, ni la base d’une autre, et dont les champs sont des Int, des Float ou
+            des Bool avec des valeurs par défaut de leur sorte. Ses champs sont lus et écrits sur place, et ses méthodes sont
+            compilées, appelées directement et peuvent être intégrées sur place.</li>
+            <li>Une fonction qui prend ou rend un tel record, une telle liste ou un tel objet n’est appelée que depuis du
+            code compilé ; la machine entre dans le code compilé par des fonctions d’Int, de Float et de Bool.</li>
+            <li>Un appel à une petite fonction qui n’appelle rien (64 instructions au plus) est remplacé par une copie de son
+            corps, et <code>Float(x)</code> sur un Int est compilé.</li>
+            <li>Les cadres compilés vivent sur une pile à part de 1 Mio par thread. Un cadre qui n’y tient pas fait revenir
+            la fonction à l’interpréteur.</li>
+        </ul>
+        <p>
+            Il ne tourne que sur les processeurs x86-64 ; ailleurs, FletVm passe directement de l’interpréteur au niveau natif.
+        </p>
+
+        <h2>En arrière-plan : le niveau natif</h2>
+        <p>
+            Le <Term id="tier">niveau</Term> natif (<code>Host/NativeTier.flet</code>) construit une bibliothèque C par module
+            et la charge pendant que le programme tourne. Il n’y a pas de compteur d’appels : au chargement d’un module, toute
+            fonction qui peut quitter la machine est aussitôt candidate.
+        </p>
+        <ol>
+            <li>FletVm cherche la bibliothèque du module dans le cache, avec les octets du module pour clé. S’il la trouve, il
+            la charge aussitôt : un programme lancé une seconde fois est donc natif dès son premier appel.</li>
+            <li>Sinon, il écrit le C (<code>Host/TierEmitter.flet</code>) et lance un compilateur C en priorité basse,
+            avec <code>-O2</code> et sans bibliothèque C. Il sait écrire une fonction dont chaque valeur est un Int, un Float
+            ou un Bool. Quand une candidate du module demande davantage, une liste par exemple, aucune bibliothèque n’est
+            construite : mettez <code>FLETVM_TIER_EMIT=self</code> pour en construire une avec les fonctions qu’il sait écrire.</li>
+            <li>Pendant ce temps, les candidates continuent sur le JIT ou l’interpréteur. FletVm regarde où en est la
+            construction toutes les 20 ms au plus ; quand la bibliothèque est là, chaque candidate est native à son prochain
+            appel.</li>
+        </ol>
+        <p>
+            Une fonction peut partir quand ses paramètres sont des <code>Int</code>, des <code>Float</code> ou
+            des <code>Bool</code>, que son résultat est de l’un de ces types ou <code>Void</code>, et que son corps, avec tout
+            ce qu’il appelle, ne touche à rien que la machine partage avec le reste du programme : ni variable globale,
+            ni <code>extern</code>, ni future, ni affichage, ni horloge. Comme elle est pure, un appel qui échoue en natif n’a
+            rien changé, et la machine l’exécute à nouveau pour signaler sa propre erreur.
+        </p>
+        <h2>Quand une page est enregistrée</h2>
+        <p>
+            Pendant le développement, LilyFrame donne à FletVm le nouveau <code>.fletbc</code> d’une page à chaque
+            enregistrement, et FletVm l’ouvre dans une machine neuve. Rien d’ancien n’est retouché sur place.
+        </p>
+        <ol>
+            <li>La nouvelle machine construit son code à registres et ses superinstructions dans son constructeur.</li>
+            <li>Le JIT compile les fonctions qui conviennent avant que le niveau supérieur de la page ne s’exécute.</li>
+            <li>Le niveau natif charge la bibliothèque du module si ces octets exacts ont déjà été construits ; sinon sa
+            construction démarre, et les constructions des versions qui viennent d’être remplacées sont arrêtées, puisqu’aucune
+            machine n’exécutera leur code. Une construction des mêmes octets déjà en cours est confiée à la nouvelle machine.</li>
+            <li>Dès la fin de la construction, chaque fonction qui convient est native à son prochain appel, sans redémarrage.</li>
+        </ol>
+        <p>
+            La bibliothèque d’une page remplacée reste chargée, pour un écouteur de l’ancienne page qui pourrait encore
+            l’appeler.
+        </p>
+
+        <h2>Ce que le compilateur dit à FletVm</h2>
+        <p>
+            Le bytecode est un seul jeu d’instructions à pile, sans types : il y a un <code>Add</code>, pas une addition d’Int
+            et une addition de Float. Les types arrivent à FletVm de trois façons, toutes écrites par le compilateur à partir
+            de vos déclarations.
+        </p>
+        <ul>
+            <li>Après une écriture dans un endroit typé, le compilateur émet une vérification avec le type déclaré, et chaque
+            fonction note les types de ses paramètres et de son résultat. Une couche qui suit la pile en tire le type de
+            chaque valeur.</li>
+            <li>Un fichier <code>.fletbc</code> porte les types déclarés des variables locales de chaque fonction dans une
+            section facultative (<code>0x83</code>).</li>
+            <li>Le JIT et le niveau natif exécutent le code à pile de façon abstraite et donnent à chaque variable locale et à
+            chaque case de la pile une sorte à chaque instruction : Bool, Int, Float, ou un record de ces types. Ils partent
+            seulement des types déclarés des paramètres : un paramètre sans type, ou de type <code>Any</code>, laisse donc la
+            fonction dehors.</li>
+        </ul>
+
+        <h2>Un Int rangé dans un endroit Float</h2>
+        <p>
+            Un Int rangé dans un endroit déclaré <code>Float</code> ou <code>Float32</code> y devient un Float : une variable
+            locale, une variable globale, un paramètre, un résultat, un champ et sa valeur par défaut, un champ de record, la
+            donnée d’un enum. <code>Float y = 7; y / 2</code> vaut 3,5 (<Xref page="reference/types/numbers">Nombres</Xref>).
+        </p>
+        <p>
+            Cela garde aussi une seule sorte par endroit : le JIT et le niveau natif refusent une variable locale qui contient
+            deux sortes. <code>Float total = 0</code> est un Float dès sa première écriture.
+        </p>
+        <Warning>
+            Les éléments d’une collection ne sont pas convertis : la liste de <code>{"List<Float> xs = [1, 2]"}</code> contient
+            deux Int, et <code>xs[0] / 2</code> vaut 0. Écrivez <code>[1.0, 2.0]</code>.
+        </Warning>
+
+        <h2>Les appels de méthode</h2>
+        <p>
+            L’appel d’une méthode d’une classe ou d’une interface est virtuel : la classe de l’objet choisit la fonction
+            pendant l’exécution. FletVm garde à chaque appel un cache qui se souvient de deux classes. Un appel qui rencontre
+            toujours une ou deux classes coûte donc peu, et un appel qui en rencontre beaucoup doit chercher la méthode.
+        </p>
+
+        <h2>Revenir en arrière sans risque</h2>
+        <p>
+            Le code compilé ne décide jamais du sens d’un programme : c’est l’interpréteur qui le fait. Chaque couche
+            au-dessus de lui revient en arrière de la même façon.
+        </p>
+        <ul>
+            <li>Un appel par le JIT ou en natif qui échoue (un dépassement, <Diag code="FLET2003"/> ; une division par zéro ;
+            une pile plus profonde que la garde de 256 Kio) revient à la machine, qui exécute l’appel à nouveau et signale
+            l’erreur avec son propre code, son message et son endroit. La fonction est pure : l’essai raté n’a rien
+            changé.</li>
+            <li>Une fonction qui échoue huit fois reste définitivement sur la machine.</li>
+            <li>Il n’y a pas de remplacement sur la pile : une fonction déjà en cours quand sa bibliothèque arrive finit sur
+            la machine, et son appel suivant est natif. Une longue boucle au niveau supérieur n’est jamais déplacée ;
+            mettez-la dans une fonction.</li>
+        </ul>
+
+        <h2>Vecteurs et SIMD</h2>
+        <p>
+            Froglet n’a pas de types vectoriels. Le niveau natif compile pour le processeur sur lequel il tourne, mais chaque
+            opération sur des Int vérifie le dépassement, et ces branchements gênent le vectoriseur de clang. Les pochoirs du
+            JIT sont scalaires : il se sert des registres <code>xmm</code> pour un Float à la fois.
+        </p>
+        <Planned>
+            Les types vectoriels sont dans la conception de la cible native.
+        </Planned>
+
+        <h2>Voir ce qui s’est passé</h2>
+        <p>Chaque couche de FletVm dit sur la sortie d’erreur ce qu’elle a fait, quand on le lui demande :</p>
+        <table>
+            <thead><tr><th>Variable</th><th>Valeurs</th></tr></thead>
+            <tbody>
+                <tr><td><code>FLETVM_JIT</code></td><td><code>on</code> (par défaut) ou <code>off</code></td></tr>
+                <tr><td><code>FLETVM_JIT_VERBOSE</code></td><td><code>1</code> : combien de fonctions ont été compilées, refusées, et en combien de temps ; <code>2</code> : en plus, pourquoi chaque fonction refusée reste sur la machine ; <code>3</code> : en plus, le code de chaque fonction refusée</td></tr>
+                <tr><td><code>FLETVM_JIT_INLINE</code></td><td><code>off</code> : les petites fonctions ne sont pas intégrées sur place</td></tr>
+                <tr><td><code>FLETVM_JIT_DUMP</code></td><td><code>1</code> : le code de chaque fonction compilée</td></tr>
+                <tr><td><code>FLETVM_TIER</code></td><td><code>auto</code> (par défaut : la bibliothèque du cache tout de suite, sinon une construction en arrière-plan), <code>eager</code> (construire avant que le programme démarre), <code>off</code></td></tr>
+                <tr><td><code>FLETVM_TIER_EMIT</code></td><td><code>self</code> : une bibliothèque des fonctions que FletVm sait écrire en C, même quand un module en a d’autres</td></tr>
+                <tr><td><code>FLETVM_TIER_VERBOSE</code></td><td><code>1</code> : ce qui a été construit, ce qui a été refusé et pourquoi, et quand chaque fonction est passée en natif</td></tr>
+                <tr><td><code>FLETVM_TIER_CACHE</code></td><td>où les bibliothèques sont gardées ; par défaut <code>~/.frog/cache/native-tier</code></td></tr>
+                <tr><td><code>FLETVM_TYPED</code></td><td>code à registres : <code>1</code> (par défaut), <code>0</code> désactivé, <code>2</code> toutes les fonctions qu’il peut traduire</td></tr>
+                <tr><td><code>FLETVM_CC</code></td><td>le compilateur C pour le C de FletVm ; sinon <code>FROGLET_CC</code>, sinon clang, gcc ou cc</td></tr>
+            </tbody>
+        </table>
+        <Code text={"\$ FLETVM_JIT_VERBOSE=2 FLETVM_TIER_VERBOSE=1 FLETVM_FILE=app.fletbc ./fletvm"}/>
+        <p>
+            La page <Xref page="perf/fast-code">Un code qui reste rapide</Xref> tire de tout cela ce qu’il faut écrire.
+        </p>
+    </Page>;
+}

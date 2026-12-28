@@ -1,0 +1,70 @@
+// from: 04df24eb
+// covers: lang.errors.defer lang.errors.using language.using-several
+include std.dom;
+import site.{Page, Example, Code, Note, Warning, Xref, Diag};
+
+export fun App(): Node {
+    return <Page needs={["reference/statements/try"]}>
+        <p>
+            La forme <code>using</code> possède une ressource le temps d’un bloc, et la libère quelle que soit la façon de sortir
+            du bloc. La forme <code>defer</code> exécute une expression à la fin du bloc qui la contient. Les deux font un
+            nettoyage lié à une portée, alors que <code>finally</code> est lié à une instruction
+            (<Xref page="reference/statements/try">try et throw</Xref>). Une visite guidée se trouve
+            dans <Xref page="notes/resources">Libérer des ressources avec using</Xref>.
+        </p>
+        <Code text={"usingStatement = \"using\" ( resource | \"(\" resource { \";\" resource } \")\" ) block ;\nresource       = [ \"var\" | \"const\" ] ( typeRef IDENT | IDENT [ \":\" typeRef ] ) \"=\" expression ;\ndeferStatement = \"defer\" expression ;"}/>
+
+        <h2>using</h2>
+        <ul>
+            <li>La ressource se déclare comme une variable, avec ou sans son type : <code>using Session a = …</code> ou <code>using a = …</code>.
+                Elle a une valeur (<Diag code="FLET1107"/>), et son type implémente l’interface prédéfinie <code>Disposable</code>, dont
+                la seule méthode est <code>dispose()</code>, sans paramètre (<Diag code="FLET1243"/>). Une méthode <code>dispose</code> sur une
+                classe qui ne déclare pas <code>: Disposable</code> ne suffit pas.</li>
+            <li>La valeur est évaluée, puis le bloc s’exécute, puis <code>dispose()</code> est appelée une fois, quelle que soit la
+                façon de sortir du bloc : sa fin, <code>return</code>, <code>break</code>, <code>continue</code>, une erreur, ou le <code>?</code> d’un Result.
+                Après une erreur, l’erreur continue sa route une fois que <code>dispose()</code> s’est exécutée.</li>
+            <li>Le nom n’est visible que dans le bloc (après, c’est <Diag code="FLET1202"/>).</li>
+            <li>Des <code>using</code> imbriqués libèrent de l’intérieur vers l’extérieur. Un seul <code>using</code> peut aussi tenir plusieurs
+                ressources, entre parenthèses, avec un <code>;</code> entre deux : la dernière est libérée en premier.</li>
+            <li>Les types de poignées d’un bloc <code>extern</code> sont <code>Disposable</code> : leur fonction <code>close</code> est
+                leur <code>dispose</code> (<Xref page="reference/items/extern">Extern</Xref>).</li>
+            <li>Un <code>using</code> dont le bloc sort sur tous les chemins compte comme une sortie pour la précision des
+                types.</li>
+        </ul>
+        <Example id="reference/statements/using/using"/>
+        <Example id="reference/statements/using/several"/>
+        <Example id="reference/statements/using/every-exit"/>
+        <Example id="reference/statements/using/not-disposable"/>
+        <Example id="reference/statements/using/not-initialized"/>
+        <Example id="reference/statements/using/scope"/>
+
+        <h2>defer</h2>
+        <ul>
+            <li>La forme <code>defer expression</code> évalue l’expression quand le bloc qui la contient se termine : par sa fin,
+                un <code>return</code> (après l’évaluation de la valeur rendue), <code>break</code>, <code>continue</code>, une erreur lancée, une
+                erreur d’exécution comme un <code>assert</code> raté ou un <code>panic</code>, ou le <code>?</code> d’un Result.</li>
+            <li>L’expression est évaluée à ce moment-là, et non à l’endroit du <code>defer</code> : elle voit les valeurs des
+                variables à la fin du bloc.</li>
+            <li>Plusieurs <code>defer</code> d’un bloc s’exécutent dans l’ordre inverse de leur déclaration : ce qui a été mis en
+                place en dernier est défait en premier.</li>
+            <li>La portée est le bloc le plus proche : un <code>defer</code> dans le corps d’une boucle s’exécute à la fin de chaque
+                tour. Au premier niveau du fichier d’entrée, il s’exécute quand le code du fichier se termine.</li>
+            <li>Un <code>defer</code> prend une expression. Sans elle, il est refusé (<Diag code="FLET1106"/>). Une accolade après lui se
+                lit comme un dictionnaire littéral (<Diag code="FLET1103"/>) : mettez plusieurs étapes dans une fonction et
+                différez son appel.</li>
+            <li>Une expression différée dont la valeur est un Future est refusée (<Diag code="FLET1961"/>). Dans une fonction
+                async, les <code>defer</code> s’exécutent après les <code>await</code> de leur portée
+                (<Xref page="reference/expressions/await">await</Xref>).</li>
+        </ul>
+        <Example id="reference/statements/using/defer"/>
+        <Example id="reference/statements/using/defer-late"/>
+        <Example id="reference/statements/using/defer-scope"/>
+        <Example id="reference/statements/using/defer-on-exits"/>
+        <Example id="reference/statements/using/defer-block"/>
+        <Example id="reference/statements/using/defer-empty"/>
+        <Note>
+            La spécification donne à <code>defer</code> une forme avec un bloc, <code>{"defer { ... }"}</code>, que le compilateur n’a
+            pas (<Xref page="reference/spec-differences">Où frog s’écarte de la spécification</Xref>).
+        </Note>
+    </Page>;
+}

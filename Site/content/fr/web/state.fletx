@@ -1,4 +1,4 @@
-// from: 43aa5eca
+// from: efb278dc
 include std.dom;
 import site.{Page, Example, Code, Note, Warning, Diag, Term, Xref};
 
@@ -28,7 +28,7 @@ export fun App(): Node {
         <Example id="web/state/basket"/>
         <p>
             Une valeur dérivée est calculée quand quelque chose la lit, puis gardée jusqu’à ce qu’un état qu’elle a lu
-            change. Vous ne lui donnez jamais de valeur vous-même (<Diag code="FLET1932"/>). Donnez 40 pièces à Lily, dans
+            change. Vous ne lui donnez jamais de valeur vous-même (<Diag code="FLET1932"/>). Donnez 40 pièces à Mint, dans
             la condition et dans le texte.
         </p>
 

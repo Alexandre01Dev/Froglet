@@ -1,0 +1,100 @@
+// from: 75dcb389
+// Written by Site/tools/diagnostics.mjs. Change coverage/diagnostics-text.fr.jsonl or diagnostics-pages.fr.jsonl, never this page.
+// covers: backends.native-c-lib-codes backends.native-c-refusal-codes ffi.c-abi-left-out-and-refusals toolchain-cli.diagnostics.c
+include std.dom;
+import site.{Diag, Page, Xref};
+
+export fun App(): Node {
+    return <Page needs={["reference/diagnostics/reading"]}>
+        <p>{"Ces codes apparaissent quand frog écrit un fichier compilé ou une bibliothèque pour C ou Java, et quand un programme utilise cette bibliothèque."}</p>
+        <h2>{"Une bibliothèque pour C : frog build --lib"}</h2>
+        <section id="FLETC1515">
+            <h3><code>{"FLETC1515"}</code></h3>
+            <ul><li><code>{"… is a function of … parameters; 16 at most cross the C ABI: group them in a record."}</code></li><li><code>{"… is '…', and no other language can be given or give a '…'."}</code></li><li><code>{"… is the function '…': one crosses the C ABI as a parameter only. Export a function that does what this one does."}</code></li><li><code>{"… is '…': a Result crosses the C ABI only as a return type, where Err becomes the status <LIB>_ERR and its message."}</code></li></ul>
+            <details><summary>{"Autres messages avec ce code : 8"}</summary><ul><li><code>{"… is the struct '…', which is copied on every assignment; a handle cannot copy it. Export a class, or a record of scalars, instead."}</code></li><li><code>{"… is '…', which has no C mapping: scalars, String, records, enums, classes, lists, maps and sets cross the C ABI (Docs/froglet/c-abi.md); Any and other types do not."}</code></li><li><code>{"… is a 'ref' parameter; C passes values, so export a function that returns the new value instead."}</code></li><li><code>{"… has no declared type, and a C signature needs one: write '…: Int', or the type it takes."}</code></li><li><code>{"… is '…': a Result needs an Ok type to return."}</code></li><li><code>{"… is generic: a C symbol has one signature. Export a function for each type instead."}</code></li><li><code>{"… is async: its result is a Future, which no C caller can await. Export a function that does the work synchronously."}</code></li><li><code>{"… was not found in the compiled module."}</code></li></ul></details>
+            <p>{"Une fonction exportée par une bibliothèque a un type qu’aucun autre langage ne peut recevoir : un "}<code>{"struct"}</code>{", "}<code>{"Any"}</code>{", une fonction qu’elle renvoie, ou la fonction est "}<code>{"async"}</code>{" ou générique."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Exportez une fonction dont les types traversent, et appelez l’autre depuis elle. Le message dit quoi écrire pour ce type ; "}<Xref page="ffi/c-abi">{"les types qui traversent"}</Xref>{" sont énumérés avec leur nom en C."}</p>
+            <p>{"Voir "}<Xref page="reference/tiers">{"Ce qui change d’une cible à l’autre"}</Xref>{", "}<Xref page="reference/types/nullable">{"Types qui acceptent null"}</Xref>{"."}</p>
+        </section>
+        <section id="FLETC1516">
+            <h3><code>{"FLETC1516"}</code> <small>{"erreur ou avertissement"}</small></h3>
+            <ul><li><code>{"--for knows … and all, not '…'. A language that calls C functions uses the library's header."}</code></li><li><code>{"in …, …. Another name in … gives you the choice."}</code></li><li><code>{"'…' cannot name a C library: use letters, digits and '_', not starting with a digit, and not a C keyword or the runtime's own prefix (flet, froglet)."}</code></li><li><code>{"The @symbol(\"…\") on line … is not a symbol a library can export: use letters, digits and '_', not starting with a digit or '__', not a C keyword or the runtime's prefix (flet, froglet)."}</code></li></ul>
+            <details><summary>{"Autres messages avec ce code : 7"}</summary><ul><li><code>{"… would be the C symbol '…', which … already is. Rename one of them."}</code></li><li><code>{"… has the name of … of the compiled program (a module it imports declares '…' too), and the library cannot tell which one it exports: rename one of them."}</code></li><li><code>{"'…' exports no function: a library needs at least one 'export fun' or an exported class."}</code></li><li><code>{"A second @symbol on line …: a declaration has one C symbol."}</code></li><li><code>{"The @symbol on line … needs one string, the C symbol: @symbol(\"geo_area_of_circle\")."}</code></li><li><code>{"The @symbol(\"…\") on line … names nothing: it goes before an 'export fun', or a constructor or method of an exported class."}</code></li><li><code>{"The @symbol(\"…\") on line … names nothing a C library exports: it goes before a constructor or a method."}</code></li></ul></details>
+            <p>{"La bibliothèque, ou l’une de ses fonctions, ne peut pas avoir ce nom en C, ou deux fonctions auraient le même, ou le fichier n’exporte aucune fonction. Sous forme d’avertissement, deux noms sont les mêmes une fois écrits à la manière d’un autre langage : "}<code>{"max_height"}</code>{" et "}<code>{"maxHeight"}</code>{" en Python, où le second devient "}<code>{"max_height2"}</code>{"."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Renommez-la, ou donnez vous-même le nom C : "}<code>{"@symbol(\"geo_area\")"}</code>{" devant la fonction."}</p>
+            <p>{"Voir "}<Xref page="reference/items/attributes">{"Attributs et annotations"}</Xref>{", "}<Xref page="ffi/c-abi">{"L’ABI C d’une bibliothèque Froglet"}</Xref>{"."}</p>
+        </section>
+        <section id="FLETC1517">
+            <h3><code>{"FLETC1517"}</code> <small>{"à l’exécution"}</small></h3>
+            <p>{"Le message est ce que le programme a mal fait avec la bibliothèque."}</p>
+            <p>{"Le programme qui utilise la bibliothèque a fait une erreur avec elle : il a libéré un objet deux fois, en a utilisé un après sa libération, ou a appelé une fonction avec un pointeur manquant."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Regardez l’ordre des appels dans ce programme."}</p>
+            <p>{"Voir "}<Xref page="ffi/c-abi">{"L’ABI C d’une bibliothèque Froglet"}</Xref>{"."}</p>
+        </section>
+        <section id="FLETC1518">
+            <h3><code>{"FLETC1518"}</code> <small>{"avertissement"}</small></h3>
+            <ul><li><code>{"Left out of the C library: …"}</code></li><li><code>{"The exported variable '…' (line …) is not in the C library: a global crosses only through a function. Export one that returns it."}</code></li><li><code>{"The exported struct '…' (line …) is not in the C library: a struct is copied on every assignment, which a handle cannot be. Export a class, or a record of scalars, instead."}</code></li><li><code>{"The constructor '…' (line …) is not in the C library: a 'ref' parameter has no C counterpart."}</code></li></ul>
+            <details><summary>{"Autres messages avec ce code : 2"}</summary><ul><li><code>{"The … '…' (line …) is not in the C library: …."}</code></li><li><code>{"The field '…' (line …) is not in the C library: it has no declared type, and its getter needs one. Write its type: var count: Int = 0."}</code></li></ul></details>
+            <p>{"Un avertissement de "}<code>{"frog build --lib"}</code>{" : une chose que le fichier exporte a été laissée hors de la bibliothèque, parce que C ne pourrait pas l’utiliser. Le message dit quoi et pourquoi."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Exportez une fonction qui fait le même travail avec des types que C a, ou retirez "}<code>{"export"}</code>{"."}</p>
+            <p>{"Voir "}<Xref page="reference/items/structs">{"Structs"}</Xref>{", "}<Xref page="reference/items/visibility">{"Visibilité et export"}</Xref>{"."}</p>
+        </section>
+        <h2>{"Une bibliothèque pour Java"}</h2>
+        <section id="FLET3112">
+            <h3><code>{"FLET3112"}</code> <small>{"à l’exécution"}</small></h3>
+            <p><code>{"The function waits for a Future that nothing is left to complete."}</code></p>
+            <p>{"Java a appelé une fonction "}<code>{"async"}</code>{" de la bibliothèque, et le "}<code>{"Future"}</code>{" qu’attend la fonction n’aura jamais de valeur : il ne reste ni minuterie ni worker pour lui en donner une."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Complétez le "}<code>{"Future"}</code>{", ou ne l’attendez pas."}</p>
+        </section>
+        <section id="FLETJ1001">
+            <h3><code>{"FLETJ1001"}</code> <small>{"avertissement"}</small></h3>
+            <ul><li><code>{"… (line …) is left out of the Java classes: …."}</code></li><li><code>{"'…' is left out of the Java classes: the program has several types of that name"}</code></li></ul>
+            <p>{"Une chose que la bibliothèque exporte n’a aucune forme en Java : un "}<code>{"struct"}</code>{", une fonction générique, une valeur de type "}<code>{"Any"}</code>{". Elle est laissée hors des classes Java, et le reste est construit."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Exportez une fonction dont Java a les types : des nombres, "}<code>{"Bool"}</code>{", "}<code>{"String"}</code>{", des listes, des ensembles et des dictionnaires de ceux-là, et des fonctions de quatre paramètres au plus."}</p>
+        </section>
+        <section id="FLETJ1002">
+            <h3><code>{"FLETJ1002"}</code> <small>{"avertissement"}</small></h3>
+            <p><code>{"'…' (line …) is left out of the Java classes: another member already has the Java signature …(…)."}</code></p>
+            <p>{"Deux exports seraient la même méthode en Java, qui distingue deux méthodes d’un même nom par les types de leurs paramètres. "}<code>{"Int"}</code>{" et "}<code>{"Int64"}</code>{" y sont tous deux des "}<code>{"long"}</code>{". Le second est laissé de côté."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Donnez à l’une d’elles un autre nom."}</p>
+        </section>
+        <h2>{"Ce qu’un programme natif n’a pas"}</h2>
+        <section id="FLETC1502">
+            <h3><code>{"FLETC1502"}</code> <small>{"avertissement"}</small></h3>
+            <p><code>{"A native program has no …: it stops when it comes to this."}</code></p>
+            <p>{"Le programme utilise une chose que les programmes natifs n’ont pas, une fonction de "}<code>{"std.dom"}</code>{" par exemple. C’est un avertissement à la construction : le programme tourne, et s’arrête avec "}<Diag code="FLET3001"/>{" s’il arrive à cette ligne."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Pour une page, construisez avec "}<code>{"frog build --target web"}</code>{". Partout ailleurs, passez-vous de ce que nomme le message."}</p>
+            <p>{"Voir "}<Xref page="backends/native">{"Programmes natifs"}</Xref>{"."}</p>
+        </section>
+        <h2>{"Pendant l’exécution d’un programme natif"}</h2>
+        <section id="FLETC1510">
+            <h3><code>{"FLETC1510"}</code> <small>{"à l’exécution"}</small></h3>
+            <ul><li><code>{"The native runtime cannot index this value dynamically yet."}</code></li><li><code>{"The native runtime cannot store this value into a typed collection reached as Any yet."}</code></li><li><code>{"The native runtime cannot write this value by index dynamically yet."}</code></li><li><code>{"The native runtime cannot iterate this value dynamically yet."}</code></li></ul>
+            <p>{"Pendant l’exécution d’un programme natif, une collection tenue comme "}<code>{"Any"}</code>{" est lue, écrite ou parcourue, et les programmes natifs ne le font pas encore pour cette sorte de collection."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Donnez à la variable son vrai type, "}<code>{"Deque<Int>"}</code>{" à la place de "}<code>{"Any"}</code>{"."}</p>
+        </section>
+        <h2>{"Ce que frog ne peut pas construire"}</h2>
+        <section id="CCMEL04">
+            <h3><code>{"CCMEL04"}</code></h3>
+            <ul><li><code>{"the module declares … extern function(s) ('…'): an extern binds a native library of the machine it was compiled on, so it cannot travel in a bytecode file."}</code></li><li><code>{"… holds no native code: '…' is a function of the native library '…' (extern), which only a native program calls (frog build, frog run)."}</code></li><li><code>{"extern function '…': its parameter '…' crosses as '…', …"}</code></li><li><code>{"extern function '…' returns '…', …"}</code></li></ul>
+            <p>{"Le programme appelle, avec "}<code>{"extern"}</code>{", une fonction qui vient d’une bibliothèque, et ce que l’on construit ne peut pas porter cet appel. Un fichier de bytecode, une page web et une bibliothèque C n’en portent aucun. Un programme natif porte les fonctions des bibliothèques C, pas celles de Java, Kotlin ou Swift. Il refuse aussi une fonction dont les types ne peuvent pas encore traverser : le message donne la liste de ceux qui le peuvent."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Construisez un programme natif, avec "}<code>{"frog run"}</code>{" ou "}<code>{"frog build"}</code>{". Quand un type est refusé, passez quelque chose qui traverse, par exemple les nombres d’un record un par un : voyez "}<Xref page="ffi/types">{"les types qui traversent"}</Xref>{"."}</p>
+            <p>{"Voir "}<Xref page="reference/items/extern">{"Blocs extern"}</Xref>{", "}<Xref page="web/build">{"Construire pour le web"}</Xref>{"."}</p>
+        </section>
+        <section id="FLETSH01">
+            <h3><code>{"FLETSH01"}</code></h3>
+            <p><code>{"This declaration needs an installed extension handler."}</code></p>
+            <p>{"Le fichier utilise une déclaration qui appartient à un paquet d’extension, et rien ne la traduit."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Retirez la déclaration, ou cherchez une version plus récente du paquet."}</p>
+        </section>
+        <h2>{"Les fautes de frog"}</h2>
+        <table>
+            <thead><tr><th>Code</th><th>Ce qu’il dit</th><th>Que faire</th></tr></thead>
+            <tbody>
+                <tr id="CCMEL01"><td><code>{"CCMEL01"}</code></td><td><div><code>{"A byte must be from 0 to 255, not …."}</code></div></td><td>{"Signalez-la, avec le programme."}</td></tr>
+                <tr id="CCMEL02"><td><code>{"CCMEL02"}</code></td><td><div><code>{"A count or index of the module is negative (…)."}</code></div></td><td>{"Signalez-la, avec le programme."}</td></tr>
+                <tr id="CCMEL03"><td><code>{"CCMEL03"}</code></td><td><div><code>{"Unknown value point kind …."}</code></div><div><code>{"….… has no tag in the bytecode file format."}</code></div><div><code>{"Unexpected UTF-8 string table length."}</code></div><div><code>{"Unexpected UTF-8 source length."}</code></div><div>{"et 3 de plus"}</div></td><td>{"Signalez-la, avec le programme. Construire sans "}<code>{"--bytecode"}</code>{" peut suffire."}</td></tr>
+            </tbody>
+        </table>
+    </Page>;
+}

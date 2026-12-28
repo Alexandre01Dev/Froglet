@@ -1,5 +1,5 @@
 ok    pond › counts the frogs
 FAIL  pond › reads a number: the answer: expected 42, got 41
-FAIL  pond › splits: lists differ at index 1: expected "Moss", got "Lily"
+FAIL  pond › splits: lists differ at index 1: expected "Moss", got "Mint"
 2 of 3 failed
 2 to repair

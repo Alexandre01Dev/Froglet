@@ -8,5 +8,5 @@ fun race(a: Frog, b: Frog): Race {
     return Race(winner: b.name, lead: b.jump - a.jump);
 }
 
-const today = race(Frog(name: "Lily", jump: 3), Frog(name: "Kero", jump: 5));
+const today = race(Frog(name: "Mint", jump: 3), Frog(name: "Lily", jump: 5));
 print(today.winner, "wins by", today.lead, "m");

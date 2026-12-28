@@ -1,0 +1,7 @@
+error FLET1985: 'scores' is a top-level variable, which every function of the program can reach, so it is never held by one reference: move a local of a function (fun main() { … }).
+  --> main.flet:3:36
+  |
+3 | const worker = Worker.spawn(total, move scores);
+  |                                    ^^^^^^^^^^^
+
+error: Compilation failed: 1 error(s)

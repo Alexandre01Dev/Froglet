@@ -1,0 +1,98 @@
+// from: 10bc6821
+// covers: packages.tool-commands
+include std.dom;
+import site.{Page, Code, Note, Xref};
+
+export fun App(): Node {
+    return <Page needs={["tools/frog/packages"]}>
+        <p>
+            Avec <code>frog tool</code> et <code>frog x</code>, un paquet peut apporter ses propres commandes, comme une mise
+            en forme ou un générateur de code, que vous installez pour tout votre compte ou qu’un projet lance dans la
+            version que fige son verrou. La page <Xref page="security/tool-commands">Les commandes des outils et leurs
+            droits</Xref> explique pourquoi c’est conçu ainsi.
+        </p>
+        <Note>
+            Pas encore dans <code>frog</code>.
+        </Note>
+
+        <h2>Syntaxe</h2>
+        <Code text={"frog tool install <package>[@range] [--as <command>=<name>]… [--allow-capability <c>]…\n                  [--allow-native-tool <package>] [--registry <address>]\nfrog tool update [package…] [--frozen]\nfrog tool uninstall <package> [--shim <name>]\nfrog tool list [--json]\nfrog tool relink [--prune]\nfrog tool which <name>\nfrog x [owner.name:]<command> [arguments…]\nfrog x --list"}/>
+
+        <h2>Ce que déclare un paquet</h2>
+        <p>
+            Un paquet nomme dans son manifeste ses commandes, et la fonction que chacune exécute ; la fonction d’une
+            commande est <code>{"fun main(args: List<String>): Int"}</code>, dont le résultat est le code de sortie. Il dit
+            aussi, avec son bac à sable, quels dossiers et quelles variables ses permissions atteignent :
+        </p>
+        <Code text={"project alice.fmt {\n    commands {\n        fmt = main\n        fmt-check { function = check.main, description = \"Fails when a file is not formatted\" }\n    }\n    sandbox { fs = [cwd], env = [\"NO_COLOR\", \"FROG_*\"] }\n}"}/>
+        <ul>
+            <li>Le nom d’une commande est fait de lettres minuscules, de chiffres et de <code>-</code>, commence par une
+                lettre et a au plus 32 caractères ; il ne peut ni commencer
+                par <code>frog</code> ou <code>froglet</code>, ni être un nom de périphérique Windows.</li>
+            <li>Les dossiers du bac à sable sont des mots : <code>cwd</code> (le dossier où la commande
+                s’exécute), <code>project</code>, <code>data</code> (celui de l’outil) et <code>temp</code>.</li>
+        </ul>
+
+        <h2>frog tool install</h2>
+        <p>
+            Installe les commandes d’un paquet pour votre compte, comme <code>npm i -g</code>. Chaque outil reçoit son propre
+            environnement, <code>~/.frog/tools/package</code> avec son <code>frog.lock</code>, et chaque commande un petit
+            lanceur dans <code>~/.frog/bin</code> : un script shell sous Linux et macOS, un lien physique vers frog sous
+            Windows (ni <code>.cmd</code> ni <code>.ps1</code>). Rien du paquet ne s’exécute pendant l’installation.
+        </p>
+        <ul>
+            <li>Avant de rien mettre en place, frog montre les commandes qu’il ajoute et ce qu’elles pourront atteindre
+                quand vous les lancerez : des permissions que le bac à sable réduit à des dossiers, des adresses et des
+                variables. Dans un terminal, il demande votre accord ; ailleurs, <code>--allow-capability c</code> doit
+                nommer chaque permission.</li>
+            <li>Aucun outil n’a le droit de lancer des programmes : un outil qui veut <code>process</code> est refusé.</li>
+            <li>Un outil natif (<code>ffi</code>) s’exécute avec vos droits : frog liste ses fichiers natifs et demande
+                encore une fois, à l’installation ou au premier lancement, puis chaque fois qu’ils changent. Hors d’un
+                terminal, seul <code>--allow-native-tool package</code> l’accepte.</li>
+            <li>Une commande qui porte le nom d’un programme de votre <code>PATH</code>, d’une commande interne du shell ou
+                de la commande d’un autre outil est refusée, avec la liste ; <code>--as fmt=afmt</code> l’installe sous un
+                autre nom. Aucune option ne permet de forcer.</li>
+            <li>Le délai de 24 heures, les signatures et les sommes de contrôle s’appliquent comme pour les
+                bibliothèques.</li>
+        </ul>
+
+        <h2>Les autres actions</h2>
+        <table>
+            <thead><tr><th>Action</th><th>Ce qu’elle fait</th></tr></thead>
+            <tbody>
+                <tr><td><code>update [package…]</code></td><td>fait passer les outils à leurs versions les plus récentes, et redemande quand une version veut davantage ; <code>--frozen</code> échoue à la place</td></tr>
+                <tr><td><code>uninstall package</code></td><td>enlève un outil et ses commandes ; <code>--shim name</code> enlève un seul nom court</td></tr>
+                <tr><td><code>list [--json]</code></td><td>les outils installés, leurs commandes et ce qu’ils ont le droit d’utiliser</td></tr>
+                <tr><td><code>relink [--prune]</code></td><td>réécrit les lanceurs de tous les outils ; <code>--prune</code> retire les noms courts dont rien ne se sert</td></tr>
+                <tr><td><code>which name</code></td><td>ce que lance cette commande tapée ici, et pourquoi</td></tr>
+            </tbody>
+        </table>
+
+        <h2>frog x</h2>
+        <p>
+            Un projet déclare les outils qu’il utilise, et les lance dans la version que fige <code>frog.lock</code> :
+        </p>
+        <Code text={"project app {\n    tools { alice.fmt = \"^1.4\" }\n}"}/>
+        <Code text={"frog install\nfrog x fmt --check src"}/>
+        <ul>
+            <li>Tous les mots qui suivent la commande sont pour elle.</li>
+            <li><code>frog x</code> lance aussi une commande d’un paquet dont le projet dépend.</li>
+            <li>Un outil que le verrou ne fige pas encore demande <code>frog install</code> : <code>frog x</code> ne choisit
+                jamais une version lui-même.</li>
+            <li>Quand deux paquets ont la même commande, le nom du paquet tranche : <code>frog x
+                alice.fmt:fmt</code>. <code>frog x --list</code> liste les commandes.</li>
+            <li>Un outil qui déclare <code>json-errors</code> reçoit les refus de frog en JSON quand ses arguments
+                contiennent <code>--json</code>.</li>
+        </ul>
+        <p>
+            Les commandes d’outils s’exécutent avec les seules permissions montrées et acceptées.
+        </p>
+
+        <h2>Les codes de sortie</h2>
+        <p>
+            <code>frog x</code> et un lanceur rendent le code de sortie de la commande. <code>frog tool</code> rend 0 quand
+            c’est fait, 1 quand une installation est refusée (une permission non acceptée, <code>process</code>, un nom déjà
+            pris) ou échoue, et 64 pour une ligne de commande fausse.
+        </p>
+    </Page>;
+}

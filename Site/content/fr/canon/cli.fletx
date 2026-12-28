@@ -1,4 +1,4 @@
-// from: b0ff8d58
+// from: a1507f47
 // covers: canon.cli
 include std.dom;
 import site.{Page, Example, Code, Note, Xref, Diag};
@@ -6,7 +6,7 @@ import site.{Page, Example, Code, Note, Xref, Diag};
 export fun App(): Node {
     return <Page needs={["canon/index", "std/cli"]}>
         <p>
-            Vous écrivez un outil qui s’appelle <code>feed</code>, et on tapera <code>feed Kero -c 3</code>. Vous dites ce que
+            Vous écrivez un outil qui s’appelle <code>feed</code>, et on tapera <code>feed Lily -c 3</code>. Vous dites ce que
             l’outil accepte, et <code>canon.cli</code> lit les mots. Il a une réponse prête pour une erreur, et
             pour <code>--help</code>.
         </p>
@@ -22,7 +22,7 @@ export fun App(): Node {
             de <Xref page="std/cli">std.cli</Xref>, et une erreur va sur la sortie d’erreur, à part des résultats :
         </p>
         <Code text={"include std.cli as cli;\nimport canon.cli.{Cli, Matches, describeError, isHelp};\n\n// the lines that declare tool, as above\n\nmatch (tool.parse(cli.args())) {\n    Ok(words) => {\n        const frog = words.positional(\"frog\") ?? \"\";\n        print(frog, \"eats\", words.value(\"count\") ?? \"\");\n    },\n    Err(error) => {\n        const said = describeError(error);\n        if (isHelp(error)) { print(said); } else { cli.eprint(said); }\n    }\n}"}/>
-        <Code text={"frog run main.flet -- Kero -c 3"}/>
+        <Code text={"frog run main.flet -- Lily -c 3"}/>
         <p>
             <code>isHelp</code> est vrai quand la personne a demandé l’aide. Cet outil se termine avec 0, même après une erreur.
             Si des scripts doivent l’appeler, faites-le finir par <Xref page="tools/frog/exit-codes">un autre nombre</Xref>.
@@ -38,14 +38,14 @@ export fun App(): Node {
 
         <h2>Plusieurs commandes dans un outil</h2>
         <p>
-            Dans <code>pond welcome Kero Lily</code>, le premier mot choisit ce qu’il faut faire. Chaque commande est
+            Dans <code>pond welcome Lily Mint</code>, le premier mot choisit ce qu’il faut faire. Chaque commande est
             un <code>Cli</code> avec ses propres options et sa propre aide, et vous la donnez au principal :
         </p>
         <Example id="canon/cli/commands"/>
         <p>
             <code>restOf</code> prend tous les mots qui restent. <code>words.command()</code> est la commande qu’on a tapée,
             et <code>words.commandArgs()</code> a ce qui venait après. Les options de l’outil principal se mettent avant la
-            commande : <code>pond --loud welcome Kero</code>.
+            commande : <code>pond --loud welcome Lily</code>.
         </p>
 
         <h2>Ce qu’on peut taper</h2>

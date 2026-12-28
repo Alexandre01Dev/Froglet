@@ -1,0 +1,121 @@
+// from: 750dc6b9
+// covers: language.file-headers
+include std.dom;
+import site.{Page, Example, Code, Diag, Note, Xref};
+
+export fun App(): Node {
+    return <Page needs={["reference/notation"]}>
+        <p>
+            Un programme Froglet est fait de fichiers source. Cette page dit quels fichiers le compilateur lit, comment
+            leur texte est décodé, et comment un fichier est disposé. Les pages suivantes découpent ce texte en mots.
+        </p>
+
+        <h2>Les sortes de fichiers</h2>
+        <table>
+            <thead><tr><th>Extension</th><th>Ce qu’il contient</th></tr></thead>
+            <tbody>
+                <tr><td><code>.flet</code></td><td>un module source : des déclarations et, dans le fichier d’entrée, des instructions</td></tr>
+                <tr><td><code>.fletx</code></td><td>un module de composants : la même chose, plus des expressions de balisage (<Xref page="reference/expressions/markup">Balisage dans une expression</Xref>)</td></tr>
+                <tr><td><code>.fleti</code></td><td>un fichier d’interface : les déclarations, sans leurs corps, de fonctions qui ne sont pas écrites en Froglet</td></tr>
+                <tr><td><code>name.&lt;platform&gt;.flet</code></td><td>le module <code>name</code> pour une plateforme, choisi à la place de <code>name.flet</code> quand on construit pour elle (<Xref page="reference/platforms">Conditions de plateforme</Xref>)</td></tr>
+                <tr><td><code>project.pad</code></td><td>le manifeste d’un projet, qui n’est pas du code Froglet (<Xref page="tools/manifest/project-pad">project.pad</Xref>)</td></tr>
+            </tbody>
+        </table>
+        <p>
+            Les extensions se comparent sans tenir compte des majuscules. Un module est nommé par son chemin sans
+            l’extension, avec des points pour les dossiers : <code>models/player.flet</code> est le
+            module <code>models.player</code> (voyez <Xref page="reference/names/modules">Modules, import et include</Xref>).
+            Une feuille de style ou un fichier HTML peuvent aussi être inclus, comme le dit cette page. Un fichier que
+            rien ne lit donne <Diag code="FLET1280"/>.
+        </p>
+
+        <h2>L’encodage</h2>
+        <ul>
+            <li>Un fichier est lu en UTF-8. Une marque d’ordre des octets au début est permise et sautée. Un fichier en
+                UTF-16 n’est pas lu (<Diag code="FLET1001"/>) : enregistrez-le en UTF-8.</li>
+            <li>Des octets qui ne sont pas de l’UTF-8 valide sont lus comme le caractère de remplacement U+FFFD. Dans une
+                chaîne ou un commentaire, il reste tel quel. Partout ailleurs, c’est un caractère
+                inattendu, <Diag code="FLET1001"/>.</li>
+            <li>Les identificateurs peuvent utiliser n’importe quelle lettre Unicode
+                (<Xref page="reference/lexical/tokens">Mots, identificateurs et mots-clés</Xref>), et les chaînes et les
+                commentaires n’importe quel caractère.</li>
+        </ul>
+        <Example id="reference/lexical/source-files/unicode"/>
+
+        <h2>Les sauts de ligne et les espaces blancs</h2>
+        <ul>
+            <li>Un saut de ligne est <code>LF</code>, <code>CR LF</code> ou un <code>CR</code> seul. Les trois comptent
+                pour un saut de ligne, et un fichier peut les mêler.</li>
+            <li>Les espaces blancs entre les mots sont l’espace, la tabulation et le saut de page. Tout autre caractère
+                d’espacement, comme l’espace insécable U+00A0 ou la tabulation verticale,
+                donne <Diag code="FLET1001"/>.</li>
+            <li>Un saut de ligne est un mot (token) : il peut terminer une instruction
+                (<Xref page="reference/lexical/tokens">Mots, identificateurs et mots-clés</Xref>). Les espaces blancs et les
+                commentaires n’en sont pas.</li>
+            <li>Les positions données dans les messages comptent les lignes et les colonnes à partir de 1. Une tabulation
+                compte pour une colonne.</li>
+        </ul>
+        <Example id="reference/lexical/source-files/no-break-space"/>
+
+        <h2>La disposition d’un fichier</h2>
+        <Code text={"sourceFile = [ 'strict' \";\" ] { fileHeader } [ item { SEP item } ] ;\nfileHeader = ( 'target' | 'platform' ) IDENT { \",\" IDENT } SEP\n           | ( 'using' 'interop' \".\" IDENT | 'interop' IDENT ) SEP ;   (* les fichiers d’un autre langage que ce fichier importe *)\nitem       = declaration | annotation | statement ;"}/>
+        <p>
+            Un fichier est une suite d’éléments séparés par des sauts de ligne ou des points-virgules. Une déclaration
+            introduit une fonction, une variable, un type, un événement ou un extern (les pages sous Déclarations). Une
+            instruction est ce qui s’exécute
+            (<Xref page="reference/statements/overview">Instructions et blocs</Xref>).
+        </p>
+        <ul>
+            <li>Les fonctions, records, enums, classes, structs, interfaces, newtypes et événements sont connus dans tout
+                le fichier, avant et après leur déclaration.</li>
+            <li>Une variable déclarée au premier niveau est globale. Les fonctions la voient où qu’elles soient déclarées,
+                mais elle ne contient sa valeur qu’une fois sa déclaration exécutée : lue avant, elle
+                vaut <code>null</code>.</li>
+            <li>Les instructions de premier niveau s’exécutent une fois, de la première ligne à la dernière, quand le
+                fichier est le fichier d’entrée. Une instruction de premier niveau ne peut pas lire une variable déclarée
+                plus bas (<Diag code="FLET1202"/>).</li>
+        </ul>
+        <Example id="reference/lexical/source-files/order"/>
+        <Example id="reference/lexical/source-files/use-before"/>
+        <p>
+            Seul le fichier d’entrée (le fichier donné à <code>frog run</code>, ou l’entrée du projet) exécute des
+            instructions à son premier niveau. Un module qu’un autre fichier importe ne peut que déclarer des choses : une
+            instruction y donne <Diag code="FLET1307"/>. <Xref page="reference/runtime/startup">Démarrage d’un programme
+            et point d’entrée</Xref> dit comment l’entrée est choisie.
+        </p>
+        <Example id="reference/lexical/source-files/module-statement"/>
+        <p>
+            Un module importé peut aussi déclarer ses propres variables, qui reçoivent leur valeur avant l’exécution de
+            l’entrée (<Xref page="reference/names/modules">Modules, import et include</Xref>).
+        </p>
+
+        <h2>La tête d’un fichier</h2>
+        <p>
+            Trois lignes peuvent venir en premier dans un fichier, avant toute déclaration ou instruction : chacune une
+            fois, et <code>strict;</code> avant les deux autres. Seuls des commentaires et des lignes vides peuvent les
+            précéder.
+        </p>
+        <Code text={"strict;\ntarget native\nplatform macos, linux"}/>
+        <p>
+            <code>strict;</code> rend le fichier strict, comme <code>edition = [2026, strict]</code> le fait dans le
+            manifeste pour tout un projet (<Xref page="reference/editions">Éditions</Xref>). Dans du code strict, la
+            condition d’une expression <code>if</code> doit être un Bool (<Diag code="FLET1801"/>), et un future que rien
+            n’attend est une erreur (<Diag code="FLET1961"/>).
+        </p>
+        <Example id="reference/lexical/source-files/strict"/>
+        <p>
+            <code>strict</code> n’est un en-tête qu’en première position. Ailleurs, c’est un nom ordinaire : un en-tête
+            placé trop tard est donc un nom inconnu.
+        </p>
+        <Example id="reference/lexical/source-files/strict-late"/>
+        <p>
+            <code>target</code> dit à quelles sortes de programmes le fichier est destiné,
+            parmi <code>native</code>, <code>web</code> et <code>jvm</code>, et <code>platform</code> à quels systèmes ou
+            familles de systèmes (<Xref page="reference/platforms">Conditions de plateforme</Xref>). Tous les noms sont sur
+            une seule ligne : une deuxième donne <Diag code="FLET4131"/>. Dans tout autre programme, le fichier ne déclare
+            rien : un nom qu’on y prend est une erreur, le plus souvent <Diag code="FLET4123"/>, et un programme qui part
+            de ce fichier donne <Diag code="FLET4110"/>. Un nom mal écrit donne <Diag code="FLET4101"/> :
+        </p>
+        <Example id="reference/lexical/source-files/platform-name"/>
+    </Page>;
+}

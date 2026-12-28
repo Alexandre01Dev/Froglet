@@ -1,0 +1,83 @@
+// from: dffc3513
+// covers: toolchain-cli.frog-build toolchain-cli.build-native-files toolchain-cli.target-option
+// covers: toolchain-cli.target-platform-and-print-native-files toolchain-cli.build.native
+include std.dom;
+import site.{Page, Code, Note, Xref};
+
+export fun App(): Node {
+    return <Page needs={["tools/frog/run"]}>
+        <p>
+            <code>frog build</code> fabrique quelque chose à garder ou à distribuer : un programme, une bibliothèque,
+            une page web ou un fichier de bytecode. Pour exécuter un programme tout de suite,
+            prenez <Xref page="tools/frog/run">frog run</Xref>.
+        </p>
+        <Code text={"$ frog build hello.flet\nBuilt native executable: ~/pond/build/hello\n$ ./build/hello\nHello from the pond"}/>
+
+        <h2>Syntaxe</h2>
+        <Code text={"frog build [--native] [file.flet] [--dev] [--entry <function>] [-o <path>] [--cc <compiler>] [--clang]\nfrog build --lib [file.flet] [--static | --shared] [--dev] [-o <folder>] [--name <name>] [--cc <compiler>]\nfrog build --target web [folder | file.fletx | file.flet] [-o <folder>] [--keep-all]\nfrog build --bytecode [file.flet] [-o <file.fletbc>]"}/>
+        <table>
+            <thead><tr><th>Forme</th><th>Ce qu’elle fabrique</th><th>Page</th></tr></thead>
+            <tbody>
+                <tr><td>aucune, ou <code>--native</code></td><td>un programme qui tourne sans Froglet, pour le système sur lequel il est construit</td><td><Xref page="backends/native">programmes natifs</Xref></td></tr>
+                <tr><td><code>--lib</code></td><td>une bibliothèque C des fonctions exportées du module, avec son en-tête</td><td><Xref page="tools/frog/build-lib">frog build --lib</Xref></td></tr>
+                <tr><td><code>--target web</code></td><td>des fichiers pour un navigateur : un site, un écran ou un module</td><td><Xref page="tools/frog/build-web">frog build --target web</Xref></td></tr>
+                <tr><td><code>--bytecode</code></td><td>un fichier <code>.fletbc</code> pour la machine à bytecode</td><td><Xref page="backends/vm">la machine à bytecode</Xref></td></tr>
+            </tbody>
+        </table>
+        <p>
+            D’autres formes font un paquet pour un autre langage : <code>--lib --for</code> suivi d’un langage,
+            et <code>--for python</code> ou <code>--for javascript</code> pour un
+            programme (<Xref page="ffi/c-library">autres
+            langages</Xref>, <Xref page="ffi/python">Python</Xref>). <code>--target jvm</code> et <code>--java</code> font
+            un jar et des classes Java (<Xref page="ffi/java">Java</Xref>).
+        </p>
+        <p>
+            Sans fichier, frog construit le projet du dossier courant : le fichier que nomme son <code>startup</code>,
+            sinon <code>main.flet</code>. Un projet qui a un dossier <code>site</code> est construit pour le web. Les
+            dépendances sont installées d’abord, comme pour <code>frog run</code>,
+            et <code>--allow-capability</code> accorde les permissions qu’elles demandent.
+        </p>
+
+        <h2>Les options</h2>
+        <table>
+            <thead><tr><th>Option</th><th>Ce qu’elle fait</th><th>Par défaut</th></tr></thead>
+            <tbody>
+                <tr><td><code>-o</code>, <code>--output</code></td><td>où écrire. Pour un programme, un fichier ou un dossier existant ; sous Windows, <code>.exe</code> est ajouté</td><td><code>build/</code> à côté du fichier, au nom du projet, ou à celui du fichier quand il n’y a pas de projet</td></tr>
+                <tr><td><code>--dev</code></td><td>construit plus vite, pour un programme plus lent</td><td>toutes les optimisations</td></tr>
+                <tr><td><code>--entry function</code></td><td>la fonction à appeler après le code de premier niveau</td><td>le <code>startup … function</code> du manifeste</td></tr>
+                <tr><td><code>--cc compiler</code></td><td>le clang à utiliser</td><td><code>FROGLET_CC</code>, <code>CC</code>, puis clang</td></tr>
+                <tr><td><code>--clang</code></td><td>sous Windows x86-64, où frog fabrique lui-même le programme, le fait fabriquer par clang</td><td></td></tr>
+                <tr><td><code>--no-contracts</code></td><td>retire les <Xref page="std/contracts">contrats</Xref></td><td>ils sont vérifiés</td></tr>
+                <tr><td><code>--no-cache</code></td><td>reconstruit tout</td><td>ce qui n’a pas changé est réutilisé</td></tr>
+                <tr><td><code>--verbose</code></td><td>dit où le temps est passé</td><td></td></tr>
+            </tbody>
+        </table>
+
+        <h2>Un fichier par plateforme</h2>
+        <p>
+            À côté de <code>logic.flet</code>, un fichier <code>logic.macos.flet</code> prend sa place dans un programme
+            construit sous macOS, et <code>logic.web.flet</code> dans une page. Tous les fichiers d’un module exportent
+            les mêmes déclarations, sinon la construction s’arrête
+            avec <code>FLET4120</code>. <code>frog check --target linux</code> vérifie le programme tel qu’il serait sur
+            un autre système
+            : <code>web</code>, <code>windows</code>, <code>macos</code>, <code>linux</code>, <code>android</code> ou <code>ios</code>.
+        </p>
+
+        <h2>Ce qu’il faut à une application ou à un jeu</h2>
+        <Note>Pas encore dans <code>frog</code>.</Note>
+        <table>
+            <thead><tr><th>Forme</th><th>Ce qu’elle fabrique</th></tr></thead>
+            <tbody>
+                <tr><td><code>--target platform --print-native-files</code></td><td>les fichiers qu’un système d’exploitation veut à côté d’une application, d’après les réglages <code>app</code> et les permissions (<code>capability</code>) de <code>project.pad</code> : <code>Info.plist</code> et les entitlements, <code>AndroidManifest.xml</code>, un manifeste Windows, une entrée de bureau Linux</td></tr>
+                <tr><td><code>--mod</code></td><td>le projet sous forme de mod d’un jeu, vérifié d’après la description que le jeu fait de son API et signé avec votre clé : <Xref page="security/mods">Mods</Xref></td></tr>
+                <tr><td><code>--package</code></td><td>une bibliothèque sans ses sources : son manifeste, un en-tête pour chaque module public et son bytecode</td></tr>
+            </tbody>
+        </table>
+
+        <h2>Les codes de sortie</h2>
+        <p>
+            0 quand tout est écrit ; 1 quand le module ne compile pas, ne peut pas passer en C, ou qu’aucun compilateur C
+            n’est trouvé ; 64 pour une option inconnue.
+        </p>
+    </Page>;
+}

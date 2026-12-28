@@ -1,0 +1,7 @@
+error FLET1933: The state 'count' is assigned inside an expression: assign it in a statement of its own (a function written with '=>' takes a block: fun(e: Event) { count = …; }).
+  --> view.fletx:4:43
+  |
+4 |     return <button onClick={(e: Event) => count += 1}>{count}</button>;
+  |                                           ^^^^^
+
+error: Compilation failed: 1 error(s)

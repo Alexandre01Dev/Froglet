@@ -1,0 +1,82 @@
+// from: c6405132
+// covers: docs-tooling.guide.tools-status editors.feature.code-actions editors.feature.code-lens
+// covers: editors.feature.completion editors.feature.diagnostics editors.feature.document-symbols
+// covers: editors.feature.feature-manifests editors.feature.fletx editors.feature.folding
+// covers: editors.feature.formatting editors.feature.go-to-definition editors.feature.hover
+// covers: editors.feature.inlay-hints editors.feature.interface-files editors.feature.manifest-editing
+// covers: editors.feature.moss editors.feature.references editors.feature.rename
+// covers: editors.feature.run editors.feature.semantic-tokens editors.feature.signature-help
+// covers: editors.feature.snippets editors.feature.syntax-highlighting editors.feature.target-variants
+// covers: editors.feature.tests editors.feature.type-definition editors.feature.workspace-symbols
+// covers: editors.fletx.language-entry editors.moss manifest.editor-support
+include std.dom;
+import site.{Page, Code, Note, Xref};
+
+export fun App(): Node {
+    return <Page needs={["tools/frog/overview"]}>
+        <p>
+            Froglet a une extension pour <Xref page="tools/editors/vscode">VS Code</Xref>, un plugin
+            pour <Xref page="tools/editors/jetbrains">les IDE de JetBrains</Xref> et un autre
+            pour <Xref page="tools/editors/neovim">Neovim</Xref>. Tous trois lancent les deux mêmes commandes
+            : <code>frog lsp</code>, <Xref page="tools/editors/lsp">le serveur de langage</Xref>, qui donne les erreurs,
+            la complétion et la navigation, et <code>frog debug</code>, <Xref page="tools/editors/debugger">le
+            débogueur</Xref>. Un autre éditeur peut les lancer aussi.
+        </p>
+        <Note>
+            La première version installable de Froglet sera disponible sur GitHub.
+        </Note>
+
+        <h2>Ce que propose chaque éditeur</h2>
+        <table>
+            <thead>
+                <tr><th>Fonction</th><th>VS Code</th><th>JetBrains</th><th>Neovim</th></tr>
+            </thead>
+            <tbody>
+                <tr><td>Erreurs pendant la frappe</td><td>oui</td><td>oui</td><td>oui</td></tr>
+                <tr><td>Complétion, survol, paramètres d’un appel</td><td>oui</td><td>oui</td><td>oui</td></tr>
+                <tr><td>Aller à la définition, trouver les utilisations, renommer</td><td>oui</td><td>oui</td><td>oui</td></tr>
+                <tr><td>Plan et couleurs</td><td>oui</td><td>oui</td><td>oui</td></tr>
+                <tr><td>Corrections d’une erreur</td><td>oui</td><td>oui</td><td>oui</td></tr>
+                <tr><td>Mise en forme</td><td>indentation seule</td><td>indentation et espaces</td><td>non</td></tr>
+                <tr><td>Snippets</td><td>47 snippets</td><td>menu Generate</td><td>non</td></tr>
+                <tr><td>Exécuter un fichier</td><td>une commande et un bouton</td><td>une entrée de menu</td><td><code>:FrogletRun</code></td></tr>
+                <tr><td>Déboguer un fichier</td><td>intégré</td><td>non</td><td>avec <code>nvim-dap</code></td></tr>
+            </tbody>
+        </table>
+        <p>
+            Les cinq premières lignes viennent de <code>frog lsp</code> : elles se comportent donc partout de la même façon.
+            Chaque plugin ajoute le reste. Aucun éditeur n’a encore de panneau de tests : lancez-les dans un terminal
+            avec <Xref page="tools/frog/test">frog test</Xref>.
+        </p>
+
+        <h2>Les fichiers</h2>
+        <table>
+            <thead><tr><th>Fichier</th><th>Ce que l’éditeur en fait</th></tr></thead>
+            <tbody>
+                <tr><td><code>.flet</code></td><td>tout ce qui précède</td></tr>
+                <tr><td><code>.fletx</code></td><td>la même chose, balises comprises : un mauvais enfant ou un mauvais attribut est souligné</td></tr>
+                <tr><td><code>.fleti</code></td><td>les déclarations des fonctions que Froglet n’écrit pas lui-même. Un fichier produit par un paquet ou par une construction s’ouvre en lecture seule</td></tr>
+                <tr><td><code>project.pad</code></td><td>la coloration. <code>frog check</code> signale ses erreurs</td></tr>
+                <tr><td><code>.moss</code></td><td>la coloration, et ses erreurs pendant la frappe</td></tr>
+                <tr><td><code>.fgram</code></td><td>la grammaire d’un langage du projet : le serveur répond au survol, aux définitions et aux utilisations</td></tr>
+                <tr><td><code>.dew</code></td><td>ses erreurs, tant qu’un fichier Froglet qui l’importe est ouvert. Pas encore de couleurs</td></tr>
+            </tbody>
+        </table>
+
+        <h2>Dire à l’éditeur où est frog</h2>
+        <p>
+            Chaque plugin prend le chemin de <code>frog</code> dans son propre réglage, sinon dans la variable
+            d’environnement <code>FROGLET_LSP</code>. Un chemin qui finit
+            par <code>frog</code> lance <code>frog lsp --stdio</code> :
+        </p>
+        <Code text={"FROGLET_LSP=/path/to/frog"}/>
+
+        <h2>Les dossiers que vous n’avez pas écrits</h2>
+        <p>
+            Le serveur de langage lit les fichiers et n’exécute rien du code qu’il lit. Les plugins le lancent depuis votre
+            dossier personnel, jamais depuis le dossier que vous avez ouvert : un fichier placé là ne peut donc pas prendre
+            sa place. La page <Xref page="security/untrusted-folders">Ouvrir du code que vous n’avez pas écrit</Xref> en
+            dit plus.
+        </p>
+    </Page>;
+}

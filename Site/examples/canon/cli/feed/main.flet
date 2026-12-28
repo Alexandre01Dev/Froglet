@@ -6,9 +6,9 @@ tool.option("count", "c", "How many flies", "N", "1");
 tool.flag("loud", "l", "Croak at the end");
 
 for (typed in [
-    ["Kero", "-c", "3", "--loud"],
-    ["Lily"],
-    ["Kero", "--cuont", "3"],
+    ["Lily", "-c", "3", "--loud"],
+    ["Mint"],
+    ["Lily", "--cuont", "3"],
     ["--help"]
 ]) {
     print("> feed", typed.join(" "));

@@ -1,0 +1,73 @@
+// from: 89431d81
+// covers:
+include std.dom;
+import site.{Page, Example, Code, Note, Warning, Xref, Diag};
+
+export fun App(): Node {
+    return <Page needs={["reference/concurrency/async", "reference/items/enums"]}>
+        <p>
+            Un acteur est un morceau d’état que seuls des messages atteignent. Froglet n’a pas de syntaxe pour les
+            acteurs. Ils forment une bibliothèque, <Xref page="std/actors">std.actors</Xref>, écrite en Froglet à partir
+            des futures et des canaux, à la manière d’Erlang/OTP. Cette page donne les garanties du modèle. Les
+            fonctions, le superviseur et le registre sont dans std.actors, et d’autres programmes dans les Notes de
+            terrain, à la page des <Xref page="notes/actors">acteurs</Xref>.
+        </p>
+        <Code text={"import std.actors.{ ActorRef, Reply, Supervisor, Strategy, spawn, send, call, answer }\n\nspawn(name: String, initial: S, handle: fun(S, M): Future<S>, capacity: Int = 64,\n      supervisor: Supervisor? = null): ActorRef<M>"}/>
+
+        <h2>Les garanties</h2>
+        <ul>
+            <li><strong>Un état privé.</strong> L’état d’un acteur est la valeur que rend son gestionnaire, passée à
+                l’appel suivant du gestionnaire. Rien d’autre ne la détient, donc rien d’autre ne peut la changer.</li>
+            <li><strong>Un message à la fois, dans l’ordre.</strong> L’acteur attend son gestionnaire avant de prendre le
+                message suivant, même quand le gestionnaire attend lui aussi (une pause, un appel à un autre acteur). Les
+                messages d’un même expéditeur sont traités dans l’ordre d’envoi.</li>
+            <li><strong>Des messages typés.</strong> Les messages sont d’un type du programme, en général un enum. Les
+                fonctions <code>send</code> et <code>call</code> sont vérifiées contre <code>{"ActorRef<M>"}</code> quand
+                le programme compile (<Diag code="FLET1216"/> pour un autre type), et un <code>match</code> qui oublie
+                une variante reçoit <Diag code="FLET1254"/>. Un message que l’acteur ne peut pas comprendre est une
+                erreur à la compilation, pas une surprise pendant l’exécution.</li>
+            <li><strong>Une contre-pression.</strong> La boîte aux lettres est bornée (<code>capacity</code>, 64 par
+                défaut). Un expéditeur plus rapide que l’acteur attend dans <code>send</code>, et <code>trySend</code> répond
+                false à la place. Un acteur qui s’envoie un message à lui-même doit utiliser <code>trySend</code> ou une
+                boîte assez grande, puisqu’il est le seul à pouvoir faire de la place.</li>
+            <li><strong>Les erreurs arrivent quelque part.</strong> L’erreur d’un gestionnaire va au superviseur de
+                l’acteur, à l’appelant du <code>call</code> dont le message a échoué, ou à celui qui
+                attend <code>exited(actor)</code>. S’il n’existe aucun d’eux, l’exécution échoue
+                avec <Diag code="FLET2032"/>.</li>
+        </ul>
+        <Example id="reference/concurrency/actors/one-at-a-time"/>
+        <Example id="reference/concurrency/actors/forgotten-variant"/>
+
+        <h2>Les redémarrages et l’état initial</h2>
+        <p>
+            Un superviseur redémarre un acteur dont le gestionnaire a échoué : <code>OneForOne</code> redémarre cet
+            acteur, <code>OneForAll</code> tous ceux qu’il supervise. Un redémarrage remet l’état
+            à <code>initial</code>. La poignée, le nom et les messages encore dans la boîte restent, et le message qui
+            a échoué est abandonné. Au-delà de <code>maxRestarts</code> redémarrages pendant <code>period</code>, le
+            superviseur abandonne.
+        </p>
+        <p>
+            <code>initial</code> est une valeur, pas une recette : elle n’est pas copiée. Une valeur qui ne change pas
+            (un nombre, un record, un enum, une PersistentMap) donne un départ propre. Une liste ou un objet que l’on
+            peut changer est le même objet qu’avant, avec tout ce que l’incarnation qui a échoué lui a fait.
+        </p>
+        <Example id="reference/concurrency/actors/mutable-initial"/>
+
+        <h2>Les acteurs et les threads</h2>
+        <p>
+            Tous les acteurs d’un runtime s’exécutent sur l’ordonnanceur de ce runtime, sur un seul thread. Les acteurs
+            apportent l’isolement et l’ordre, pas le parallélisme. Le registre des noms appartient lui aussi à un seul
+            runtime. Pour travailler sur plusieurs cœurs, lancez des workers
+            (<Xref page="reference/concurrency/workers">Workers</Xref>) et reliez-les par
+            un <code>WorkerChannel</code>.
+        </p>
+
+        <h2>Ce qui n’existe pas</h2>
+        <p>
+            Les classes ne peuvent pas encore prendre de paramètres de type. Les poignées typées sont donc des records
+            génériques, et les opérations des fonctions de module : <code>send(room, RoomMsg.Join("ana"))</code>, et
+            non <code>room.send(…)</code>. Les superviseurs imbriqués, les limites de redémarrage par acteur, les liens
+            et la surveillance entre acteurs, et les acteurs sur d’autres machines ne sont pas faits.
+        </p>
+    </Page>;
+}

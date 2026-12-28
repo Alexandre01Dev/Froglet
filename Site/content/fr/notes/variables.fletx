@@ -1,0 +1,85 @@
+// from: e0683afa
+// covers:
+include std.dom;
+import site.{Page, Example, Xref};
+
+export fun App(): Node {
+    return <Page needs={["notes/primitives"]}>
+        <p>
+            On déclare une variable avec <code>var</code>, qui peut être changée, ou <code>const</code>, qui ne le peut pas.
+            Son type peut être écrit ou omis.
+        </p>
+
+        <h2>Sept façons de l’écrire</h2>
+        <Example id="notes/variables/forms"/>
+        <p>
+            Le type se place après le nom et un deux-points, ou avant le nom, à la manière de Java. Avec le type devant, le
+            mot <code>var</code> est facultatif. Toutes ces formes se vérifient de la même façon. La page de la référence sur
+            les <Xref page="reference/items/variables">variables</Xref> liste toutes les formes.
+        </p>
+
+        <h2>Sans type</h2>
+        <Example id="notes/variables/gradual"/>
+        <p>
+            Une variable déclarée sans type est graduelle : elle peut contenir plus tard une valeur d’un autre type.
+        </p>
+        <Example id="notes/variables/typed-refuses"/>
+        <p>
+            Une variable typée garde son type, et le compilateur refuse une valeur qui ne convient pas.
+        </p>
+
+        <h2>Les constantes</h2>
+        <Example id="notes/variables/const-refuses"/>
+        <p>
+            Une constante doit recevoir sa valeur là où elle est déclarée, et ne peut pas être affectée de nouveau.
+        </p>
+
+        <h2>Les valeurs par défaut</h2>
+        <Example id="notes/variables/defaults"/>
+        <p>
+            Une variable typée déclarée sans valeur commence à une valeur par défaut : 0, false, null pour un type qui peut
+            être null, une collection vide.
+        </p>
+        <Example id="notes/variables/no-default-oops"/>
+        <p>
+            Une String n’a pas de valeur par défaut, pas plus qu’une classe sans constructeur sans argument : donnez une
+            valeur, ou rendez le type capable d’être null.
+        </p>
+
+        <h2>L’affectation composée</h2>
+        <Example id="notes/variables/compound"/>
+        <p>
+            Les opérateurs <code>+=</code>, <code>-=</code>, <code>*=</code>, <code>/=</code> et <code>%=</code> appliquent un
+            opérateur et affectent le résultat. Sur les chaînes, <code>+=</code> ajoute à la fin.
+        </p>
+
+        <h2>Les blocs et le masquage</h2>
+        <Example id="notes/variables/shadowing"/>
+        <p>
+            Un bloc ouvre une nouvelle portée. Une variable déclarée dedans peut reprendre un nom extérieur, et elle cache la
+            variable extérieure jusqu’à la fin du bloc.
+        </p>
+
+        <h2>Les variables en haut du fichier</h2>
+        <Example id="notes/variables/globals"/>
+        <p>
+            Une variable déclarée en haut du fichier est vue par toutes les fonctions du fichier, qui peuvent la changer.
+        </p>
+
+        <h2>Les alias de référence</h2>
+        <Example id="notes/variables/ref-alias"/>
+        <p>
+            La déclaration <code>ref alias = first</code> donne un deuxième nom au même emplacement : écrire par l’un écrit par
+            l’autre. Un alias ref peut aussi désigner un élément de liste ou un champ.
+        </p>
+        <Example id="notes/variables/ref-alias-top-level-oops"/>
+        <p>
+            Un alias n’existe qu’à l’intérieur d’une fonction ou d’un gestionnaire d’événement, pour ne jamais survivre à
+            l’emplacement qu’il désigne.
+        </p>
+
+        <p>
+            Pour aller plus loin : <Xref page="book/03-values">Les variables</Xref> dans Apprendre ; <Xref page="reference/items/variables">Variables</Xref> et <Xref page="reference/names/scopes">Portées</Xref> dans la référence.
+        </p>
+    </Page>;
+}

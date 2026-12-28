@@ -3,5 +3,6 @@ error FLET1255: This arm is unreachable: every 'Frog' is a 'Named', which an ear
    |
 12 |         Frog f => "a frog",
    |         ^^^^^^^^^^^^^^^^^^
-error: Compilation failed: 1 error
-  → frog check lists every problem of the project without running it.
+
+error: Compilation failed: 1 error(s)
+help: Froglet's rules in one page: frog brief

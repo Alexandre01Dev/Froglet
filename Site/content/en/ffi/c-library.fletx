@@ -21,9 +21,6 @@ export fun App(): Node {
         <Example id="ffi/c-library/scoring"/>
         <Code text={"frog build --lib scoring.flet -o build\n# Writes:\n#   build/scoring.h\n#   build/libscoring.a          (scoring_static.lib on Windows)\n#   build/libscoring.dylib      (libscoring.so on Linux, scoring.dll on Windows)\n#   build/src/                  (what builds the library elsewhere)"}/>
         <p>
-            On macOS, the static library needs <code>llvm-ar</code> on the <code>PATH</code>. Without it, add <code>--shared</code>.
-        </p>
-        <p>
             Exports that cannot cross the ABI fail the build with <Diag code="FLETC1515"/> or <Diag code="FLETC1516"/>;
             class members or globals that cannot cross are skipped with a <Diag code="FLETC1518"/> warning listed in the
             build output and in the header (<Xref page="reference/diagnostics/native">Native diagnostics</Xref>).

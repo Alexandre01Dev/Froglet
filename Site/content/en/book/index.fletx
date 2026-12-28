@@ -5,7 +5,7 @@ import site.{Page, BookContents, Margin, Xref};
 export fun App(): Node {
     return <Page>
         <p>
-            This book teaches Froglet from your first program to calling C. It has twenty-seven chapters in eight
+            Learn takes you from your first program to calling C. It has twenty-seven chapters in eight
             parts; read them in order, since each one builds on the ones before it, and each one says which chapters
             it needs. A chapter ends with what you now know and one exercise.
         </p>
@@ -18,7 +18,7 @@ export fun App(): Node {
             instead.
         </p>
         <p>
-            The book explains; the <Xref page="reference/index">Reference</Xref> is complete and terse, and <Xref page="notes/index">Field Notes</Xref> are short programs to copy. Before chapter 1: the <Xref page="book/foreword">Foreword</Xref> and <Xref page="book/introduction">who Froglet is for</Xref>.
+            Learn explains; the <Xref page="reference/index">Reference</Xref> is complete and terse, and <Xref page="notes/index">Field Notes</Xref> are short programs to copy. Before chapter 1: the <Xref page="book/foreword">Foreword</Xref> and <Xref page="book/introduction">who Froglet is for</Xref>.
         </p>
 
         <h2>Contents</h2>

@@ -1,0 +1,259 @@
+// from: e7f88b5a
+// Written by Site/tools/diagnostics.mjs. Change coverage/diagnostics-text.fr.jsonl or diagnostics-pages.fr.jsonl, never this page.
+// covers: manifest.diagnostics toolchain-cli.diagnostics.15
+include std.dom;
+import site.{Example, Page, Xref};
+
+export fun App(): Node {
+    return <Page needs={["reference/diagnostics/reading"]}>
+        <p><code>{"project.pad"}</code>{" dit ce qu’est un projet : son nom, son édition, ce qu’il inclut. Ces codes portent sur une de ses lignes qui ne peut pas être utilisée."}</p>
+        <h2>{"L’édition"}</h2>
+        <section id="FLET1509">
+            <h3><code>{"FLET1509"}</code> <small>{"erreur ou avertissement"}</small></h3>
+            <ul><li><code>{"'…' is not a Froglet edition; the editions are …. Write 'edition = …'."}</code></li><li><code>{"… was accepted until … and is retired: 'frog migrate' moves the project to edition …, the current one, or says why it cannot."}</code></li><li><code>{"… is accepted until …; the current edition is …. 'frog migrate' moves the project ('frog migrate --list' says what changes)."}</code></li></ul>
+            <p><code>{"project.pad"}</code>{" nomme une édition qui n’existe pas, ou qui est trop ancienne. Le code est un avertissement tant que l’édition est encore acceptée : le message donne la date."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Écrivez l’édition que donne le message, "}<code>{"edition = 2026"}</code>{". Pour un projet plus ancien, "}<code>{"frog migrate"}</code>{" fait passer le code à l’édition actuelle."}</p>
+            <Example id="reference/diagnostics/flet1509/wrong"/>
+            <p>{"Voir "}<Xref page="reference/editions">{"Éditions"}</Xref>{"."}</p>
+        </section>
+        <section id="FLET1510">
+            <h3><code>{"FLET1510"}</code></h3>
+            <ul><li><code>{"The project already declares an edition."}</code></li><li><code>{"The project already states edition '…', at line … of …: state one edition."}</code></li></ul>
+            <p><code>{"project.pad"}</code>{" donne son édition deux fois."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Gardez une seule ligne."}</p>
+            <Example id="reference/diagnostics/flet1510/wrong"/>
+            <p>{"Voir "}<Xref page="reference/editions">{"Éditions"}</Xref>{", "}<Xref page="tools/manifest/directives">{"Toutes les directives de project.pad"}</Xref>{"."}</p>
+        </section>
+        <h2>{"La lecture de project.pad"}</h2>
+        <section id="FLET1501">
+            <h3><code>{"FLET1501"}</code></h3>
+            <ul><li><code>{"Unknown setting '…' in the project block (Docs/MANIFEST.md lists every setting)."}</code></li><li><code>{"Invalid module name '…'."}</code></li></ul>
+            <p><code>{"project.pad"}</code>{" a une ligne qui n’est aucun de ses réglages, ou un nom de module qui ne peut pas en être un."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Corrigez le mot. "}<Xref page="tools/manifest/directives">{"Le manifeste"}</Xref>{" énumère tous les réglages."}</p>
+            <Example id="book/01-hello/unknown-setting"/>
+            <p>{"Voir "}<Xref page="tools/manifest/project-pad">{"project.pad"}</Xref>{", "}<Xref page="security/untrusted-folders">{"Ouvrir du code que vous n’avez pas écrit"}</Xref>{"."}</p>
+        </section>
+        <section id="FLET1503">
+            <h3><code>{"FLET1503"}</code></h3>
+            <p><code>{"Unable to read Froglet project manifest: '…' cannot be read as text."}</code></p>
+            <p><code>{"project.pad"}</code>{" ne peut pas être lu comme un texte."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Enregistrez-le en UTF-8, et regardez les droits du fichier."}</p>
+            <p>{"Voir "}<Xref page="tools/manifest/project-pad">{"project.pad"}</Xref>{"."}</p>
+        </section>
+        <section id="FLET1517">
+            <h3><code>{"FLET1517"}</code></h3>
+            <ul><li><code>{"The manifest already declares '…'."}</code></li><li><code>{"The manifest already declares 'registry'."}</code></li></ul>
+            <p>{"Un réglage qui s’écrit une fois se trouve deux fois dans "}<code>{"project.pad"}</code>{"."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Gardez une seule ligne."}</p>
+            <p>{"Voir "}<Xref page="tools/manifest/directives">{"Toutes les directives de project.pad"}</Xref>{", "}<Xref page="tools/manifest/project-pad">{"project.pad"}</Xref>{"."}</p>
+        </section>
+        <section id="FLET1521">
+            <h3><code>{"FLET1521"}</code> <small>{"avertissement"}</small></h3>
+            <ul><li><code>{"The blackbox block of line … is ignored: expected 'enabled = true' or 'enabled = false', and optionally 'hitch = <ms>' with a number of milliseconds from 1 to 600000."}</code></li><li><code>{"Line … is ignored: expected 'blackbox on' or 'blackbox off', optionally followed by 'hitch <ms>' with a number of milliseconds from 1 to 600000."}</code></li></ul>
+            <p>{"L’entrée "}<code>{"blackbox"}</code>{" de "}<code>{"project.pad"}</code>{" n’est pas écrite comme il faut. C’est un avertissement : l’entrée est ignorée, et "}<code>{"frog check --warnings"}</code>{" le montre."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Écrivez "}<code>{"blackbox { enabled = true, hitch = 50 }"}</code>{" ou "}<code>{"blackbox { enabled = false }"}</code>{". "}<code>{"hitch"}</code>{" est un nombre de millisecondes entre 1 et 600000."}</p>
+            <Example id="tools/manifest/directives/blackbox-ignored"/>
+        </section>
+        <section id="FLET1522">
+            <h3><code>{"FLET1522"}</code></h3>
+            <ul><li><code>{"Expected 'project <name> {' at the start of the manifest."}</code></li><li><code>{"This '{' has no closing '}'."}</code></li><li><code>{"Unexpected '…': put one entry per line, or separate them with ',' or ';'."}</code></li><li><code>{"The project's name is written without quotes: project weather { … }."}</code></li></ul>
+            <details><summary>{"Autres messages avec ce code : 1"}</summary><ul><li><code>{"Expected a value after '='."}</code></li></ul></details>
+            <p><code>{"project.pad"}</code>{" ne peut pas être lu : il manque une accolade, un nom ou un signe. L’endroit est donné."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Un manifeste est un seul bloc, "}<code>{"project name { … }"}</code>{", avec un réglage par ligne. Les commentaires commencent par "}<code>{"//"}</code>{"."}</p>
+            <p>{"Voir "}<Xref page="tools/manifest/project-pad">{"project.pad"}</Xref>{"."}</p>
+        </section>
+        <section id="FLET1523">
+            <h3><code>{"FLET1523"}</code> <small>{"avertissement"}</small></h3>
+            <ul><li><code>{"… is written in the line format, which is read until 2027-03-31. Write it as a project block in … (Docs/MANIFEST.md)."}</code></li><li><code>{"… is the manifest's old name, read until 2027-03-31. Rename it … (Docs/MANIFEST.md)."}</code></li></ul>
+            <p>{"Un avertissement : le manifeste est écrit dans l’ancienne forme, ligne par ligne, ou s’appelle "}<code>{"froglet.fletproj"}</code>{". frog lit cette forme jusqu’au 31 mars 2027."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Écrivez-le comme un bloc, "}<code>{"project name { … }"}</code>{", dans un fichier appelé "}<code>{"project.pad"}</code>{". "}<Xref page="tools/manifest/project-pad">{"project.pad"}</Xref>{" en montre un."}</p>
+            <p>{"Voir "}<Xref page="book/appendix-e-versions">{"Annexe E : versions et éditions"}</Xref>{"."}</p>
+        </section>
+        <section id="FLET1524">
+            <h3><code>{"FLET1524"}</code></h3>
+            <ul><li><code>{"Write versions and paths as strings: \"…\"."}</code></li><li><code>{"Expected …."}</code></li></ul>
+            <p>{"Un réglage a une valeur de la mauvaise sorte : un texte là où une liste est attendue, par exemple."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Écrivez les versions, les chemins et les adresses entre guillemets, "}<code>{"true"}</code>{" et "}<code>{"false"}</code>{" sans."}</p>
+            <p>{"Voir "}<Xref page="tools/frogpkg/private">{"Registres privés et jetons de lecture"}</Xref>{", "}<Xref page="tools/manifest/project-pad">{"project.pad"}</Xref>{"."}</p>
+        </section>
+        <section id="FLET1525">
+            <h3><code>{"FLET1525"}</code></h3>
+            <ul><li><code>{"The manifest is … characters long; at most … are read."}</code></li><li><code>{"The manifest has more than … entries."}</code></li><li><code>{"A statement has more than … words."}</code></li><li><code>{"Blocks and lists nest at most … deep."}</code></li></ul>
+            <details><summary>{"Autres messages avec ce code : 3"}</summary><ul><li><code>{"A list has more than … elements."}</code></li><li><code>{"A string is longer than … characters."}</code></li><li><code>{"A pack brings at most 64 packages; split it into packs that bring packs."}</code></li></ul></details>
+            <p><code>{"project.pad"}</code>{" est plus grand qu’un manifeste ne peut l’être : trop long, ou avec trop d’entrées."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Sortez-en ce qui n’est pas un réglage."}</p>
+            <p>{"Voir "}<Xref page="tools/manifest/project-pad">{"project.pad"}</Xref>{"."}</p>
+        </section>
+        <h2>{"Ce qu’est le projet"}</h2>
+        <section id="FLET1505">
+            <h3><code>{"FLET1505"}</code></h3>
+            <ul><li><code>{"Expected 'startup <file.flet> root', 'startup <file.flet> function <name>', or 'startup <file.flet> event <qualified-name>'."}</code></li><li><code>{"Startup file '…' must be a relative .flet path inside the project."}</code></li></ul>
+            <p>{"La ligne "}<code>{"startup"}</code>{" n’a aucune de ses trois formes, ou nomme un fichier hors du projet."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Écrivez "}<code>{"startup main.flet root"}</code>{", ou "}<code>{"startup main.flet function start"}</code>{"."}</p>
+            <p>{"Voir "}<Xref page="reference/runtime/startup">{"Démarrage d’un programme et point d’entrée"}</Xref>{"."}</p>
+        </section>
+        <section id="FLET1506">
+            <h3><code>{"FLET1506"}</code></h3>
+            <p><code>{"The project already declares a startup entry."}</code></p>
+            <p><code>{"project.pad"}</code>{" dit deux fois où le programme commence."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Gardez une seule ligne "}<code>{"startup"}</code>{"."}</p>
+            <p>{"Voir "}<Xref page="reference/runtime/startup">{"Démarrage d’un programme et point d’entrée"}</Xref>{", "}<Xref page="tools/manifest/directives">{"Toutes les directives de project.pad"}</Xref>{"."}</p>
+        </section>
+        <section id="FLET1513">
+            <h3><code>{"FLET1513"}</code></h3>
+            <p><code>{"Invalid package name '…': …"}</code></p>
+            <p>{"Le nom d’un paquet a un caractère qu’il ne peut pas avoir."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Utilisez des minuscules, des chiffres et "}<code>{"_"}</code>{", en commençant par une lettre, avec le propriétaire devant quand le paquet est publié : "}<code>{"alice.json"}</code>{"."}</p>
+            <p>{"Voir "}<Xref page="tools/packages/names">{"Noms des paquets : owner.name"}</Xref>{"."}</p>
+        </section>
+        <section id="FLET1514">
+            <h3><code>{"FLET1514"}</code></h3>
+            <p><code>{"Invalid package version '…': expected a full SemVer version such as 1.0.0."}</code></p>
+            <p>{"La version du paquet n’a pas trois nombres."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Écrivez-la en entier : "}<code>{"version = \"1.0.0\""}</code>{"."}</p>
+            <p>{"Voir "}<Xref page="tools/manifest/directives">{"Toutes les directives de project.pad"}</Xref>{", "}<Xref page="tools/manifest/project-pad">{"project.pad"}</Xref>{"."}</p>
+        </section>
+        <section id="FLET1515">
+            <h3><code>{"FLET1515"}</code></h3>
+            <ul><li><code>{"Invalid Froglet version '…': expected major.minor, such as 0.1."}</code></li><li><code>{"This project requires Froglet …, but this compiler implements Froglet 0.1."}</code></li></ul>
+            <p><code>{"froglet"}</code>{" demande une version du langage que votre "}<code>{"frog"}</code>{" n’a pas, ou ne l’écrit pas avec deux nombres."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Écrivez la première version avec laquelle le projet fonctionne : "}<code>{"froglet = \"0.1\""}</code>{"."}</p>
+            <p>{"Voir "}<Xref page="book/appendix-e-versions">{"Annexe E : versions et éditions"}</Xref>{"."}</p>
+        </section>
+        <section id="FLET1520">
+            <h3><code>{"FLET1520"}</code></h3>
+            <ul><li><code>{"Expected an upstream source URL and version, for example upstream { url = \"https://sqlite.org/2024/sqlite-amalgamation-3460000.zip\", version = \"3.46.0\" } (line format: 'upstream <source-url> <version>'): an http(s) or git URL and the upstream version, without spaces."}</code></li><li><code>{"Upstream '…' is already declared."}</code></li></ul>
+            <p>{"Une entrée "}<code>{"upstream"}</code>{", qui dit d’où vient le code qu’un paquet reconditionne, n’a pas d’adresse ou de version utilisable, ou est donnée deux fois."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Écrivez "}<code>{"upstream { url = \"https://…\", version = \"1.0.0\" }"}</code>{", une fois par source : une adresse "}<code>{"http"}</code>{", "}<code>{"https"}</code>{" ou Git, et une version sans espaces."}</p>
+            <Example id="reference/diagnostics/flet1520/wrong"/>
+            <Example id="reference/diagnostics/flet1520/fixed"/>
+        </section>
+        <section id="FLET1531">
+            <h3><code>{"FLET1531"}</code></h3>
+            <ul><li><code>{"Expected 'api { modules = [\"name\", \"name.module\"] }' in the project block."}</code></li><li><code>{"Expected 'api modules <module>…' in the Froglet project manifest."}</code></li><li><code>{"The package's API modules are already listed."}</code></li><li><code>{"'…' is not a module name: write it as an import names it (weather, weather.model)."}</code></li></ul>
+            <details><summary>{"Autres messages avec ce code : 2"}</summary><ul><li><code>{"Only a package lists its API modules: name it first (project weather { … })."}</code></li><li><code>{"'…' is not a module of package '…': its API modules start with its name."}</code></li></ul></details>
+            <p>{"Le bloc "}<code>{"api"}</code>{" ne liste pas les modules de ce paquet, ou un programme qui n’est pas un paquet en a un."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Écrivez "}<code>{"api { modules = [\"weather\", \"weather.model\"] }"}</code>{", avec des noms qui commencent par celui du paquet."}</p>
+            <p>{"Voir "}<Xref page="tools/manifest/project-pad">{"project.pad"}</Xref>{"."}</p>
+        </section>
+        <h2>{"Ce que le projet utilise"}</h2>
+        <section id="FLET1502">
+            <h3><code>{"FLET1502"}</code></h3>
+            <p><code>{"Module '…' is already auto-included."}</code></p>
+            <p>{"Le même module est inclus deux fois dans "}<code>{"project.pad"}</code>{"."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Gardez une seule ligne."}</p>
+            <p>{"Voir "}<Xref page="tools/manifest/directives">{"Toutes les directives de project.pad"}</Xref>{", "}<Xref page="tools/manifest/project-pad">{"project.pad"}</Xref>{"."}</p>
+        </section>
+        <section id="FLET1504">
+            <h3><code>{"FLET1504"}</code></h3>
+            <p><code>{"Auto-included native module '…' is not registered by the host."}</code></p>
+            <p><code>{"project.pad"}</code>{" inclut un module qu’aucune partie de frog ne fournit."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Corrigez le nom, ou retirez la ligne. Un module à vous s’inclut depuis un fichier "}<code>{".flet"}</code>{", pas depuis "}<code>{"project.pad"}</code>{"."}</p>
+            <Example id="tools/manifest/directives/include-unregistered"/>
+            <p>{"Voir "}<Xref page="tools/manifest/directives">{"Toutes les directives de project.pad"}</Xref>{"."}</p>
+        </section>
+        <section id="FLET1512">
+            <h3><code>{"FLET1512"}</code></h3>
+            <ul><li><code>{"Expected 'native <library>' in the Froglet project manifest, for example 'native m'."}</code></li><li><code>{"Native library '…' is already authorized by this project."}</code></li><li><code>{"Expected …."}</code></li><li><code>{"Invalid native library name '…'."}</code></li></ul>
+            <details><summary>{"Autres messages avec ce code : 3"}</summary><ul><li><code>{"The … folder '…' must be relative to the package and stay inside it."}</code></li><li><code>{"Unknown platform '…'; expected one of …, or 'source' or 'cargo' to build the library."}</code></li><li><code>{"Native library path '…' must be relative to the package and stay inside it."}</code></li></ul></details>
+            <p>{"Une ligne "}<code>{"native"}</code>{" ne nomme pas une bibliothèque C comme il faut, ou en nomme une deux fois, ou donne un chemin qui sort du paquet."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Écrivez "}<code>{"native m"}</code>{", une ligne par bibliothèque, avec des chemins écrits depuis le dossier de "}<code>{"project.pad"}</code>{"."}</p>
+            <p>{"Voir "}<Xref page="tools/manifest/directives">{"Toutes les directives de project.pad"}</Xref>{", "}<Xref page="tools/manifest/project-pad">{"project.pad"}</Xref>{"."}</p>
+        </section>
+        <section id="FLET1516">
+            <h3><code>{"FLET1516"}</code></h3>
+            <p><code>{"'…' comes from the registry '…', which registries { } does not declare."}</code></p>
+            <p>{"Une ligne de "}<code>{"dependencies"}</code>{" ne peut pas être utilisée : sa version, son dossier ou son adresse est faux, ou elle vient d’un registre que le projet ne nomme pas."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Suivez le message. "}<Xref page="tools/manifest/dependencies">{"Les dépendances"}</Xref>{" montre la forme de chaque sorte."}</p>
+            <p>{"Voir "}<Xref page="tools/frogpkg/private">{"Registres privés et jetons de lecture"}</Xref>{", "}<Xref page="tools/manifest/dependencies">{"Dépendances et plages de versions"}</Xref>{"."}</p>
+        </section>
+        <section id="FLET1518">
+            <h3><code>{"FLET1518"}</code></h3>
+            <ul><li><code>{"Expected registry = \"<url-or-folder>\", or a named registry: registries { work = \"https://…\" }."}</code></li><li><code>{"'…' cannot name a registry: use lowercase letters, digits, '_' and '-', starting with a letter (path, git and default are reserved)."}</code></li><li><code>{"The registry '…' is declared twice."}</code></li></ul>
+            <p>{"L’adresse d’un registre manque, ou son nom n’est pas de ceux qu’un registre peut avoir."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Écrivez "}<code>{"registries { work = \"https://…\" }"}</code>{", avec un nom en minuscules."}</p>
+            <p>{"Voir "}<Xref page="tools/frogpkg/private">{"Registres privés et jetons de lecture"}</Xref>{", "}<Xref page="tools/manifest/directives">{"Toutes les directives de project.pad"}</Xref>{"."}</p>
+        </section>
+        <section id="FLET1519">
+            <h3><code>{"FLET1519"}</code></h3>
+            <ul><li><code>{"Unknown capability '…'; expected one of …."}</code></li><li><code>{"Capability '…' is listed twice."}</code></li></ul>
+            <p><code>{"capabilities"}</code>{" contient un mot qui n’est pas une permission, ou en contient un deux fois."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Prenez les mots que donne le message, chacun une fois."}</p>
+            <p>{"Voir "}<Xref page="tools/manifest/directives">{"Toutes les directives de project.pad"}</Xref>{", "}<Xref page="tools/manifest/project-pad">{"project.pad"}</Xref>{"."}</p>
+        </section>
+        <section id="FLET1526">
+            <h3><code>{"FLET1526"}</code></h3>
+            <ul><li><code>{"Expected '… = \"<folder>\"' in the project block."}</code></li><li><code>{"Expected '… <folder>' in the Froglet project manifest."}</code></li><li><code>{"The … folder '…' must be a relative folder inside the project, without '.' or '..'."}</code></li><li><code>{"The … folder is already set."}</code></li></ul>
+            <details><summary>{"Autres messages avec ce code : 12"}</summary><ul><li><code>{"'forbid' needs what it forbids: capabilities (…), 'module <name>…' or 'package <name>…'."}</code></li><li><code>{"'forbid …' needs at least one … name."}</code></li><li><code>{"Unknown capability '…' in 'forbid'; expected one of …, or 'forbid module …' for a module, 'forbid package …' for a package."}</code></li><li><code>{"'…' is not a module name (such as std.process or http)."}</code></li><li><code>{"'…' is not a package name: lowercase letters, digits and '_', starting with a letter."}</code></li><li><code>{"'…' is already forbidden."}</code></li><li><code>{"The manifest forbids '…' and line … grants it ('capability …'): remove one of the two."}</code></li><li><code>{"The manifest forbids '…' and its 'capabilities' line declares it: remove one of the two."}</code></li><li><code>{"The manifest forbids package '…' and line … depends on it: remove one of the two."}</code></li><li><code>{"The manifest forbids '…' and line … depends on …, whose code is not Froglet's: remove one of the two."}</code></li><li><code>{"The manifest forbids module '…' and includes '…': remove one of the two."}</code></li><li><code>{"`…` in … names a folder inside the project, such as `… = \"…\"`, not '…'."}</code></li></ul></details>
+            <p>{"Un dossier du projet n’est pas un dossier ordinaire à l’intérieur de celui-ci, ou une ligne "}<code>{"forbid"}</code>{" contredit une autre ligne ou ne nomme rien qui existe."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Écrivez les dossiers depuis "}<code>{"project.pad"}</code>{", sans "}<code>{".."}</code>{". Quand une chose est à la fois permise et interdite, retirez l’une des deux lignes."}</p>
+            <p>{"Voir "}<Xref page="security/forbid">{"forbid : refuser des droits à un projet et à ses dépendances"}</Xref>{"."}</p>
+        </section>
+        <section id="FLET1529">
+            <h3><code>{"FLET1529"}</code></h3>
+            <p><code>{"'…' comes from the registry '…', which registries { } does not declare."}</code></p>
+            <p>{"Une ligne de "}<code>{"tools"}</code>{" ne peut pas être utilisée : sa version, son dossier ou son adresse est faux, ou elle vient d’un registre que le projet ne nomme pas."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Suivez le message. Elle a les mêmes formes qu’une ligne de "}<Xref page="tools/manifest/dependencies">{"dépendances"}</Xref>{"."}</p>
+        </section>
+        <h2>{"Les commandes d’un paquet"}</h2>
+        <section id="FLET1527">
+            <h3><code>{"FLET1527"}</code></h3>
+            <ul><li><code>{"Invalid command name: '…' must start with a lowercase letter."}</code></li><li><code>{"Invalid command name: …"}</code></li><li><code>{"The command '…' is already declared."}</code></li><li><code>{"'…' is not a function: write its name (main), or its module and name (check.main)."}</code></li></ul>
+            <details><summary>{"Autres messages avec ce code : 2"}</summary><ul><li><code>{"A command's description is one line of at most 200 characters."}</code></li><li><code>{"'json-errors' shapes the refusals of commands, and the package declares no commands."}</code></li></ul></details>
+            <p>{"Une entrée de "}<code>{"commands"}</code>{" ou de "}<code>{"json-errors"}</code>{", les commandes de terminal qu’un paquet déclare, ne peut pas être utilisée : le nom d’une commande, sa fonction, sa description ou un champ."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Suivez le message. Le nom d’une commande est fait de minuscules, de chiffres et de "}<code>{"-"}</code>{" : "}<code>{"commands { pond-count = main }"}</code>{"."}</p>
+            <Example id="reference/diagnostics/flet1527/wrong"/>
+            <Example id="reference/diagnostics/flet1527/fixed"/>
+        </section>
+        <section id="FLET1528">
+            <h3><code>{"FLET1528"}</code></h3>
+            <ul><li><code>{"The sandbox gives the commands '…', but the package does not declare it: add 'capabilities …', the ceiling its code is compiled against."}</code></li><li><code>{"Unknown sandbox key '…': expected net, fs, fs-read, env."}</code></li><li><code>{"The sandbox already says '…'."}</code></li><li><code>{"'…' needs at least one value; leave the key out to give the commands nothing."}</code></li></ul>
+            <details><summary>{"Autres messages avec ce code : 1"}</summary><ul><li><code>{"'sandbox' says what commands receive, and the package declares no commands."}</code></li></ul></details>
+            <p>{"Le bloc "}<code>{"sandbox"}</code>{" restreint ce que reçoivent les commandes d’un paquet. Il nomme une clé qui n’existe pas, ou que le paquet ne déclare pas dans "}<code>{"capabilities"}</code>{", ou le paquet ne déclare aucune commande."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Déclarez la permission, "}<code>{"capabilities fs"}</code>{", à côté du bloc "}<code>{"commands"}</code>{". Les clés sont "}<code>{"net"}</code>{", "}<code>{"fs"}</code>{", "}<code>{"fs-read"}</code>{" et "}<code>{"env"}</code>{"."}</p>
+            <Example id="reference/diagnostics/flet1528/wrong"/>
+            <Example id="reference/diagnostics/flet1528/fixed"/>
+        </section>
+        <h2>{"La construction d’un programme natif"}</h2>
+        <section id="FLET1530">
+            <h3><code>{"FLET1530"}</code></h3>
+            <ul><li><code>{"'…' is not an allocator: the allocator of native builds is auto, malloc or mimalloc (allocator = mimalloc)."}</code></li><li><code>{"The project already declares an allocator."}</code></li></ul>
+            <p>{"Le réglage "}<code>{"allocator"}</code>{", l’allocateur de mémoire des constructions natives, a une autre valeur que "}<code>{"auto"}</code>{", "}<code>{"malloc"}</code>{" ou "}<code>{"mimalloc"}</code>{", ou est donné deux fois."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Écrivez "}<code>{"allocator = mimalloc"}</code>{", une fois, ou retirez la ligne."}</p>
+            <Example id="reference/diagnostics/flet1530/wrong"/>
+            <Example id="reference/diagnostics/flet1530/fixed"/>
+        </section>
+        <section id="FLET1532">
+            <h3><code>{"FLET1532"}</code></h3>
+            <ul><li><code>{"'…' is not a hybrid mode: the hybrid mode of native programs is off, on or llvm (hybrid = llvm)."}</code></li><li><code>{"The project already declares its hybrid mode."}</code></li></ul>
+            <p>{"Le réglage "}<code>{"hybrid"}</code>{" a une autre valeur que "}<code>{"off"}</code>{", "}<code>{"on"}</code>{" ou "}<code>{"llvm"}</code>{", ou est donné deux fois. La ligne est vérifiée ; le mode hybride lui-même n’est pas encore dans "}<code>{"frog"}</code>{"."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Retirez la ligne, ou écrivez "}<code>{"hybrid = off"}</code>{"."}</p>
+            <Example id="reference/diagnostics/flet1532/wrong"/>
+            <Example id="reference/diagnostics/flet1532/fixed"/>
+        </section>
+        <section id="FLET1533">
+            <h3><code>{"FLET1533"}</code></h3>
+            <ul><li><code>{"The project already declares its parallel setting."}</code></li><li><code>{"Use parallel = on or parallel = off for the project."}</code></li></ul>
+            <p>{"Le réglage "}<code>{"parallel"}</code>{" a une autre valeur que "}<code>{"on"}</code>{" ou "}<code>{"off"}</code>{", ou est donné deux fois."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Écrivez "}<code>{"parallel = off"}</code>{" pour que "}<code>{"std.parallel"}</code>{" traite les éléments l’un après l’autre. Sinon, retirez la ligne."}</p>
+            <Example id="reference/diagnostics/flet1533/wrong"/>
+            <Example id="reference/diagnostics/flet1533/fixed"/>
+        </section>
+        <section id="FLET1534">
+            <h3><code>{"FLET1534"}</code></h3>
+            <ul><li><code>{"'…' is not a gc-warning setting: use gc-warning = on or gc-warning = off."}</code></li><li><code>{"The project already declares gc-warning."}</code></li></ul>
+            <p>{"Le réglage "}<code>{"gc-warning"}</code>{" a une autre valeur que "}<code>{"on"}</code>{" ou "}<code>{"off"}</code>{", ou est donné deux fois."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Écrivez "}<code>{"gc-warning = off"}</code>{", une fois, pour masquer l’avertissement sur le ramassage des cycles."}</p>
+            <Example id="reference/diagnostics/flet1534/wrong"/>
+            <Example id="reference/diagnostics/flet1534/fixed"/>
+        </section>
+        <section id="FLET1535">
+            <h3><code>{"FLET1535"}</code></h3>
+            <ul><li><code>{"'…' is not a gc-preallocate setting: use gc-preallocate = auto or gc-preallocate = on."}</code></li><li><code>{"The project already declares gc-preallocate."}</code></li></ul>
+            <p>{"Le réglage "}<code>{"gc-preallocate"}</code>{" a une autre valeur que "}<code>{"auto"}</code>{" ou "}<code>{"on"}</code>{", ou est donné deux fois. Il n’y a pas de "}<code>{"off"}</code>{"."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Écrivez "}<code>{"gc-preallocate = on"}</code>{" pour réserver au démarrage les tampons du ramasseur, ou retirez la ligne."}</p>
+            <Example id="reference/diagnostics/flet1535/wrong"/>
+            <Example id="reference/diagnostics/flet1535/fixed"/>
+        </section>
+    </Page>;
+}

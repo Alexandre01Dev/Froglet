@@ -1,8 +1,8 @@
 record Frog { name: String, jump: Int }
 
 List<Frog> pond = [
-    Frog(name: "Kero", jump: 12),
-    Frog(name: "Lily", jump: 31),
+    Frog(name: "Lily", jump: 12),
+    Frog(name: "Mint", jump: 31),
     Frog(name: "Moss", jump: 24),
 ];
 

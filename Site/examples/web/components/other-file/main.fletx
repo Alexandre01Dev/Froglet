@@ -4,7 +4,7 @@ import parts.{Badge};
 
 export fun App(): Node {
     return <main>
-        <p>Kero <Badge label="far"/></p>
-        <p>Lily <parts.Badge label="quick"/></p>
+        <p>Lily <Badge label="far"/></p>
+        <p>Mint <parts.Badge label="quick"/></p>
     </main>;
 }

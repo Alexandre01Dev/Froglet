@@ -1,11 +1,11 @@
-// from: f1a1e960
+// from: 8ec33c94
 include std.dom;
 import site.{Page, Lead, Example, Code, Margin, Note, Recap, Exercise, Diag, Xref, Term};
 
 export fun App(): Node {
     return <Page needs={["book/introduction"]}>
         <Lead>
-            La mare se réveille, et Kero dit bonjour. En Froglet, une ligne suffit. Vous pouvez l’écrire ici, dans cette page,
+            La mare se réveille, et Lily dit bonjour. En Froglet, une ligne suffit. Vous pouvez l’écrire ici, dans cette page,
             et voir ce qu’elle fait.
         </Lead>
 
@@ -19,7 +19,7 @@ export fun App(): Node {
             Mettez votre prénom à la place de <code>pond</code>, « la mare » en anglais : le programme affiche autre chose.
         </p>
         <Note>
-            Froglet ne peut pas encore être installé. La première version sera publiée sur GitHub. En attendant, les
+            La première version installable de Froglet sera disponible sur GitHub. En attendant, les
             programmes de ce cours tournent dans la page. Changez-les autant que vous voulez : le bouton « Remettre »
             ramène le programme de départ.
         </Note>
@@ -33,7 +33,7 @@ export fun App(): Node {
         <p>
             On peut donner plusieurs choses à <code>print</code>, séparées par des virgules. Il les affiche en
             laissant un espace entre elles. Un nombre s’écrit sans guillemets, et Froglet peut alors calculer avec : <code>*</code> multiplie, et
-            Lily mange 42 mouches. Mettez maintenant des guillemets autour de <code>6 * 7</code> : c’est devenu un texte, qui
+            Mint mange 42 mouches. Mettez maintenant des guillemets autour de <code>6 * 7</code> : c’est devenu un texte, qui
             s’affiche comme vous l’avez écrit.
         </p>
         <p>
@@ -105,7 +105,8 @@ export fun App(): Node {
         <Example id="book/01-hello/new-project"/>
         <p>
             <code>project.pad</code> dit comment s’appelle le projet et ce qu’il utilise. Gardez sa
-            ligne <code>include std</code> : c’est de là que vient <code>print</code>. Dans <code>main.flet</code>, le bonjour
+            ligne <code>include std</code> : c’est de là que vient <code>print</code>. La dernière ligne fait refuser par frog
+            une réponse qui peut être une erreur et que rien ne lit (<Xref page="book/17-errors">chapitre 17</Xref>). Dans <code>main.flet</code>, le bonjour
             est à l’intérieur d’une <Term id="function">fonction</Term>, et la dernière ligne l’appelle. Sans elle, rien ne
             s’affiche. Les fonctions ont leur <Xref page="book/04-functions">chapitre</Xref> ; pour l’instant, vous pouvez
             remplacer tout <code>main.flet</code> par vos propres lignes.

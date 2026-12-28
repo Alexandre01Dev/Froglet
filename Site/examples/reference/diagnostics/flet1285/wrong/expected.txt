@@ -1,0 +1,7 @@
+error FLET1285: 'limits.most' is a constant module value and cannot be assigned.
+  --> main.flet:2:1
+  |
+2 | limits.most = 4;
+  | ^^^^^^^^^^^
+
+error: Compilation failed: 1 error(s)

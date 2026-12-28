@@ -2,7 +2,7 @@ error FLET1005: Unterminated multi-line comment.
   --> main.flet:2:1
   |
 2 | /* this comment is never closed
-  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
 error: Compilation failed: 1 error(s)
 help: Froglet's rules in one page: frog brief

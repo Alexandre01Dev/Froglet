@@ -23,6 +23,12 @@ export fun App(): Node {
             </tbody>
         </table>
         <p>
+            More forms make a package for another language: <code>--lib --for</code> a language, and <code>--for
+            python</code> or <code>--for javascript</code> for a program (<Xref page="ffi/c-library">other
+            languages</Xref>, <Xref page="ffi/python">Python</Xref>). <code>--target jvm</code> and <code>--java</code> make
+            a jar and Java classes (<Xref page="ffi/java">Java</Xref>).
+        </p>
+        <p>
             Without a file, frog builds the project of the current folder: the file that its <code>startup</code> names,
             else <code>main.flet</code>. A project with a <code>site</code> folder is built for the web. The dependencies are
             installed first, as for <code>frog run</code>, and <code>--allow-capability</code> grants what they ask.

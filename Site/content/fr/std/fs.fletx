@@ -1,0 +1,90 @@
+// from: 9c354ec0
+// covers: std.fs-env std.fs.folders-bytes std.fs.no-limits-yet
+include std.dom;
+import site.{Page, Example, Code, Diag, Note, Warning, Xref};
+
+export fun App(): Node {
+    return <Page needs={["std/index"]}>
+        <p>
+            <code>std.fs</code> lit et écrit des fichiers, et <code>std.env</code> lit les variables d’environnement. Dans un
+            projet, <code>project.pad</code> les demande avec une ligne chacun.
+        </p>
+        <Example id="std/fs/saves"/>
+        <p>
+            Le programme n’atteint que ce que ces lignes nomment. Ici, il écrit dans <code>saves/</code> ; ailleurs, l’appel
+            échoue.
+        </p>
+
+        <h2>std.fs</h2>
+        <Code text={"include std.fs as fs;"}/>
+        <table>
+            <thead><tr><th>Fonction</th><th>Ce qu’elle fait</th></tr></thead>
+            <tbody>
+                <tr><td><code>{"readText(path: String): String"}</code></td><td>le fichier entier, lu en UTF-8, jusqu’à 64 Mio</td></tr>
+                <tr><td><code>{"writeText(path: String, text: String)"}</code></td><td>écrit le fichier en UTF-8, sans marque d’ordre des octets, et remplace celui qui était là</td></tr>
+                <tr><td><code>{"exists(path: String): Bool"}</code></td><td>s’il y a là un fichier ou un dossier</td></tr>
+                <tr><td><code>{"list(folder: String): List<String>"}</code></td><td>les noms d’un dossier, rangés par unités de code ; fichiers et dossiers ne sont pas distingués</td></tr>
+                <tr><td><code>{"createFolder(folder: String)"}</code></td><td>crée le dossier et ceux qui manquent au-dessus ; ne fait rien s’il existe déjà</td></tr>
+                <tr><td><code>{"readBytes(path: String): List<UInt8>"}</code></td><td>le fichier entier en octets, jusqu’à 64 Mio</td></tr>
+                <tr><td><code>{"writeBytes(path: String, bytes: List<UInt8>)"}</code></td><td>écrit les octets, et remplace le fichier qui était là</td></tr>
+            </tbody>
+        </table>
+        <ul>
+            <li>Un chemin relatif part du dossier de <code>project.pad</code>. Dans un fichier qui n’appartient à aucun
+            projet, il part du dossier où le programme a été lancé.</li>
+            <li>Écrire crée le fichier, jamais son dossier : appelez d’abord <code>createFolder</code>.</li>
+            <li>Donnez son type à une liste d’octets, <code>{"List<UInt8> raw = [0, 255, 10]"}</code>. Sans lui, la liste est
+            une <code>{"List<Int>"}</code>, que <code>writeBytes</code> refuse (<Diag code="FLET1216"/>).</li>
+            <li>Rien ici n’ajoute à la fin d’un fichier, ne le renomme ni ne le supprime.</li>
+        </ul>
+        <p>
+            Un fichier qu’on ne peut ni lire, ni écrire, ni lister, ou qui dépasse 64 Mio, donne <Diag code="FLET3005"/>.
+            Le message est court, <code>File cannot be read.</code>, et ne donne ni le chemin ni la raison : attrapez l’erreur
+            et nommez le fichier vous-même. Un chemin vide, ou qui contient un caractère NUL,
+            donne <Diag code="FLET3002"/>.
+        </p>
+
+        <h2>std.env</h2>
+        <Code text={"include std.env as env;\n\n// project.pad: capability env HOME\nprint(env.get(\"HOME\") ?? \"no home\")"}/>
+        <p>
+            <code>{"get(name: String): String?"}</code> répond la valeur de la variable, ou null quand elle n’est pas définie.
+            Un nom vide, ou qui contient <code>=</code> ou un caractère NUL, donne <Diag code="FLET3002"/>. Un nom qu’aucune
+            ligne <code>capability env</code> ne donne provoque <Diag code="FLET3006"/>.
+        </p>
+
+        <h2>Ce que retiennent les lignes de project.pad</h2>
+        <Code text={"project game {\n    include std\n    capability fs \"saves\"            // read and write, in saves/ and below\n    capability fs-read \"assets\"      // read only, in assets/ and below\n    capability env HOME, \"FROG_*\"    // HOME, and every name in FROG_\n}"}/>
+        <p>
+            Écrivez entre guillemets droits un dossier, et un nom qui finit par <code>*</code>. Un nom ordinaire n’en a pas besoin.
+        </p>
+        <table>
+            <thead><tr><th>Ce qui se passe</th><th>Ce que vous obtenez</th></tr></thead>
+            <tbody>
+                <tr><td>un fichier du projet inclut le module, et sa ligne manque</td><td>il ne se compile pas : <Diag code="FLET4202"/>, avec la ligne à écrire</td></tr>
+                <tr><td>le programme touche à un dossier ou à une variable qu’aucune ligne ne nomme</td><td>l’appel échoue : <Diag code="FLET3006"/>, avec la ligne à écrire</td></tr>
+                <tr><td><code>capability fs</code> ne nomme aucun dossier</td><td>le programme atteint le dossier de <code>project.pad</code> et tout ce qui est dessous</td></tr>
+                <tr><td><code>forbid fs</code></td><td>le module est refusé : <Diag code="FLET1739"/></td></tr>
+                <tr><td>le fichier n’appartient à aucun projet</td><td>il se compile, et atteint tous les fichiers et toutes les variables</td></tr>
+            </tbody>
+        </table>
+        <p>
+            Un chemin qui sort du dossier avec <code>..</code>, ou par un lien, est refusé comme tout autre. Il en va de même
+            d’un périphérique, comme <code>/dev/null</code>.
+        </p>
+        <p>
+            Une bibliothèque écrit plutôt <code>capabilities fs</code>. Dès que <code>project.pad</code> a une
+            ligne <code>capabilities</code>, un module absent de la liste ne se compile pas
+            (<Diag code="FLET1736"/>). Les règles sur les dossiers et les noms sont
+            dans <Xref page="security/grants">les permissions à l’exécution</Xref>.
+        </p>
+
+        <h2>Dans une page web</h2>
+        <p>
+            Une page n’a ni fichiers ni variables, et la construction refuse le module : <Diag code="FLET1725"/>.
+        </p>
+        <Note>
+            À lire ensuite : <Xref page="notes/files">des programmes courts avec des fichiers</Xref>, puis <Xref page="notes/working-with-files">lire
+            ligne par ligne, sauvegarder d’une exécution à l’autre, parcourir un dossier</Xref>.
+        </Note>
+    </Page>;
+}

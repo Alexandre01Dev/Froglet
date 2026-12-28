@@ -1,0 +1,86 @@
+// from: b7b7ceb3
+// covers: lang.functions.values types.function-types
+include std.dom;
+import site.{Page, Example, Code, Note, Warning, Xref, Diag};
+
+export fun App(): Node {
+    return <Page needs={["reference/items/functions", "reference/expressions/lambdas"]}>
+        <p>
+            Les fonctions sont des valeurs. Un type de fonction, <code>fun(A, B): R</code>, est le type d’une fonction qui
+            prend un <code>A</code> et un <code>B</code> et rend un <code>R</code>. La déclaration des fonctions est
+            dans <Xref page="reference/items/functions">Fonctions</Xref>, les lambdas et les fermetures
+            dans <Xref page="reference/expressions/lambdas">Lambdas et fermetures</Xref>.
+        </p>
+        <Code text={"functionType = \"fun\" \"(\" [ typeRef { \",\" typeRef } ] \")\" \":\" typeRef ;"}/>
+
+        <h2>Les fonctions prises comme valeurs</h2>
+        <ul>
+            <li>Voici les valeurs d’un type de fonction : le nom d’une fonction déclarée en Froglet, sans appel ; une
+                lambda ; une fonction locale ; un constructeur nommé, comme <code>Point.at</code> ; la valeur d’une variable, d’un
+                champ, d’un paramètre ou d’un élément d’un type de fonction.</li>
+            <li>Une telle valeur peut être rangée dans une variable, un champ ou une collection, passée et rendue. Une
+                fermeture garde en vie les variables qu’elle capture.</li>
+            <li>Le type du résultat s’écrit toujours, <code>Void</code> quand il n’y en a pas : <code>fun(Int)</code> seul est une erreur
+                de syntaxe.</li>
+            <li>La fonction <code>typeOf</code> appliquée à une telle valeur donne <code>Function</code>, qui n’est pas un type que l’on peut
+                écrire. La valeur s’affiche <code>&lt;function&gt;</code>.</li>
+        </ul>
+        <Example id="reference/types/functions/values"/>
+
+        <h2>Ce qui peut être affecté</h2>
+        <ul>
+            <li>Les types de fonctions sont exacts : une fonction ne convient à un type de fonction que si les types de
+                ses paramètres et de son résultat sont les mêmes, dans le même ordre. Un <code>fun(Int): Int</code> n’est ni
+                un <code>fun(Number): Int</code> ni un <code>fun(Int): Number</code> (<Diag code="FLET1215"/>).</li>
+            <li>Les valeurs par défaut ne font pas partie d’un type de fonction : une fonction qui a un paramètre
+                facultatif garde, comme valeur, tous ses paramètres.</li>
+            <li>Un type de fonction ne peut pas dire <code>ref</code>, et ne peut pas accepter null : <code>fun(): Int?</code> rend
+                un <code>Int?</code>. Une fonction absente est un <code>{"Optional<fun(...): R>"}</code> (voyez <Xref page="reference/types/nullable">Types qui acceptent null</Xref>).</li>
+            <li>Une valeur qui atteint un type de fonction à travers <code>Any</code> doit être une fonction
+                (<Diag code="FLET2005"/>). Sa signature n’y est pas vérifiée : une mauvaise signature se voit à l’appel,
+                quand la fonction se sert de la valeur reçue.</li>
+            <li>Les paramètres sans type d’une lambda ne sont pas déduits du type de fonction auquel on la donne. Ce sont
+                des <code>Any?</code>, même là où l’on attend un <code>fun(Int): Int</code>, et le compilateur ne peut pas vérifier ce que
+                le corps en fait. Écrivez les types. La commande <code>frog build --bytecode</code> les exige dans une lambda
+                donnée en argument (<Diag code="FLET2005"/> ; <Xref page="reference/expressions/lambdas">Lambdas</Xref>).</li>
+        </ul>
+        <Example id="reference/types/functions/invariant"/>
+        <Example id="reference/types/functions/defaults-dropped"/>
+        <Example id="reference/types/functions/dynamic-check"/>
+
+        <h2>Les appels à travers une valeur</h2>
+        <ul>
+            <li>Un appel à travers une valeur de fonction ne prend que des arguments dans l’ordre (<Diag code="FLET1294"/> pour
+                un argument nommé), et tous les paramètres : les valeurs par défaut ne s’appliquent pas.</li>
+            <li>Le nombre d’arguments est vérifié contre le type de fonction à la compilation (<Diag code="FLET1205"/>). Pour
+                une valeur de type inconnu, il est vérifié quand l’appel s’exécute : un mauvais nombre
+                donne <Diag code="FLET2029"/>, et une valeur qui n’est pas une fonction donne <Diag code="FLET2028"/>.</li>
+        </ul>
+        <Example id="reference/types/functions/positional"/>
+        <Example id="reference/types/functions/arity"/>
+        <Example id="reference/types/functions/arity-dynamic"/>
+
+        <h2>Ce qui ne peut pas être une valeur</h2>
+        <ul>
+            <li>Une fonction générique (<Diag code="FLET1279"/>) : appelez-la, ou mettez l’appel dans une fonction qui n’est
+                pas générique.</li>
+            <li>Un nom surchargé, sauf si un type de fonction est attendu à cet endroit : une variable typée ou un
+                paramètre choisit la surcharge par les types de ses paramètres (sinon, <Diag code="FLET1443"/>).</li>
+            <li>Une fonction de la bibliothèque standard, comme <code>print</code> (<Diag code="FLET1202"/>) : mettez-la dans une
+                lambda.</li>
+            <li>Le constructeur d’un record ou le <code>init</code> d’une classe. Un constructeur nommé, lui, est une valeur.</li>
+        </ul>
+        <Example id="reference/types/functions/generic-value"/>
+        <Example id="reference/types/functions/overloaded"/>
+        <Example id="reference/types/functions/native-not-value"/>
+
+        <h2>L’égalité</h2>
+        <p>
+            Les valeurs de fonction ont une identité : deux valeurs sont égales quand elles sont la même valeur, et
+            copier une variable garde la valeur. Ne comptez pas là-dessus quand vous nommez une fonction deux fois : un
+            programme natif trouve deux valeurs différentes, et une page les trouve égales. Comparez des variables. Une
+            valeur de fonction peut être une clé de dictionnaire, hachée par son identité.
+        </p>
+        <Example id="reference/types/functions/identity"/>
+    </Page>;
+}

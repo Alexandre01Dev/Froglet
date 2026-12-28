@@ -3,4 +3,4 @@ print("start")
 def greet(name):
     return "Hello " + nmae
 
-print(greet("Kero"))
+print(greet("Lily"))

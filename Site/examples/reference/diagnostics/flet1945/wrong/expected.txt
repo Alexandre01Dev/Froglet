@@ -1,0 +1,7 @@
+error FLET1945: A store field is written with its type and its first value: store var total: Type = value.
+  --> view.fletx:2:1
+  |
+2 | store var total = 0;
+  | ^^^^^^^^^^^^^^^
+
+error: Compilation failed: 1 error(s)

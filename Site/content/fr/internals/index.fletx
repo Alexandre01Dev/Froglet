@@ -1,16 +1,16 @@
-// from: dc4b5730
+// from: ca07f7d2
 include std.dom;
 import site.{Page, Example, Code, Xref};
 
 export fun App(): Node {
     return <Page>
         <p>
-            Vous écrivez quatre lignes, et Kero saute 40 cm. Entre les deux, frog lit votre texte, le vérifie, le découpe en
+            Vous écrivez quatre lignes, et Lily saute 40 cm. Entre les deux, frog lit votre texte, le vérifie, le découpe en
             petites étapes et les donne à la machine. Ces pages suivent les mêmes quatre lignes d’un bout à l’autre.
         </p>
         <Example id="internals/index/jump"/>
         <p>
-            Remplacez <code>40</code> par <code>"far"</code>. Kero ne saute plus : frog s’arrête à la vérification, avant que le
+            Remplacez <code>40</code> par <code>"far"</code>. Lily ne saute plus : frog s’arrête à la vérification, avant que le
             programme démarre.
         </p>
 
@@ -28,7 +28,7 @@ export fun App(): Node {
                 </tr>
                 <tr>
                     <td><Xref page="internals/04-checking">Vérification</Xref></td>
-                    <td>un type pour chaque expression : <code>jump("Kero", 40)</code> est un <code>String</code></td>
+                    <td>un type pour chaque expression : <code>jump("Lily", 40)</code> est un <code>String</code></td>
                 </tr>
                 <tr>
                     <td><Xref page="internals/05-lowering">Réécriture</Xref></td>

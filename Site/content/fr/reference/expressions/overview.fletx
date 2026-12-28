@@ -1,0 +1,98 @@
+// from: d5cd7ac4
+// covers:
+include std.dom;
+import site.{Page, Example, Code, Note, Xref, Diag};
+
+export fun App(): Node {
+    return <Page needs={["reference/notation"]}>
+        <p>
+            Une expression calcule une valeur. Elle peut aussi avoir un effet : un appel, une affectation et
+            un <code>throw</code> sont des expressions. Toute expression peut être une instruction à elle seule, et sa
+            valeur est alors abandonnée
+            (<Xref page="reference/statements/overview">Les instructions et les blocs</Xref>). Cette page donne la
+            grammaire de toutes les expressions et les règles qu’elles ont en commun. Chaque forme a sa propre page.
+        </p>
+
+        <h2>La grammaire</h2>
+        <Code text={"expression  = assignment ;\nassignment  = binary [ assignOp expression ] ;          (* right to left *)\nassignOp    = \"=\" | \"+=\" | \"-=\" | \"*=\" | \"/=\" | \"%=\" | \"??=\" ;\nbinary      = prefix { binaryOp { NL } prefix | \"is\" typeRef [ IDENT ] | \"as\" [ \"?\" ] typeRef } ;\nbinaryOp    = \"*\" | \"/\" | \"%\" | \"+\" | \"-\" | \"<\" | \"<=\" | \">\" | \">=\" | \"==\" | \"!=\" | \"&&\" | \"||\" | \"??\" ;\nprefix      = ( \"!\" | \"-\" | \"+\" ) prefix\n            | \"throw\" binary\n            | \"ref\" prefix\n            | 'await' ( 'await' prefix | postfix )\n            | 'move' IDENT\n            | postfix ;\npostfix     = primary { \".\" IDENT | \"?.\" IDENT | call | \"[\" expression \"]\" | \"?[\" expression \"]\" | slice | \"?\"\n                      | 'with' updates } ;\nprimary     = literal | STRING | IDENT | \"this\" | \"super\"\n            | \"(\" expression \")\"\n            | listLiteral | mapLiteral\n            | anonymousFunction\n            | ifExpression | matchExpression\n            | \".\" IDENT                                (* a variant named by the expected type *)\n            | IDENT typeArguments \"(\" [ arguments ] \")\"  (* List<Int>(), first<Float>(xs) *)\n            | whenPlatform\n            | markup ;                                (* .fletx files only *)"}/>
+        <p>
+            L’ordre dans lequel <code>binary</code> groupe ses opérateurs est celui du tableau de priorité
+            de <Xref page="reference/expressions/operators">Opérateurs et priorités</Xref>. Chaque forme est
+            décrite sur sa page :
+        </p>
+        <table>
+            <thead><tr><th>Forme</th><th>Page</th></tr></thead>
+            <tbody>
+                <tr><td>littéraux, chaînes interpolées</td><td><Xref page="reference/lexical/literals">Les littéraux</Xref>, <Xref page="reference/lexical/strings">Chaînes littérales et interpolation</Xref></td></tr>
+                <tr><td>noms, <code>this</code>, <code>super</code></td><td><Xref page="reference/names/scopes">Les noms et les portées</Xref>, <Xref page="reference/items/classes">Les classes</Xref></td></tr>
+                <tr><td>arithmétique, comparaison, logique, affectation</td><td><Xref page="reference/expressions/operators">Opérateurs et priorités</Xref></td></tr>
+                <tr><td>appels, arguments nommés, blocs d’enfants</td><td><Xref page="reference/expressions/calls">Les appels</Xref></td></tr>
+                <tr><td><code>x -&gt; …</code>, <code>fun(…) {"{ … }"}</code></td><td><Xref page="reference/expressions/lambdas">Les lambdas et les fermetures</Xref></td></tr>
+                <tr><td><code>?.</code>, <code>??</code>, <code>??=</code></td><td><Xref page="reference/expressions/null-operators">Les opérateurs de null</Xref></td></tr>
+                <tr><td>littéraux de liste et de dictionnaire, index, tranches</td><td><Xref page="reference/expressions/collections">Collections littérales et indexation</Xref></td></tr>
+                <tr><td><code>record with {"{ … }"}</code></td><td><Xref page="reference/expressions/with">Les expressions with</Xref></td></tr>
+                <tr><td><code>as</code>, <code>as?</code>, <code>is</code></td><td><Xref page="reference/expressions/casts">Conversions et is</Xref></td></tr>
+                <tr><td><code>await</code></td><td><Xref page="reference/expressions/await">await</Xref></td></tr>
+                <tr><td>le <code>?</code> postfixe sur un Result</td><td><Xref page="reference/types/optional-result">Optional et Result</Xref></td></tr>
+                <tr><td><code>if</code> comme valeur</td><td><Xref page="reference/statements/if">if et else</Xref></td></tr>
+                <tr><td><code>match</code> comme valeur</td><td><Xref page="reference/statements/match">match</Xref></td></tr>
+                <tr><td><code>throw</code> comme valeur</td><td><Xref page="reference/statements/try">try, catch, finally et throw</Xref></td></tr>
+                <tr><td>les arguments <code>ref</code></td><td><Xref page="reference/memory/safety">La sûreté des références</Xref></td></tr>
+                <tr><td><code>move</code></td><td><Xref page="reference/concurrency/workers">Workers</Xref></td></tr>
+                <tr><td><code>when platform</code></td><td><Xref page="reference/platforms">Les conditions de plateforme</Xref></td></tr>
+                <tr><td>balisage</td><td><Xref page="reference/expressions/markup">Balisage dans une expression</Xref></td></tr>
+            </tbody>
+        </table>
+        <Example id="reference/expressions/overview/forms"/>
+
+        <h2>L’ordre d’évaluation</h2>
+        <ul>
+            <li>Les opérandes sont évalués de gauche à droite, chacun exactement une fois, puis l’opérateur s’applique.
+                La priorité décide comment les opérateurs se groupent, pas quand les opérandes s’exécutent.</li>
+            <li>Les arguments d’un appel sont évalués dans l’ordre où ils sont écrits, les arguments nommés compris, puis
+                passés dans l’ordre des paramètres
+                (<Xref page="reference/expressions/calls">Les appels</Xref>).</li>
+            <li>Une affectation évalue l’endroit où elle écrit (l’objet, la liste et l’index) avant la valeur.</li>
+            <li><code>&amp;&amp;</code>, <code>||</code>, <code>??</code>, <code>?.</code>, <code>if</code> et <code>match</code> n’évaluent
+                que l’opérande ou la branche dont ils ont besoin.</li>
+        </ul>
+        <Example id="reference/expressions/overview/order"/>
+
+        <h2>Les types</h2>
+        <p>
+            Dans du code typé, chaque expression a un type statique, et un opérande qui ne peut pas convenir est refusé
+            quand le programme compile. Une valeur dont le type n’est pas connu (une variable ou un paramètre sans type,
+            un <code>Any</code>) est vérifiée quand la ligne s’exécute, et la même faute est alors une erreur pendant
+            l’exécution. Les deux cas sont donnés pour chaque
+            opérateur. <Xref page="reference/types/overview">Le système de types</Xref> donne les règles.
+        </p>
+
+        <h2>Les sauts de ligne</h2>
+        <p>
+            Une expression continue à la ligne suivante là où elle n’est pas terminée : après un opérateur binaire,
+            après <code>as</code> ou <code>as?</code>, après la <code>(</code> d’un appel et autour des virgules entre les
+            arguments, et à l’intérieur des littéraux <code>[ ]</code> et <code>{"{ }"}</code>. Partout ailleurs, un saut
+            de ligne termine l’instruction : une ligne qui commence par un opérateur est donc une instruction à
+            part, et <code>+ 2</code> seul est le plus
+            unaire. <Xref page="reference/statements/overview">Les instructions et les blocs</Xref> donne la règle
+            complète.
+        </p>
+        <Example id="reference/expressions/overview/continuation"/>
+
+        <h2>Les expressions employées comme instructions</h2>
+        <p>
+            Toute expression peut être une instruction. Sa valeur est abandonnée sans avertissement, sauf un future, qui
+            donne <Diag code="FLET1961"/> (<Xref page="reference/expressions/await">await</Xref>). Une instruction qui
+            commence par <code>{"{"}</code> est un bloc : à cet endroit, un littéral de dictionnaire doit être mis entre
+            parenthèses. Sans elles, les accolades ouvrent un bloc et l’entrée qu’il contient est une erreur de
+            syntaxe.
+        </p>
+        <Example id="reference/expressions/overview/statements"/>
+        <Example id="reference/expressions/overview/map-statement"/>
+
+        <Note>
+            Les expressions de balisage n’existent que dans les
+            fichiers <code>.fletx</code> (<Xref page="reference/expressions/markup">Balisage dans une expression</Xref>).
+        </Note>
+    </Page>;
+}

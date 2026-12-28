@@ -1,0 +1,7 @@
+error FLET1932: 'twice' is a derived value: it is computed, never assigned.
+  --> view.fletx:5:45
+  |
+5 |     return <button onClick={fun(e: Event) { twice = 0; }}>{twice}</button>;
+  |                                             ^^^^^
+
+error: Compilation failed: 1 error(s)

@@ -35,7 +35,7 @@ export fun App(): Node {
                 have, or an HTML name not in lower case, is <Diag code="FLET1913"/>.</li>
             <li>Every element is closed: <code>{"<br/>"}</code> or <code>{"<div></div>"}</code>. A tag, a value or a
                 hole left open, or a closing tag that names another element, is <Diag code="FLET1914"/>.</li>
-            <li><code>script</code>, <code>style</code>, <code>iframe</code>, <code>frame</code>, <code>object</code>, <code>embed</code>, <code>base</code>, <code>meta</code>, <code>link</code>, <code>template</code> and the document's own parts (<code>html</code>, <code>head</code>, <code>body</code>) are refused (<Diag code="FLET1912"/>).</li>
+            <li><code>script</code>, <code>style</code>, <code>iframe</code>, <code>frame</code>, <code>object</code>, <code>embed</code>, <code>base</code>, <code>meta</code>, <code>link</code>, <code>template</code> and the document's own parts (<code>html</code>, <code>head</code>, <code>body</code>, <code>title</code>) are refused (<Diag code="FLET1912"/>), and so are <code>frameset</code>, <code>applet</code>, <code>noscript</code>, <code>portal</code>, <code>fencedframe</code> and, inside SVG, the elements that animate or hold other documents (<code>animate</code>, <code>set</code>, <code>foreignObject</code> and the like). SVG's own <code>title</code> is allowed.</li>
             <li>Elements may nest 128 deep (<Diag code="FLET1911"/>).</li>
             <li>A tag whose name starts with an upper-case letter, or holds a dot (<code>{"<ui.Button/>"}</code>), is
                 a component: a call of the function of that name, its attributes the named arguments (one without a
@@ -72,7 +72,8 @@ export fun App(): Node {
                 by one; their names are not checked yet. <code>{"value={…}"}</code> sets the control's value, not the
                 attribute.</li>
             <li>A literal <code>javascript:</code>, <code>vbscript:</code> or <code>data:text/html</code> address is <Diag code="FLET1921"/>. What a program puts there when it runs is checked too, and refused
-                with <Diag code="FLET3305"/> (<Xref page="std/dom">std.dom</Xref>).</li>
+                with <Diag code="FLET3305"/> (<Xref page="std/dom">std.dom</Xref>).
+                A <code>style</code> written as text holds no <code>url(</code>, <code>@import</code>, <code>image-set(</code> or backslash, for the same code.</li>
         </ul>
         <Code text={"<section class=\"card\" aria-busy={busy} title={note} style={{\"width\": \"10em\"}}>\n<li hidden={t.done}>{t.text}</li>\n<input value={title} disabled={busy}/>"}/>
         <Example id="reference/expressions/markup/attribute-twice"/>

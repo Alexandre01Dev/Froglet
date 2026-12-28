@@ -1,0 +1,7 @@
+error FLINT1005: Syntax 'nullable-loop' is forbidden by this profile.
+  --> main.flet:2:18
+  |
+2 |     for (name in names?) { print(name); }
+  |                  ^^^^^^
+
+error: Compilation failed: 1 error(s)

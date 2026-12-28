@@ -1,0 +1,76 @@
+// from: c8ce8dda
+// covers:
+include std.dom;
+import site.{Page, Example, Xref};
+
+export fun App(): Node {
+    return <Page needs={["notes/functions"]}>
+        <p>
+            Une fonction anonyme s’écrit <code>fun(…)</code> là où une valeur est attendue. Elle peut utiliser les
+            variables qui l’entourent, et elle les garde en vie après le retour de la fonction qui l’a fabriquée.
+        </p>
+
+        <h2>Les deux formes</h2>
+        <Example id="notes/closures/two-forms"/>
+        <p>
+            La forme en bloc a un corps et <code>return</code>. La forme à flèche donne la valeur d’une seule expression.
+            Les paramètres peuvent avoir un type ou non. La page de la référence sur
+            les <Xref page="reference/expressions/lambdas">fonctions anonymes</Xref> donne toute la syntaxe.
+        </p>
+
+        <h2>Les types de fonction</h2>
+        <Example id="notes/closures/function-types"/>
+        <p>
+            Le type <code>fun(Int, Int): Int</code> décrit une fonction de deux Int qui rend un Int. Un paramètre de ce type
+            accepte toute fonction qui a exactement cette signature.
+        </p>
+
+        <h2>Capturées par référence</h2>
+        <Example id="notes/closures/capture-by-reference"/>
+        <p>
+            Une fermeture ne copie pas les variables qu’elle utilise : elle les partage. Un changement fait par la
+            fermeture se voit dehors, et un changement fait dehors se voit dans la fermeture.
+        </p>
+
+        <h2>Un état qui survit à l’appel</h2>
+        <Example id="notes/closures/independent-counters"/>
+        <p>
+            Chaque appel de <code>counter</code> crée une nouvelle variable <code>count</code>, et la fermeture qu’il rend
+            garde cette variable. Les deux compteurs ne partagent rien.
+        </p>
+
+        <h2>Des fonctions qui fabriquent des fonctions</h2>
+        <Example id="notes/closures/returning-functions"/>
+        <p>
+            Le paramètre <code>factor</code> continue de vivre dans chaque fonction rendue. On peut appliquer un appel
+            directement au résultat d’un autre appel.
+        </p>
+
+        <h2>Des fonctions dans une map</h2>
+        <Example id="notes/closures/dispatch-table"/>
+        <p>
+            Les fonctions sont des valeurs comme les autres : on peut les ranger dans une map pour choisir une action par
+            son nom.
+        </p>
+
+        <h2>Un comparateur</h2>
+        <Example id="notes/closures/sort-with-comparator"/>
+        <p>
+            La méthode <code>sort</code> d’une List prend une fonction qui compare deux éléments. Elle répond un nombre
+            négatif quand le premier passe devant, un nombre positif quand il passe après, et zéro en cas d’égalité.
+        </p>
+
+        <h2>Pas de valeurs par défaut</h2>
+        <Example id="notes/closures/no-default-oops"/>
+        <p>
+            Une fonction anonyme ne peut pas donner de valeurs par défaut à ses paramètres, alors qu’une fonction nommée le
+            peut. Le message parle encore des gestionnaires d’événements, l’autre endroit où ces valeurs sont refusées. Une
+            fonction anonyme ne peut pas non plus déclarer de paramètres de type : seule une fonction du haut d’un fichier
+            peut être générique.
+        </p>
+
+        <p>
+            Pour aller plus loin : <Xref page="book/12-lambdas">les fermetures</Xref> dans Apprendre ; <Xref page="reference/expressions/lambdas">Fonctions anonymes</Xref> et <Xref page="reference/types/functions">Types de fonction</Xref> dans la référence.
+        </p>
+    </Page>;
+}

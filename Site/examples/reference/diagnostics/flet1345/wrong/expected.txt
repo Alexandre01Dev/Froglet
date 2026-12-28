@@ -1,0 +1,8 @@
+error FLET1345: `BadgeTone` has no option `blue`: the choice [data-tone] of the class .badge takes "green", "amber".
+  --> main.flet:2:33
+  |
+2 | print(css.badge(tone: BadgeTone.blue));
+  |                                 ^^^^
+  = help: the nearest options: `BadgeTone.green`, `BadgeTone.amber`.
+
+error: Compilation failed: 1 error(s)

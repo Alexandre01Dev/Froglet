@@ -10,7 +10,7 @@ server.post("/flies", fun(request: Request, response: Response): Void {
 });
 
 String kind = "application/x-www-form-urlencoded";
-Request order = Request.of("POST", "/flies").withText("frog=Lily&count=3", kind);
+Request order = Request.of("POST", "/flies").withText("frog=Mint&count=3", kind);
 Response answer = server.handle(order);
 print(answer.status, answer.text());
 print(server.handle(Request.of("GET", "/flies")).status);

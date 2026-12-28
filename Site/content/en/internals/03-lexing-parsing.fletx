@@ -13,7 +13,7 @@ export fun App(): Node {
         <p>Here is the first half, in a few lines.</p>
         <Example id="internals/03-lexing-parsing/words"/>
         <p>
-            Put a space in the middle of <code>Kero</code>. The name is cut in two, because these few lines know nothing about
+            Put a space in the middle of <code>Lily</code>. The name is cut in two, because these few lines know nothing about
             quotes. The real reader does, and it also knows comments, numbers with a unit such as <code>100ms</code>, and signs
             made of two characters such as <code>==</code>.
         </p>
@@ -21,7 +21,7 @@ export fun App(): Node {
             A word that has been read is called a token. Here are those of the last of <Xref page="internals/index">our four
             lines</Xref>. Each has a kind, the place where it starts, its length and its text.
         </p>
-        <Code text={"IdentifierToken 81 5 \"print\"\nOpenParenthesisToken 86 1 \"(\"\nIdentifierToken 87 4 \"jump\"\nOpenParenthesisToken 91 1 \"(\"\nStringToken 92 6 \"\\\"Kero\\\"\"\nCommaToken 98 1 \",\"\nNumberToken 100 2 \"40\"\nCloseParenthesisToken 102 1 \")\"\nCloseParenthesisToken 103 1 \")\"\nSemicolonToken 104 1 \";\""}/>
+        <Code text={"IdentifierToken 81 5 \"print\"\nOpenParenthesisToken 86 1 \"(\"\nIdentifierToken 87 4 \"jump\"\nOpenParenthesisToken 91 1 \"(\"\nStringToken 92 6 \"\\\"Lily\\\"\"\nCommaToken 98 1 \",\"\nNumberToken 100 2 \"40\"\nCloseParenthesisToken 102 1 \")\"\nCloseParenthesisToken 103 1 \")\"\nSemicolonToken 104 1 \";\""}/>
         <p>
             The end of a line is a token as well, and so is the end of the file. In all, our four lines give 33.
         </p>
@@ -59,7 +59,7 @@ export fun App(): Node {
             A whole program is such a tree. This is the branch of the last line: a call to <code>print</code>, which holds a call
             to <code>jump</code>, which holds two values.
         </p>
-        <Code text={"ExpressionStatement      print(jump(\"Kero\", 40))\n  CallExpression         print(jump(\"Kero\", 40))\n    NameExpression       print\n    CallExpression       jump(\"Kero\", 40)\n      NameExpression     jump\n      LiteralExpression  \"Kero\"\n      LiteralExpression  40"}/>
+        <Code text={"ExpressionStatement      print(jump(\"Lily\", 40))\n  CallExpression         print(jump(\"Lily\", 40))\n    NameExpression       print\n    CallExpression       jump(\"Lily\", 40)\n      NameExpression     jump\n      LiteralExpression  \"Lily\"\n      LiteralExpression  40"}/>
 
         <h2>When the text is wrong</h2>
         <p>

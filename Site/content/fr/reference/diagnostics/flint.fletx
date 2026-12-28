@@ -1,0 +1,77 @@
+// from: 96874de7
+// Written by Site/tools/diagnostics.mjs. Change coverage/diagnostics-text.fr.jsonl or diagnostics-pages.fr.jsonl, never this page.
+// covers: toolchain-cli.diagnostics.flint
+include std.dom;
+import site.{Diag, Example, Page, Xref};
+
+export fun App(): Node {
+    return <Page needs={["reference/diagnostics/reading"]}>
+        <p>{"Flint est un ensemble de règles qu’un projet peut activer. Elles interdisent des choses que Froglet permet, et une ligne qui en enfreint une est une erreur : le programme ne compile pas. Un projet qui ne les active pas ne voit jamais ces codes."}</p>
+        <p>{"Pour les activer, copiez "}<code>{"froglet-package.json"}</code>{" du paquet "}<code>{"flint"}</code>{" dans un dossier "}<code>{"flint"}</code>{" à côté de "}<code>{"project.pad"}</code>{", et ajoutez à celui-ci deux lignes : "}<code>{"extensions = [\"flint/froglet-package.json\"]"}</code>{" et "}<code>{"features { flint.strict = [declarative] }"}</code>{". Le profil "}<code>{"flint.safe"}</code>{" n’a que trois des règles : "}<code>{"no-any"}</code>{", "}<code>{"unused-imports"}</code>{" et "}<code>{"must-use-result"}</code>{". La règle "}<code>{"explicit-interop"}</code>{" a son propre fichier, "}<code>{"flint/interop.json"}</code>{", et son propre profil, "}<code>{"flint.interop"}</code>{". La règle "}<code>{"no-implicit-numeric-conversions"}</code>{" n’a pas de code à elle : elle dit "}<Diag code="FLET1215"/>{" ou "}<Diag code="FLET1216"/>{"."}</p>
+        <h2>{"Les règles"}</h2>
+        <section id="FLINT1001">
+            <h3><code>{"FLINT1001"}</code></h3>
+            <ul><li><code>{"An explicit variable type is required."}</code></li><li><code>{"An explicit parameter type is required."}</code></li><li><code>{"An explicit function return type is required (Void included)."}</code></li></ul>
+            <p>{"Règle "}<code>{"explicit-types"}</code>{" : une variable, un paramètre ou le résultat d’une fonction n’a pas de type écrit."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Écrivez-le : "}<code>{"var count: Int = 0;"}</code>{", "}<code>{"fun show(name: String): Void"}</code>{"."}</p>
+            <Example id="reference/diagnostics/flint1001/wrong"/>
+            <p>{"Voir "}<Xref page="reference/library-syntax">{"Activer et refuser des mots"}</Xref>{"."}</p>
+        </section>
+        <section id="FLINT1002">
+            <h3><code>{"FLINT1002"}</code></h3>
+            <ul><li><code>{"Expression type '…' contains Any; this profile requires a statically known type."}</code></li><li><code>{"Any and untyped collections are forbidden by this profile."}</code></li></ul>
+            <p>{"Règle "}<code>{"no-any"}</code>{" : une valeur a le type "}<code>{"Any"}</code>{", écrit ou trouvé par le compilateur, ou une liste ou un dictionnaire ne précise pas son contenu."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Donnez à la valeur son type : "}<code>{"List<String>"}</code>{" à la place de "}<code>{"List"}</code>{"."}</p>
+            <Example id="reference/diagnostics/flint1002/wrong"/>
+            <p>{"Voir "}<Xref page="reference/library-syntax">{"Activer et refuser des mots"}</Xref>{"."}</p>
+        </section>
+        <section id="FLINT1003">
+            <h3><code>{"FLINT1003"}</code></h3>
+            <p><code>{"Declare mutability explicitly with var, const or readonly."}</code></p>
+            <p>{"Règle "}<code>{"explicit-mutability"}</code>{" : une variable est déclarée par son type seul, "}<code>{"Int count = 0"}</code>{", ce qui ne dit pas si elle change."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Écrivez "}<code>{"var"}</code>{" si elle change, "}<code>{"const"}</code>{" ou "}<code>{"readonly"}</code>{" sinon : "}<code>{"var count: Int = 0;"}</code>{"."}</p>
+            <Example id="reference/diagnostics/flint1003/wrong"/>
+            <p>{"Voir "}<Xref page="reference/library-syntax">{"Activer et refuser des mots"}</Xref>{"."}</p>
+        </section>
+        <section id="FLINT1004">
+            <h3><code>{"FLINT1004"}</code></h3>
+            <p><code>{"References are forbidden by this profile."}</code></p>
+            <p>{"Règle "}<code>{"no-ref"}</code>{" : un paramètre, une variable ou un argument est marqué "}<code>{"ref"}</code>{"."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Renvoyez la nouvelle valeur : "}<code>{"count = raised(count);"}</code>{"."}</p>
+            <Example id="reference/diagnostics/flint1004/wrong"/>
+            <p>{"Voir "}<Xref page="reference/library-syntax">{"Activer et refuser des mots"}</Xref>{"."}</p>
+        </section>
+        <section id="FLINT1005">
+            <h3><code>{"FLINT1005"}</code></h3>
+            <ul><li><code>{"Syntax 'nullable-loop' is forbidden by this profile."}</code></li><li><code>{"Syntax '…' is forbidden by this profile."}</code></li><li><code>{"Write the lambda arrow as '->': the '=>' alias is forbidden by this profile."}</code></li><li><code>{"Inheritance is forbidden by this profile."}</code></li></ul>
+            <details><summary>{"Autres messages avec ce code : 1"}</summary><ul><li><code>{"Async syntax is forbidden by this profile."}</code></li></ul></details>
+            <p>{"Le projet interdit cette forme. Le message donne son nom, comme "}<code>{"class"}</code>{", "}<code>{"try"}</code>{", "}<code>{"lambda"}</code>{" ou "}<code>{"nullable-loop"}</code>{"."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Écrivez le code d’une autre façon, ou retirez le nom de la liste "}<code>{"forbiddenSyntax"}</code>{" des règles."}</p>
+            <Example id="reference/diagnostics/flint1005/wrong"/>
+            <p>{"Voir "}<Xref page="reference/library-syntax">{"Activer et refuser des mots"}</Xref>{"."}</p>
+        </section>
+        <section id="FLINT1006">
+            <h3><code>{"FLINT1006"}</code></h3>
+            <ul><li><code>{"A Result must be handled or propagated, not discarded."}</code></li><li><code>{"The Result of this Future must be awaited, then handled or propagated, not discarded."}</code></li></ul>
+            <p>{"Règle "}<code>{"must-use-result"}</code>{" : une fonction renvoie un "}<code>{"Result"}</code>{", ou un "}<code>{"Future"}</code>{" de "}<code>{"Result"}</code>{", et la ligne l’ignore. Un échec passerait inaperçu."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Lisez-le avec "}<code>{"match"}</code>{", ou transmettez-le avec "}<code>{"?"}</code>{" : "}<code>{"const n = half(6)?;"}</code>{"."}</p>
+            <Example id="reference/diagnostics/flint1006/wrong"/>
+            <p>{"Voir "}<Xref page="reference/library-syntax">{"Activer et refuser des mots"}</Xref>{", "}<Xref page="book/17-errors">{"Erreurs, Result et ?"}</Xref>{"."}</p>
+        </section>
+        <section id="FLINT1007">
+            <h3><code>{"FLINT1007"}</code></h3>
+            <p><code>{"`…` is a … file: this project asks that the line says so, `using interop.…` at its end."}</code></p>
+            <p>{"Règle "}<code>{"explicit-interop"}</code>{" : une ligne importe un fichier d’un autre langage et ne dit pas lequel."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Dites-le au bout de la ligne : "}<code>{"import physics.{step} using interop.c;"}</code>{"."}</p>
+            <p>{"Voir "}<Xref page="reference/library-syntax">{"Activer et refuser des mots"}</Xref>{"."}</p>
+        </section>
+        <section id="FROG2201">
+            <h3><code>{"FROG2201"}</code></h3>
+            <p><code>{"Import '….…' is not used in this file."}</code></p>
+            <p>{"Règle "}<code>{"unused-imports"}</code>{" : le fichier importe un nom qu’il n’utilise jamais."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Retirez le nom de l’import."}</p>
+            <Example id="reference/diagnostics/frog2201/wrong"/>
+            <p>{"Voir "}<Xref page="reference/library-syntax">{"Activer et refuser des mots"}</Xref>{"."}</p>
+        </section>
+    </Page>;
+}

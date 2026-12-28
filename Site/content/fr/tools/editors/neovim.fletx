@@ -1,0 +1,107 @@
+// from: 9c977fb4
+// covers: editors.neovim editors.neovim.debugging editors.neovim.filetypes
+// covers: editors.neovim.keymaps editors.neovim.language-packages editors.neovim.moss-mode
+// covers: editors.neovim.plugin editors.neovim.readme-stale editors.neovim.readonly-contracts
+// covers: editors.neovim.server-resolution editors.neovim.setup-options editors.neovim.syntax
+include std.dom;
+import site.{Page, Code, Note, Xref};
+
+export fun App(): Node {
+    return <Page needs={["tools/editors/overview"]}>
+        <p>
+            Le plugin Neovim reconnaît les fichiers de Froglet, lance <code>frog lsp</code> quand vous en ouvrez un, et
+            ajoute une commande qui exécute le fichier. Il demande Neovim 0.11 ou plus récent.
+        </p>
+        <Note>
+            La première version installable de Froglet sera disponible sur GitHub.
+        </Note>
+
+        <h2>Charger le plugin</h2>
+        <p>
+            Le plugin est un dossier. Chargez-le avec votre gestionnaire de plugins, et dites-lui où se
+            trouve <code>frog</code> :
+        </p>
+        <Code text={"-- lazy.nvim\n{\n  dir = \"/path/to/froglet-nvim\",\n  name = \"froglet\",\n  lazy = false,\n  config = function()\n    vim.g.froglet_lsp_path = \"/path/to/frog\"\n    require(\"froglet\").setup()\n  end,\n}"}/>
+        <p>
+            Sans <code>vim.g.froglet_lsp_path</code>, le plugin lit la variable
+            d’environnement <code>FROGLET_LSP</code>. La
+            commande <code>:lua print(require("froglet").status())</code> dit quel programme il lance, pourquoi, et pour
+            quel dossier.
+        </p>
+
+        <h2>Les options de setup</h2>
+        <p>
+            Toutes les options de <code>{"setup({ … })"}</code> sont facultatives :
+        </p>
+        <table>
+            <thead><tr><th>Option</th><th>Par défaut</th><th>Ce qu’elle fait</th></tr></thead>
+            <tbody>
+                <tr><td><code>cmd</code></td><td><code>frog lsp --stdio</code>, avec le chemin ci-dessus</td><td>la commande qui lance le serveur, sous forme de liste de mots</td></tr>
+                <tr><td><code>root_dir</code></td><td>le dossier le plus proche qui a un <code>project.pad</code></td><td>une fonction qui donne le dossier du projet</td></tr>
+                <tr><td><code>settings</code></td><td><code>{"{}"}</code></td><td>les <Xref page="tools/editors/lsp">réglages du serveur</Xref></td></tr>
+                <tr><td><code>on_attach</code></td><td></td><td>une fonction appelée avec le client et le tampon quand le serveur démarre pour un tampon</td></tr>
+                <tr><td><code>capabilities</code></td><td>celles de Neovim</td><td>par exemple celles de <code>cmp_nvim_lsp</code></td></tr>
+                <tr><td><code>auto_start</code></td><td><code>true</code></td><td>avec <code>false</code>, lancez-le vous-même par <code>require("froglet").attach(bufnr)</code></td></tr>
+            </tbody>
+        </table>
+        <p>
+            Pour ne voir que les erreurs, et vérifier un fichier quand vous l’enregistrez :
+        </p>
+        <Code text={"require(\"froglet\").setup({\n  settings = { froglet = { lsp = { warnings = false, check = \"save\" } } },\n})"}/>
+
+        <h2>Les fichiers</h2>
+        <table>
+            <thead><tr><th>Fichiers</th><th>Filetype</th></tr></thead>
+            <tbody>
+                <tr><td><code>.flet</code>, <code>.fleti</code></td><td><code>froglet</code></td></tr>
+                <tr><td><code>.fletx</code></td><td><code>fletx</code></td></tr>
+                <tr><td><code>project.pad</code>, <code>.pad</code></td><td><code>fletproj</code></td></tr>
+                <tr><td><code>.moss</code></td><td><code>moss</code></td></tr>
+            </tbody>
+        </table>
+        <p>
+            Le plugin règle le commentaire sur <code>//</code> et l’indentation sur 4 espaces. Il n’a pas de mise en forme.
+            Pour modifier vos fichiers <code>.moss</code> comme du CSS ordinaire,
+            réglez <code>vim.g.moss_mode = "css"</code>.
+        </p>
+
+        <h2>Les touches</h2>
+        <p>
+            Le plugin ne définit aucune touche. Celles que Neovim réserve à un serveur de langage fonctionnent :
+        </p>
+        <table>
+            <thead><tr><th>Touche ou commande</th><th>Ce qu’elle fait</th></tr></thead>
+            <tbody>
+                <tr><td><code>K</code></td><td>montre la signature sous le curseur</td></tr>
+                <tr><td><code>:lua vim.lsp.buf.definition()</code></td><td>va à la définition</td></tr>
+                <tr><td><code>:lua vim.lsp.buf.type_definition()</code></td><td>va au type</td></tr>
+                <tr><td><code>grr</code></td><td>liste les utilisations dans le projet</td></tr>
+                <tr><td><code>grn</code></td><td>renomme dans le projet</td></tr>
+                <tr><td><code>gO</code></td><td>montre le plan du fichier</td></tr>
+                <tr><td><code>gra</code></td><td>propose les corrections d’une erreur</td></tr>
+                <tr><td><code>Ctrl+S</code>, pendant la saisie</td><td>montre les paramètres de l’appel</td></tr>
+                <tr><td><code>Ctrl+X Ctrl+O</code>, pendant la saisie</td><td>complète</td></tr>
+            </tbody>
+        </table>
+        <p>
+            Un fichier <code>.fleti</code> produit par un paquet ou par une construction s’ouvre en lecture seule,
+            et <code>b:froglet_contract_reason</code> dit pourquoi.
+        </p>
+
+        <h2>Exécuter et déboguer</h2>
+        <p>
+            <code>:FrogletRun native</code> exécute le fichier courant, ou le projet quand vous êtes
+            dans <code>project.pad</code>, dans un terminal ouvert à côté. Les mots après <code>native</code> vont au
+            programme. <code>:FrogletRun native-dev</code> compile plus vite, pour un programme un peu plus lent,
+            et <code>:FrogletRun web</code> construit la page. Le plugin prend <code>frog</code> dans la
+            variable <code>vim.g.froglet_cli_path</code>, puis <code>FROGLET_CLI</code>, puis le <code>PATH</code>.
+        </p>
+        <p>
+            Pour déboguer, reliez <code>nvim-dap</code> à <code>frog debug</code> :
+        </p>
+        <Code text={"local dap = require(\"dap\")\ndap.adapters.froglet = {\n  type = \"executable\",\n  command = \"frog\",\n  args = { \"debug\" },\n}\ndap.configurations.froglet = {\n  {\n    type = \"froglet\",\n    request = \"launch\",\n    name = \"Debug Froglet file\",\n    program = \"\${file}\",\n  },\n}"}/>
+        <p>
+            La page <Xref page="tools/editors/debugger">Le débogueur</Xref> liste les options d’un lancement.
+        </p>
+    </Page>;
+}

@@ -18,7 +18,7 @@ export fun App(): Node {
                 <tr><td><a href={href("reference/diagnostics/lexical") + "#FLET1005"}><code>FLET1005</code></a></td><td><code>{"Unterminated multi-line comment."}</code></td><td>{"compiling"}</td></tr>
                 <tr><td><a href={href("reference/diagnostics/lexical") + "#FLET1006"}><code>FLET1006</code></a></td><td><code>{"Unterminated string interpolation; expected '}'."}</code></td><td>{"compiling"}</td></tr>
                 <tr><td><a href={href("reference/diagnostics/lexical") + "#FLET1007"}><code>FLET1007</code></a></td><td><code>{"String interpolations nest more than … levels deep."}</code></td><td>{"compiling"}</td></tr>
-                <tr><td><a href={href("reference/diagnostics/lexical") + "#FLET1101"}><code>FLET1101</code></a></td><td><code>{"A '…' header lists names separated by commas, then ends its line."}</code></td><td>{"compiling"}</td></tr>
+                <tr><td><a href={href("reference/diagnostics/lexical") + "#FLET1101"}><code>FLET1101</code></a></td><td><code>{"Expected ';' or a line break between statements."}</code></td><td>{"compiling"}</td></tr>
                 <tr><td><a href={href("reference/diagnostics/lexical") + "#FLET1102"}><code>FLET1102</code></a></td><td><code>{"Expected an expression before the block of a bare condition."}</code></td><td>{"compiling"}</td></tr>
                 <tr><td><a href={href("reference/diagnostics/lexical") + "#FLET1103"}><code>FLET1103</code></a></td><td><code>{"Expected 'close' and the release function after 'handle …': handle … close library_release_function."}</code></td><td>{"compiling"}</td></tr>
                 <tr><td><a href={href("reference/diagnostics/lexical") + "#FLET1104"}><code>FLET1104</code></a></td><td><code>{"Expected a block after '…'."}</code></td><td>{"compiling"}</td></tr>
@@ -159,6 +159,10 @@ export fun App(): Node {
                 <tr><td><a href={href("reference/diagnostics/modules") + "#FLET1343"}><code>FLET1343</code></a></td><td><code>{"`….…`: … has no class that gives the member `…`."}</code></td><td>{"compiling"}</td></tr>
                 <tr><td><a href={href("reference/diagnostics/modules") + "#FLET1344"}><code>FLET1344</code></a></td><td><code>{"`…` has no parameter `…`: the class .… of … has no variant or choice that gives it."}</code></td><td>{"compiling"}</td></tr>
                 <tr><td><a href={href("reference/diagnostics/modules") + "#FLET1345"}><code>FLET1345</code></a></td><td><code>{"`…` has no option `…`: the choice […] of the class .… takes …."}</code></td><td>{"compiling"}</td></tr>
+                <tr><td><a href={href("reference/diagnostics/modules") + "#FLET1360"}><code>FLET1360</code></a></td><td><code>{"Expected ')' after this value, found ';'."}</code></td><td>{"compiling"}</td></tr>
+                <tr><td><a href={href("reference/diagnostics/modules") + "#FLET1361"}><code>FLET1361</code></a></td><td><code>{"… exports no '…'."}</code></td><td>{"compiling"}</td></tr>
+                <tr><td><a href={href("reference/diagnostics/modules") + "#FLET1362"}><code>FLET1362</code></a></td><td><code>{"A function type with '...' is not compiled yet: give it an array."}</code></td><td>{"compiling"}</td></tr>
+                <tr><td><a href={href("reference/diagnostics/modules") + "#FLET1369"}><code>FLET1369</code></a></td><td><code>{"frog wrote this as Froglet that its compiler refuses: the mistake is frog's, and not in this file. Please report it with this …"}</code></td><td>{"compiling"}</td></tr>
                 <tr><td><a href={href("reference/diagnostics/modules") + "#FLET1391"}><code>FLET1391</code></a></td><td><code>{"`…` cannot be used from Froglet: …."}</code></td><td>{"compiling"}</td></tr>
                 <tr><td><a href={href("reference/diagnostics/modules") + "#FLET1392"}><code>FLET1392</code></a></td><td><code>{"… runs Java and does not compile it: install a JDK."}</code></td><td>{"compiling"}</td></tr>
                 <tr><td><a href={href("reference/diagnostics/modules") + "#FLET1393"}><code>FLET1393</code></a></td><td><code>{"The C compiler stops here: … When the header is not yours, write one of your own that defines what it asks for, then includes it, …"}</code></td><td>{"compiling"}</td></tr>
@@ -262,13 +266,22 @@ export fun App(): Node {
                 <tr><td><a href={href("reference/diagnostics/project") + "#FLET1517"}><code>FLET1517</code></a></td><td><code>{"The manifest already declares '…'."}</code></td><td>{"compiling"}</td></tr>
                 <tr><td><a href={href("reference/diagnostics/project") + "#FLET1518"}><code>FLET1518</code></a></td><td><code>{"Expected registry = \"<url-or-folder>\", or a named registry: registries { work = \"https://…\" }."}</code></td><td>{"compiling"}</td></tr>
                 <tr><td><a href={href("reference/diagnostics/project") + "#FLET1519"}><code>FLET1519</code></a></td><td><code>{"Unknown capability '…'; expected one of …."}</code></td><td>{"compiling"}</td></tr>
+                <tr><td><a href={href("reference/diagnostics/project") + "#FLET1520"}><code>FLET1520</code></a></td><td><code>{"Expected an upstream source URL and version, for example upstream { url = …"}</code></td><td>{"compiling"}</td></tr>
+                <tr><td><a href={href("reference/diagnostics/project") + "#FLET1521"}><code>FLET1521</code></a></td><td><code>{"The blackbox block of line … is ignored: expected 'enabled = true' or 'enabled = false', and optionally 'hitch = <ms>' with a …"}</code></td><td>{"compiling, warning"}</td></tr>
                 <tr><td><a href={href("reference/diagnostics/project") + "#FLET1522"}><code>FLET1522</code></a></td><td><code>{"Expected 'project <name> {' at the start of the manifest."}</code></td><td>{"compiling"}</td></tr>
                 <tr><td><a href={href("reference/diagnostics/project") + "#FLET1523"}><code>FLET1523</code></a></td><td><code>{"… is written in the line format, which is read until 2027-03-31. Write it as a project block in … (Docs/MANIFEST.md)."}</code></td><td>{"compiling, warning"}</td></tr>
                 <tr><td><a href={href("reference/diagnostics/project") + "#FLET1524"}><code>FLET1524</code></a></td><td><code>{"Write versions and paths as strings: \"…\"."}</code></td><td>{"compiling"}</td></tr>
                 <tr><td><a href={href("reference/diagnostics/project") + "#FLET1525"}><code>FLET1525</code></a></td><td><code>{"The manifest is … characters long; at most … are read."}</code></td><td>{"compiling"}</td></tr>
                 <tr><td><a href={href("reference/diagnostics/project") + "#FLET1526"}><code>FLET1526</code></a></td><td><code>{"Expected '… = \"<folder>\"' in the project block."}</code></td><td>{"compiling"}</td></tr>
+                <tr><td><a href={href("reference/diagnostics/project") + "#FLET1527"}><code>FLET1527</code></a></td><td><code>{"Invalid command name: '…' must start with a lowercase letter."}</code></td><td>{"compiling"}</td></tr>
+                <tr><td><a href={href("reference/diagnostics/project") + "#FLET1528"}><code>FLET1528</code></a></td><td><code>{"The sandbox gives the commands '…', but the package does not declare it: add 'capabilities …', the ceiling its code is compiled …"}</code></td><td>{"compiling"}</td></tr>
                 <tr><td><a href={href("reference/diagnostics/project") + "#FLET1529"}><code>FLET1529</code></a></td><td><code>{"'…' comes from the registry '…', which registries { } does not declare."}</code></td><td>{"compiling"}</td></tr>
+                <tr><td><a href={href("reference/diagnostics/project") + "#FLET1530"}><code>FLET1530</code></a></td><td><code>{"'…' is not an allocator: the allocator of native builds is auto, malloc or mimalloc (allocator = mimalloc)."}</code></td><td>{"compiling"}</td></tr>
                 <tr><td><a href={href("reference/diagnostics/project") + "#FLET1531"}><code>FLET1531</code></a></td><td><code>{"Expected 'api { modules = [\"name\", \"name.module\"] }' in the project block."}</code></td><td>{"compiling"}</td></tr>
+                <tr><td><a href={href("reference/diagnostics/project") + "#FLET1532"}><code>FLET1532</code></a></td><td><code>{"'…' is not a hybrid mode: the hybrid mode of native programs is off, on or llvm (hybrid = llvm)."}</code></td><td>{"compiling"}</td></tr>
+                <tr><td><a href={href("reference/diagnostics/project") + "#FLET1533"}><code>FLET1533</code></a></td><td><code>{"The project already declares its parallel setting."}</code></td><td>{"compiling"}</td></tr>
+                <tr><td><a href={href("reference/diagnostics/project") + "#FLET1534"}><code>FLET1534</code></a></td><td><code>{"'…' is not a gc-warning setting: use gc-warning = on or gc-warning = off."}</code></td><td>{"compiling"}</td></tr>
+                <tr><td><a href={href("reference/diagnostics/project") + "#FLET1535"}><code>FLET1535</code></a></td><td><code>{"'…' is not a gc-preallocate setting: use gc-preallocate = auto or gc-preallocate = on."}</code></td><td>{"compiling"}</td></tr>
             </tbody>
         </table>
         <h2>{"FLET16xx, 135x and 137x: language features, copies, chains and contracts"}</h2>
@@ -317,7 +330,7 @@ export fun App(): Node {
                 <tr><td><a href={href("reference/diagnostics/classes") + "#FLET1715"}><code>FLET1715</code></a></td><td><code>{"Feature '…' references the lowering handler '…', which is not registered by any installed plugin."}</code></td><td>{"compiling"}</td></tr>
                 <tr><td><a href={href("reference/diagnostics/classes") + "#FLET1716"}><code>FLET1716</code></a></td><td><code>{"The enum '…' generated by '…' has the variant '…' twice."}</code></td><td>{"compiling"}</td></tr>
                 <tr><td><a href={href("reference/diagnostics/classes") + "#FLET1717"}><code>FLET1717</code></a></td><td><code>{"Internal error: an extension syntax node survived the lowering boundary."}</code></td><td>{"compiling"}</td></tr>
-                <tr><td><a href={href("reference/diagnostics/classes") + "#FLET1718"}><code>FLET1718</code></a></td><td><code>{"Syntax '…' from feature '…' expects … here."}</code></td><td>{"compiling"}</td></tr>
+                <tr><td><a href={href("reference/diagnostics/classes") + "#FLET1718"}><code>FLET1718</code></a></td><td><code>{"Syntax '…' from feature 'std.parallel.pool' expects '(' and its closing ')' here."}</code></td><td>{"compiling"}</td></tr>
                 <tr><td><a href={href("reference/diagnostics/classes") + "#FLET1725"}><code>FLET1725</code></a></td><td><code>{"Module '…' ships with Froglet in package '…', but the host compiling this program does not provide it (a … build for …)."}</code></td><td>{"compiling"}</td></tr>
                 <tr><td><a href={href("reference/diagnostics/classes") + "#FLET1730"}><code>FLET1730</code></a></td><td><code>{"The project declares … but has no …; run 'frog install'."}</code></td><td>{"compiling"}</td></tr>
                 <tr><td><a href={href("reference/diagnostics/classes") + "#FLET1731"}><code>FLET1731</code></a></td><td><code>{"Unable to read …: it cannot be read as text."}</code></td><td>{"compiling"}</td></tr>
@@ -327,7 +340,7 @@ export fun App(): Node {
                 <tr><td><a href={href("reference/diagnostics/classes") + "#FLET1735"}><code>FLET1735</code></a></td><td><code>{"Package '…' auto-includes native module '…', which this host does not register."}</code></td><td>{"compiling"}</td></tr>
                 <tr><td><a href={href("reference/diagnostics/classes") + "#FLET1736"}><code>FLET1736</code></a></td><td><code>{"The code of the language in '…' (its runtime, or a hole of the file) reaches …, which needs …; a language that no installed …"}</code></td><td>{"compiling"}</td></tr>
                 <tr><td><a href={href("reference/diagnostics/classes") + "#FLET1737"}><code>FLET1737</code></a></td><td><code>{"Package '…' … declares the … …, which … does not grant it; run 'frog install' to review and grant … (or 'frog install …"}</code></td><td>{"compiling"}</td></tr>
-                <tr><td><a href={href("reference/diagnostics/classes") + "#FLET1738"}><code>FLET1738</code></a></td><td><code>{"Package '…' includes \"…\", which is outside the package folder; a package may only include its own files."}</code></td><td>{"compiling"}</td></tr>
+                <tr><td><a href={href("reference/diagnostics/classes") + "#FLET1738"}><code>FLET1738</code></a></td><td><code>{"This file of a package is read by its path too, by a file of the program: import it by the name of the package alone."}</code></td><td>{"compiling"}</td></tr>
                 <tr><td><a href={href("reference/diagnostics/classes") + "#FLET1739"}><code>FLET1739</code></a></td><td><code>{"…, but the project forbids it (…): …. No command-line option overrides a 'forbid'."}</code></td><td>{"compiling"}</td></tr>
                 <tr><td><a href={href("reference/diagnostics/classes") + "#FLET1741"}><code>FLET1741</code></a></td><td><code>{"… nests optional, repeat and choice elements deeper than … levels"}</code></td><td>{"compiling"}</td></tr>
                 <tr><td><a href={href("reference/diagnostics/classes") + "#FLET1742"}><code>FLET1742</code></a></td><td><code>{"… has … pattern elements; at most … are allowed"}</code></td><td>{"compiling"}</td></tr>
@@ -379,7 +392,7 @@ export fun App(): Node {
                 <tr><td><a href={href("reference/diagnostics/generics") + "#FLET1859"}><code>FLET1859</code></a></td><td><code>{"A … function exists only in the program of …: put '…' before '…', or declare it in a …."}</code></td><td>{"compiling"}</td></tr>
                 <tr><td><a href={href("reference/diagnostics/generics") + "#FLET1860"}><code>FLET1860</code></a></td><td><code>{"'…' is a name of the compiler's handle code: names starting with '…' are reserved, and a handle is used only through its externs …"}</code></td><td>{"compiling"}</td></tr>
                 <tr><td><a href={href("reference/diagnostics/generics") + "#FLET1861"}><code>FLET1861</code></a></td><td><code>{"Extern constant '…' conflicts with an existing declaration."}</code></td><td>{"compiling"}</td></tr>
-                <tr><td><a href={href("reference/diagnostics/generics") + "#FLET1870"}><code>FLET1870</code></a></td><td><code>{"Froglet imports from no language named '…': it knows …."}</code></td><td>{"compiling"}</td></tr>
+                <tr><td><a href={href("reference/diagnostics/generics") + "#FLET1870"}><code>FLET1870</code></a></td><td><code>{"A … file is a module like a .flet one: write import cart.{total}, or include \"cart…\" as cart."}</code></td><td>{"compiling"}</td></tr>
                 <tr><td><a href={href("reference/diagnostics/generics") + "#FLET1873"}><code>FLET1873</code></a></td><td><code>{"'…' heads a file: move it above the file's first import, include or declaration."}</code></td><td>{"compiling"}</td></tr>
                 <tr><td><a href={href("reference/diagnostics/generics") + "#FLET1874"}><code>FLET1874</code></a></td><td><code>{"This frog does not call …'s '…' yet."}</code></td><td>{"compiling"}</td></tr>
                 <tr><td><a href={href("reference/diagnostics/generics") + "#FLET1875"}><code>FLET1875</code></a></td><td><code>{"'…' is not a type a Python module gives or takes: Int, Float, Bool, String, Any, PyObject, a List, a Set or a Map of them, each …"}</code></td><td>{"compiling"}</td></tr>
@@ -390,7 +403,7 @@ export fun App(): Node {
             <thead><tr><th>Code</th><th>Message</th><th>Found when</th></tr></thead>
             <tbody>
                 <tr><td><a href={href("reference/diagnostics/markup") + "#FLET1910"}><code>FLET1910</code></a></td><td><code>{"A fragment (<>…</>) is not supported: give the markup one root element."}</code></td><td>{"compiling"}</td></tr>
-                <tr><td><a href={href("reference/diagnostics/markup") + "#FLET1911"}><code>FLET1911</code></a></td><td><code>{"Markup is nested more than 128 levels deep."}</code></td><td>{"compiling"}</td></tr>
+                <tr><td><a href={href("reference/diagnostics/markup") + "#FLET1911"}><code>FLET1911</code></a></td><td><code>{"Markup is nested more than … levels deep."}</code></td><td>{"compiling"}</td></tr>
                 <tr><td><a href={href("reference/diagnostics/markup") + "#FLET1912"}><code>FLET1912</code></a></td><td><code>{"<…> is refused in markup: a component holds no script, style sheet, frame or document part."}</code></td><td>{"compiling"}</td></tr>
                 <tr><td><a href={href("reference/diagnostics/markup") + "#FLET1913"}><code>FLET1913</code></a></td><td><code>{"<…> is not an HTML… element. A component's name starts with an upper-case letter."}</code></td><td>{"compiling"}</td></tr>
                 <tr><td><a href={href("reference/diagnostics/markup") + "#FLET1914"}><code>FLET1914</code></a></td><td><code>{"<…> is not closed: expected '>' or '/>'."}</code></td><td>{"compiling"}</td></tr>
@@ -442,7 +455,7 @@ export fun App(): Node {
                 <tr><td><a href={href("reference/diagnostics/runtime") + "#FLET2002"}><code>FLET2002</code></a></td><td><code>{"Division by zero."}</code></td><td>{"compiling, running"}</td></tr>
                 <tr><td><a href={href("reference/diagnostics/runtime") + "#FLET2003"}><code>FLET2003</code></a></td><td><code>{"Integer arithmetic overflow."}</code></td><td>{"running"}</td></tr>
                 <tr><td><a href={href("reference/diagnostics/runtime") + "#FLET2005"}><code>FLET2005</code></a></td><td><code>{"Expected a value of type '…', found '…'."}</code></td><td>{"compiling, running"}</td></tr>
-                <tr><td><a href={href("reference/diagnostics/runtime") + "#FLET2006"}><code>FLET2006</code></a></td><td><code>{"gave an object that is no `…`."}</code></td><td>{"running"}</td></tr>
+                <tr><td><a href={href("reference/diagnostics/runtime") + "#FLET2006"}><code>FLET2006</code></a></td><td><code>{"Function '…' expects return type '…', but returned '…'."}</code></td><td>{"running"}</td></tr>
                 <tr><td><a href={href("reference/diagnostics/runtime") + "#FLET2009"}><code>FLET2009</code></a></td><td><code>{"Cannot convert NaN to Int."}</code></td><td>{"running"}</td></tr>
                 <tr><td><a href={href("reference/diagnostics/runtime") + "#FLET2010"}><code>FLET2010</code></a></td><td><em>{"the text given to panic"}</em></td><td>{"running"}</td></tr>
                 <tr><td><a href={href("reference/diagnostics/runtime") + "#FLET2011"}><code>FLET2011</code></a></td><td><code>{"Assertion failed"}</code></td><td>{"running"}</td></tr>
@@ -455,7 +468,7 @@ export fun App(): Node {
                 <tr><td><a href={href("reference/diagnostics/runtime") + "#FLET2029"}><code>FLET2029</code></a></td><td><code>{"The worker's function expects … argument(s), but received …."}</code></td><td>{"running"}</td></tr>
                 <tr><td><a href={href("reference/diagnostics/runtime") + "#FLET2031"}><code>FLET2031</code></a></td><td><code>{"This Future is already complete; its completer can complete it only once."}</code></td><td>{"running"}</td></tr>
                 <tr><td><a href={href("reference/diagnostics/runtime") + "#FLET2032"}><code>FLET2032</code></a></td><td><code>{"A Future failed and nothing awaited it: …: …"}</code></td><td>{"running"}</td></tr>
-                <tr><td><a href={href("reference/diagnostics/runtime") + "#FLET2033"}><code>FLET2033</code></a></td><td><code>{"Future.failed needs an Error."}</code></td><td>{"running"}</td></tr>
+                <tr><td><a href={href("reference/diagnostics/runtime") + "#FLET2033"}><code>FLET2033</code></a></td><td><code>{"Future.failed needs an Error."}</code></td><td>{"compiling, running"}</td></tr>
                 <tr><td><a href={href("reference/diagnostics/runtime") + "#FLET2040"}><code>FLET2040</code></a></td><td><code>{"The value sent on a WorkerChannel is …, which cannot cross to another worker: give it up with 'move', or send an immutable value …"}</code></td><td>{"running"}</td></tr>
                 <tr><td><a href={href("reference/diagnostics/runtime") + "#FLET2041"}><code>FLET2041</code></a></td><td><code>{"Worker #… (…) failed and nothing joined it: …: …"}</code></td><td>{"running"}</td></tr>
                 <tr><td><a href={href("reference/diagnostics/runtime") + "#FLET2042"}><code>FLET2042</code></a></td><td><code>{"The worker's async function never completed: it waits for something no runtime will produce."}</code></td><td>{"running"}</td></tr>
@@ -476,11 +489,11 @@ export fun App(): Node {
                 <tr><td><a href={href("reference/diagnostics/runtime") + "#FLET2721"}><code>FLET2721</code></a></td><td><code>{"@allow requires a diagnostic code and a nonempty string literal reason (for example, @allow(CODE, reason: \"…\"))."}</code></td><td>{"compiling"}</td></tr>
                 <tr><td><a href={href("reference/diagnostics/runtime") + "#FLET2722"}><code>FLET2722</code></a></td><td><code>{"@allow must immediately precede a class, function, or variable declaration."}</code></td><td>{"compiling"}</td></tr>
                 <tr><td><a href={href("reference/diagnostics/runtime") + "#FLET3000"}><code>FLET3000</code></a></td><td><em>{"the browser's own text, such as \"Maximum call stack size exceeded\""}</em></td><td>{"in a web page"}</td></tr>
-                <tr><td><a href={href("reference/diagnostics/runtime") + "#FLET3001"}><code>FLET3001</code></a></td><td><code>{"A native program has no …."}</code></td><td>{"running"}</td></tr>
+                <tr><td><a href={href("reference/diagnostics/runtime") + "#FLET3001"}><code>FLET3001</code></a></td><td><code>{"A native program has no …."}</code></td><td>{"compiling, running"}</td></tr>
                 <tr><td><a href={href("reference/diagnostics/runtime") + "#FLET3002"}><code>FLET3002</code></a></td><td><code>{"push priority must be an Int or a Float other than NaN."}</code></td><td>{"compiling, running"}</td></tr>
                 <tr><td><a href={href("reference/diagnostics/runtime") + "#FLET3004"}><code>FLET3004</code></a></td><td><code>{"This value has no property 'length'."}</code></td><td>{"running"}</td></tr>
                 <tr><td><a href={href("reference/diagnostics/runtime") + "#FLET3005"}><code>FLET3005</code></a></td><td><code>{"Path cannot be converted."}</code></td><td>{"compiling, running"}</td></tr>
-                <tr><td><a href={href("reference/diagnostics/runtime") + "#FLET3006"}><code>FLET3006</code></a></td><td><code>{"The environment variable is not granted."}</code></td><td>{"running"}</td></tr>
+                <tr><td><a href={href("reference/diagnostics/runtime") + "#FLET3006"}><code>FLET3006</code></a></td><td><code>{"The environment variable is not granted."}</code></td><td>{"compiling, running"}</td></tr>
                 <tr><td><a href={href("reference/diagnostics/runtime") + "#FLET3007"}><code>FLET3007</code></a></td><td><code>{"The input cannot be read."}</code></td><td>{"running"}</td></tr>
                 <tr><td><a href={href("reference/diagnostics/runtime") + "#FLET3102"}><code>FLET3102</code></a></td><td><code>{"Native library '…' could not be loaded: tried …."}</code></td><td>{"compiling, running"}</td></tr>
                 <tr><td><a href={href("reference/diagnostics/runtime") + "#FLET3103"}><code>FLET3103</code></a></td><td><code>{"Native library '…' does not export a symbol named '…'."}</code></td><td>{"compiling, running"}</td></tr>
@@ -490,8 +503,11 @@ export fun App(): Node {
                 <tr><td><a href={href("reference/diagnostics/runtime") + "#FLET3109"}><code>FLET3109</code></a></td><td><code>{"this object is used by a call that runs now: it can be let go after it."}</code></td><td>{"running"}</td></tr>
                 <tr><td><a href={href("reference/diagnostics/runtime") + "#FLET3110"}><code>FLET3110</code></a></td><td><code>{"Out of memory."}</code></td><td>{"running"}</td></tr>
                 <tr><td><a href={href("reference/diagnostics/runtime") + "#FLET3111"}><code>FLET3111</code></a></td><td><code>{"gave NULL, and its header says that it never does."}</code></td><td>{"running"}</td></tr>
+                <tr><td><a href={href("reference/diagnostics/runtime") + "#FLET3201"}><code>FLET3201</code></a></td><td><code>{"Cannot listen on …:…: this system has no sockets"}</code></td><td>{"running"}</td></tr>
+                <tr><td><a href={href("reference/diagnostics/runtime") + "#FLET3202"}><code>FLET3202</code></a></td><td><code>{"This … belongs to a request that has already been answered; use it only inside its handler."}</code></td><td>{"running"}</td></tr>
                 <tr><td><a href={href("reference/diagnostics/runtime") + "#FLET3301"}><code>FLET3301</code></a></td><td><code>{"… is not in the page …"}</code></td><td>{"in a web page"}</td></tr>
-                <tr><td><a href={href("reference/diagnostics/runtime") + "#FLET3303"}><code>FLET3303</code></a></td><td><code>{"Not JSON: … LineNumber: … | BytePositionInLine: …."}</code></td><td>{"running"}</td></tr>
+                <tr><td><a href={href("reference/diagnostics/runtime") + "#FLET3302"}><code>FLET3302</code></a></td><td><code>{"JSON at \$.…: expected a number for …."}</code></td><td>{"running"}</td></tr>
+                <tr><td><a href={href("reference/diagnostics/runtime") + "#FLET3303"}><code>FLET3303</code></a></td><td><code>{"Unknown codec \"…\"; the codecs are \"Json\", \"Binary\", \"Raw\"."}</code></td><td>{"compiling, running"}</td></tr>
                 <tr><td><a href={href("reference/diagnostics/runtime") + "#FLET3304"}><code>FLET3304</code></a></td><td><code>{"The receiver of a page call is null (an element that was not found?)."}</code></td><td>{"in a web page"}</td></tr>
                 <tr><td><a href={href("reference/diagnostics/runtime") + "#FLET3305"}><code>FLET3305</code></a></td><td><code>{"The page refused the call."}</code></td><td>{"in a web page"}</td></tr>
                 <tr><td><a href={href("reference/diagnostics/runtime") + "#FLET3306"}><code>FLET3306</code></a></td><td><code>{"json.decode needs the type it reads written out: json.decode<Order>(text)."}</code></td><td>{"compiling, running"}</td></tr>
@@ -505,9 +521,9 @@ export fun App(): Node {
         <table>
             <thead><tr><th>Code</th><th>Message</th><th>Found when</th></tr></thead>
             <tbody>
-                <tr><td><a href={href("reference/diagnostics/platforms") + "#FLET4000"}><code>FLET4000</code></a></td><td><em>{"the text of what was thrown"}</em></td><td>{"running"}</td></tr>
+                <tr><td><a href={href("reference/diagnostics/platforms") + "#FLET4000"}><code>FLET4000</code></a></td><td><em>{"the text of what was thrown"}</em></td><td>{"compiling, running"}</td></tr>
                 <tr><td><a href={href("reference/diagnostics/platforms") + "#FLET4001"}><code>FLET4001</code></a></td><td><code>{"Assertion failed."}</code></td><td>{"running"}</td></tr>
-                <tr><td><a href={href("reference/diagnostics/platforms") + "#FLET4002"}><code>FLET4002</code></a></td><td><code>{"Panic."}</code></td><td>{"running"}</td></tr>
+                <tr><td><a href={href("reference/diagnostics/platforms") + "#FLET4002"}><code>FLET4002</code></a></td><td><code>{"Panic."}</code></td><td>{"compiling, running"}</td></tr>
                 <tr><td><a href={href("reference/diagnostics/platforms") + "#FLET4008"}><code>FLET4008</code></a></td><td><code>{"there is no function '…' to start from: --entry or project.pad's 'startup' names it, and this program does not declare it."}</code></td><td>{"compiling"}</td></tr>
                 <tr><td><a href={href("reference/diagnostics/platforms") + "#FLET4009"}><code>FLET4009</code></a></td><td><code>{"Function name '…' is ambiguous: this program has … of them, in …. Give the one to start from a name of its own."}</code></td><td>{"compiling"}</td></tr>
                 <tr><td><a href={href("reference/diagnostics/platforms") + "#FLET4010"}><code>FLET4010</code></a></td><td><code>{"the entry function takes parameters: '…' is called without arguments."}</code></td><td>{"compiling"}</td></tr>
@@ -547,9 +563,9 @@ export fun App(): Node {
             <thead><tr><th>Code</th><th>Message</th><th>Found when</th></tr></thead>
             <tbody>
                 <tr><td><a href={href("reference/diagnostics/packages") + "#FLET5001"}><code>FLET5001</code></a></td><td><code>{"The time limit was exceeded: the program was stopped before it ended."}</code></td><td>{"running"}</td></tr>
-                <tr><td><a href={href("reference/diagnostics/packages") + "#FLET5002"}><code>FLET5002</code></a></td><td><code>{"A text of more than … characters was made."}</code></td><td></td></tr>
+                <tr><td><a href={href("reference/diagnostics/packages") + "#FLET5002"}><code>FLET5002</code></a></td><td><code>{"example exceeds 8 functions"}</code></td><td>{"compiling"}</td></tr>
                 <tr><td><a href={href("reference/diagnostics/packages") + "#FLET5004"}><code>FLET5004</code></a></td><td><code>{"Map insertion may allocate and is not allowed in a real-time callback."}</code></td><td>{"compiling"}</td></tr>
-                <tr><td><a href={href("reference/diagnostics/packages") + "#FLET9001"}><code>FLET9001</code></a></td><td><code>{"Unsupported statement node '…'."}</code></td><td>{"compiling"}</td></tr>
+                <tr><td><a href={href("reference/diagnostics/packages") + "#FLET9001"}><code>FLET9001</code></a></td><td><code>{"was given a list that holds its elements in a way it does not read."}</code></td><td>{"compiling, running"}</td></tr>
                 <tr><td><a href={href("reference/diagnostics/packages") + "#FLET9002"}><code>FLET9002</code></a></td><td><code>{"Unsupported expression node '…'."}</code></td><td>{"compiling"}</td></tr>
                 <tr><td><a href={href("reference/diagnostics/packages") + "#FLET9003"}><code>FLET9003</code></a></td><td><code>{"The helper '…' of CCMEL's language is missing from this module."}</code></td><td>{"compiling"}</td></tr>
                 <tr><td><a href={href("reference/diagnostics/packages") + "#FLET9026"}><code>FLET9026</code></a></td><td><code>{"A bare throw was executed without an active caught error."}</code></td><td>{"running"}</td></tr>
@@ -567,7 +583,7 @@ export fun App(): Node {
             <tbody>
                 <tr><td><a href={href("reference/diagnostics/native") + "#CCMEL01"}><code>CCMEL01</code></a></td><td><code>{"A byte must be from 0 to 255, not …."}</code></td><td>{"compiling"}</td></tr>
                 <tr><td><a href={href("reference/diagnostics/native") + "#CCMEL02"}><code>CCMEL02</code></a></td><td><code>{"A count or index of the module is negative (…)."}</code></td><td>{"compiling"}</td></tr>
-                <tr><td><a href={href("reference/diagnostics/native") + "#CCMEL03"}><code>CCMEL03</code></a></td><td><code>{"….… has no tag in the bytecode file format."}</code></td><td>{"compiling"}</td></tr>
+                <tr><td><a href={href("reference/diagnostics/native") + "#CCMEL03"}><code>CCMEL03</code></a></td><td><code>{"Unknown value point kind …."}</code></td><td>{"compiling"}</td></tr>
                 <tr><td><a href={href("reference/diagnostics/native") + "#CCMEL04"}><code>CCMEL04</code></a></td><td><code>{"the module declares … extern function(s) ('…'): an extern binds a native library of the machine it was compiled on, so it cannot …"}</code></td><td>{"compiling"}</td></tr>
                 <tr><td><a href={href("reference/diagnostics/native") + "#FLET3112"}><code>FLET3112</code></a></td><td><code>{"The function waits for a Future that nothing is left to complete."}</code></td><td>{"running"}</td></tr>
                 <tr><td><a href={href("reference/diagnostics/native") + "#FLETC1502"}><code>FLETC1502</code></a></td><td><code>{"A native program has no …: it stops when it comes to this."}</code></td><td>{"compiling, warning"}</td></tr>
@@ -599,10 +615,10 @@ export fun App(): Node {
                 <tr><td><a href={href("reference/diagnostics/moss") + "#LF1004"}><code>LF1004</code></a></td><td><code>{"invalid hex colour `…`"}</code></td><td>{"compiling"}</td></tr>
                 <tr><td><a href={href("reference/diagnostics/moss") + "#LF1005"}><code>LF1005</code></a></td><td><code>{"unknown unit `…`"}</code></td><td>{"compiling"}</td></tr>
                 <tr><td><a href={href("reference/diagnostics/moss") + "#LF1006"}><code>LF1006</code></a></td><td><code>{"numeric literal is outside the finite number range"}</code></td><td>{"compiling"}</td></tr>
-                <tr><td><a href={href("reference/diagnostics/moss") + "#LF1010"}><code>LF1010</code></a></td><td><code>{"expected …, found …"}</code></td><td>{"compiling"}</td></tr>
+                <tr><td><a href={href("reference/diagnostics/moss") + "#LF1010"}><code>LF1010</code></a></td><td><code>{"expected …, found `-…`"}</code></td><td>{"compiling"}</td></tr>
                 <tr><td><a href={href("reference/diagnostics/moss") + "#LF1011"}><code>LF1011</code></a></td><td><code>{"unknown page reset `…`"}</code></td><td>{"compiling"}</td></tr>
                 <tr><td><a href={href("reference/diagnostics/moss") + "#LF1012"}><code>LF1012</code></a></td><td><code>{"`…` has no value"}</code></td><td>{"compiling"}</td></tr>
-                <tr><td><a href={href("reference/diagnostics/moss") + "#LF1013"}><code>LF1013</code></a></td><td><code>{"`… { … }` cannot appear inside a block"}</code></td><td>{"compiling"}</td></tr>
+                <tr><td><a href={href("reference/diagnostics/moss") + "#LF1013"}><code>LF1013</code></a></td><td><code>{"an attribute block cannot appear inside …"}</code></td><td>{"compiling"}</td></tr>
                 <tr><td><a href={href("reference/diagnostics/moss") + "#LF1014"}><code>LF1014</code></a></td><td><code>{"unknown state `:…`"}</code></td><td>{"compiling"}</td></tr>
                 <tr><td><a href={href("reference/diagnostics/moss") + "#LF1101"}><code>LF1101</code></a></td><td><code>{"unknown style property `…`"}</code></td><td>{"compiling"}</td></tr>
                 <tr><td><a href={href("reference/diagnostics/moss") + "#LF1102"}><code>LF1102</code></a></td><td><code>{"`…` cannot take the run-time value `…`"}</code></td><td>{"compiling"}</td></tr>
@@ -680,13 +696,16 @@ export fun App(): Node {
         <table>
             <thead><tr><th>Code</th><th>Message</th><th>Found when</th></tr></thead>
             <tbody>
+                <tr><td><a href={href("reference/diagnostics/workbench") + "#FLINT1008"}><code>FLINT1008</code></a></td><td><code>{"….…: expected at least …, found …"}</code></td><td>{"compiling"}</td></tr>
+                <tr><td><a href={href("reference/diagnostics/workbench") + "#FLINT1009"}><code>FLINT1009</code></a></td><td><code>{"….…: expected …, found …"}</code></td><td>{"compiling"}</td></tr>
                 <tr><td><a href={href("reference/diagnostics/workbench") + "#FLW1000"}><code>FLW1000</code></a></td><td><code>{"The declaration of the '…' language is refused: …"}</code></td><td>{"compiling"}</td></tr>
-                <tr><td><a href={href("reference/diagnostics/workbench") + "#FLW1001"}><code>FLW1001</code></a></td><td><code>{"modes nest deeper than …"}</code></td><td>{"compiling"}</td></tr>
+                <tr><td><a href={href("reference/diagnostics/workbench") + "#FLW1001"}><code>FLW1001</code></a></td><td><code>{"expected a signed 64-bit integer or a finite decimal with a point"}</code></td><td>{"compiling"}</td></tr>
                 <tr><td><a href={href("reference/diagnostics/workbench") + "#FLW1002"}><code>FLW1002</code></a></td><td><code>{"unexpected …; expected …"}</code></td><td>{"compiling"}</td></tr>
                 <tr><td><a href={href("reference/diagnostics/workbench") + "#FLW1101"}><code>FLW1101</code></a></td><td><code>{"no … is named '…'; did you mean '…'?"}</code></td><td>{"compiling"}</td></tr>
                 <tr><td><a href={href("reference/diagnostics/workbench") + "#FLW1102"}><code>FLW1102</code></a></td><td><code>{"… '…' is already defined (line …)"}</code></td><td>{"compiling"}</td></tr>
                 <tr><td><a href={href("reference/diagnostics/workbench") + "#FLW1103"}><code>FLW1103</code></a></td><td><code>{"'…' cannot be used as a name here: it is a Froglet keyword"}</code></td><td>{"compiling"}</td></tr>
                 <tr><td><a href={href("reference/diagnostics/workbench") + "#FLW1201"}><code>FLW1201</code></a></td><td><code>{"the lowering does more than … steps: a template splices the same part of the file too many times"}</code></td><td>{"compiling"}</td></tr>
+                <tr><td><a href={href("reference/diagnostics/workbench") + "#FLW1202"}><code>FLW1202</code></a></td><td><code>{"translation requires a grammar with a syntax tree"}</code></td><td>{"compiling"}</td></tr>
             </tbody>
         </table>
         <h2>{"FLETVM, FLETJ, FLETJVM, FLETLLVM: the other machines"}</h2>
@@ -696,7 +715,7 @@ export fun App(): Node {
                 <tr><td><a href={href("reference/diagnostics/engines") + "#FLET2007"}><code>FLET2007</code></a></td><td><code>{"Parameter '…' requires a ref argument."}</code></td><td>{"running"}</td></tr>
                 <tr><td><a href={href("reference/diagnostics/engines") + "#FLET2008"}><code>FLET2008</code></a></td><td><code>{"A local ref is no longer valid."}</code></td><td></td></tr>
                 <tr><td><a href={href("reference/diagnostics/engines") + "#FLET2402"}><code>FLET2402</code></a></td><td><code>{"Cannot assign to constant field '…'."}</code></td><td></td></tr>
-                <tr><td><a href={href("reference/diagnostics/engines") + "#FLET2403"}><code>FLET2403</code></a></td><td><code>{"Field '…' expects '…', but received '…'."}</code></td><td></td></tr>
+                <tr><td><a href={href("reference/diagnostics/engines") + "#FLET2403"}><code>FLET2403</code></a></td><td><code>{"Field '…' expects '…', but received '…'."}</code></td><td>{"running"}</td></tr>
                 <tr><td><a href={href("reference/diagnostics/engines") + "#FLET2405"}><code>FLET2405</code></a></td><td><code>{"Abstract method '….…' has no implementation."}</code></td><td></td></tr>
                 <tr><td><a href={href("reference/diagnostics/engines") + "#FLET2509"}><code>FLET2509</code></a></td><td><code>{"SlotMap has no live value for handle '…': it was removed, or never issued."}</code></td><td>{"running"}</td></tr>
                 <tr><td><a href={href("reference/diagnostics/engines") + "#FLET2601"}><code>FLET2601</code></a></td><td><code>{"Value method '….…' called itself recursively."}</code></td><td></td></tr>
@@ -713,7 +732,7 @@ export fun App(): Node {
                 <tr><td><a href={href("reference/diagnostics/engines") + "#FLET9012"}><code>FLET9012</code></a></td><td><code>{"Function '…' has fewer local slots than parameters."}</code></td><td></td></tr>
                 <tr><td><a href={href("reference/diagnostics/engines") + "#FLET9013"}><code>FLET9013</code></a></td><td><code>{"Function '…' has an invalid entry point."}</code></td><td></td></tr>
                 <tr><td><a href={href("reference/diagnostics/engines") + "#FLET9014"}><code>FLET9014</code></a></td><td><code>{"Native member bytecode contains an invalid member name."}</code></td><td></td></tr>
-                <tr><td><a href={href("reference/diagnostics/engines") + "#FLET9015"}><code>FLET9015</code></a></td><td><code>{"Native member 'std.json.Json.…' received an invalid argument count."}</code></td><td>{"running"}</td></tr>
+                <tr><td><a href={href("reference/diagnostics/engines") + "#FLET9015"}><code>FLET9015</code></a></td><td><code>{"Native member 'std.http.….…' received an invalid argument count."}</code></td><td>{"compiling, running"}</td></tr>
                 <tr><td><a href={href("reference/diagnostics/engines") + "#FLET9016"}><code>FLET9016</code></a></td><td><code>{"CreateCollection names a kind (…) that no collection has."}</code></td><td>{"running"}</td></tr>
                 <tr><td><a href={href("reference/diagnostics/engines") + "#FLET9017"}><code>FLET9017</code></a></td><td><code>{"Method-call bytecode contains an invalid member name."}</code></td><td></td></tr>
                 <tr><td><a href={href("reference/diagnostics/engines") + "#FLET9020"}><code>FLET9020</code></a></td><td><code>{"Child accumulator must be a List."}</code></td><td></td></tr>
@@ -754,7 +773,7 @@ export fun App(): Node {
                 <tr><td><a href={href("reference/diagnostics/engines") + "#FLETVM01"}><code>FLETVM01</code></a></td><td><code>{"The opcode '…' is not supported by this virtual machine."}</code></td><td></td></tr>
                 <tr><td><a href={href("reference/diagnostics/engines") + "#FLETVM02"}><code>FLETVM02</code></a></td><td><code>{"Native function … is not supported by the debugger."}</code></td><td></td></tr>
                 <tr><td><a href={href("reference/diagnostics/engines") + "#FLETVM03"}><code>FLETVM03</code></a></td><td><code>{"The field '….…' defaults to a collection this virtual machine does not support."}</code></td><td></td></tr>
-                <tr><td><a href={href("reference/diagnostics/engines") + "#FLETVM04"}><code>FLETVM04</code></a></td><td><code>{"Native function '…' is not available in this virtual machine."}</code></td><td></td></tr>
+                <tr><td><a href={href("reference/diagnostics/engines") + "#FLETVM04"}><code>FLETVM04</code></a></td><td><code>{"Native function '…' is not available in this virtual machine."}</code></td><td>{"compiling"}</td></tr>
                 <tr><td><a href={href("reference/diagnostics/engines") + "#FLETVM05"}><code>FLETVM05</code></a></td><td><code>{"no page script is open (…)"}</code></td><td></td></tr>
                 <tr><td><a href={href("reference/diagnostics/engines") + "#FLETVM90"}><code>FLETVM90</code></a></td><td><code>{"The debugger ended the program."}</code></td><td></td></tr>
             </tbody>

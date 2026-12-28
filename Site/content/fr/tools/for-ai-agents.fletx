@@ -1,0 +1,79 @@
+// from: 6a1a6f23
+// covers: installers.zero-config
+include std.dom;
+import site.{Page, Code, Xref};
+
+export fun App(): Node {
+    return <Page>
+        <p>
+            La première version installable de Froglet sera disponible sur GitHub.
+        </p>
+        <p>
+            Cette page s’adresse à un agent de code IA : Claude Code, Codex, Cursor ou un autre. Elle dit comment un projet
+            écrit en Froglet, ou un site en LilyFrame, est câblé pour l’agent, et ce que l’agent exécute après chaque
+            modification. Le site la sert aussi en texte brut, à l’adresse <code>/llms.txt</code>.
+        </p>
+
+        <h2>Un projet prêt pour un agent</h2>
+        <p>
+            <code>frog new</code> en crée un. Avec <code>--ui</code>, il a aussi un écran :
+        </p>
+        <Code text={"frog new my-site --ui\ncd my-site\nfrog build --target web ui -o out"}/>
+        <ul>
+            <li>La première commande écrit un petit programme, l’écran <code>ui/app.fletx</code> et son
+                style <code>ui/app.moss</code>.</li>
+            <li>Elle écrit les fichiers pour l’agent listés ci-dessous, dans le projet et nulle part ailleurs.</li>
+            <li>La construction écrit la page, <code>out/app.html</code>, avec son style et ses scripts à côté.</li>
+        </ul>
+
+        <h2>Ce que le projet contient pour l’agent</h2>
+        <table>
+            <thead><tr><th>Fichier</th><th>Lu par</th><th>Ce qu’il fait</th></tr></thead>
+            <tbody>
+                <tr><td><code>AGENTS.md</code></td><td>Codex, Cursor, Claude Code</td><td>Comment écrire du Froglet, où sont ses règles et ses exemples, quelles commandes lancer</td></tr>
+                <tr><td><code>CLAUDE.md</code></td><td>Claude Code</td><td>Une ligne, <code>@AGENTS.md</code></td></tr>
+                <tr><td><code>.mcp.json</code></td><td>Claude Code, Cursor</td><td><Xref page="tools/frog/mcp">Le serveur MCP de frog</Xref> : <code>frog_check</code>, <code>frog_fix</code>, <code>frog_explain</code>, <code>frog_example</code>, <code>frog_doc</code></td></tr>
+                <tr><td><code>.claude/settings.json</code></td><td>Claude Code</td><td>Un hook qui lance <code>frog fix --hook</code> après chaque Write ou Edit, et <code>FROG_FORMAT=agent</code> pour les commandes que Claude exécute</td></tr>
+            </tbody>
+        </table>
+        <p>
+            <code>--no-agent-files</code> n’écrit pas ces fichiers. Claude Code demande à la personne son accord avant de
+            faire confiance au dossier et avant de lancer le serveur MCP. frog ne répond pas à sa place.
+        </p>
+
+        <h2>Les vérifications après chaque modification</h2>
+        <p>
+            Après chaque Write ou Edit, Claude Code lance <code>frog fix --hook</code> avec le JSON du hook sur l’entrée
+            standard. La commande n’agit que sur les
+            fichiers <code>.flet</code>, <code>.fletx</code> et <code>.moss</code> :
+        </p>
+        <ul>
+            <li>Elle applique les corrections sûres de Froglet, les mêmes que <code>frog fix</code>, et écrit le
+                fichier.</li>
+            <li>Elle répond avec chaque ligne changée, les corrections que l’agent doit contrôler, et les erreurs qui
+                restent.</li>
+            <li>Chaque erreur vient avec sa ligne <code>write:</code>, qui est la ligne exacte à écrire.</li>
+            <li>Un style (<code>.moss</code>) est vérifié à travers les écrans qui l’incluent.</li>
+        </ul>
+        <p>
+            Un agent sans hook lance <code>frog check</code> après chaque modification : la commande applique les mêmes
+            corrections, puis vérifie.
+        </p>
+        <Code text={"fixed tools/trap.flet:2 FLET1214 types hint.FLET1214.froglet-declares-a-variable-with-not\n  - let total = 3;\n  + var total = 3;\ntools/rust.flet:1:4 FLET1101 Expected ';' or a line break between statements. Froglet declares a function with 'fun': fun main(name: Type): Type { ... }."}/>
+        <p>
+            <code>frog build</code> et <code>frog run</code> ne changent jamais un fichier. Quand ils échouent, ils
+            affichent les messages avec leurs lignes <code>write:</code>, puis une ligne qui nomme la
+            commande <code>frog fix</code> qui les applique. <code>--format agent</code>,
+            ou <code>FROG_FORMAT=agent</code>, affiche une ligne par message.
+        </p>
+
+        <h2>Avant d’écrire du Froglet</h2>
+        <ul>
+            <li>Froglet n’est ni Rust, ni Kotlin, ni TypeScript, ni Java
+                : <code>fun</code>, pas <code>fn</code> ; <code>var</code>, pas <code>let</code> ; <code>print</code>, pas <code>println!</code>.</li>
+            <li><code>frog brief</code> affiche les règles en une page.</li>
+            <li><code>{"frog example <word>"}</code> donne des exemples vérifiés, et <code>{"frog doc <Type>"}</code> les
+                membres d’un type.</li>
+        </ul>
+    </Page>;
+}

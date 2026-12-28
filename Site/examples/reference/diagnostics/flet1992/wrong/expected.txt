@@ -1,0 +1,7 @@
+error FLET1992: 'worker' marks the type of a parameter that takes a function another worker may run: 'f: worker fun(Int): Int' or 'tasks: List<worker fun(): Int>'. A variable, a field, a result or another type argument cannot hold one.
+  --> main.flet:1:10
+  |
+1 | var job: worker fun(): Int = fun(): Int { return 1; };
+  |          ^^^^^^
+
+error: Compilation failed: 1 error(s)

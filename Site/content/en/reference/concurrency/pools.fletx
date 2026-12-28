@@ -52,9 +52,8 @@ export fun App(): Node {
             afterwards. <Xref page="std/parallel">std.parallel</Xref> has <code>sum</code> for that.
         </p>
         <Warning>
-            Write the <code>const</code> that a turn reads at the top of the file, above the first <code>pool</code>.
-            Lower down, it may have no value yet for the other cores. Inside a function, it stops the program
-            with <Diag code="FLET2046"/>.
+            Write a <code>const</code> of the file that a turn reads above the first <code>pool</code>. Lower down,
+            a value that has to be computed may still be <code>null</code> for the other cores.
         </Warning>
         <p>
             A turn cannot give back a list that changes. Give a number, a text, a record or

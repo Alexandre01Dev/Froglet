@@ -19,7 +19,7 @@ class Duck extends Animal {
     override fun sound(): String { return "quack"; }
 }
 
-List<Animal> pond = [Frog("Kero"), Duck("Zoe")];
+List<Animal> pond = [Frog("Lily"), Duck("Zoe")];
 for (animal in pond) {
     print(animal.greet());
 }

@@ -3,5 +3,9 @@ error FLET1101: Expected ';' or a line break between statements.
   |
 3 | var f = new Frog()           // a class is called like a function
   |             ^^^^
-error: Compilation failed: 1 error
-  → frog explain FLET1101 shows why, with an example and its fix.
+  = help: Froglet has no 'new': an object is built by calling its class, Frog(...).
+  = write: var f = Frog()           // a class is called like a function
+
+error: Compilation failed: 1 error(s)
+fix: `frog fix main.flet` applies the certain `write:` lines above to main.flet (or `frog check`, which applies them, then checks); frog run never changes a file.
+help: Froglet's rules in one page: frog brief

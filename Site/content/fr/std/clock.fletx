@@ -1,0 +1,72 @@
+// from: 540c57cd
+// covers: std.clock std.clock-now-sleep std.clock~d
+include std.dom;
+import site.{Page, Example, Code, Note, Warning, Xref};
+
+export fun App(): Node {
+    return <Page needs={["std/prelude"]}>
+        <p>
+            Deux fonctions globales de <code>std</code> lisent le temps et l’attendent : <code>now()</code> et <code>sleep(duration)</code>. Les durées s’écrivent avec une unité : <code>250ms</code>, <code>2s</code>, <code>1min</code> (<Xref page="reference/types/units">unités</Xref>). L’attente fait partie du code async,
+            décrit dans <Xref page="reference/concurrency/async">les fonctions async</Xref>.
+        </p>
+
+        <h2>now</h2>
+        <p>
+            <code>{"now(): Duration"}</code> rend le temps écoulé depuis un point de départ arbitraire. Il n’est jamais plus
+            petit qu’à la lecture précédente, et un changement de l’heure de l’ordinateur ne le touche pas. Pour mesurer,
+            soustrayez deux lectures. La fonction est sûre en temps réel et n’alloue rien. Un programme natif la lit
+            avec <code>clock_gettime</code>, ou avec <code>QueryPerformanceCounter</code> sous Windows, et une page avec
+            le <code>performance.now</code> du navigateur.
+        </p>
+        <Example id="std/clock/measure"/>
+        <p>
+            Le type d’une Duration pendant l’exécution est Float, en secondes : <code>typeOf</code> dit <code>Float</code>,
+            et <code>print</code> affiche le nombre.
+        </p>
+
+        <h2>sleep</h2>
+        <p>
+            <code>{"sleep(duration: Duration): Future<Void>"}</code> rend un Future qui s’achève une fois la durée passée. Une
+            fonction async l’attend et reste suspendue pendant ce temps ; le reste du programme continue. Une durée nulle ou
+            négative s’achève au tour suivant des minuteries, pas tout de suite.
+        </p>
+        <p>
+            <code>sleep</code> alloue : elle n’est donc pas sûre en temps réel.
+        </p>
+        <Example id="std/clock/zero"/>
+
+        <h2>L’ordre des minuteries</h2>
+        <p>
+            Les minuteries appartiennent au runtime qui les a créées et se déclenchent à leur échéance ; deux minuteries de
+            même échéance se déclenchent dans l’ordre de leur création. Une minuterie achève son Future sur l’ordonnanceur,
+            comme toute autre continuation, jamais au milieu d’un autre morceau de code.
+        </p>
+        <Example id="std/clock/order"/>
+
+        <h2>Annuler un sleep</h2>
+        <p>
+            <code>{"Future.cancel(): Bool"}</code> arrête ce qu’attend un Future en cours, qui ne s’achève alors jamais, et
+            répond s’il a arrêté quelque chose. Un sleep, un appel parallèle et un flux peuvent être annulés ; un worker,
+            non. Une fonction async reçoit l’erreur <code>Cancelled</code> là où elle attend : ce qu’elle a écrit
+            après <code>defer</code> et dans <code>finally</code> s’exécute quand même. Un sleep annulé ne retient plus le programme.
+        </p>
+        <Example id="std/clock/cancel"/>
+        <p>
+            <code>Future.then(callback)</code> appelle le callback avec le <code>Result</code> du Future une fois celui-ci
+            achevé, toujours depuis l’ordonnanceur, même pour un Future déjà achevé. <code>Future.detach()</code> laisse un
+            Future s’exécuter sans qu’on l’attende, et son échec est quand même signalé.
+        </p>
+        <Example id="std/clock/then"/>
+
+        <h2>Quand le programme finit</h2>
+        <p>
+            Un point d’entrée ne rend la main qu’une fois finis les sleeps qu’il a lancés : le code du niveau supérieur d’un
+            script, un test de <code>frog test</code>. C’est ce que veut un script ou un test. Un jeu qui appelle Froglet une
+            fois par image ne le veut pas : il ne devrait pas lancer des sleeps qu’il ne peut pas attendre.
+        </p>
+
+        <p>
+            Une fonction à vous nommée <code>now</code> ou <code>sleep</code> passe avant la fonction globale.
+        </p>
+    </Page>;
+}

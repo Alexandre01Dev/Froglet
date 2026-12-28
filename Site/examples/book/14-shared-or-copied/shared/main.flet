@@ -1,4 +1,4 @@
-List<String> pond = ["Kero", "Lily"];
+List<String> pond = ["Lily", "Mint"];
 var same = pond;
 same.add("Moss");
 print(pond);
@@ -11,7 +11,7 @@ class Frog {
     }
 }
 
-var kero = Frog("Kero");
-var alsoKero = kero;
-alsoKero.jumps += 3;
-print(kero.jumps);
+var lily = Frog("Lily");
+var alsoLily = lily;
+alsoLily.jumps += 3;
+print(lily.jumps);

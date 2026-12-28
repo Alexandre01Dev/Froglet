@@ -7,7 +7,7 @@ export fun App(): Node {
         <p>
             An actor is an async loop over a mailbox, with a state nothing else touches. Its handler takes the
             state and one message, and returns the next state. The actors of <code>std.actors</code> run on one
-            thread, so the programs below run in the page. The Book's
+            thread, so the programs below run in the page. The
             chapter <Xref page="book/23-workers-and-actors">Workers, actors and threads</Xref> starts with a
             supervised counter; here are larger cases.
         </p>
@@ -86,7 +86,7 @@ export fun App(): Node {
             monitors and actors on other machines are not done.
         </p>
         <p>
-            More: <Xref page="book/23-workers-and-actors">Workers, actors and threads</Xref> in the Book; <Xref page="std/actors">Actors</Xref> and <Xref page="std/streams">Streams</Xref> in std; <Xref page="reference/concurrency/actors">Actors and messages</Xref> in the Reference.
+            More: <Xref page="book/23-workers-and-actors">Workers, actors and threads</Xref> in Learn; <Xref page="std/actors">Actors</Xref> and <Xref page="std/streams">Streams</Xref> in std; <Xref page="reference/concurrency/actors">Actors and messages</Xref> in the Reference.
         </p>
     </Page>;
 }

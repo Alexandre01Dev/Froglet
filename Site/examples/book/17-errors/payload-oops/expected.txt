@@ -9,5 +9,6 @@ error FLET1215: Cannot assign a value of type 'Int' to Result payload 'Err' of t
   |
 3 |         return Err(404)
   |                    ^^^
-error: Compilation failed: 2 errors
-  → frog explain FLET1217 shows why, with an example and its fix.
+
+error: Compilation failed: 2 error(s)
+help: Froglet's rules in one page: frog brief

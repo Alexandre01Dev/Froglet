@@ -1,0 +1,7 @@
+error FLET1773: The component 'Badge' ('badge.html') has no parameter 'labl' (it takes label; nearest: label).
+  --> view.fletx:3:42
+  |
+3 | export fun Ready(): Node { return <Badge labl="Ready"/>; }
+  |                                          ^^^^
+
+error: Compilation failed: 1 error(s)

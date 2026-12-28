@@ -34,8 +34,7 @@ export fun App(): Node {
             makes <Xref page="ffi/rust#froglet-from-rust">a Rust crate of a Froglet file</Xref>.
         </p>
         <Note>
-            A web page cannot run the programs of this page. They need Rust, and Froglet on your machine. Froglet cannot be
-            installed yet. The release will come on GitHub.
+            A web page cannot run the programs of this page. They need Rust, and Froglet on your machine. The first installable release of Froglet will be on GitHub.
         </Note>
 
         <h2>Records and results</h2>

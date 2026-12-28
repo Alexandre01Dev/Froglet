@@ -1,0 +1,7 @@
+error FLET1860: 'String' is a built-in type and cannot name a handle.
+  --> main.flet:2:12
+  |
+2 |     handle String close fclose;
+  |            ^^^^^^
+
+error: Compilation failed: 1 error(s)

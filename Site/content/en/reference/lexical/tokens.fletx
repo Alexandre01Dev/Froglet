@@ -58,6 +58,11 @@ export fun App(): Node {
                 <tr><td><code>record</code></td><td>followed by a type name and <code>{"{"}</code></td><td><Xref page="reference/items/records">Records</Xref></td></tr>
                 <tr><td><code>with</code></td><td>after an expression, before <code>{"{"}</code></td><td><Xref page="reference/expressions/with">with</Xref></td></tr>
                 <tr><td><code>type</code></td><td>at the start of a statement, followed by a name and <code>=</code></td><td><Xref page="reference/items/type-aliases">Newtypes</Xref></td></tr>
+                <tr><td><code>internal</code></td><td>before a declaration at the top of a file</td><td><Xref page="reference/items/visibility">Visibility</Xref></td></tr>
+                <tr><td><code>compute</code></td><td>directly before <code>fun</code>, at the top of a file</td><td><Xref page="backends/wasm">WebAssembly</Xref></td></tr>
+                <tr><td><code>worker</code></td><td>before <code>fun</code> in a type</td><td><Xref page="reference/concurrency/pools">Pools</Xref></td></tr>
+                <tr><td><code>key</code></td><td>after the header of a <code>for</code> inside markup</td><td><Xref page="reference/expressions/markup">Markup</Xref></td></tr>
+                <tr><td><code>target</code>, <code>platform</code></td><td>as headers at the top of a file</td><td><Xref page="reference/lexical/source-files">Source files</Xref></td></tr>
                 <tr><td><code>step</code></td><td>after the range of a <code>for</code></td><td><Xref page="reference/statements/loops">Loops</Xref></td></tr>
                 <tr><td><code>move</code></td><td>followed by a name, to hand a value to a worker</td><td><Xref page="reference/concurrency/workers">Workers</Xref></td></tr>
                 <tr><td><code>extern</code></td><td>followed by a string literal</td><td><Xref page="reference/items/extern">extern</Xref></td></tr>
@@ -98,7 +103,7 @@ export fun App(): Node {
                 <tr><td><code>= += -= *= /= %= ??=</code></td><td>assignment</td></tr>
                 <tr><td><code>== != &lt; &lt;= &gt; &gt;=</code></td><td>comparison; <code>&lt;</code> and <code>&gt;</code> also enclose type arguments</td></tr>
                 <tr><td><code>&amp;&amp; || !</code></td><td>logic</td></tr>
-                <tr><td><code>?? ?.</code></td><td>null operators (<Xref page="reference/expressions/null-operators">?. ?? and ??=</Xref>)</td></tr>
+                <tr><td><code>?? ?. ?[</code></td><td>null operators (<Xref page="reference/expressions/null-operators">?. ?? and ??=</Xref>)</td></tr>
                 <tr><td><code>?</code></td><td>a nullable type <code>T?</code>, the cast <code>as?</code>, the postfix propagation of a Result</td></tr>
                 <tr><td><code>( ) [ ] {"{ }"}</code></td><td>grouping, calls, parameters; lists and indexing; blocks, bodies and map literals</td></tr>
                 <tr><td><code>. :</code></td><td>member access and <code>.Variant</code>; type annotations, named arguments, map entries, interface lists</td></tr>

@@ -1,0 +1,68 @@
+// from: c77d44d2
+// covers:
+include std.dom;
+import site.{Page, Example, Xref};
+
+export fun App(): Node {
+    return <Page needs={["notes/errors"]}>
+        <p>
+            Deux instructions font que le nettoyage a lieu quelle que soit la façon de sortir d’un morceau de code.
+            L’instruction <code>defer</code> exécute une expression quand la portée courante se termine.
+            L’instruction <code>using</code> appelle la méthode <code>dispose</code> d’une ressource quand son corps se termine. La page de
+            la référence sur <Xref page="reference/statements/using">using et defer</Xref> donne toutes les règles.
+        </p>
+
+        <h2>defer</h2>
+        <Example id="notes/resources/defer-order"/>
+        <p>
+            Les expressions différées s’exécutent à la fin de la fonction, la dernière en premier : les nettoyages défont
+            donc la mise en place dans l’ordre inverse.
+        </p>
+        <Example id="notes/resources/defer-block-scope"/>
+        <p>
+            La portée est le bloc le plus proche, pas la fonction : un defer dans le corps d’une boucle s’exécute à la fin de
+            chaque tour.
+        </p>
+        <Example id="notes/resources/defer-on-throw"/>
+        <p>
+            Une erreur levée ne saute pas les expressions différées.
+        </p>
+        <Example id="notes/resources/defer-on-propagation"/>
+        <p>
+            L’opérateur <code>?</code> qui rend un Err avant la fin ne les saute pas non plus.
+        </p>
+        <Example id="notes/resources/defer-block-oops"/>
+        <p>
+            Une accolade après <code>defer</code> est lue comme le début d’une map : un defer prend donc une seule
+            expression. Placez plusieurs étapes de nettoyage dans une fonction et différez son appel.
+        </p>
+
+        <h2>using</h2>
+        <Example id="notes/resources/using"/>
+        <p>
+            La classe de la ressource implémente l’interface Disposable. La ressource existe pour le corps du <code>using</code>,
+            et sa méthode <code>dispose</code> s’exécute quand le corps se termine.
+        </p>
+        <Example id="notes/resources/using-on-every-exit"/>
+        <p>
+            Un <code>return</code> depuis le corps, la fin du corps et une erreur levée libèrent tous la ressource. La
+            forme <code>using var name = …</code> laisse le type être déduit.
+        </p>
+        <Example id="notes/resources/nested-using"/>
+        <p>
+            Des ressources imbriquées sont libérées de l’intérieur vers l’extérieur.
+        </p>
+        <Example id="notes/resources/not-disposable-oops"/>
+
+        <h2>L’exemple du dépôt</h2>
+        <Example id="notes/resources/repository-example"/>
+        <p>
+            C’est le programme <code>resource_cleanup.flet</code> du dépôt de Froglet : deux affichages différés et une
+            ressource temporaire.
+        </p>
+
+        <p>
+            Pour aller plus loin : <Xref page="book/17-errors">Les erreurs, try et catch</Xref> dans Apprendre ; <Xref page="reference/statements/using">using et defer</Xref> dans la référence.
+        </p>
+    </Page>;
+}

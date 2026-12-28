@@ -1,0 +1,82 @@
+// from: e446fee1
+// covers: ffi.foreign-errors-cpp-rust
+include std.dom;
+import site.{Page, Example, Code, Xref, Diag};
+
+export fun App(): Node {
+    return <Page needs={["ffi/ownership", "ffi/handles", "ffi/c-abi"]}>
+        <p>
+            Une fois dans une bibliothèque native, les vérifications du runtime de Froglet s’arrêtent à la frontière. Une
+            signature C fausse, une exception C++ non attrapée, un panic de Rust ou un pointeur qui ne mène plus à rien
+            peuvent faire tomber tout le processus, ou abîmer la mémoire sans rien dire. Cette page passe en revue les
+            pannes les plus courantes, les messages que Froglet sait donner
+            (<Xref page="reference/diagnostics/runtime">Messages de l’exécution</Xref>), et la façon d’attraper le reste avant
+            de livrer.
+        </p>
+
+        <h2>Les erreurs que Froglet attrape à la frontière</h2>
+        <p>
+            Ce que Froglet peut vérifier à la frontière devient une erreur que vous pouvez attraper :
+        </p>
+        <ul>
+            <li><Diag code="FLET3102"/> : le fichier de la bibliothèque n’a pas pu être chargé (le message donne tous les chemins essayés).</li>
+            <li><Diag code="FLET3103"/> : le symbole (ou le symbole de libération d’une clause <code>free</code>) est
+            introuvable dans la bibliothèque.</li>
+            <li><Diag code="FLET3105"/> : la bibliothèque a rendu <code>NULL</code> pour une <code>String</code>, un <code>Pointer</code> ou une poignée qui ne peut pas être nul, ou a écrit <code>NULL</code> dans un <code>ref Pointer</code>.</li>
+            <li><Diag code="FLET3107"/> : une poignée vide ou déjà libérée a été passée à une fonction native.</li>
+            <li><Diag code="FLET2005"/> / <Diag code="FLET2003"/> : un argument simple hors limites, un <code>U+0000</code> dans un argument <code>String</code>, ou un résultat <code>UInt64</code> au-dessus du plus grand <code>Int</code>.</li>
+        </ul>
+        <Example id="ffi/what-can-go-wrong/catch-errors"/>
+
+        <h2>Les exceptions C++ et les panics de Rust</h2>
+        <p>
+            Dérouler une exception C++ ou un panic de Rust à travers une fonction C jusque dans Froglet est un comportement
+            indéfini, ou arrête le processus. Ne laissez jamais ni l’un ni l’autre passer la frontière :
+        </p>
+        <ul>
+            <li><strong>C++ :</strong> marquez <code>noexcept</code> chaque fonction <code>extern "C"</code>, entourez son
+            corps de <code>try</code> et <code>catch (...)</code>, et rendez un code d’erreur ou <code>NULL</code>.</li>
+            <li><strong>Rust :</strong> entourez de <code>std::panic::catch_unwind</code> le corps de chaque <code>#[no_mangle] pub extern "C"</code>, et rendez un code d’erreur.
+            Gardez <code>panic = "unwind"</code> dans votre
+            profil de publication, pour que les panics puissent vraiment être attrapés au lieu d’arrêter le processus.</li>
+        </ul>
+        <Code text={"// C++: catch every exception before returning\nextern \"C\" std::int32_t words_count(const char *text, std::int64_t *result) noexcept {\n    try {\n        *result = count(text);\n        return 0;\n    } catch (...) {\n        return -1;\n    }\n}"}/>
+        <Code text={"// Rust: catch panics before returning across extern \"C\"\n#[no_mangle]\npub extern \"C\" fn frs_divide(a: i64, b: i64, quotient: *mut i64) -> i32 {\n    match std::panic::catch_unwind(|| a / b) {\n        Ok(value) => { unsafe { *quotient = value }; 0 }\n        Err(_) => -1,\n    }\n}"}/>
+        <p>
+            Côté Froglet, traduisez ces codes d’erreur en <code>Result.Err</code> (pour les échecs attendus) ou en <code>Error</code> lancée
+            (pour les fautes de programmation).
+        </p>
+
+        <h2>Les déclarations fausses et les écarts d’ABI</h2>
+        <p>
+            Les bibliothèques C ne gardent pas les types des paramètres dans leur table de symboles : Froglet ne peut donc pas vérifier votre signature <code>extern</code> face à la bibliothèque compilée. Les fautes les plus courantes sont :
+        </p>
+        <ul>
+            <li><strong><code>Int</code> face à <code>Int32</code> et <code>CLong</code> :</strong> le <code>Int</code> de Froglet fait 64 bits (<code>int64_t</code>), alors que le <code>int</code> du C est <code>Int32</code> et
+            que le <code>long</code> du C est <code>CLong</code> (32 bits sous Windows, 64 bits sous Unix).</li>
+            <li><strong><code>List</code> face à <code>ref List</code> :</strong> un paramètre <code>{"List<T>"}</code> ordinaire
+            passe deux arguments C (<code>T *, size_t</code>). Passer une liste ordinaire à une fonction C qui ne veut qu’un
+            pointeur décale tous les arguments suivants ; écrivez <code>{"ref xs: List<T>"}</code> quand C attend le pointeur seul.</li>
+            <li><strong>Ordre et remplissage des champs d’une struct :</strong> un record de valeurs simples doit donner ses
+            champs dans l’ordre exact de l’en-tête C, avec les mêmes largeurs.</li>
+        </ul>
+
+        <h2>Fuites, doubles libérations et threads</h2>
+        <ul>
+            <li><strong><code>free</code> oublié ou mauvais allocateur :</strong> une chaîne C dont vous êtes propriétaire et sans clause <code>free "release"</code> fuit à chaque appel ; libérer une <code>{"<lib>_string"}</code> de l’ABI C avec votre propre <code>free()</code> au lieu de <code>{"<lib>_string_free"}</code> abîme le tas sous
+            Windows.</li>
+            <li><strong>Pointeurs morts et doubles libérations :</strong> ne déclarez jamais un retour prêté comme un <code>handle</code> (deux poignées sur un même pointeur le libèrent deux fois), et ne laissez jamais C garder un pointeur
+            vers une <code>String</code> ou une <code>List</code> de Froglet après le retour de l’appel.</li>
+            <li><strong>Threads :</strong> dans une bibliothèque C faite par Froglet (<code>frog build --lib</code>), n’importe
+            quel thread peut appeler. Un appel entre à la fois et les autres attendent : un appel long les retient tous.</li>
+        </ul>
+
+        <h2>Attraper les fautes tôt</h2>
+        <ul>
+            <li>Essayez votre code C et C++ à part, avec AddressSanitizer et UndefinedBehaviorSanitizer
+            (<code>-fsanitize=address,undefined</code>).</li>
+            <li>Pour chercher des fuites dans une bibliothèque Froglet, compilez son dossier <code>src/</code> (<Xref page="ffi/c-library">Construire une bibliothèque C</Xref>) avec <code>-DFROGLET_TRACK_ALLOCATIONS</code>, et votre programme aussi. Ensuite, <code>{"<lib>_debug_live_cells()"}</code> doit
+            valoir <code>0</code> après <code>{"<lib>_runtime_destroy"}</code>.</li>
+        </ul>
+    </Page>;
+}

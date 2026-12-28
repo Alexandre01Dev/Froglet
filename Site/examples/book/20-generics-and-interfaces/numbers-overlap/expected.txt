@@ -3,5 +3,6 @@ error FLET1442: Function 'half(value: Float)' overlaps 'half(value: Int)' (line 
   |
 5 | fun half(value: Float): Float {
   |     ^^^^
-error: Compilation failed: 1 error
-  → frog explain FLET1442 shows why, with an example and its fix.
+
+error: Compilation failed: 1 error(s)
+help: Froglet's rules in one page: frog brief

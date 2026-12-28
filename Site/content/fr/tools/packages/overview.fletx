@@ -1,0 +1,85 @@
+// from: fd1add5c
+// covers: packages.ai-skills packages.archive-format packages.manager packages.platforms-line registry.kinds
+include std.dom;
+import site.{Page, Example, Code, Note, Term, Xref, Diag};
+
+export fun App(): Node {
+    return <Page needs={["tools/manifest/project-pad"]}>
+        <p>
+            Un <Term id="package">paquet</Term> est un projet Froglet que d’autres peuvent utiliser : un dossier avec un <code>project.pad</code> qui lui donne un nom et une version, et les modules qu’il exporte. Il est publié sur un <Term id="registry">registre</Term> sous forme d’archive, et installé dans chaque projet qui s’en sert. Cette page décrit tout le cycle ; les pages qui suivent en reprennent chaque partie.
+        </p>
+        <Note>
+            <code>frog install</code> prend les paquets dans des dossiers de votre machine. Les registres, les sources Git, <code>frog add</code> et <code>frog publish</code> ne sont pas encore dans <code>frog</code> pour un paquet écrit en Froglet. Pour un paquet Rust, Python, Java ou .NET, lisez <Xref page="ffi/foreign-files#packages-of-other-languages">Paquets d’autres langages</Xref>.
+        </Note>
+
+        <h2>Le cycle</h2>
+        <Code text={"project.pad  ──frog install──▶  frog.lock         commité : versions exactes et SHA-256\n  dependencies { json = \"^1.2.0\" }  .frog/packages/   pas commité : les paquets décompressés\n                                         │\n                    import json.{…}       ▼  le compilateur résout les imports par eux"}/>
+        <ol>
+            <li>Un auteur écrit une bibliothèque (<code>frog new name --kind lib</code>) et la publie avec <code>frog publish</code> : frog la vérifie, l’empaquette dans une archive et l’envoie à un registre.</li>
+            <li>Un projet la déclare dans son manifeste, en général avec <code>frog add name</code>, qui écrit une plage de versions dans <code>dependencies</code>.</li>
+            <li>frog résout les plages en versions exactes, télécharge chaque archive, vérifie son SHA-256, la décompresse dans <code>.frog/packages/name/</code> et écrit <code>frog.lock</code> (<Xref page="tools/packages/lock">le lock et le cache</Xref>).</li>
+            <li>Le compilateur résout <code>import name.…</code> dans le paquet décompressé.</li>
+        </ol>
+        <p>
+            Voici un projet qui utilise le paquet <code>words</code> : son manifeste, le lock, et le paquet tel qu’il a été décompressé. Le programme importe le paquet comme un de ses propres modules :
+        </p>
+        <Example id="tools/packages/lock/installed"/>
+
+        <h2>Les imports à travers les paquets</h2>
+        <p>
+            Le dossier d’un paquet installé est une racine de sources qui possède l’espace de noms de son nom. Pour un chemin de module à points, le compilateur cherche :
+        </p>
+        <ol>
+            <li>d’abord dans la racine du module qui importe : le dossier du projet pour les modules du projet, le dossier du paquet pour les modules d’un paquet ;</li>
+            <li>puis, si le premier segment nomme un paquet installé, à l’intérieur de ce paquet : <code>words</code> est le fichier <code>words.flet</code>, <code>words.format</code> est <code>words/format.flet</code>.</li>
+        </ol>
+        <p>
+            Un module ne peut importer que les paquets que déclare son propre manifeste : le projet ses dépendances, un paquet les siennes. Importer un paquet qui n’est là que parce qu’un autre en a besoin donne <Diag code="FLET1734"/>, dont le message suggère <code>frog add</code>. Les modules d’un paquet se compilent avec la liste <code>include</code> du paquet, et sont tenus aux permissions qu’il déclare (<Xref page="security/supply-chain">la chaîne d’approvisionnement</Xref>).
+        </p>
+
+        <h2>D’où viennent les paquets</h2>
+        <table>
+            <thead><tr><th>Source</th><th>Écrit dans les dépendances</th><th>Page</th></tr></thead>
+            <tbody>
+                <tr><td>un registre en HTTP : frogpkg, ou <code>frog registry serve</code></td><td><code>json = "^1.2.0"</code></td><td><Xref page="tools/frogpkg/overview">frogpkg</Xref></td></tr>
+                <tr><td>un registre dans un dossier, comme <code>~/.frog/registry</code> par défaut</td><td><code>json = "^1.2.0"</code></td><td><Xref page="tools/frog/registry">frog registry</Xref></td></tr>
+                <tr><td>un dossier de votre machine</td><td><code>{"text { path = \"../text\" }"}</code></td><td><Xref page="tools/frog/packages">frog install</Xref></td></tr>
+                <tr><td>un dépôt Git, à un tag ou à un commit</td><td><code>colors = "git+https://…@v1.2.0"</code></td><td><Xref page="tools/packages/git">sources Git</Xref></td></tr>
+                <tr><td>la chaîne d’outils elle-même : la bibliothèque standard</td><td>rien</td><td><Xref page="tools/packages/bundled">paquets fournis avec frog</Xref></td></tr>
+            </tbody>
+        </table>
+        <p>
+            Un registre dossier et un registre HTTP acceptent exactement les mêmes archives. Le registre qu’utilise une commande est fixé par <code>--registry</code>, <code>FROG_REGISTRY</code> ou la ligne <code>registry</code> du manifeste. Un paquet pris dans un dossier est lu sur place : il n’est pas copié dans <code>.frog/packages</code>.
+        </p>
+
+        <h2>L’archive</h2>
+        <p>
+            <code>frog publish</code> empaquette le dossier du projet dans une archive zip, avec <code>project.pad</code> à sa racine. L’archive est déterministe : entrées triées dans l’ordre ordinal, date fixe (2000-01-01), pas d’entrées de dossiers. Les mêmes fichiers donnent donc toujours les mêmes octets et la même <Term id="integrity">intégrité</Term>. Sont laissés de côté :
+        </p>
+        <ul>
+            <li><code>.frog</code>, <code>.git</code>, <code>.hg</code>, <code>.svn</code>, <code>.idea</code>, <code>.vs</code>, <code>.vscode</code>, <code>bin</code>, <code>obj</code>, <code>node_modules</code> ;</li>
+            <li><code>frog.lock</code>, <code>.DS_Store</code>, <code>Thumbs.db</code>, et tout autre fichier dont le nom commence par un point, sauf <code>.frogignore</code> ;</li>
+            <li>les liens symboliques, les fichiers <code>.zip</code> imbriqués, et le dossier <code>target/</code> à côté du <code>Cargo.toml</code> d’une crate Rust.</li>
+        </ul>
+        <p>
+            Le paquet de documentation que frog produit est ajouté sous <code>docs/</code> (<Xref page="tools/packages/docs">documenter un paquet</Xref>). Le paquet doit offrir son espace de noms : un fichier <code>name.flet</code> ou un dossier <code>name/</code>. Les limites sont de 10 000 entrées, 50 MiB compressés, 200 MiB décompressés et un manifeste de 1 MiB. <code>frog publish --dry-run</code> liste les fichiers sans les envoyer.
+        </p>
+        <p>
+            La décompression est aussi stricte que l’empaquetage. Sont refusés : les chemins absolus ou qui s’échappent, les doublons, les noms qu’un système ne peut pas porter (caractères de contrôle, <code>{"<>:\"|?*"}</code>, points ou espaces en fin, <code>CON</code> ou <code>NUL</code>), un répertoire central corrompu, les entrées qui mentent sur leur taille et les archives qui dépassent les limites. Les fichiers sont écrits sans droit d’exécution. <code>.frogignore</code> est gardé dans l’archive, mais aucune règle d’exclusion n’y est encore lue.
+        </p>
+
+        <h2>Les plateformes</h2>
+        <p>
+            Une bibliothèque déclare les plateformes qu’elle prend en charge par une ligne <code>platforms</code>, avec les mêmes noms et familles que ceux d’une application. Un projet qui vise une plateforme que le paquet ne couvre pas reçoit <Diag code="FLET4123"/> là où il utilise le paquet (<Xref page="platforms/manifest">le manifeste des plateformes</Xref>).
+        </p>
+
+        <h2>Des fiches pour un assistant de code</h2>
+        <p>
+            Un paquet peut apporter des fiches (« skills » en anglais) : du texte qu’un assistant de code lit pour bien se servir du paquet. Il y a un fichier Markdown par fiche, dans <code>ai-skills/</code>. Aucune n’est active tant que vous ne l’avez pas lue et activée (<Xref page="tools/packages/ai-skills">les fiches pour l’IA dans les paquets</Xref>) :
+        </p>
+        <Code text={"frog ai list                  # les fiches des paquets installés, et celles qui sont actives\nfrog ai export                # écrire les fiches actives là où vos agents les lisent\nfrog ai disable acme.json     # les reprendre ; leurs fichiers exportés sont supprimés"}/>
+        <p>
+            <code>frog.lock</code> garde le SHA-256 de ce que vous avez accepté : un autre texte doit être accepté à nouveau. <code>frog ai skills</code> écrit la fiche propre à Froglet dans un projet (<Xref page="tools/frog/mcp">frog mcp et le mode IA</Xref>).
+        </p>
+    </Page>;
+}

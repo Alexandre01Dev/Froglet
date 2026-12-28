@@ -1,0 +1,6 @@
+project demo {
+    include std
+    capabilities fs
+    commands { pond = main }
+    sandbox { fs = cwd }
+}

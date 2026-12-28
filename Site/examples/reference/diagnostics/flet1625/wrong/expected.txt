@@ -1,0 +1,6 @@
+OK main.flet (2 functions, 131 instructions)
+warning FLET1625: deepClone() inside a loop copies the whole value each time it runs. Clone once outside, use clone() if the nested values may be shared, or pass a readonly view.
+  --> main.flet:3:22
+  |
+3 |     const all = rows.deepClone();
+  |                      ^^^^^^^^^

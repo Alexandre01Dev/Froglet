@@ -1,4 +1,4 @@
-// from: 7a8e8047
+// from: 0c1f4828
 include std.dom;
 import site.{Page, Example, Live, Xref, Diag};
 
@@ -122,8 +122,8 @@ export fun App(): Node {
         <h2>Où mettre les déclarations</h2>
         <p>
             Écrivez <code>vary</code>, <code>attribute</code> et <code>texture</code> directement dans le corps d’un shader, ou dans
-            ce qui remplit un emplacement. À l’intérieur d’un <code>if</code> ou d’un <code>for</code>, frog les laisse tomber sans
-            un mot. L’erreur vient plus bas, à la ligne qui se sert du nom : il n’existe pas.
+            ce qui remplit un emplacement. À l’intérieur d’un <code>if</code> ou d’un <code>for</code>, ils sont une erreur
+            (<Diag code="FLET1380"/>).
         </p>
     </Page>;
 }

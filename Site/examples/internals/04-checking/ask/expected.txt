@@ -1,7 +1,7 @@
 error FLET1215: Cannot assign a value of type 'String' to variable 'what' of type 'Bool'.
   --> main.flet:4:13
   |
-4 | Bool what = jump("Kero", 40);
+4 | Bool what = jump("Lily", 40);
   |             ^^^^^^^^^^^^^^^^
 
 error: Compilation failed: 1 error(s)

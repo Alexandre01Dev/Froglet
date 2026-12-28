@@ -1,4 +1,4 @@
-// from: 95370be4
+// from: d1a1c7d4
 // covers: canon.net
 include std.dom;
 import site.{Page, Example, Code, Note, Xref};
@@ -7,7 +7,7 @@ export fun App(): Node {
     return <Page needs={["canon/index", "notes/errors", "notes/resources"]}>
         <p>
             Deux programmes peuvent se parler par le réseau, sur le même ordinateur ou très loin l’un de l’autre. L’un attend
-            les appels, l’autre appelle. <code>canon.net</code> fait les deux. Ici, Kero pose une question et Lily répond :
+            les appels, l’autre appelle. <code>canon.net</code> fait les deux. Ici, Lily pose une question et Mint répond :
         </p>
         <Example id="canon/net/one-line"/>
         <p>

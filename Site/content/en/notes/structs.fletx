@@ -73,7 +73,7 @@ export fun App(): Node {
         </p>
 
         <p>
-            More: <Xref page="book/07-structs">Structs</Xref> in the Book; <Xref page="reference/items/structs">Structs</Xref>, <Xref page="reference/items/classes">Classes</Xref> and <Xref page="reference/memory/value-semantics">Value semantics</Xref> in the Reference.
+            More: <Xref page="book/07-structs">Structs</Xref> in Learn; <Xref page="reference/items/structs">Structs</Xref>, <Xref page="reference/items/classes">Classes</Xref> and <Xref page="reference/memory/value-semantics">Value semantics</Xref> in the Reference.
         </p>
     </Page>;
 }
