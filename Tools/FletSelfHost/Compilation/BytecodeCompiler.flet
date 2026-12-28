@@ -11,7 +11,7 @@ import Foreign.ForeignModel.{foreignJava, foreignMaker};
 import Foreign.ForeignModuleText.{foreignLibrary};
 import Foreign.ForeignUnit.{ForeignUnit, ForeignPart};
 import Foreign.PythonBridge.{pythonBridgeName};
-import Foreign.ForeignModel.{ForeignModule, ForeignSkipped, ForeignFunction, ForeignUnsure, noConstructor, foreignC, foreignPython};
+import Foreign.ForeignModel.{ForeignModule, ForeignSkipped, ForeignFunction, ForeignClass, ForeignEnum, ForeignUnsure, noConstructor, foreignC, foreignPython};
 import Foreign.ForeignNames.{leftOutReason, foreignNameHint, variantOf};
 import Bytecode.FletFunction.{FletCaptureSource, FletCapture, FletEnumDefinition, FletEnumVariantDefinition, FletEventHandler, FletExportedGlobal, FletFunction, FletParameterInfo, FletRecordDefinition, FletRecordFieldDefinition};
 import Bytecode.Instruction.{Instruction};
@@ -1416,9 +1416,17 @@ export class BytecodeCompiler {
 
     /// Whether this program's bodies can be recorded and replayed at all: not when a body reads what other bodies
     /// say (read-only views), when types are probed, or when a real-time bodyEvent checks the closures it reaches.
+    /// Nor when a package's syntax was lowered in a module: the key of a record is made of the modules' texts, where
+    /// neither the package's manifest nor its code's answer is seen, and a field that moved is one that a kept body
+    /// still reads at its former place.
     fun bodyCacheUsable(): Bool {
         if (this.usesReadViews || this.typeProbes != null) {
             return false;
+        }
+        for (sourceModule in this.sourceGraph.modules) {
+            if (sourceModule.syntaxTree.loweredByPackages) {
+                return false;
+            }
         }
         for (eventBuilder in this.eventBuilders) {
             if (eventBuilder.isRealTime) {
@@ -1500,6 +1508,10 @@ export class BytecodeCompiler {
         for (sourceModule in this.sourceGraph.modules) {
             shape.addText(sourceModule.syntaxTree.text.filePath);
             this.addSkeleton(shape, sourceModule);
+            ForeignUnit? foreign = sourceModule.foreign;
+            if (foreign != null) {
+                BytecodeCompiler.addForeign(shape, foreign.module);
+            }
         }
         List<String> declared = [];
         for (builder in this.functionBuilders) {
@@ -1513,6 +1525,54 @@ export class BytecodeCompiler {
         }
         shape.addText(declared.join("\n"));
         this.programShapeHash = shape.hex();
+    }
+
+    /// Hashes what a body asks of a module of another language and that the text written for that module does not
+    /// say, or says only in a body: which of its functions are variables, read without a call; which classes a program
+    /// may make; what it leaves out or is not sure of.
+    static fun addForeign(hash: TextHash, module: ForeignModule) {
+        List<String> said = [module.language, module.path, module.beyond, module.single, "readers"];
+        for (name in module.readers) { said.add(name); }
+        said.add("passed on");
+        for (name, given in module.passedOn) { said.add(name); said.add(given); }
+        said.add("skipped");
+        for (one in module.skipped) { said.add(one.name); said.add(one.reason); }
+        said.add("hidden");
+        for (one in module.hidden) { said.add(one.name); said.add(one.reason); }
+        for (one in module.classes) {
+            said.add("class");
+            said.add(one.name);
+            said.add("${one.startsEmpty} ${one.fills} ${one.isBase} ${one.isInterface} ${one.isStatic} ${one.isHidden}");
+            said.add(one.base);
+            said.add(one.interfaces.join(","));
+            said.add(one.release);
+            said.add(one.disposal);
+            for (made in one.makers) { said.add(made.name); said.add(made.lengths.join(",")); }
+            said.add("methods");
+            for (method in one.methods) { said.add(method.name); said.add(method.lengths.join(",")); }
+            said.add("statics");
+            for (method in one.statics) { said.add(method.name); said.add(method.lengths.join(",")); }
+            said.add("reads");
+            for (reader in one.readers) { said.add(reader.name); }
+            said.add("writes");
+            for (writer in one.writers) { said.add(writer.name); }
+        }
+        for (one in module.enums) {
+            said.add("enum");
+            said.add(one.name);
+            for (alias, variant in one.aliases) { said.add(alias); said.add(variant); }
+        }
+        said.add("functions");
+        for (one in module.functions) { said.add(one.name); said.add(one.lengths.join(",")); }
+        said.add("unsure");
+        for (one in module.unsure) {
+            said.add(one.owner);
+            said.add(one.name);
+            said.add(one.types.join(","));
+            said.add(one.reason);
+        }
+        hash.addText(str(said.length));
+        for (text in said) { hash.addText(text); }
     }
 
     /// Hashes a module's text without the bodies of its functions, methods, constructors and bodyEvent handlers: what

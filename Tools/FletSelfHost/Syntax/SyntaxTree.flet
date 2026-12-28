@@ -11,6 +11,9 @@ export class SyntaxTree {
     var text: SourceText;
     var root: CompilationUnitSyntax;
     var diagnostics: List<Diagnostic>;
+    /// True when the syntax of installed packages was lowered in this tree: `root` then says more than `text`, and
+    /// what it says also comes from the packages' manifests and from what their code answered.
+    var loweredByPackages: Bool = false;
 
     init(text: SourceText, root: CompilationUnitSyntax, diagnostics: List<Diagnostic>) {
         this.text = text;
