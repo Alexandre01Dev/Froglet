@@ -241,7 +241,7 @@
   "unpublished": "Froglet is not published yet.",
   "mpl": "Whoever distributes a changed version of Froglet's tools must offer the source of the changed files: that is what [the MPL 2.0](https://www.mozilla.org/en-US/MPL/2.0/FAQ/) asks. Changes kept inside a company oblige to nothing.",
   "runtime-notice": "MIT and Apache 2.0 ask to keep the runtime's notice with the program, and Froglet's licence has no exception that would lift this.",
-  "lilyframe-licence": "The folder `Packages/lilyframe/` follows LilyFrame's own licence, which is not free for every company.",
+  "lilyframe-licence": "The current LilyFrame packages offer AGPL-3.0-only to companies of any size. Community and Enterprise are separate alternatives.",
   "no-network": "A native Froglet program has no network yet, so its tasks wait for timers, channels, workers and actors only.",
   "grammars": "Today's frog accepts only small grammars: 5 of the 12 among the repository's examples. A mistake in the table gets one message, on the line that includes the file, without the word or its place. A package cannot bring a grammar yet. When the table changes, the program is built again.",
   "native-async": "Native programs only: in a web page, async stops the program with FLET3301."

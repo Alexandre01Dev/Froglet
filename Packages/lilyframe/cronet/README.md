@@ -47,3 +47,9 @@ platform. LilyFrame's stand-in (`cargo build --release --example lfnet-stand-in`
 HTTP/1.1, no Chromium, "0.0.0.0-lilyframe-testing" as its version) exports the same functions; the tests run against
 it, renamed to `liblfnet.so` / `lfnet.dll` in `native/<platform>/`. It is not to be published: a package carries
 Chromium's library.
+
+## Licences
+
+For LilyFrame's own files, choose [GNU Affero GPL v3 only](LICENSES/AGPL-3.0-only.txt),
+[Community](LICENSES/Community.md) if eligible, or [Enterprise](LICENSES/Enterprise.md) by written agreement.
+See the [licence notice](LICENSE) and [exclusions](LICENSES/EXCLUSIONS.md) for what each route covers.
