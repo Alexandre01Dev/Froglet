@@ -1545,14 +1545,16 @@ export class Lexer {
     }
 
     /// `use` is the word of a directive (`use frog.gpu;`) where a name follows it on its line, and a name of the
-    /// program's own anywhere else: `use(item)`, `fun use(item: String)`. `at` is the position after it. A comment in
-    /// between is a space.
+    /// program's own anywhere else: `use(item)`, `fun use(item: String)`. `at` is the position after it. After a
+    /// comment the name has its dot, as every feature's: `for (use /* each */ in items)` has a variable.
     fun useKind(at: Int): SyntaxKind {
         var next = at;
+        var commented = false;
         while (next < this.limit) {
             if (this.codes[next] == 32 || this.codes[next] == 9) {
                 next += 1;
             } else if (this.codes[next] == 47 && next + 1 < this.limit && this.codes[next + 1] == 42) {
+                commented = true;
                 next += 2;
                 while (next + 1 < this.limit && !(this.codes[next] == 42 && this.codes[next + 1] == 47)) { next += 1; }
                 next += 2;
@@ -1561,7 +1563,12 @@ export class Lexer {
             }
         }
         Int c = if (next < this.limit) this.codes[next] else 0;
-        return if (isLetter(c) || c == 95) SyntaxKind.UseKeyword else SyntaxKind.IdentifierToken;
+        if (!isLetter(c) && c != 95) { return SyntaxKind.IdentifierToken; }
+        if (commented) {
+            while (next < this.limit && (isLetter(this.codes[next]) || this.codes[next] == 95 || (this.codes[next] >= 48 && this.codes[next] <= 57))) { next += 1; }
+            if (next >= this.limit || this.codes[next] != 46) { return SyntaxKind.IdentifierToken; }
+        }
+        return SyntaxKind.UseKeyword;
     }
 
     // The table lives for one lexAll call. No caller can mutate its tokens

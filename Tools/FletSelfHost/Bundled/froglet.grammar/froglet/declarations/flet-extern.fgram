@@ -7,15 +7,11 @@ tokens {
     keywords "=" as operator
     keywords "(" ")" ":" "," "{" "}"
     words "extern" "handle" "close" "free" "count" "clone" "worker" as keyword
-    words "\"app\"" as string
 }
 rules {
     Statement /= Extern
     /// Names a native library and declares one function or a block of bindings: `extern "m" fun cos(x: Float): Float`.
-    // The application's functions are read as any library's first: a grammar that extends this one finds the same rules in
-    // both. The App rules read what those refuse, a callback that does not say what it returns.
-    Extern = "extern" (!"\"app\"" library:STRING ^ (ExternBlock / ExternFunction)
-                       / library:STRING (ExternBlock / ExternFunction) / library:STRING ^ (AppBlock / AppFunction))
+    Extern = "extern" library:STRING ^ (ExternBlock / ExternFunction)
     /// Groups declarations that share the library named after `extern`.
     ExternBlock = "{" Separators? (members:ExternMember % Separators Separators?)? "}"
     /// A function, handle type or constant in a native library block, optionally marked `export`.
@@ -27,23 +23,14 @@ rules {
     ExternFunction = "fun" name:Name "(" (parameters:ExternParameter % "," ","?)? ")" (":" result:Type)?
                      ("as" symbol:STRING)? ("free" release:STRING)? body:Block?
     // `bytes: List<UInt8> count UInt32`: the C type of the count passed beside a list.
+    // (`!"fun"`: in `worker fun(Int)`, whose Void is not written, `worker` alone would be a name.)
     /// A native parameter. In `bytes: List<UInt8> count UInt32`, the library receives the length as a `UInt32`.
-    ExternParameter = ("ref" !"ref" / "readonly" !"readonly" / "clone" !"clone" &Name)* name:MemberName (":" type:Type ("count" count:Type)?)? ("=" default:Expression)?
-    /// Groups functions that the application gives the program, as in `extern "app" { fun save(text: String) }`.
-    AppBlock = "{" Separators? (members:AppMember % Separators Separators?)? "}"
-    /// A member of an `extern "app"` block, optionally marked `export`.
-    AppMember = AppExport / AppFunction / ExternHandle / ExternConstant
-    /// Makes a function of the application available to other modules.
-    AppExport = "export" member:AppMember
-    /// Declares a function that the application gives the program, as in `extern "app" fun ask(question: String, then: fun(String))`.
-    AppFunction = "fun" name:Name "(" (parameters:AppParameter % "," ","?)? ")" (":" result:Type)?
-                  ("as" symbol:STRING)? ("free" release:STRING)? body:Block?
-    /// A parameter of a function of the application. In `then: fun(Int)`, the callback returns nothing.
-    AppParameter = ("ref" !"ref" / "readonly" !"readonly" / "clone" !"clone" &Name)* name:MemberName (":" type:AppType ("count" count:AppType)?)? ("=" default:Expression)?
-    /// A type where `fun(Int)` alone is a function that returns nothing, as `fun(Int): Void` is.
+    ExternParameter = ("ref" !"ref" / "readonly" !"readonly" / "clone" !"clone" &Name)* name:MemberName (":" (type:Type !"fun" / type:AppType) ("count" count:Type)?)? ("=" default:Expression)?
+    // Read for any library: the compiler refuses it when the library is not "app" (FrogletSyntax.typeNode, Parser.flet).
+    /// The type of a callback that `extern "app"` takes. There `fun(Int)` alone returns nothing, as `fun(Int): Void` does.
     AppType = "worker"? "fun" "(" (parameters:AppType % "," ","?)? ")" (":" result:AppType)?
         / Name ("." Name)* (AppTypeArguments / !"<") "?"?
-    /// The types given to a generic type in a parameter of a function of the application.
+    /// The types given to a generic type that holds such a callback, as in `List<fun(Int)>`.
     AppTypeArguments = "<" (arguments:AppType % "," ","?)? ">"
     /// Declares an opaque handle and its release function, as in `handle Connection close sqlite3_close_v2`.
     ExternHandle = "handle" name:Name "close" release:Name

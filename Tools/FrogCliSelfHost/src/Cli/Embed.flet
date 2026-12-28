@@ -112,6 +112,21 @@ fun factsOf(paths: List<String>): Map<String, FileFacts> {
     return facts;
 }
 
+/// What tells the text of each file from another of its size and date; "-" when nothing does.
+fun textMarks(paths: List<String>): List<String> {
+    List<String> marks = [];
+    List<String?> digests = objectDigests(paths, "");
+    for (i in 0..paths.length) {
+        var mark = digests[i] ?? "-";
+        if (mark == "-") {
+            // A system without sha256sum.
+            try { mark = "text" + textTag(fs.readText(paths[i])); } catch (error: Error) { mark = "-"; }
+        }
+        marks.add(mark);
+    }
+    return marks;
+}
+
 /// The names in a folder; none when there is no such folder.
 fun namesIn(folder: String): List<String> {
     List<String> none = [];
@@ -265,7 +280,12 @@ class Embedding {
         if (identity == null) { return null; }
         List<String> parts = ["frog embed 2", identity as String, this.frog, this.target.entry, this.target.root, "release ${this.release}", "types ${this.languages.join(",")} ${this.typesFolder()}"];
         for (name in ["FROG_LIB_OPT", "FROG_REPO_ROOT"]) { parts.add("${name}=${environmentVariable(name) ?? ""}"); }
-        for (name in ["cc", "runtime", "surface", "moss-tokens", "platform", "variant", "role"]) { parts.add("${name}=${this.args.getValue(name) ?? ""}"); }
+        // Every option, but for those that change only what is said.
+        List<String> options = [];
+        for (name in this.args.values) { options.add("${name}=${this.args.values[name]}"); }
+        for (name in this.args.flags) { if (this.args.flags[name] && !["json", "quiet", "verbose"].contains(name)) { options.add(name); } }
+        options.sort();
+        for (option in options) { parts.add(option); }
         return parts.join("|").replace("\n", " ");
     }
 
@@ -300,8 +320,8 @@ class Embedding {
                 digests.add(fact[2]);
             }
         }
-        List<String?> same = objectDigests(read, "");
-        for (i in 0..read.length) { if ((same[i] ?? "-") != digests[i]) { return null; } }
+        List<String> same = textMarks(read);
+        for (i in 0..read.length) { if (same[i] == "-" || same[i] != digests[i]) { return null; } }
         return lines[1];
     }
 
@@ -379,17 +399,21 @@ class Embedding {
             }
         }
         Map<String, FileFacts> facts = factsOf(paths);
-        List<String?> digests = objectDigests(paths, "");
+        List<String> digests = textMarks(paths);
         List<EmbedSource> sources = [];
         List<String> record = [key ?? "", ""];
         for (i in 0..paths.length) {
             String path = paths[i];
             FileFacts? one = facts.get(path);
-            if (one == null) { continue; }
+            if (one == null) {
+                // Nothing says what it is: the next run reads it again.
+                record.add("read\t${path}\t- - -");
+                continue;
+            }
             FileFacts fact = one as FileFacts;
             if (!this.isWhatWasRead(path, binding, text.text)) { fact.modified = 0; }
             if (own.contains("read\t${path}\n")) { sources.add(EmbedSource(path: pathFrom(this.target.folder, path), size: fact.size, modified: fact.modified)); }
-            record.add("read\t${path}\t${fact.text()} ${digests[i] ?? "-"}");
+            record.add("read\t${path}\t${fact.text()} ${digests[i]}");
         }
         for (path in absent) { record.add("absent\t${path}"); }
 

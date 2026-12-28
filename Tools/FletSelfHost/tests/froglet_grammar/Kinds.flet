@@ -209,7 +209,7 @@ export class GrammarLister {
         for (child in node.children) {
             CstNode? below = child.node;
             if (below == null) { continue; }
-            if (below.rule == "ExternBlock" || below.rule == "AppBlock") { return below; }
+            if (below.rule == "ExternBlock") { return below; }
             if (below.rule == "Statement" || below.rule == "ModuleDeclaration" || below.rule == "Extern") { return this.externBlock(below); }
         }
         return null;
@@ -229,7 +229,7 @@ export class GrammarLister {
         } else if (rule == "Extern") {
             // A block is replaced by its members.
             CstNode body = node.children[node.children.length - 1].node as CstNode;
-            if (body.rule == "ExternFunction" || body.rule == "AppFunction") { this.out.add("FunctionDeclaration", start, end); }
+            if (body.rule == "ExternFunction") { this.out.add("FunctionDeclaration", start, end); }
             this.seen.add(body.rule);
             this.walkChildren(body, start);
         } else if (rule == "Export" || rule == "ModuleExport") {
@@ -239,7 +239,7 @@ export class GrammarLister {
             } else {
                 for (child in block.children) {
                     CstNode? member = child.node;
-                    if (member != null && (member.rule == "ExternMember" || member.rule == "AppMember") && !(member.children[0].node as CstNode).rule.endsWith("Export")) {
+                    if (member != null && member.rule == "ExternMember" && (member.children[0].node as CstNode).rule != "ExternExport") {
                         this.out.add("ExportDeclaration", start, member.span.end());
                     }
                 }

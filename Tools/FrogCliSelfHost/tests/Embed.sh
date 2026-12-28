@@ -105,6 +105,23 @@ os.utime("dated/kept.flet", ns=(said.st_atime_ns, said.st_mtime_ns))
 PY
 "$frog" embed dated/kept.flet >> dated.txt 2>&1
 check "another text of the same size and date is embedded" dated.txt json dated/.lily/embed/kept.json '[f["name"] for f in d["functions"]] == ["sky"]'
+# The same where no program gives a digest.
+mkdir nosum; printf '#!/bin/sh\nexit 127\n' > nosum/sha256sum; chmod +x nosum/sha256sum
+PATH="$PWD/nosum:$PATH" "$frog" embed dated/kept.flet > nosum1.txt 2>&1; PATH="$PWD/nosum:$PATH" "$frog" embed dated/kept.flet > nosum2.txt 2>&1
+python3 - <<'PY'
+import os
+said = os.stat("dated/kept.flet")
+open("dated/kept.flet", "w").write("export fun tan(): Int { return 33; }\n")
+os.utime("dated/kept.flet", ns=(said.st_atime_ns, said.st_mtime_ns))
+PY
+PATH="$PWD/nosum:$PATH" "$frog" embed dated/kept.flet > nosum3.txt 2>&1
+check "without sha256sum too, and an unchanged one is not made again" nosum3.txt eval 'grep -q "nothing changed" nosum2.txt && json dated/.lily/embed/kept.json "[f[\"name\"] for f in d[\"functions\"]] == [\"tan\"]"'
+mkdir agreed; printf 'project {\n    include std\n    syntax = [contracts]\n}\n' > agreed/project.pad
+printf 'export fun take(x: Int): Int\n    requires x > 0\n{\n    return x;\n}\n' > agreed/kept.flet
+"$frog" embed agreed/kept.flet > agreed1.txt 2>&1; cp agreed/.lily/froglet/kept_embed.fletbc agreed1.fletbc
+"$frog" embed agreed/kept.flet --no-contracts > agreed2.txt 2>&1; cp agreed/.lily/froglet/kept_embed.fletbc agreed2.fletbc
+"$frog" embed agreed/kept.flet > agreed3.txt 2>&1
+check "--no-contracts, and back: each has its own bytecode" agreed3.txt eval '! cmp -s agreed1.fletbc agreed2.fletbc && cmp agreed1.fletbc agreed/.lily/froglet/kept_embed.fletbc'
 "$frog" embed --json pages/all.fletx --release > again.json 2> again.err
 check "the notes are said again in JSON, and nothing else" again.json eval 'json again.json "d[\"ok\"] and d[\"description\"].endswith(\"/pages/.lily/embed/all.json\") and [n[\"severity\"] for n in d[\"diagnostics\"]] == [\"note\", \"note\"]" && [ "$(wc -l < again.json)" -eq 1 ] && [ ! -s again.err ]'
 sed 's/#e5484d/#00aa00/' pages/look.moss > look.new && mv look.new pages/look.moss

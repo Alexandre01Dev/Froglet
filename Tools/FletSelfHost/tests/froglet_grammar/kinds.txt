@@ -10,7 +10,7 @@ pass Expression HeaderExpression Operand HeaderOperand Primary HeaderPrimary Suf
 pass Condition Declarator TypedDeclarator ForHead ForItems HeaderForItems ResourceName Parameters ParameterModifier
 pass Arguments Argument LambdaBody TypeArguments AnnotationArguments AnnotationArgument PlatformAnnotation CodeAnnotation
 pass FunctionModifier FieldModifier ClassMember LibraryPath ImportedNames SyntaxChoice RecordHead MatchHead WhenPlatformHead
-pass PlatformNames VariantValues ArmPattern Pattern ExternMember ExternBlock AppMember AppBlock AppTypeArguments
+pass PlatformNames VariantValues ArmPattern Pattern ExternMember ExternBlock AppTypeArguments
 node Block BlockStatement
 node Variable VariableDeclaration
 node Field VariableDeclaration
@@ -39,7 +39,6 @@ node Parameter Parameter
 node LambdaParameter Parameter
 node LambdaName Parameter
 node ExternParameter Parameter
-node AppParameter Parameter
 node Type TypeReference
 node AppType TypeReference
 node LeadingType TypeReference
@@ -60,7 +59,6 @@ code Export
 code ModuleExport
 node Internal ExportDeclaration
 node ExternExport ExportDeclaration
-node AppExport ExportDeclaration
 node Interop InteropDirective
 node Class ClassDeclaration
 node Interface InterfaceDeclaration
@@ -73,7 +71,6 @@ node Newtype NewtypeDeclaration
 node Annotation AnnotationStatement
 code Extern
 node ExternFunction FunctionDeclaration
-node AppFunction FunctionDeclaration
 node ExternHandle ExternHandleDeclaration
 node ExternConstant ExternConstantDeclaration
 node Match MatchStatement

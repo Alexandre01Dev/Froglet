@@ -493,3 +493,7 @@ class variant { }
 use /* the shapes */ test.shapes;
 ==== a function as the default value of a callback
 extern "app" fun example(cb: Any = fun(x: fun(): Void) {})
+==== use, a comment, and no feature after it
+for (use /* each */ in items) { print(use) }
+print(if (true) use /* branch */ else 2)
+if (use /* what */ is Int) { }

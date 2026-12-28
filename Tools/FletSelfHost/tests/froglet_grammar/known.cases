@@ -17,3 +17,5 @@ fun f(ref readonly ref a: Int) { }
 ==== R a line break after `=` inside an `if` value (a rule read in a context: the grammar never lets one stand)
 var a = if (b) c =
     1 else 2
+==== A FLET1103: a callback without what it returns, in a library that is not the application (a rule read in a context)
+extern "m" fun later(then: fun(Int))
