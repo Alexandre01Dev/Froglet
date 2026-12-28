@@ -278,6 +278,7 @@ tools/frog/translate	-	-
 tools/frog/migrate	toolchain-cli.frog-migrate toolchain-cli.migrate toolchain-cli.migrate.editions	language.editions
 tools/frog/build-web	toolchain-cli.build-web toolchain-cli.fletx.frog-build	manifest.site web.inputs web.build.output web.build.keep-all
 tools/frog/build-lib	toolchain-cli.build-lib toolchain-cli.frog-build-lib toolchain-cli.build-lib.llvm toolchain-cli.build-lib-compact	backends.native-c backends.native-c~d ffi.c-abi-library toolchain-cli.fletx.frog-build ui.fletx.templates-in-pages
+tools/frog/embed	-	-
 tools/frog/dew	toolchain-cli.dew.print toolchain-cli.dew.out toolchain-cli.dew.targets toolchain-cli.dew.slang toolchain-cli.dew.engine toolchain-cli.dew.exit	dew.compose.merged-text dew.effects.passes dew.targets.six dew.engine.rules
 tools/frog/bind	-	ffi.frog-bind ffi.frog-bind~f
 tools/frog/debug	toolchain-cli.debug toolchain-cli.debug.froglet	toolchain-cli.diagnostics.engines security.untrusted-folders.tools backends.vm.fletvm
@@ -362,6 +363,7 @@ ffi/c-abi	ffi.c-abi-classes ffi.c-abi-exports-naming ffi.c-abi-not-yet ffi.c-abi
 ffi/packages-for	ffi.library-packages ffi.library-jar ffi.program-for-pip	-
 ffi/swift-kotlin	examples.froglet-foreign-glue ffi.jni-host-bridge-init ffi.kotlin-swift ffi.kotlin-swift-extern ffi.kotlin-swift-toolchain-verification	examples.froglet-mobile-haptics
 ffi/embedding	ffi.c-abi-entry-points-low-level interop-dotnet.host-builder language.module-providers language.modules.generated-module-providers platforms.host-builder-for-platform	gpu.host-integration lang.diagnostics.analyzers-allow manifest.directive-providers manifest.host-directives tools.host-analyzers-allow
+ffi/pages	-	-
 platforms/index	platforms.biometrics-capability platforms.device-components platforms.device-components-platform-packs platforms.device-components~d platforms.lowering-gpu-interaction platforms.not-done-list platforms.selection platforms.targets	examples.froglet-platforms-tour platforms.host-builder-for-platform platforms.permissions
 platforms/support	platforms.families platforms.family-vs-form-factor platforms.native-module-and-package-availability platforms.three-axes-and-names platforms.where-frog-runs	packages.frog-add-partial
 platforms/when-platform	platforms.selection-and-validity platforms.windows-everywhere	lang.when-platform-annotations language.when-platform platforms.selection platforms.targets
