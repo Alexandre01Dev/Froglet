@@ -1,0 +1,12 @@
+// The list among what this device keeps for the page: a browser's storage, or a file beside the app (device.flet).
+import list.{Listing, emptyList, listingText, listingFrom};
+import shelf.{Shelf};
+import device.{kept, keep};
+
+export class DeviceShelf : Shelf {
+    fun read(): Listing {
+        String? text = kept("list");
+        return if (text == null) emptyList() else listingFrom(text);
+    }
+    fun write(list: Listing): Void { keep("list", listingText(list)); }
+}

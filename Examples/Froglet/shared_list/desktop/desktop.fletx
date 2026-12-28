@@ -1,0 +1,5 @@
+// The page in a window of the computer, with the server's functions in the same program: party.flet, and no network.
+include std.dom;
+import app.{App};
+
+export fun start() { document.body.append(App()); }

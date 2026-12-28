@@ -1,0 +1,14 @@
+// What a browser keeps for the page, by name: its storage, which index.html reads and writes.
+include std.dom;
+
+// What index.html found there when the page opened, and what was kept since.
+Map<String, String> known = {};
+
+/// The text kept under `name`, or null.
+export fun kept(name: String): String? {
+    return known.get(name) ?? document.documentElement.getAttribute("data-kept-${name}");
+}
+export fun keep(name: String, text: String): Void {
+    known[name] = text;
+    send("keep", "${name} ${text}");
+}

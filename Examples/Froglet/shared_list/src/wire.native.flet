@@ -1,0 +1,71 @@
+// A server's answers in an app of the computer: Froglet has no HTTP client yet, so desktop/wire.c holds the conversation, on a
+// thread of its own. The app looks at what came, and sleeps in between. wire.web.flet is a browser's.
+using interop.c;
+include "../desktop/wire.h" as conversation;
+import list.{typedNumber};
+import address.{placeOf, dataOf};
+
+export record Answer { status: Int, text: String }
+
+fun begin(method: String, url: String, body: String): Int {
+    const place = placeOf(url);
+    if (place.port == 0) { return 0; }
+    return conversation.wire_open(place.host, place.port, "${method} ${place.path} HTTP/1.1\r\nHost: ${place.host}:${place.port}\r\n" +
+        "Content-Type: application/json\r\nContent-Length: ${body.utf8Length}\r\nConnection: close\r\n\r\n${body}");
+}
+
+/// Posts `body`, a JSON text, to `url`.
+export fun ask(url: String, body: String): Future<Answer> { return asked(url, body); }
+
+async fun asked(url: String, body: String): Answer {
+    const wire = begin("POST", url, body);
+    while (wire != 0 && conversation.wire_state(wire) == 0) { await sleep(10ms); }
+    const text = conversation.wire_take(wire) ?? "";
+    conversation.wire_close(wire);
+    const head = text.indexOf("\r\n\r\n");
+    if (head < 0) { return Answer(status: 503, text: "The server does not answer."); }
+    return Answer(status: typedNumber(text.substring(9, 3)), text: text.substring(head + 4));
+}
+
+// Which call of listen goes on: the last one.
+var listening = 0;
+
+/// Calls `hear` with each event that `url` sends, and `reach` when it can be reached and when not. It is tried again by itself.
+export fun listen(url: String, hear: fun(String): Void, reach: fun(Bool): Void): Void {
+    listening += 1;
+    follow(url, hear, reach, listening).detach();
+}
+export fun stopListening(): Void { listening += 1; }
+
+async fun follow(url: String, hear: fun(String): Void, reach: fun(Bool): Void, mine: Int): Void {
+    while (mine == listening) {
+        const wire = begin("GET", url, "");
+        var text = "";
+        var opened = false;
+        var ended = wire == 0;
+        while (!ended && mine == listening) {
+            ended = conversation.wire_state(wire) != 0;
+            text += conversation.wire_take(wire) ?? "";
+            const head = if (opened) -1 else text.indexOf("\r\n\r\n");
+            if (head >= 0) {
+                opened = text.startsWith("HTTP/1.1 200");
+                ended = ended || !opened;
+                if (opened) { reach(true); }
+                text = text.substring(head + 4);
+            }
+            var end = if (opened) text.indexOf("\n\n") else -1;
+            while (end >= 0) {
+                const said = dataOf(text.substring(0, end));
+                if (said != null) { hear(said); }
+                text = text.substring(end + 2);
+                end = text.indexOf("\n\n");
+            }
+            if (!ended) { await sleep(50ms); }
+        }
+        conversation.wire_close(wire);
+        if (mine == listening) {
+            reach(false);
+            await sleep(1s);
+        }
+    }
+}

@@ -6,6 +6,11 @@
 // in Tools/FletLlvm/runtime/fletllvm-full-rt.c, froglet_grants_file_refusal and froglet_grants_env_refusal in
 // Froglet/Native/froglet-rt.c; CheckNet is fletllvm_http_is_granted in Tools/FletLlvm/runtime/fletllvm-http.h).
 //
+// Relative paths, those of the lines included, start from the manifest's folder in what frog starts itself (frog run, frog
+// test). A program or a library that frog build makes has no folder of this machine in it: it starts from its own
+// (fletllvm_home_folder), so that it can be moved with its files. Never from the folder it is started in, which would let
+// whoever starts it from elsewhere give it other folders without knowing.
+//
 // Two programs are not held to such lines: one of no project, a script that whoever starts it wrote, and that this frog
 // has always run so (the C# frog grants it nothing); and one whose project.pad asks for `capability froglet-native`,
 // LilyFrame's word for trusted native code, which runs with the rights of whoever starts it and takes relative paths from
@@ -19,8 +24,9 @@ import ProjectSystem.FletNetGrants.{isVariablePattern, readEndpoint};
 import Host.FileSystem.{getFullPath, getDirectoryName, getFileName, separator};
 
 /// What the program whose entry is the file at `entryPath` may reach, for Module.grants (FletLlvm's emitter); null for
-/// everything. Throws when a line cannot be granted: nothing is built then.
-export fun programGrants(entryPath: String): String? {
+/// everything. `moves`: it leaves this project, and has the files of the folder it is in. Throws when a line cannot be
+/// granted: nothing is built then.
+export fun programGrants(entryPath: String, moves: Bool): String? {
     FletProjectManifestResult found = FletProjectManifestLoader.discover(entryPath);
     FletProjectManifest? manifest = found.manifest;
     if (manifest == null) {
@@ -41,7 +47,7 @@ export fun programGrants(entryPath: String): String? {
         throw Error("FLET4206", "The capability statements of ${grants.manifestName} cannot be granted:\n  ${grants.errors.join("\n  ")}\n" +
             "Fix them: 'capability net \"host:port\"', 'capability fs \"<folder>\"', 'capability fs-read \"<folder>\"', 'capability env NAME'.");
     }
-    return grants.text();
+    return grants.text(moves);
 }
 
 class FletRuntimeGrants {
@@ -102,10 +108,10 @@ class FletRuntimeGrants {
     }
 
     /// The grants as fletllvm_program_grants reads them: fields that end with a zero, each a letter and a text.
-    fun text(): String {
+    fun text(moves: Bool): String {
         List<UInt8> zero = [0];
         String end = fromUtf8(zero);
-        List<String> fields = ["B" + this.baseDirectory, "M" + this.manifestName];
+        List<String> fields = [if (moves) "B" else "B" + this.baseDirectory, "M" + this.manifestName];
         for (folder in this.writeFolders) {
             fields.add("W" + folder);
         }

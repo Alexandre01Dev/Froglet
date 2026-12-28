@@ -1,0 +1,57 @@
+// A server's answers in a browser: index.html sends the requests, because Froglet has no fetch of its own yet.
+include std.dom;
+import list.{numberFrom};
+
+export record Answer { status: Int, text: String }
+
+// Who waits for which answer, by the number of the request.
+Map<Int, fun(Result<Answer, Error>): Void> waiting = {};
+var made = 0;
+List<fun(String): Void> hearing = [];
+List<fun(Bool): Void> reaching = [];
+
+fun begin() {
+    if (made > 0) { return; }
+    window.addEventListener("answer", fun(e: Event) {
+        const words = cut(e.data ?? "");
+        const rest = cut(words.after);
+        const number = numberFrom(words.before);
+        const complete = waiting.get(number);
+        if (complete == null) { return; }
+        waiting.remove(number);
+        complete(Ok(Answer(status: numberFrom(rest.before), text: rest.after)));
+    });
+    window.addEventListener("told", fun(e: Event) { for (hear in hearing) { hear(e.data ?? ""); } });
+    window.addEventListener("reach", fun(e: Event) { for (reach in reaching) { reach(e.data == "true"); } });
+}
+
+record Words { before: String, after: String }
+fun cut(text: String): Words {
+    const at = text.indexOf(" ");
+    return Words(before: text.substring(0, at), after: text.substring(at + 1));
+}
+
+/// Posts `body`, a JSON text, to `url`.
+export fun ask(url: String, body: String): Future<Answer> {
+    begin();
+    made += 1;
+    const number = made;
+    return Future.from(fun(complete: fun(Result<Answer, Error>): Void) {
+        waiting[number] = complete;
+        send("ask", "${number} ${url} ${body}");
+    });
+}
+
+/// Calls `hear` with each event that `url` sends, and `reach` when it can be reached and when not. It is tried again by itself.
+export fun listen(url: String, hear: fun(String): Void, reach: fun(Bool): Void): Void {
+    begin();
+    made += 1;
+    hearing = [hear];
+    reaching = [reach];
+    send("listen", url);
+}
+export fun stopListening(): Void {
+    hearing.clear();
+    reaching.clear();
+    send("listen", "");
+}

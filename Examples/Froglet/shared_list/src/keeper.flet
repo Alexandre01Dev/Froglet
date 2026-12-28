@@ -1,0 +1,41 @@
+// The server's functions: what people can do with the list. They know nothing of HTTP.
+import list.{Listing, NewItem, Tick, mistakeIn, withItem, withTick, without};
+import shelf.{Shelf, MemoryShelf};
+
+/// For a list whose changes nobody follows.
+export fun nobody(list: Listing): Void {}
+
+export class Keeper {
+    var shelf: Shelf;
+    var list: Listing;
+    /// Told of the list at each change.
+    var told: fun(Listing): Void;
+
+    init(shelf: Shelf) {
+        this.shelf = shelf;
+        this.list = shelf.read();
+        this.told = nobody;
+    }
+
+    /// The list when it is not at `version` any more, else null.
+    fun changes(version: Int): Listing? {
+        return if (version == this.list.version) null else this.list;
+    }
+
+    fun add(item: NewItem): Listing {
+        String? mistake = mistakeIn(item);
+        if (mistake != null) { throw Error("REFUSED", mistake); }
+        return this.keep(withItem(this.list, item));
+    }
+
+    fun tick(asked: Tick): Listing { return this.keep(withTick(this.list, asked)); }
+
+    fun remove(id: Int): Listing { return this.keep(without(this.list, id)); }
+
+    fun keep(list: Listing): Listing {
+        this.shelf.write(list);
+        this.list = list;
+        this.told(list);
+        return list;
+    }
+}

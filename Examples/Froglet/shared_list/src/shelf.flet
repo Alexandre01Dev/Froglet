@@ -1,0 +1,17 @@
+// Where the list is kept: a contract, and its first maker. fileshelf.flet has another one.
+import list.{Listing, emptyList};
+
+export interface Shelf {
+    fun read(): Listing;
+    fun write(list: Listing): Void;
+}
+
+/// Forgets everything when the program stops: for the tests, and to try the app.
+export class MemoryShelf : Shelf {
+    var kept: Listing;
+
+    init() { this.kept = emptyList(); }
+
+    fun read(): Listing { return this.kept; }
+    fun write(list: Listing): Void { this.kept = list; }
+}

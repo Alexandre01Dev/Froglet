@@ -1,0 +1,102 @@
+// The rules of the list, and the server's answers, without a page and without a network.
+import list.{Item, NewItem, Tick, Listing, emptyList, mistakeIn, leftIn, listingFrom, listingText, newItemText, tickText, typedNumber};
+import shelf.{MemoryShelf};
+import keeper.{Keeper};
+import routes.{Asked, Reply, answer, takesGzip};
+import address.{serverAt, shownAddress, placeOf, dataOf, Place};
+
+fun bread(): NewItem { return NewItem(name: " Bread ", quantity: 2, addedBy: "Lily"); }
+
+fun call(keeper: Keeper, name: String, body: String): Reply {
+    return answer(keeper, Asked(method: "POST", path: "/call/" + name, body: body, json: true));
+}
+
+fun testTheRulesRefuse() {
+    assert(mistakeIn(bread()) == null, "a right item");
+    assert(mistakeIn(NewItem(name: "  ", quantity: 1, addedBy: "Lily")) == "Give the item a name.", "no name");
+    assert(mistakeIn(NewItem(name: "Cups", quantity: 0, addedBy: "Lily")) == "The quantity starts at 1.", "no quantity");
+    assert(mistakeIn(NewItem(name: "Cups", quantity: 1, addedBy: "")) == "Say who adds the item.", "nobody");
+}
+
+fun testATypedNumber() {
+    assert(typedNumber("12") == 12, "12");
+    assert(typedNumber(" 3 ") == 3, "blanks");
+    for (text in ["", "two", "1.5", "1e3", "99999999999999999999"]) { assert(typedNumber(text) == 0, text); }
+}
+
+fun testAddTickRemove() {
+    const keeper = Keeper(MemoryShelf());
+    keeper.add(bread());
+    const two = keeper.add(NewItem(name: "Cups", quantity: 6, addedBy: "Mint"));
+    assert(two.items.length == 2 && two.items[0].name == "Bread", "the name is trimmed");
+    const ticked = keeper.tick(Tick(id: two.items[0].id, done: true));
+    assert(ticked.items[0].done && !ticked.items[1].done && leftIn(ticked) == 1, "one is done");
+    const last = keeper.remove(two.items[1].id);
+    assert(last.items.length == 1, "one is gone");
+    assert(keeper.add(bread()).items[1].id != two.items[1].id, "an id never comes back");
+}
+
+fun testChangesAreToldOnce() {
+    const keeper = Keeper(MemoryShelf());
+    assert(call(keeper, "changes", "0").status == 204, "nothing new");
+    const added = call(keeper, "add", newItemText(bread()));
+    assert(added.status == 200, "added");
+    assert(call(keeper, "changes", "0").text == added.text, "somebody who has the old list gets the new one");
+    assert(call(keeper, "changes", str(listingFrom(added.text).version)).status == 204, "and only once");
+}
+
+fun testWhoFollowsIsToldOfEachChange() {
+    const keeper = Keeper(MemoryShelf());
+    List<Int> told = [];
+    keeper.told = fun(list: Listing): Void { told.add(list.version); };
+    keeper.add(bread());
+    try { keeper.add(NewItem(name: "", quantity: 1, addedBy: "Moss")); } catch (e: Error) { told.add(-1); }
+    keeper.remove(1);
+    assert(str(told) == "[1, -1, 2]", "a change is told once, a refusal never: ${told}");
+}
+
+fun testAnAddressAsPeopleWriteIt() {
+    for (typed in ["192.168.1.20:8830", " http://192.168.1.20:8830/ ", "192.168.1.20:8830/any/page"]) {
+        assert(serverAt(typed) == "http://192.168.1.20:8830", typed);
+    }
+    assert(serverAt("https://list.example/") == "https://list.example", "a secure one stays so");
+    for (typed in ["", "  ", "http://", "not an address", "me@home", "/list"]) { assert(serverAt(typed) == null, "'${typed}'"); }
+    assert(shownAddress("http://localhost:8830") == "localhost:8830" && shownAddress("https://a.b") == "https://a.b", "shown");
+    assert(placeOf("http://localhost:8830/follow") == Place(host: "localhost", port: 8830, path: "/follow"), "with its port");
+    assert(placeOf("http://list.example") == Place(host: "list.example", port: 80, path: "/"), "without");
+    assert(placeOf("https://list.example/").port == 0, "the app has plain HTTP alone");
+}
+
+fun testWhatAServerSays() {
+    assert(dataOf("data: {}") == "{}", "one line");
+    assert(dataOf("event: news\ndata: a\ndata: b") == "a\nb", "two lines");
+    assert(dataOf(":") == null, "a comment");
+}
+
+fun testWhoTakesGzip() {
+    for (accepted in ["gzip", "gzip, deflate, br", "br;q=1.0, gzip;q=0.8", "GZIP"]) { assert(takesGzip(accepted), accepted); }
+    for (accepted in ["", "br", "gzip;q=0", "gzip;q=0.000", "xgzip"]) { assert(!takesGzip(accepted), accepted); }
+}
+
+fun testTheServerRefuses() {
+    const keeper = Keeper(MemoryShelf());
+    assert(call(keeper, "add", newItemText(NewItem(name: "", quantity: 1, addedBy: "Moss"))) == Reply(status: 400, text: "Give the item a name."), "the rule holds without the page");
+    assert(call(keeper, "add", "{\"name\":\"Cups\",\"quantity\":\"six\",\"addedBy\":\"Moss\"}").status == 400, "a wrong type");
+    assert(call(keeper, "add", "not JSON").status == 400, "no JSON");
+    assert(call(keeper, "sing", "1").status == 404, "no such function");
+    assert(answer(keeper, Asked(method: "POST", path: "/call/remove", body: "1", json: false)).status == 415, "a form of another site");
+    assert(answer(keeper, Asked(method: "GET", path: "/call/remove", body: "1", json: true)).status == 415, "a GET");
+    assert(keeper.list.version == 0, "nothing changed");
+}
+
+fun testTheListIsStillThereAfterARestart() {
+    const shelf = MemoryShelf();
+    Keeper(shelf).add(bread());
+    assert(Keeper(shelf).list.items.length == 1, "the next server reads what the first one kept");
+}
+
+fun testTheTextOfAListComesBack() {
+    List<Item> items = [Item(id: 1, name: "Tea \"green\" é 🐸", quantity: 1, done: true, addedBy: "Moss")];
+    const list = Listing(version: 3, items: items);
+    assert(str(listingFrom(listingText(list))) == str(list), "the same list");
+}

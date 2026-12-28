@@ -1,0 +1,16 @@
+// The page and the server of the shared list are one project: src/ holds the files of both.
+project shared_list {
+    version     = "0.1.0"
+    froglet     = "0.1"
+    description = "A shopping list that several people change at the same time: one project, a page and its server"
+    license     = "MIT OR Apache-2.0"
+
+    include std
+    sources = "src"
+    startup { file = "src/main.flet" }
+
+    capability net "127.0.0.1", "localhost", "0.0.0.0"
+    capability env "SHARED_LIST_*"
+    capability fs "data"
+    capability fs-read "out"
+}

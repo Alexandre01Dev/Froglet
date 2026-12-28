@@ -1505,6 +1505,11 @@ project app {
   `\?\`, `NUL` and `COM1` on Windows; `/dev`, `/proc`, `/sys` elsewhere). Relative paths are taken from the
   manifest's folder, not from where frog was started. Not covered: a hard link to a file outside, and a link swapped
   between the check and the open.
+* **What `frog build` makes can be moved**: a native program, or a C library, has the files of the folder it is in, its links
+  followed, wherever it was built and wherever it is started from. `capability fs "data"` is then the `data` beside the
+  program: deliver the two together. Never the folder it is started in: a double click starts it in `/`, and each place it is
+  started from would grant other folders. `frog run` and `frog test` have the project's folder, for the program they start is
+  the project's. A program kept by `frog run --native-out` is one that was built.
 * **Variables** are matched by exact name (case included) or by prefix; a name not granted is refused whether or not
   it is set.
 * `forbid net` with a `capability net` statement, or `forbid fs` with `capability fs-read`, contradict: `FLET1526`.

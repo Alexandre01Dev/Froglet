@@ -244,7 +244,7 @@ export fun buildCLibrary(tc: ToolchainPaths, entryPath: String, host: FletHost, 
     }
     LibraryNeeds needs = libraryNeeds(compiled.module as BytecodeModule, host);
     printDiagnostics(needs.warnings, true);
-    Module mod = nativeModuleOf(compiled.module as BytecodeModule, host);
+    Module mod = nativeModuleOf(compiled.module as BytecodeModule, host, true);
     String? memoryTypes = memoryTypesOf(tc);
     if (memoryTypes == null) {
         cli.eprint("error: cannot read the runtime's froglet-rt-mem.h in ${tc.nativeRtDir}.");

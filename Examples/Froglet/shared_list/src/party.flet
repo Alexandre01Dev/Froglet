@@ -1,0 +1,62 @@
+// The functions of the list as the page calls them, wherever the list lives. The page awaits them all in the same way.
+//   Here   on this device: the server's own functions, called directly, with no network
+//   There  on a server: the same functions, each call a request
+// The two lists are two lists: nothing is copied from one to the other.
+import list.{Listing, NewItem, Tick, listingFrom, newItemText, tickText};
+import keeper.{Keeper, nobody};
+import deviceshelf.{DeviceShelf};
+import wire.{Answer, ask, listen, stopListening};
+
+export interface Party {
+    fun add(item: NewItem): Future<Listing>;
+    fun tick(asked: Tick): Future<Listing>;
+    fun remove(id: Int): Future<Listing>;
+    /// Gives the list now, then at each change, whoever made it. `reach` is told when the list can be reached, and when not.
+    fun follow(show: fun(Listing): Void, reach: fun(Bool): Void): Void;
+    /// Nothing more is given.
+    fun leave(): Void;
+}
+
+/// The list of the server at `address`, or this device's when it is null.
+export fun partyAt(address: String?): Party {
+    if (address == null) { return Here(); }
+    return There(address);
+}
+
+export class Here : Party {
+    var keeper: Keeper;
+
+    init() { this.keeper = Keeper(DeviceShelf()); }
+
+    async fun add(item: NewItem): Listing { return this.keeper.add(item); }
+    async fun tick(asked: Tick): Listing { return this.keeper.tick(asked); }
+    async fun remove(id: Int): Listing { return this.keeper.remove(id); }
+
+    fun follow(show: fun(Listing): Void, reach: fun(Bool): Void): Void {
+        reach(true);
+        show(this.keeper.list);
+        this.keeper.told = show;
+    }
+    fun leave(): Void { this.keeper.told = nobody; }
+}
+
+export class There : Party {
+    var address: String;
+
+    init(address: String) { this.address = address; }
+
+    async fun add(item: NewItem): Listing { return await this.call("add", newItemText(item)); }
+    async fun tick(asked: Tick): Listing { return await this.call("tick", tickText(asked)); }
+    async fun remove(id: Int): Listing { return await this.call("remove", "${id}"); }
+
+    async fun call(name: String, argument: String): Listing {
+        Answer answer = await ask("${this.address}/call/${name}", argument);
+        if (answer.status != 200) { throw Error("REFUSED", answer.text); }
+        return listingFrom(answer.text);
+    }
+
+    fun follow(show: fun(Listing): Void, reach: fun(Bool): Void): Void {
+        listen("${this.address}/follow", fun(text: String): Void { show(listingFrom(text)); }, reach);
+    }
+    fun leave(): Void { stopListening(); }
+}
