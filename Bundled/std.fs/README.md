@@ -54,7 +54,8 @@ Failures, at run time:
 
 The module stands for the `fs` capability, at two levels.
 
-**What the application grants.** The application's `project.pad` names its folders, relative to the manifest:
+**What the application grants.** The application's `project.pad` names its folders, relative to the manifest, or to the
+program that `frog build` made:
 
 ```text
 project app {
@@ -63,7 +64,8 @@ project app {
 }
 ```
 
-- `capability fs` or `fs-read` with no words grants the manifest's own folder.
+- `capability fs` or `fs-read` with no words grants the manifest's own folder; in what `frog build` made, the whole folder the
+  program is in, wherever it is moved: `frog build` warns of it.
 - With neither line, `frog run` and `frog test` grant no folder: every call fails with FLET3006.
 - `forbid fs` refuses the capability to the whole project; with a `capability fs` or `fs-read` line as well, the
   manifest contradicts itself (FLET1526).

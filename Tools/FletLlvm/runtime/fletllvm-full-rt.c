@@ -464,11 +464,20 @@ FROGLET_SMALL static char *fletllvm_home_folder(void) {
 #endif
 }
 
+static bool fletllvm_is_rooted(const char *path) {
+#if defined(_WIN32)
+    if (path[0] == '\\' || (path[0] != '\0' && path[1] == ':' && (path[2] == '\\' || path[2] == '/')))
+        return true;
+#endif
+    return path[0] == '/';
+}
+
 /* What this program may reach of the files, the environment and the network, as whoever built it wrote it
  * (Tools/FrogCliSelfHost/src/Cli/RuntimeGrants.flet): fields that end with a zero, each a letter and a text. B: the
  * folder relative paths start from, or nothing for the program's own (fletllvm_home_folder); M: the manifest's name, which a refusal gives; W, R: a folder to read and write, or
  * to read; E: the environment, every variable of it unless V names some; N: the network, every endpoint of it unless H
- * names some. The program does not start when a folder is a device's. */
+ * names some. The program does not start when a folder is a device's. One that is in the root of a disk, "/" or "C:\", has no
+ * folder named from its own: `capability fs` alone would be the whole disk. */
 void fletllvm_program_grants(const char *text, int64_t length, FrogletStatus *status) {
     size_t fields = 0;
     for (int64_t i = 0; i < length; i++)
@@ -478,6 +487,7 @@ void fletllvm_program_grants(const char *text, int64_t length, FrogletStatus *st
         froglet_fail(status, FROGLET_OUT_OF_MEMORY, "Out of memory reading what the program may reach.");
         return;
     }
+    bool at_root = false;
     const char **folders = lists, **read_only = lists + fields, **variables = lists + 2 * fields;
     FrogletRuntimeGrants grants = {
         false, NULL, folders, 0, read_only, 0, false, variables, 0, "project.pad", NULL
@@ -503,11 +513,15 @@ void fletllvm_program_grants(const char *text, int64_t length, FrogletStatus *st
                 froglet_fail(status, "FLET3005", "The folder this program is in cannot be told, and its files are looked for there.");
                 return;
             }
+#if !defined(__wasm__) /* whose "/" is what its host gives it */
+            const char *own = grants.base_directory;
+            at_root = value[0] == '\0' && (own[1] == '\0' || (own[1] == ':' && own[2] != '\0' && own[3] == '\0'));
+#endif
         } else if (field[0] == 'E')
             grants.env_granted = true;
         else if (field[0] == 'V')
             variables[grants.env_pattern_count++] = value;
-        else if (field[0] == 'W' || field[0] == 'R') {
+        else if ((field[0] == 'W' || field[0] == 'R') && !(at_root && !fletllvm_is_rooted(value))) {
             char *folder = froglet_grants_folder(value, grants.base_directory);
             if (folder == NULL) {
                 char message[512];
