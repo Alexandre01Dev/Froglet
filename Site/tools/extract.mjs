@@ -49,7 +49,9 @@ export function extract(html) {
     walk(root);
 
     // The running text of the page: not an aside, not a label.
-    const paragraphs = root.querySelectorAll("p").filter((p) => (!p.className || p.hasAttribute("data-dropcap")) && !p.closest("aside") && !p.closest("li"));
+    // The home page says what Froglet is in its opening line, .chapeau: that is its description.
+    const opening = root.querySelectorAll("p").filter((p) => p.className === "chapeau");
+    const paragraphs = opening.length > 0 ? opening : root.querySelectorAll("p").filter((p) => (!p.className || p.hasAttribute("data-dropcap")) && !p.closest("aside") && !p.closest("li"));
     let start = "";
     for (const paragraph of paragraphs) {
         start = `${start} ${line(paragraph)}`.trim();

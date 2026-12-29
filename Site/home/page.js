@@ -16,6 +16,9 @@ import { sandbox } from './sandbox.js'
 import { SORTIES, LIVRES } from './outputs.js'
 import { joueFrog, range } from './frog-books.js'
 import { etapes } from './stages.js'
+import { newWords } from './newwords.js'
+import { plugs } from './plugs.js'
+import { unroll } from './unroll.js'
 import { languages } from './languages.js'
 import { ech, teinte, volet } from './code.js'
 import { menu } from './menu.js'
@@ -159,8 +162,11 @@ dd.zone.addEventListener('click', () => {                                       
 })
 $('lance').onclick = () => { libre++; $('toile').classList.contains('libre') ? libreDanse(dd.zone.value) : td.lance() }
 addEventListener('resize', () => { piste.cadre(largeurPiste()); td.range() }); td.range()
+// ---------- plusieurs langages branches sur le meme programme : plugs.js
+newWords($('agrandit')); plugs($('branche'))
 // ---------- les autres langages, dans les deux sens : languages.js
 const others = languages(q)
+unroll(document.querySelector('.deroule'), q.has('langage') || q.has('sens') || location.hash === '#autres')
 // ---------- votre propre syntaxe : une phrase par face du de. Le compilateur de la page lit la grammaire, le fichier et le programme pour de vrai
 const LD = DE[q.get('langue') || langue] || DE.en, PROG_DE = LD['main.flet'].trim(), avecDe = (t, n) => t.replace(/(const dice = )\d+/, '$1' + n)
 let faceDe = 6, essaiDe = 0

@@ -1,0 +1,70 @@
+// The languages that one plugs into the same Froglet program, on the home page: a socket for each language, a cord, and the
+// window of the program with one line for each. Froglet draws all of it when the site is built, the cords too, with the
+// languages that are plugged in at the start. In the page, home/plugs.js only plugs and unplugs: it moves data-on, and puts
+// in each socket the small drawing of home/charms.js. The styles are in home/style.css, under #brancher.
+//
+// There is no text here: the page gives the words, in its own language.
+include std.dom;
+
+// A language and the file of it that the program imports. brings is what follows `import`, says is what the program prints
+// once it has called that file.
+export record Plug { id: String, name: String, strength: String, file: String, brings: String, says: String, plugged: Bool }
+
+// The height of a socket, and of a line of the program with what is above the first one: home/style.css has the same.
+const SOCKET = 72;
+const LINE = 62;
+const ABOVE = 52;
+
+// The way of a cord, from the middle of a socket to the middle of the line that it lights.
+fun way(at: Int): String {
+    const from = SOCKET * at + SOCKET / 2;
+    const to = ABOVE + LINE * at + LINE / 2;
+    return "M0,${from}C110,${from} 80,${to} 200,${to}";
+}
+
+fun Socket(plug: Plug): Node {
+    return <button type="button" class="prise" role="switch" aria-checked={if (plug.plugged) "true" else "false"} data-plug={plug.id} data-on={if (plug.plugged) "" else null}>
+        <span class="dessin drawn" aria-hidden="true"></span>
+        <span class="nom">{plug.name}<small>{plug.strength}</small></span>
+        <i class="trou" aria-hidden="true"></i>
+    </button>;
+}
+
+fun Cord(plug: Plug, at: Int): Node {
+    return <g data-plug={plug.id} data-on={if (plug.plugged) "" else null}>
+        <path class="repos" d={way(at)}/>
+        <path class="fil" pathLength="1" d={way(at)}/>
+        <path class="jus" pathLength="1" d={way(at)}/>
+    </g>;
+}
+
+fun Line(plug: Plug, empty: String): Node {
+    return <li data-plug={plug.id} data-on={if (plug.plugged) "" else null}>
+        <span class="vide">{empty}</span>
+        <div class="appel">
+            <p class="importe"><code><b>import</b> {plug.brings}</code><small>{plug.file}</small></p>
+            <p class="reponse"><b>{plug.name}</b><span>{plug.says}</span></p>
+        </div>
+    </li>;
+}
+
+// label names the group of sockets, count comes before the number of languages plugged in, all takes its place when they
+// all are, and empty is what a line says while nothing is plugged into it.
+export fun Plugs(plugs: List<Plug>, label: String, count: String, all: String, empty: String): Node {
+    var plugged: Int = 0;
+    for (plug in plugs) { if (plug.plugged) { plugged += 1; } }
+    return <div class="branche" id="branche" data-all={if (plugged == plugs.length) "" else null}>
+        <div class="prises" role="group" aria-label={label}>
+            {for (plug in plugs) key(plug.id) <Socket plug={plug}/>}
+        </div>
+        <svg class="cordons" viewBox={"0 0 200 ${SOCKET * plugs.length}"} preserveAspectRatio="none" aria-hidden="true">
+            {for (at in 0..plugs.length) key(at) <Cord plug={plugs[at]} at={at}/>}
+        </svg>
+        <div class="programme">
+            <div class="entete"><span class="puce">main.flet</span><p role="status"><span class="combien">{count} <b>{plugged}</b></span><span class="tous">{all}</span></p></div>
+            <ul>
+                {for (plug in plugs) key(plug.id) <Line plug={plug} empty={empty}/>}
+            </ul>
+        </div>
+    </div>;
+}

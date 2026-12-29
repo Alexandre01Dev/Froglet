@@ -4,7 +4,7 @@ import { charge } from './compiler.js'
 export const ech = s => s.replace(/&/g, '&amp;').replace(/</g, '&lt;')
 // ---------- coloration : les mots de chaque langage, les couleurs du theme Etang de Ribbit
 const L = {
-  froglet: ['state derived effect fun var const return for in if else while match using import export include class struct record enum throw try catch finally ref null true false is as await async move let', 'Int Float String Bool List Map Set Node Error Vec2 Point Path Any Music Move Drink'],
+  froglet: ['extends state derived effect fun var const return for in if else while match using import export include class struct record enum throw try catch finally ref null true false is as await async move let', 'Int Float String Bool List Map Set Node Error Vec2 Point Path Any Music Move Drink'],
   rust: ['pub fn let mut for in struct use impl return if else match self as', 'Vec String HashMap usize i64 f64 str Count Result Self'],
   python: ['def return import from for in if else try except raise class as with None True False', 'str int float list dict'],
   c: ['return struct typedef const if else for while auto using namespace', 'Vec2 double int void char float wheel_runtime std'],

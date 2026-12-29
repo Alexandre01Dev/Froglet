@@ -1,6 +1,47 @@
-// from: 60b6ec63
+// from: 4aa3da2e
 include std.dom;
 import site.{Home, href};
+import newwords.{Library, NewWords, Browser, Race, Calls, Together};
+import plugs.{Plug, Plugs};
+import unroll.{Unroll};
+
+// The languages of the first section on them, and what each file answers. The program was run: these are its answers.
+const PLUGS = [
+    Plug(id: "python", name: "Python", strength: "les données et l’IA", file: "meteo.py", brings: "meteo.{meteo}", says: "pluie sur la mare", plugged: true),
+    Plug(id: "rust", name: "Rust", strength: "la vitesse et la sûreté", file: "saut.rs", brings: "saut.{saut}", says: "un saut de 3 m", plugged: true),
+    Plug(id: "java", name: "Java", strength: "l’entreprise", file: "Langue.java", brings: "Langue.{portee}", says: "une langue de 3 cm", plugged: true),
+    Plug(id: "c", name: "C", strength: "les systèmes", file: "poids.c", brings: "poids.{poids}", says: "20 grammes", plugged: false),
+    Plug(id: "csharp", name: "C#", strength: "les applis et les jeux", file: "Mouches.cs", brings: "Mouches.{Restantes}", says: "il reste 7 mouches", plugged: false),
+    Plug(id: "typescript", name: "TypeScript", strength: "le web", file: "chant.ts", brings: "chant.{chant}", says: "croa croa", plugged: false),
+];
+
+// The libraries that bring words, each with its program, with those words and without them. All of these programs were run,
+// and print what is shown. The ones of ECS are shown without what declares the two frogs.
+const LIBRARIES = [
+    Library(id: "http", name: "HTTP", gives: "un site qui répond", adds: "Les mots ajoutés :", words: ["server", "get"],
+        short: "import syntax web.routes\nimport std.http.*\n\nserver 8080 {\n    get \"/\" => \"Bienvenue à l’étang\"\n    get \"/mouches\" => \"Il reste \${12 - 5} mouches\"\n}",
+        saysShort: "Deux adresses, deux réponses : le fichier se lit comme un plan du site.",
+        plain: "import std.http.*\n\nconst site = HttpServer()\nsite.get(\"/\", fun(q: HttpRequest, r: HttpResponse): Void {\n    r.text(\"Bienvenue à l’étang\")\n})\nsite.get(\"/mouches\", fun(q: HttpRequest, r: HttpResponse): Void {\n    r.text(\"Il reste \${12 - 5} mouches\")\n})\nsite.listen(8080)",
+        saysPlain: "Le même site en Froglet simple : la demande et la réponse se répètent à chaque adresse."),
+    Library(id: "ecs", name: "ECS", gives: "un jeu plein de monde", adds: "Les mots ajoutés :", words: ["component", "system", "query"],
+        short: "import syntax core.ecs\nimport ecs.*\n\nclass Etang extends World {\n    component Position positions\n    component Vitesse vitesses\n    // …\n}\n\nsystem Nage {\n    var etang: Etang\n    query nageurs\n    // …\n    fun run(): Void {\n        const mare = this.etang\n        for (i in this.nageurs.begin()) {\n            const x = mare.positions[i].x + mare.vitesses[i].pas\n            mare.positions[i] = Position(x: x)\n        }\n    }\n}",
+        saysShort: "Un système nomme ceux qu’il cherche, puis les fait tous avancer.",
+        plain: "import ecs.*\n\nclass Etang extends World {\n    var positions: List<Position> = []\n    var vitesses: List<Vitesse> = []\n    // …\n}\n\nclass Nage : System {\n    var etang: Etang\n    var nageurs: Query\n    // …\n    fun run(): Void {\n        const mare = this.etang\n        for (i in this.nageurs.begin()) {\n            const x = mare.positions[i].x + mare.vitesses[i].pas\n            mare.positions[i] = Position(x: x)\n        }\n    }\n}",
+        saysPlain: "Le même jeu en Froglet simple : les listes, la classe et la recherche s’écrivent en entier."),
+    Library(id: "contracts", name: "Contrats", gives: "des promesses tenues", adds: "Les mots ajoutés :", words: ["requires", "ensures"],
+        short: "import std.contracts.* with syntax\n\nfun saute(distance: Int): Int\n    requires distance > 0\n    ensures result > distance\n{\n    return distance * 2\n}\n\nprint(saute(3))\nprint(saute(-1))",
+        saysShort: "La fonction dit ce qu’elle demande et ce qu’elle promet. Froglet vérifie les deux.",
+        plain: "fun saute(distance: Int): Int {\n    if (distance <= 0) {\n        throw Error(\"SAUT\", \"Il faut une distance > 0\")\n    }\n    const resultat = distance * 2\n    if (resultat <= distance) {\n        throw Error(\"SAUT\", \"Le saut est trop court\")\n    }\n    return resultat\n}\n\nprint(saute(3))\nprint(saute(-1))",
+        saysPlain: "La même fonction en Froglet simple : deux promesses deviennent six lignes de contrôle."),
+    Library(id: "parallel", name: "Parallèle", gives: "tout en même temps", adds: "Le mot ajouté :", words: ["pool"],
+        short: "import std.parallel.* with syntax\n\nfun compte(mare: Int): Int {\n    return mare * 10\n}\n\nfun main() {\n    const mouches = await pool for (mare in [1, 2, 3, 4]) {\n        compte(mare)\n    }\n    print(mouches.sum())\n}\nmain()",
+        saysShort: "Un mot devant la boucle, et les quatre mares sont comptées en même temps.",
+        plain: "import std.parallel as parallel\n\nfun compte(mare: Int): Int {\n    return mare * 10\n}\n\nconst mares: List<Int> = [1, 2, 3, 4]\nconst mouches = parallel.mapBlocking(mares, compte)\nprint(mouches.sum())",
+        saysPlain: "Le même calcul en Froglet simple : il passe par une fonction de la bibliothèque."),
+];
+
+// How the words of web.routes become ordinary Froglet.
+const ROUTES = "/// server 8080 { get \"/\" => \"texte\" } devient un serveur HTTP ordinaire.\nexport fun lower(text: String, file: String): String {\n    const open = text.indexOf(\"{\")\n    var out = \"const site = HttpServer()\\n\"\n    var line = \"\"\n    for (i in open + 1..text.length) {\n        const c = text.substring(i, 1)\n        if (c == \"\\n\" || c == \"}\" && i == text.length - 1) {\n            out = out + route(line.trim())\n            line = \"\"\n        } else {\n            line = line + c\n        }\n    }\n    return out + \"site.listen(\" + text.substring(6, open - 6).trim() + \")\\n\"\n}\n\nfun route(line: String): String {\n    const arrow = line.indexOf(\"=>\")\n    if (arrow < 0) { return \"\" }\n    const space = line.indexOf(\" \")\n    const path = line.substring(space, arrow - space).trim()\n    const reply = line.substring(arrow + 2, line.length - arrow - 2).trim()\n    return \"site.\" + line.substring(0, space) + \"(\" + path +\n        \", fun(request: HttpRequest, response: HttpResponse): Void { response.text(\" + reply + \") })\\n\"\n}";
 
 // The home page. Its text is here; its drawings, its small editors and what they do are the scripts of Site/home, which find
 // their places by the ids.
@@ -10,7 +51,7 @@ export fun App(): Node {
           <svg id="eau" aria-hidden="true"></svg>
           <div class="large">
             <h1>Il est temps de réinventer la roue.</h1>
-            <p class="chapeau">Froglet est un langage généraliste, compilé et typé. Il s’ouvre aux autres langages, aux IA et à votre propre syntaxe, et il sert autant à écrire un jeu qu’un site ou un outil.</p>
+            <p class="chapeau">Froglet est un langage multiparadigme, extensible et tout-terrain, conçu pour que les humains et les agents IA créent ensemble des logiciels fiables. Il apprend lui-même aux agents à s’en servir.</p>
             <p class="gestes"><a class="plein" href={href("book/index")}>Apprendre Froglet</a><a class="lien" href={href("reference/index")}>Ouvrir la référence</a></p>
             <div class="falaise">
               <div class="route"><svg id="decor" aria-hidden="true"></svg><svg id="route" role="img" aria-label="La grenouille de Froglet pousse une roue dont vous choisissez le nombre de côtés"></svg></div>
@@ -46,27 +87,32 @@ export fun App(): Node {
             </div>
           </div>
         </section>
-        <section class="bloc" id="autres">
-          <h2>Gardez le code que vous avez déjà.</h2>
-          <div class="tete-autres"><p>Posez votre fichier à côté du programme et importez-le. Une bibliothèque s’importe par son nom, après un <code>frog add</code>. Froglet reprend les types et la documentation. Dans l’autre sens, ces langages appellent votre Froglet comme une bibliothèque de chez eux.</p></div>
-          <div class="sens" role="group" aria-label="Dans quel sens"><button type="button" data-sens="in">Leur code dans Froglet</button><button type="button" data-sens="out">Froglet dans leur code</button></div>
-          <div class="pins" id="langages" role="tablist" aria-label="Langage"></div>
-          <div class="fenetres" id="fenetres">
-            <div class="carte" id="carte">
-              <div class="carte-tete"><b id="nomEtranger"></b><small id="noteEtranger"></small></div>
-              <pre class="sortie" id="avant"></pre>
-              <div class="volet" id="etranger"></div>
-              <pre class="sortie" id="apres" aria-live="polite"></pre>
+        <section class="bloc" id="brancher">
+          <h2>Combinez la puissance des autres langages dans Froglet.</h2>
+          <p>Chaque langage a ses points forts. Branchez-en un, puis un autre : ils travaillent ensemble dans le même programme, et votre code reste où il est.</p>
+          <Plugs plugs={PLUGS} label="Langages à brancher" count="langages branchés :" all="Six langages, un seul programme." empty="rien de branché"/>
+        </section>
+        <section class="bloc" id="autres" aria-label="Chaque langage, dans les deux sens">
+          <Unroll id="deplie" more="Voir plus" less="Voir moins" peeking={["zig", "go", "swift"]}>
+            <div class="sens" role="group" aria-label="Dans quel sens"><button type="button" data-sens="in">Leur code dans Froglet</button><button type="button" data-sens="out">Froglet dans leur code</button></div>
+            <div class="pins" id="langages" role="tablist" aria-label="Langage"></div>
+            <div class="fenetres" id="fenetres">
+              <div class="carte" id="carte">
+                <div class="carte-tete"><b id="nomEtranger"></b><small id="noteEtranger"></small></div>
+                <pre class="sortie" id="avant"></pre>
+                <div class="volet" id="etranger"></div>
+                <pre class="sortie" id="apres" aria-live="polite"></pre>
+              </div>
+              <div class="ribbit" id="fenetre">
+                <div class="onglets"><span class="puce" id="nomPropre">main.flet</span><button class="geste doux" type="button" id="trompe">Se tromper exprès</button></div>
+                <pre class="sortie" id="ajoute"></pre>
+                <div class="volet" id="importe"></div>
+                <p class="fiche" id="fiche"></p>
+                <pre class="sortie" id="sortie" aria-live="polite"></pre>
+              </div>
             </div>
-            <div class="ribbit" id="fenetre">
-              <div class="onglets"><span class="puce" id="nomPropre">main.flet</span><button class="geste doux" type="button" id="trompe">Se tromper exprès</button></div>
-              <pre class="sortie" id="ajoute"></pre>
-              <div class="volet" id="importe"></div>
-              <p class="fiche" id="fiche"></p>
-              <pre class="sortie" id="sortie" aria-live="polite"></pre>
-            </div>
-          </div>
-          <svg id="fils-langues" aria-hidden="true"></svg>
+            <svg id="fils-langues" aria-hidden="true"></svg>
+          </Unroll>
         </section>
         <section class="bloc" id="syntaxe">
           <div class="danse-tete">
@@ -92,6 +138,18 @@ export fun App(): Node {
             </div>
             <div class="etat"><span class="ok" id="regleEtat" aria-live="polite">Aucun problème</span></div>
           </div>
+        </section>
+        <section class="bloc" id="agrandir">
+          <h2>Une bibliothèque peut agrandir le langage.</h2>
+          <p>D’habitude, une bibliothèque apporte des fonctions. Dans Froglet, elle peut aussi apporter ses propres mots. Vous l’ajoutez au projet, et vous écrivez avec.</p>
+          <NewWords libraries={LIBRARIES} shows={[
+              <Browser label="Adresse" addresses={["/", "/mouches"]} answers={["Bienvenue à l’étang", "Il reste 7 mouches"]}/>,
+              <Race steps={4} ends={[4, 12]}/>,
+              <Calls good="saute(3)" answer="6" bad="saute(-1)" stopped="arrêté : il faut une distance > 0"/>,
+              <Together parts={[10, 20, 30, 40]} total={100}/>,
+            ]} label="Bibliothèque" lit="Syntaxe activée" unlit="Syntaxe désactivée">
+            <details data-lib="http"><summary>Voir comment une bibliothèque ajoute « server » : 26 lignes de Froglet</summary><p>Cette petite bibliothèque, web.routes, a été écrite pour cette page. Elle transforme les mots en Froglet ordinaire, que frog vérifie ensuite comme le reste. <a href={href("workbench/extension-packages")}>Écrire la vôtre</a></p><div class="ribbit"><pre class="programme-court"><code>{ROUTES}</code></pre></div></details>
+          </NewWords>
         </section>
         <section class="bloc ia" id="ia">
           <div>

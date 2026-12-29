@@ -32,8 +32,8 @@ const HOME = new URL("dist/index.html", import.meta.url).href;
 const TIME = 260;
 const calm = matchMedia("(prefers-reduced-motion: reduce)");
 const words = {
-  fr: { close: "Fermer Ribbit", tip: "Fermer (Échap)", wait: "Ribbit arrive…", failed: "Ribbit n’a pas pu se charger.", again: "Réessayer" },
-  en: { close: "Close Ribbit", tip: "Close (Esc)", wait: "Ribbit is coming…", failed: "Ribbit could not be loaded.", again: "Try again" },
+  fr: { close: "Fermer Ribbit", tip: "Fermer (Échap)", wait: "Ribbit arrive…", failed: "Ribbit n’a pas pu se charger.", again: "Réessayer", made: "Fait avec", and: "et" },
+  en: { close: "Close Ribbit", tip: "Close (Esc)", wait: "Ribbit is coming…", failed: "Ribbit could not be loaded.", again: "Try again", made: "Made with", and: "and" },
 };
 
 let win = null; // the window's elements, once made
@@ -52,8 +52,8 @@ const LOOK = `
 dialog { position: fixed; inset: 0; width: 100%; height: 100%; height: 100dvh; max-width: none; max-height: none; margin: 0; border: 0; padding: 0; background: none; overflow: hidden; overscroll-behavior: contain; }
 dialog::backdrop { background: none; }
 .veil { position: absolute; inset: 0; background: rgb(9 22 17 / .55); touch-action: none; }
-.box { --ground: #0b0b0c; --ink: #ececef; --gap: clamp(20px, 4.5vmin, 48px); position: absolute; inset: 0; margin: auto; width: min(100% - 2 * var(--gap), 1520px); height: min(100% - 2 * var(--gap), 1000px); border-radius: 16px; overflow: hidden; background: var(--ground); color: var(--ink); box-shadow: 0 30px 90px rgb(0 0 0 / .38); transform-origin: 0 0; font: 500 14px/1.4 system-ui, sans-serif; }
-iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; opacity: 0; color-scheme: normal; }
+.box { --foot: 32px; --ground: #0b0b0c; --ink: #ececef; --gap: clamp(20px, 4.5vmin, 48px); position: absolute; inset: 0; margin: auto; width: min(100% - 2 * var(--gap), 1520px); height: min(100% - 2 * var(--gap), 1000px); border-radius: 16px; overflow: hidden; background: var(--ground); color: var(--ink); box-shadow: 0 30px 90px rgb(0 0 0 / .38); transform-origin: 0 0; font: 500 14px/1.4 system-ui, sans-serif; }
+iframe { position: absolute; inset: 0; width: 100%; height: calc(100% - var(--foot)); border: 0; opacity: 0; color-scheme: normal; }
 .wait { position: absolute; z-index: 1; inset: 0; display: grid; place-content: center; justify-items: center; gap: 14px; opacity: 0; transition: opacity .2s; pointer-events: none; }
 .wait.on { opacity: 1; }
 .wait.failed { pointer-events: auto; }
@@ -65,6 +65,10 @@ button { font: inherit; color: inherit; cursor: pointer; border: 0; }
 .wait button { background: #71d7a2; color: #0b1f14; font-weight: 600; padding: 9px 16px; border-radius: 9px; }
 .close { position: absolute; z-index: 2; top: 8px; right: 10px; width: 32px; height: 32px; padding: 0; display: grid; place-items: center; border-radius: 9px; background: none; opacity: .8; }
 .close:hover { opacity: 1; background: color-mix(in srgb, var(--ink) 14%, transparent); }
+.made { box-sizing: border-box; position: absolute; z-index: 1; inset: auto 0 0; height: var(--foot); margin: 0; display: flex; align-items: center; justify-content: center; gap: .3em; font-size: 13px; white-space: nowrap; border-top: 1px solid color-mix(in srgb, var(--ink) 14%, transparent); }
+.made a { display: inline-flex; align-items: center; height: 100%; padding: 0 3px; color: inherit; font-weight: 700; text-decoration: underline; text-decoration-color: #71d7a2; text-decoration-thickness: 2px; text-underline-offset: 3px; }
+.made a:hover { background: color-mix(in srgb, var(--ink) 14%, transparent); }
+.made a:focus-visible { outline-offset: -2px; }
 :focus-visible { outline: 2px solid #71d7a2; outline-offset: 2px; }
 .close:focus-visible { outline-offset: -2px; opacity: 1; }
 .close svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
@@ -83,9 +87,10 @@ function make() {
   root.innerHTML = `<dialog aria-label="Ribbit"><div class="veil"></div><div class="box">
     <div class="wait" role="status"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 12 19.5 8.6A8.5 8.5 0 1 0 20.5 12z"/></svg><p></p><button type="button" hidden></button></div>
     <button class="close" type="button"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m3 3 10 10M13 3 3 13"/></svg></button>
-    <iframe title="Ribbit" allow="clipboard-read; clipboard-write"></iframe></div></dialog>`;
+    <iframe title="Ribbit" allow="clipboard-read; clipboard-write"></iframe>
+    <p class="made"><span></span> <a href="https://froglet.run" target="_blank" rel="noopener">Froglet</a> <span></span> <a href="https://lilyframe.dev" target="_blank" rel="noopener">LilyFrame</a></p></div></dialog>`;
   const $ = (name) => root.querySelector(name);
-  win = { host, dialog: $("dialog"), veil: $(".veil"), box: $(".box"), wait: $(".wait"), say: $(".wait p"), again: $(".wait button"), close: $(".close"), view: $("iframe") };
+  win = { host, dialog: $("dialog"), veil: $(".veil"), box: $(".box"), wait: $(".wait"), say: $(".wait p"), again: $(".wait button"), close: $(".close"), view: $("iframe"), made: root.querySelectorAll(".made span") };
   win.close.onclick = () => shown?.ferme();
   // Escape on the window's own button, the back gesture of Android: the browser asks to close the dialog.
   win.dialog.addEventListener("cancel", (e) => { e.preventDefault(); shown?.ferme(); });
@@ -129,6 +134,7 @@ function show({ files, actif, depuis, onFerme, compile, frog, runner, vue = true
   addEventListener("beforeunload", stay);
   win.close.setAttribute("aria-label", say.close);
   win.close.title = say.tip;
+  [win.made[0].textContent, win.made[1].textContent] = [say.made, say.and];
   wait.className = "wait";
   dialog.showModal();
   fit();

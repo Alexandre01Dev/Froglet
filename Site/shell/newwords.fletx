@@ -1,0 +1,67 @@
+// The libraries that bring words of their own, on the home page: a box for each library, a switch that turns its syntax on
+// or off, the same program with those words and without them, and beside it what the program does. Froglet draws all of it
+// when the site is built, and the boxes and the switch are ordinary fields of a form: the styles alone show the right part
+// (home/style.css, under #agrandir). home/newwords.js colours the programs, marks the words and moves the small frogs.
+//
+// There is no text here: the page gives the words, in its own language.
+include std.dom;
+
+// A library: the words it adds, the program that uses them (short) and the same one in plain Froglet (plain), what is said
+// of each. The drawing of what both do is not in the record: a record that holds a Node stops the drawing of the page.
+export record Library { id: String, name: String, gives: String, adds: String, words: List<String>, short: String, saysShort: String, plain: String, saysPlain: String }
+
+// The answers of a small web server, one address after the other. label names the choice of the address.
+export fun Browser(label: String, addresses: List<String>, answers: List<String>): Node {
+    return <div class="effet navigateur">
+        <div class="adresses" role="radiogroup" aria-label={label}><i></i><i></i><i></i>
+            {for (at in 0..addresses.length) key(at) <label><input type="radio" name="adresse" value={addresses[at]} checked={if (at == 0) "" else null}/>{addresses[at]}</label>}
+        </div>
+        <div class="rendu">{for (at in 0..answers.length) key(at) <p>{answers[at]}</p>}</div>
+    </div>;
+}
+
+// Frogs that move by their own step at each image: ends is where each of them stands after the last one.
+export fun Race(steps: Int, ends: List<Int>): Node {
+    return <div class="effet course" data-steps={steps}>
+        {for (at in 0..ends.length) key(at) <p data-end={ends[at]}><span class="sauteuse" aria-hidden="true"></span><b>{ends[at]}</b></p>}
+    </div>;
+}
+
+// Two calls of the same function: one that it accepts, one that it stops.
+export fun Calls(good: String, answer: String, bad: String, stopped: String): Node {
+    return <div class="effet appels"><p><code>{good}</code><b>{answer}</b></p><p class="refus"><code>{bad}</code><b>{stopped}</b></p></div>;
+}
+
+// The parts of a sum that are counted at the same time, then the sum.
+export fun Together(parts: List<Int>, total: Int): Node {
+    return <div class="effet ensemble">{for (at in 0..parts.length) key(at) <p><i></i><b>{parts[at]}</b></p>}<p class="total"><b>{total}</b></p></div>;
+}
+
+fun Program(text: String, way: String): Node {
+    return <div class={"ribbit " + way}><div class="onglets"><span class="puce">main.flet</span></div><pre class="programme-court"><code>{text}</code></pre></div>;
+}
+
+fun Shelf(library: Library, shows: Node): Node {
+    return <article data-lib={library.id}>
+        <Program text={library.short} way="avec-mots"/>
+        <Program text={library.plain} way="sans-mots"/>
+        <div class="a-cote">
+            <p class="ajouts">{library.adds} {for (word in library.words) key(word) <mark>{word}</mark>}</p>
+            {shows}
+            <p class="dit-lib avec-mots">{library.saysShort}</p>
+            <p class="dit-lib sans-mots">{library.saysPlain}</p>
+        </div>
+    </article>;
+}
+
+// shows has a drawing for each library, in the same order. label names the group of boxes, and lit and unlit are the words of the switch. children comes after the programs.
+export fun NewWords(libraries: List<Library>, shows: List<Node>, label: String, lit: String, unlit: String, children: List<Node>): Node {
+    return <div class="agrandit" id="agrandit">
+        <div class="boites" role="radiogroup" aria-label={label}>
+            {for (at in 0..libraries.length) key(at) <label><input type="radio" name="agrandit" value={libraries[at].id} checked={if (at == 0) "" else null}/><b>{libraries[at].name}</b>{libraries[at].gives}</label>}
+        </div>
+        <label class="interrupteur"><input type="checkbox" role="switch" checked=""/><i aria-hidden="true"></i><span class="avec-mots">{lit}</span><span class="sans-mots">{unlit}</span></label>
+        {for (at in 0..libraries.length) key(at) <Shelf library={libraries[at]} shows={shows[at]}/>}
+        {children}
+    </div>;
+}

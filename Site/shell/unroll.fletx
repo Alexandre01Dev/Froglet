@@ -1,0 +1,21 @@
+// A part of the home page that is rolled up at first: its top shows and fades into the page, and a button unrolls it. Froglet
+// draws it closed; home/unroll.js opens it, and puts the drawings of home/charms.js behind the button, one for each name of
+// peeking. The styles are in home/style.css, under .deroule.
+//
+// There is no text here: the page gives the words of the button, for when it is closed and for when it is open.
+include std.dom;
+
+export fun Unroll(id: String, more: String, less: String, peeking: List<String>, children: List<Node>): Node {
+    return <div class="deroule" data-closed="">
+        <div class="rouleau" id={id} inert="">{children}</div>
+        <div class="voile">
+            <div class="tirette">
+                <span class="curieux" aria-hidden="true">{for (tongue in peeking) key(tongue) <span class="drawn" data-tongue={tongue}></span>}</span>
+                <button type="button" aria-expanded="false" aria-controls={id}>
+                    <span class="dit-ouvrir">{more}</span><span class="dit-fermer">{less}</span>
+                    <i aria-hidden="true"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 9l7 7 7-7"/></svg></i>
+                </button>
+            </div>
+        </div>
+    </div>;
+}
