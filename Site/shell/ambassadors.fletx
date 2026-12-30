@@ -1,0 +1,38 @@
+// Those who make Froglet's world larger, on the home page: a frog on a water lily for each of them, with their name and what they made
+// (a library, a tool, a small language), then lilies that wait for the next ones. To add someone who agrees to it, add a line to
+// AMBASSADORS: the order is the order of arrival. The page gives the other words, in its own language. The styles are in home/style.css,
+// under .mare.
+include std.dom;
+
+// en and fr: what this person made, in a few words that follow their name.
+record Ambassador { name: String, en: String, fr: String }
+const AMBASSADORS = [
+    Ambassador(name: "Alexandre Taillet", en: "made Froglet", fr: "a créé Froglet"),
+];
+
+fun worn(shown: Bool): String? { return if (shown) null else "none"; }
+
+fun Lily(taken: Bool): Node {
+    return <svg viewBox="0 0 150 116" aria-hidden="true">
+        <path class="feuille" d="M72 90L25 72C38 68 55 66 75 66C112 66 142 77 142 90S112 114 75 114 8 103 8 90C8 85 10 82 13 79z"/>
+        <g display={worn(taken)}>
+            <path d="M49 92q1-24 26-24t26 24q-26 9-52 0z" fill="#6FAE30"/>
+            <path d="M38 45a37 26 0 0 1 74 0v5a37 23 0 0 1-74 0z" fill="#86C440"/>
+            <circle cx="54" cy="24" r="14.5" fill="#86C440"/><circle cx="96" cy="24" r="14.5" fill="#86C440"/>
+            <circle cx="54" cy="23" r="10" fill="#FFD25A"/><circle cx="96" cy="23" r="10" fill="#FFD25A"/>
+            <rect x="51.500" y="18" width="9" height="10" rx="2.500" fill="#10271F"/><rect x="89.500" y="18" width="9" height="10" rx="2.500" fill="#10271F"/>
+            <path d="M58 53q17 11 34 0" fill="none" stroke="#17382A" stroke-width="3.200" stroke-linecap="round"/>
+        </g>
+        <path class="plus" d="M75 79v22M59 90h32"/>
+    </svg>;
+}
+
+/// The pond of the ambassadors. `lang`: the language of the page. `free`: what the first free lily says. `page`: where it leads.
+export fun Ambassadors(lang: String, free: String, page: String): Node {
+    return <ul class="feuilles">
+        {for (one in AMBASSADORS) key(one.name) <li><Lily taken={true}/><b>{one.name}</b><span>{if (lang == "fr") one.fr else one.en}</span></li>}
+        <li class="libre"><a href={page}><Lily taken={false}/><b>{free}</b></a></li>
+        <li class="libre loin" aria-hidden="true"><Lily taken={false}/></li>
+        <li class="libre loin" aria-hidden="true"><Lily taken={false}/></li>
+    </ul>;
+}

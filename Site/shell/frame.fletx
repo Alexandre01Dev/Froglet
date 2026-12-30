@@ -330,7 +330,7 @@ fun Footer(): Node {
             <button type="button" data-theme-choice="light">{t.themeLight()}</button>
             <button type="button" data-theme-choice="dark">{t.themeDark()}</button>
         </span>
-        <span>{t.footerLicence()} <a href="https://www.mozilla.org/MPL/2.0/">MPL 2.0</a>. {t.footerLicenceRest()} <a href="https://opensource.org/license/mit">MIT</a> {t.footerLicenceOr()} <a href="https://www.apache.org/licenses/LICENSE-2.0">Apache 2.0</a>, {t.footerLicenceChoice()}</span>
+        <span>{t.footerLicence()} <a href="https://www.mozilla.org/MPL/2.0/">MPL 2.0</a>. {t.footerLicenceRest()} <a href="https://opensource.org/license/mit">MIT</a> {t.footerLicenceOr()} <a href="https://www.apache.org/licenses/LICENSE-2.0">Apache 2.0</a>, {t.footerLicenceChoice()} <a href={"https://lilyframe.dev/licence/?lang=" + t.locale()}>{t.footerLicenceLily()}</a>.</span>
         <span>{t.footerWritten()} {t.footerAlso()} <a href="https://lilyframe.dev">LilyFrame</a>. <a href={href("ai")}>{t.footerAi()}</a>. <a href={href("glossary")}>{t.footerGlossary()}</a></span>
     </footer>;
 }

@@ -1,4 +1,4 @@
-// from: a67a599a
+// from: a095f8e5
 include std.dom;
 import site.{Home, href};
 import newwords.{Library, NewWords, Browser, Race, Calls, Together};
@@ -7,6 +7,7 @@ import unroll.{Unroll};
 import compare.{Compare, From, More, Labels};
 import first.{Lesson, FirstWords};
 import people.{People, Person};
+import ambassadors.{Ambassadors};
 import rivals.{Rivals, Measure, Duel};
 import written.{Written, Piece};
 import tongue.{Tongue, TongueWords};
@@ -122,7 +123,7 @@ const PEOPLE = [
     Person(kind: "beginner", who: "Les débutants", says: "Vous débutez, ou vous n’avez *jamais codé*.", gets: ["Votre premier programme tient sur une ligne.", "Quand ça bloque, frog dit où et pourquoi.", "Le livre explique les mots que les autres croient évidents."], link: "Commencer le livre", page: href("book/01-hello")),
     Person(kind: "developer", who: "Les développeurs", says: "Vous avez déjà du code, et *vos habitudes*.", gets: ["Vos fichiers Python, Rust, Java ou C s’importent tels quels.", "Le même code donne un programme, une page web ou une bibliothèque.", "Votre IA reçoit des réponses claires de frog, et se corrige."], link: "Comparer avec mon langage", page: href("compare/index")),
     Person(kind: "company", who: "Les entreprises", says: "Vous avez une équipe, et du code *qui doit durer*.", gets: ["Un fichier à la fois : l’existant reste en place.", "Le projet dit ce que ses paquets ont le droit de faire.", "Gratuit pour toutes les entreprises. Encore expérimental : commencez par un petit outil."], link: "Froglet en entreprise", page: href("enterprise")),
-    Person(kind: "angel", who: "Les investisseurs", says: "Vous cherchez un projet *à soutenir tôt*.", gets: ["Froglet est gratuit. LilyFrame, le moteur fait avec, aura une licence payante pour les grandes entreprises.", "Le compilateur est écrit en Froglet.", "Les mesures sont publiques, même celles que Rust gagne."], link: "Voir les licences et nous écrire", page: href("enterprise")),
+    Person(kind: "angel", who: "Les investisseurs", says: "Vous cherchez un projet *à soutenir tôt*.", gets: ["Froglet est gratuit. LilyFrame, le moteur fait avec, est open source et se vend aussi : à partir d’un million d’euros de chiffre d’affaires, garder son code pour soi demande une licence payante.", "Le compilateur est écrit en Froglet.", "Les mesures sont publiques, même celles que Rust gagne."], link: "Voir les licences et nous écrire", page: href("enterprise")),
 ];
 
 // The three programs that one can start from. Each of them was run.
@@ -357,20 +358,23 @@ export fun App(): Node {
           </div>
           <div class="aide">
             <div>
-              <p>Lily rêve d’<span class="fluo">une plus grande mare</span>. Chaque mot que vous lui apprenez l’agrandit.</p>
+              <p>Lily rêve d’<span class="fluo">une plus grande mare</span>. Essayez un mot venu d’ailleurs, ou inventez le vôtre. Il lui manque ? Proposez-le.</p>
               <div class="viens" role="group" aria-label="Mots à essayer"><button type="button" data-de="ruby" data-line="print(&quot;hop&quot;.upcase())" aria-pressed="true">upcase</button><button type="button" data-de="javascript" data-line="print(&quot;hop&quot;.toUpperCase())" aria-pressed="false">toUpperCase</button><button type="button" data-de="javascript" data-line="console.log(&quot;hop&quot;)" aria-pressed="false">console.log</button><button type="button" data-de="php" data-line="echo(&quot;hop&quot;)" aria-pressed="false">echo</button></div>
             </div>
             <div class="ribbit">
               <div class="onglets"><span class="puce">main.flet</span></div>
               <div class="volet" data-langue="froglet" data-modifiable="">{"print(\"hop\".upcase())"}</div>
-              <div class="rend" data-said="" data-knows="Lily le connaît, et écrit" data-misses="Lily ne le connaît pas encore." data-fine="C’est déjà du Froglet."><p aria-live="polite">Lily ne le connaît pas encore.</p><a href={href("contributing")}>Le lui apprendre</a></div>
+              <div class="rend" data-said="" data-knows="Lily le connaît, et écrit" data-misses="Lily ne le connaît pas encore." data-fine="C’est déjà du Froglet."><p aria-live="polite">Lily ne le connaît pas encore.</p><a href="mailto:ata@taillet.net?subject=Un%20mot%20pour%20Lily">Proposer ce mot</a></div>
             </div>
           </div>
           <div class="etang">
-            <article><i aria-hidden="true">Aa</i><h3>Apprendre un mot à Lily</h3><p>Une ligne dans une petite fonction suffit. Pas besoin de connaître le compilateur.</p><a href={href("contributing")}>Voir comment</a></article>
-            <article><i aria-hidden="true">!</i><h3>Signaler ce qui bloque</h3><p>Envoyez le programme, et dites ce que vous attendiez.</p><a href="mailto:ata@taillet.net">M’écrire</a></article>
-            <article><i aria-hidden="true">é</i><h3>Traduire une page</h3><p>Le site parle anglais et français. À quelle langue le tour ?</p><a href={href("contributing")}>Changer ce site</a></article>
-            <article><i aria-hidden="true">{"{ }"}</i><h3>Partager un paquet</h3><p>Un outil, une grammaire, un petit langage : d’autres peuvent l’ajouter à leur projet.</p><a href={href("tools/frogpkg/publishing")}>Faire un paquet</a></article>
+            <article><i aria-hidden="true">Aa</i><h3>Proposer une syntaxe</h3><p>Un mot ou une écriture, venus d’un autre langage ou de votre imagination.</p><a href="mailto:ata@taillet.net?subject=Un%20mot%20pour%20Lily">L’envoyer</a></article>
+            <article><i aria-hidden="true">!</i><h3>Signaler ce qui bloque</h3><p>Envoyez le programme, et dites ce que vous attendiez.</p><a href="mailto:ata@taillet.net?subject=Un%20probl%C3%A8me%20dans%20Froglet">Le signaler</a></article>
+            <article><i aria-hidden="true">?</i><h3>Donner une idée</h3><p>Ce qui manque, ce qui surprend, ce qui pourrait être plus simple.</p><a href="mailto:ata@taillet.net?subject=Une%20id%C3%A9e%20pour%20Froglet">M’en parler</a></article>
+            <div class="mare">
+              <div><h3>Devenez ambassadeur de la mare.</h3><p>Une bibliothèque, un outil, un petit langage : <b>chaque création agrandit la mare</b>. Un nénuphar vous attend, à votre nom.</p><a class="plein" href={href("tools/frogpkg/publishing")}>Prendre mon nénuphar</a></div>
+              <Ambassadors lang="fr" free="Et vous ?" page={href("tools/frogpkg/publishing")}/>
+            </div>
           </div>
           <p class="sous">Les sources seront sur GitHub avec la première version. D’ici là, une question, une suggestion ? Contactez-moi : <a href="mailto:ata@taillet.net">ata@taillet.net</a></p>
         </section>
@@ -381,7 +385,7 @@ export fun App(): Node {
             <div class="lf-etang" role="img" aria-label="Une application de dessin ouverte sur un ordinateur, au bord d’un étang, la nuit"></div>
             <div class="lf-mots">
               <div><p class="lf-nom"><svg class="lf-nenuphar" viewBox="0 0 20 20" aria-hidden="true"><path fill="#4FB36B" d="M10 1.500a8.500 8.500 0 1 0 8.500 8.500H10z"/><circle fill="#F78BB6" cx="14.4" cy="5.600" r="2.900"/></svg>LilyFrame</p><p class="lf-gros">Votre site devient une application.<br/>Sans Chrome dedans.</p></div>
-              <div><p>Écrivez l’écran, les couleurs et le serveur en Froglet, et frog les compile. LilyFrame ouvre votre application dans sa propre fenêtre, et dessine chaque pixel avec son propre moteur.</p><a class="lf-lien" href="https://lilyframe.dev/">Découvrir LilyFrame</a></div>
+              <div><p>Écrivez l’écran, les couleurs et le serveur en Froglet, et frog les compile. LilyFrame ouvre votre application dans sa propre fenêtre, et dessine chaque pixel avec son propre moteur.</p><a class="lf-lien" href="https://lilyframe.dev/">Découvrir LilyFrame</a><p class="lf-licence">Open source sous AGPLv3. Gratuit aussi pour garder votre code privé, sous un million d’euros de chiffre d’affaires. <a href="https://lilyframe.dev/licence/?lang=fr">Voir les licences</a></p></div>
             </div>
             <dl class="lf-poids"><div><dt>LilyFrame</dt><dd style="--part:6%"><b>18,4 Mo</b></dd></div><div><dt>Electron</dt><dd style="--part:100%"><b>300,9 Mo</b></dd></div></dl>
             <p class="lf-poids-dit">Le dossier à livrer pour la même petite application de chat, sous macOS. Mesuré le 28 décembre 2026, avec Electron 44. LilyFrame ouvre des applications sur macOS et Windows ; Linux et les téléphones viendront.</p>

@@ -1,4 +1,4 @@
-// from: 95adf0c6
+// from: ea02d480
 // covers: process.licences process.enterprise-offer
 include std.dom;
 import site.{Page, Xref, Lead};
@@ -14,9 +14,9 @@ export fun App(): Node {
         <p>Pour les fichiers couverts, choisissez l’une des trois options. Seule la licence Community impose un seuil de chiffre d’affaires pour la production.</p>
         <ul>
             <li><b>La GNU Affero GPL, version 3 uniquement (AGPL-3.0-only)</b> est ouverte à tous. Si vous modifiez le programme et que des utilisateurs interagissent à distance avec cette version sur un réseau, l’article 13 vous oblige à leur proposer de manière visible un accès gratuit au code source correspondant.</li>
-            <li><b>Community</b> permet de développer des applications propriétaires. Pour une utilisation en production, le chiffre d’affaires du groupe doit être strictement inférieur à 1 000 000 € sur le dernier exercice clos.</li>
-            <li><b>Enterprise</b> permet de négocier des droits pour les applications propriétaires. Un contrat signé en précise les conditions.</li>
+            <li><b>Community</b> permet de développer des applications propriétaires. Pour une utilisation en production, le chiffre d’affaires du groupe doit être strictement inférieur à 1 000 000 € sur le dernier exercice clos. Au-delà, vous avez 90 jours pour choisir une autre option.</li>
+            <li><b>Enterprise</b> permet de négocier des droits pour les applications propriétaires, avec un support prioritaire, quelle que soit la taille de l’entreprise. Un contrat signé en précise les conditions.</li>
         </ul>
-        <p>Consultez les <a href="https://lilyframe.dev/fr/enterprise.html">conditions de LilyFrame et d’Unbound</a> et le fichier <code>LICENSES/EXCLUSIONS.md</code> de votre paquet. Les composants tiers conservent leurs licences. Pour une demande Enterprise, écrivez à <a href="mailto:ata@taillet.net">ata@taillet.net</a>.</p>
+        <p>Consultez les <a href="https://lilyframe.dev/licence/?lang=fr">conditions de LilyFrame et d’Unbound</a> et le fichier <code>LICENSES/EXCLUSIONS.md</code> de votre paquet. Les composants tiers conservent leurs licences. Pour une demande Enterprise, écrivez à <a href="mailto:ata@taillet.net">ata@taillet.net</a>.</p>
     </Page>;
 }

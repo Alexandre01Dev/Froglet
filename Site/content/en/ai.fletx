@@ -16,6 +16,7 @@ export fun App(): Node {
         <p>Everything is done so that our projects are documented in full, now and later. We care about it for the sake of transparency, and so that anyone can enter a project without knowing it beforehand, with all the tools they need.</p>
         <p>Today, AI also helps us with the mock-ups, the designs and the animations, because it saves us time. It is one step. In the long term, we want work that is truly artistic, with parts made by hand. We cannot afford it yet, but it is the direction we have chosen. We do not use pictures that come out of a generator.</p>
         <p>We think that the work of artists is not going to disappear, and that it will stay important. AI should even bring us to work with other people, and to make things together that are better still for everyone.</p>
+        <p>Do you draw, animate or design interfaces, and do our projects speak to you? Write to me at <a href="mailto:ata@taillet.net">ata@taillet.net</a>. We may soon open the door to this idea, and I would already like to know who you are and what you do.</p>
         <p>What matters is the person behind the tool. That person is what gives our work its magic, and we must not forget it.</p>
     </Letter>;
 }

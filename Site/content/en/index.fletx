@@ -7,6 +7,7 @@ import unroll.{Unroll};
 import compare.{Compare, From, More, Labels};
 import first.{Lesson, FirstWords};
 import people.{People, Person};
+import ambassadors.{Ambassadors};
 import rivals.{Rivals, Measure, Duel};
 import written.{Written, Piece};
 import tongue.{Tongue, TongueWords};
@@ -122,7 +123,7 @@ const PEOPLE = [
     Person(kind: "beginner", who: "Beginners", says: "You are starting out, or you have *never written code*.", gets: ["Your first program is one line long.", "When something is wrong, frog says where and why.", "The book explains the words that others take for granted."], link: "Start the book", page: href("book/01-hello")),
     Person(kind: "developer", who: "Developers", says: "You already have code, and *habits of your own*.", gets: ["Your Python, Rust, Java or C files import as they are.", "The same code makes a program, a web page or a library.", "Your AI gets clear answers from frog, and puts itself right."], link: "Compare with my language", page: href("compare/index")),
     Person(kind: "company", who: "Companies", says: "You have a team, and code *that has to last*.", gets: ["One file at a time: what you have stays in place.", "The project says what its packages are allowed to do.", "Free for every company, whatever its size. Still experimental: begin with a small tool."], link: "Froglet in a company", page: href("enterprise")),
-    Person(kind: "angel", who: "Investors", says: "You look for a project *to back early*.", gets: ["Froglet is free. LilyFrame, the engine made with it, will have a paid licence for larger companies.", "The compiler is written in Froglet itself.", "The measurements are public, even those that Rust wins."], link: "See the licences and write to us", page: href("enterprise")),
+    Person(kind: "angel", who: "Investors", says: "You look for a project *to back early*.", gets: ["Froglet is free. LilyFrame, the engine made with it, is open source and also sold: from one million euros of revenue, keeping your code to yourself takes a paid licence.", "The compiler is written in Froglet itself.", "The measurements are public, even those that Rust wins."], link: "See the licences and write to us", page: href("enterprise")),
 ];
 
 // The three programs that one can start from. Each of them was run.
@@ -357,20 +358,23 @@ export fun App(): Node {
           </div>
           <div class="aide">
             <div>
-              <p>Lily dreams of <span class="fluo">a bigger pond</span>. Every word that you teach makes it grow.</p>
+              <p>Lily dreams of <span class="fluo">a bigger pond</span>. Try a word from elsewhere, or invent your own. Lily does not have it? Suggest it.</p>
               <div class="viens" role="group" aria-label="Words to try"><button type="button" data-de="ruby" data-line="print(&quot;hop&quot;.upcase())" aria-pressed="true">upcase</button><button type="button" data-de="javascript" data-line="print(&quot;hop&quot;.toUpperCase())" aria-pressed="false">toUpperCase</button><button type="button" data-de="javascript" data-line="console.log(&quot;hop&quot;)" aria-pressed="false">console.log</button><button type="button" data-de="php" data-line="echo(&quot;hop&quot;)" aria-pressed="false">echo</button></div>
             </div>
             <div class="ribbit">
               <div class="onglets"><span class="puce">main.flet</span></div>
               <div class="volet" data-langue="froglet" data-modifiable="">{"print(\"hop\".upcase())"}</div>
-              <div class="rend" data-said="" data-knows="Lily knows this one, and writes" data-misses="Lily does not know this one yet." data-fine="This is Froglet already."><p aria-live="polite">Lily does not know this one yet.</p><a href={href("contributing")}>Teach it</a></div>
+              <div class="rend" data-said="" data-knows="Lily knows this one, and writes" data-misses="Lily does not know this one yet." data-fine="This is Froglet already."><p aria-live="polite">Lily does not know this one yet.</p><a href="mailto:ata@taillet.net?subject=A%20word%20for%20Lily">Suggest it</a></div>
             </div>
           </div>
           <div class="etang">
-            <article><i aria-hidden="true">Aa</i><h3>Teach Lily a word</h3><p>One line in a small function is enough. You need not know the compiler.</p><a href={href("contributing")}>See how</a></article>
-            <article><i aria-hidden="true">!</i><h3>Tell what goes wrong</h3><p>Send the program, and say what you expected.</p><a href="mailto:ata@taillet.net">Write to me</a></article>
-            <article><i aria-hidden="true">é</i><h3>Translate a page</h3><p>The site speaks English and French. Which language is next?</p><a href={href("contributing")}>Change this site</a></article>
-            <article><i aria-hidden="true">{"{ }"}</i><h3>Share a package</h3><p>A tool, a grammar, a small language: others can add it to their project.</p><a href={href("tools/frogpkg/publishing")}>Make a package</a></article>
+            <article><i aria-hidden="true">Aa</i><h3>Suggest a syntax</h3><p>A word or a way of writing, from another language or from your imagination.</p><a href="mailto:ata@taillet.net?subject=A%20word%20for%20Lily">Send it</a></article>
+            <article><i aria-hidden="true">!</i><h3>Tell what goes wrong</h3><p>Send the program, and say what you expected.</p><a href="mailto:ata@taillet.net?subject=A%20problem%20in%20Froglet">Report it</a></article>
+            <article><i aria-hidden="true">?</i><h3>Share an idea</h3><p>What is missing, what surprises you, what could be simpler.</p><a href="mailto:ata@taillet.net?subject=An%20idea%20for%20Froglet">Tell me</a></article>
+            <div class="mare">
+              <div><h3>Become an ambassador of the pond.</h3><p>A library, a tool, a small language: <b>everything you make grows the pond</b>. A water lily is waiting, with your name on it.</p><a class="plein" href={href("tools/frogpkg/publishing")}>Take my water lily</a></div>
+              <Ambassadors lang="en" free="And you?" page={href("tools/frogpkg/publishing")}/>
+            </div>
           </div>
           <p class="sous">The sources will be on GitHub with the first version. Until then, a question or a suggestion? Contact me: <a href="mailto:ata@taillet.net">ata@taillet.net</a></p>
         </section>
@@ -381,7 +385,7 @@ export fun App(): Node {
             <div class="lf-etang" role="img" aria-label="A drawing application open on a laptop, at the edge of a pond at night"></div>
             <div class="lf-mots">
               <div><p class="lf-nom"><svg class="lf-nenuphar" viewBox="0 0 20 20" aria-hidden="true"><path fill="#4FB36B" d="M10 1.500a8.500 8.500 0 1 0 8.500 8.500H10z"/><circle fill="#F78BB6" cx="14.4" cy="5.600" r="2.900"/></svg>LilyFrame</p><p class="lf-gros">Your site becomes an app.<br/>Without Chrome inside.</p></div>
-              <div><p>Write the screen, the colours and the server in Froglet, and frog compiles them. LilyFrame opens your app in a window of its own, and draws every pixel with its own engine.</p><a class="lf-lien" href="https://lilyframe.dev/">Discover LilyFrame</a></div>
+              <div><p>Write the screen, the colours and the server in Froglet, and frog compiles them. LilyFrame opens your app in a window of its own, and draws every pixel with its own engine.</p><a class="lf-lien" href="https://lilyframe.dev/">Discover LilyFrame</a><p class="lf-licence">Open source under AGPLv3. Also free to keep your code private, below one million euros of revenue. <a href="https://lilyframe.dev/licence/?lang=en">See the licences</a></p></div>
             </div>
             <dl class="lf-poids"><div><dt>LilyFrame</dt><dd style="--part:6%"><b>18.4 MB</b></dd></div><div><dt>Electron</dt><dd style="--part:100%"><b>300.9 MB</b></dd></div></dl>
             <p class="lf-poids-dit">The folder to ship for the same small chat app, on macOS. Measured on 28 December 2026, with Electron 44. LilyFrame opens apps on macOS and Windows; Linux and phones come later.</p>

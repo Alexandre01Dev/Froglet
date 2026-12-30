@@ -1,4 +1,4 @@
-// from: d326f824
+// from: 86e872ee
 // covers:
 include std.dom;
 import site.{Letter, Heart, Xref};
@@ -17,6 +17,7 @@ export fun App(): Node {
         <p>Tout est fait pour que nos projets soient entièrement documentés, maintenant et plus tard. Nous y tenons par transparence, et pour que n’importe qui puisse entrer dans un projet sans le connaître d’avance, avec tous les outils nécessaires.</p>
         <p>Aujourd’hui, l’IA nous aide aussi pour les maquettes, les designs et les animations, parce qu’elle nous fait gagner du temps. C’est une étape. À long terme, nous voulons un travail vraiment artistique, avec des parties faites à la main. Nous n’en avons pas encore les moyens, mais c’est la direction que nous avons choisie. Nous n’utilisons pas d’images sorties d’un générateur.</p>
         <p>Nous pensons que les métiers artistiques ne vont pas disparaître, et qu’ils resteront importants. L’IA devrait même nous amener à travailler avec d’autres personnes, pour créer ensemble des choses encore meilleures pour tout le monde.</p>
+        <p>Vous dessinez, vous animez, vous imaginez des interfaces, et nos projets vous parlent ? Écrivez-moi à <a href="mailto:ata@taillet.net">ata@taillet.net</a>. Nous ouvrirons peut-être bientôt la porte à cette idée, et j’aimerais déjà savoir qui vous êtes et ce que vous faites.</p>
         <p>Ce qui est important, c’est la personne qui est derrière l’outil. C’est elle qui donne sa magie à ce que nous faisons, et il ne faut pas l’oublier.</p>
     </Letter>;
 }

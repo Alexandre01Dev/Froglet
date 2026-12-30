@@ -13,9 +13,9 @@ export fun App(): Node {
         <p>For the covered files, choose one of three options. Only Community has a revenue test for production.</p>
         <ul>
             <li><b>GNU Affero GPL v3 only (AGPL-3.0-only)</b> is open to everyone. If you modify the program and users interact with that version remotely over a network, section 13 requires you to prominently offer them the Corresponding Source of that version at no charge.</li>
-            <li><b>Community</b> lets you develop proprietary applications. Production use requires group revenue below EUR 1,000,000 in the last completed financial year.</li>
-            <li><b>Enterprise</b> covers proprietary use under a separate signed agreement.</li>
+            <li><b>Community</b> lets you develop proprietary applications. Production use requires group revenue below EUR 1,000,000 in the last completed financial year. Once past it, you have 90 days to choose another option.</li>
+            <li><b>Enterprise</b> covers proprietary use, with priority support, for companies of any size. A signed agreement sets the terms.</li>
         </ul>
-        <p>Read the <a href="https://lilyframe.dev/en/enterprise.html">LilyFrame and Unbound terms</a> and check <code>LICENSES/EXCLUSIONS.md</code> in your package. Third-party components keep their own licences. To ask about Enterprise, write to <a href="mailto:ata@taillet.net">ata@taillet.net</a>.</p>
+        <p>Read the <a href="https://lilyframe.dev/licence/?lang=en">LilyFrame and Unbound terms</a> and check <code>LICENSES/EXCLUSIONS.md</code> in your package. Third-party components keep their own licences. To ask about Enterprise, write to <a href="mailto:ata@taillet.net">ata@taillet.net</a>.</p>
     </Page>;
 }
