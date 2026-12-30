@@ -1,0 +1,10 @@
+record Entry { name: String, amount: Int }
+fun total(entries: List<Entry>): Map<String, Int> {
+    Map<String, Int> sums = {};
+    for (entry in entries) {
+        sums[entry.name] = sums.get(entry.name, 0) + entry.amount;
+    }
+    return sums;
+}
+print(total([Entry(name: "A", amount: 3)]));
+print(total([Entry(name: "A", amount: 1), Entry(name: "B", amount: 2), Entry(name: "A", amount: 6)]));

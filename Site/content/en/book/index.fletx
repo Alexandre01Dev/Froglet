@@ -1,27 +1,13 @@
 // covers:
 include std.dom;
-import site.{Page, BookContents, Margin, Xref};
+import site.{Page, Lead, Xref, BookContents};
 
 export fun App(): Node {
     return <Page>
-        <p>
-            Learn takes you from your first program to calling C. It has twenty-seven chapters in eight
-            parts; read them in order, since each one builds on the ones before it, and each one says which chapters
-            it needs. A chapter ends with what you now know and one exercise.
-        </p>
-        <Margin kind="new">
-            Never programmed before? Start at chapter 1 all the same. The notes in this margin explain the words a
-            programmer takes for granted.
-        </Margin>
-        <p>
-            Under each program is what it prints. A program that is wrong on purpose shows the compiler's message
-            instead.
-        </p>
-        <p>
-            Learn explains; the <Xref page="reference/index">Reference</Xref> is complete and terse, and <Xref page="notes/index">Field Notes</Xref> are short programs to copy. Before chapter 1: the <Xref page="book/foreword">Foreword</Xref> and <Xref page="book/introduction">who Froglet is for</Xref>.
-        </p>
-
-        <h2>Contents</h2>
+        <Lead>Start with <Xref page="book/01-hello">Print a message</Xref>. Change a line and watch the result on the page.</Lead>
+        <p>The 27 chapters form eight parts. Expand a chapter’s contents to resume a lesson. Each exercise has a hint and a solution. Code and output stay in English in both editions.</p>
+        <p><Xref page="book/foreword">Foreword</Xref> · <Xref page="book/introduction">Introduction</Xref> · <Xref page="book/appendix-a-keywords">Appendices</Xref> · <Xref page="reference/index">Reference</Xref> · <Xref page="notes/index">Field Notes</Xref></p>
+        <h2 id="contents">Contents</h2>
         <BookContents/>
     </Page>;
 }

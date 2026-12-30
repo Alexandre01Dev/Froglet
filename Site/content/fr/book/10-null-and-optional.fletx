@@ -1,116 +1,48 @@
-// from: f6375516
+// from: 4b6e961e
 include std.dom;
-import site.{Page, Lead, Example, Margin, Recap, Exercise, Diag, Xref, Term};
+import site.{Page, Example, Code, Exercise, Xref, Margin, Diag};
 
 export fun App(): Node {
     return <Page needs={["book/08-classes", "book/09-enums-and-match"]}>
-        <Lead>
-            Les amis de Lily l’appellent Springs, « ressorts ». Moss n’a pas de surnom, parce que personne ne lui en a encore
-            trouvé. Il faut que le programme puisse dire qu’il n’y a rien, et vous aimeriez qu’on vous prévienne quand vous
-            oubliez que cela arrive. En Froglet, un point d’interrogation fait les deux.
-        </Lead>
-
-        <h2>Un surnom, ou rien</h2>
-        <p>
-            <code>null</code> est le mot pour « rien ici ». Un <code>String</code> est toujours un texte et n’accepte
-            jamais <code>null</code>. Avec un point d’interrogation, <code>String?</code> est un texte ou rien. Froglet dit qu’un
-            tel type est <Term id="nullable">nullable</Term>.
-        </p>
+        <h2 id="a-nickname-or-nothing">Représenter une absence</h2>
+        <p>Retirez le premier <code>?</code>.</p>
         <Example id="book/10-null-and-optional/nickname"/>
-        <p>
-            Lisez <code>??</code> comme « ou sinon » : le surnom, ou sinon le texte de droite. Mettez
-            maintenant <code>null</code> dans <code>name</code>, à la première ligne. Son type n’a pas de point d’interrogation,
-            donc c’est refusé (<Diag code="FLET1215"/>).
-        </p>
-
-        <h2>Regarder avant de s’en servir</h2>
-        <p>
-            Moss fabrique des badges avec le surnom en majuscules. Que doit dire le badge quand il n’y a pas de surnom ? Ce
-            programme ne se pose pas la question.
-        </p>
+        <p>Un <code>String</code> exige du texte. <code>String?</code> accepte aussi <code>null</code>, qui marque l’absence. <code>??</code> choisit le texte de secours seulement en cas d’absence.</p>
+        <p>Sur la première ligne, remplacez <code>"Sam"</code> par <code>null</code> pour voir <Diag code="FLET1215"/>. Rétablissez <code>"Sam"</code> ou autorisez l’absence avec <code>String?</code>.</p>
+        <h2 id="look-before-you-use-it">Tester avant de lire</h2>
         <Example id="book/10-null-and-optional/badge"/>
-        <p>
-            Répondez au-dessus du <code>return</code>, avec <code>{"if (nickname == null) { return \"no badge\"; }"}</code>, et
-            le programme marche. La ligne d’en dessous reste comme elle est : quand on arrive là, on a un surnom, et frog le
-            sait.
-        </p>
-        <Margin kind="csharp">
-            C# donne ici un avertissement. En Froglet, c’est une erreur, et il n’y a pas de <code>!</code> pour la faire taire.
-        </Margin>
-
-        <h2>Passer d’abord par une variable</h2>
-        <p>
-            L’ami d’une grenouille est un champ, et un champ peut changer à tout moment, même entre votre test et la ligne
-            suivante. Mettez-le dans une variable de la fonction, et testez celle-là.
-        </p>
+        <p><Diag code="FLET1245"/> signale l’appel à <code>toUpper</code>. Insérez <code>{"if (nickname == null) { return \"no badge\"; }"}</code> avant le retour. Le reste de la fonction ne reçoit alors que du texte. Pas besoin de forcer la lecture avec un point d’exclamation.</p>
+        <h2 id="put-it-in-a-variable-first">Conserver une valeur locale</h2>
         <Example id="book/10-null-and-optional/friend"/>
-        <p>
-            Avec <code>frog.friend</code> dans le test et dans la dernière ligne, le programme est refusé, même si vous avez bien
-            regardé. C’est pareil pour un élément d’une liste, ou pour ce qu’une fonction vient de répondre : d’abord une
-            variable, puis le test.
-        </p>
-
-        <h2>Le dire plus court</h2>
-        <p>
-            <code>?.</code> lit ce qui vient après lui s’il y a quelque chose devant, et donne <code>null</code> sinon.
-            Et <code>??=</code> remplit une variable qui vaut <code>null</code>, et laisse les autres tranquilles.
-        </p>
+        <p>Un champ peut changer entre deux lectures. Stockez-le dans une variable locale typée et testez cette variable. Faites de même pour un élément de liste ou le résultat d’un appel.</p>
+        <h2 id="shorter-ways-to-say-it">Garder zéro et faux</h2>
         <Example id="book/10-null-and-optional/short"/>
-        <p>
-            Moss s’appelait déjà Sleepy, l’endormi, et Champion est arrivé trop tard. Dans la dernière ligne, zéro mouche est une
-            réponse, et elle reste. Seul <code>null</code> est remplacé : un <code>0</code>, un <code>false</code> ou un texte
-            vide sont des valeurs.
-        </p>
-        <Margin kind="python">
-            C’est là que <code>??</code> diffère de <code>or</code>, qui remplace aussi <code>0</code> et <code>""</code>.
-        </Margin>
-
-        <h2>Rien, c’est aussi un cas</h2>
-        <p>
-            Dans un <code>match</code>, <code>null</code> peut avoir sa propre ligne. Les lignes suivantes savent alors que la
-            valeur est là.
-        </p>
+        <p><code>??=</code> remplit une variable seulement si elle vaut <code>null</code>. La seconde affectation est donc ignorée. Avec <code>??</code>, zéro, <code>false</code> et <code>""</code> restent des valeurs. Le secours n’est évalué que si nécessaire.</p>
+        <Margin kind="python">En Python, <code>0 or 99</code> donne 99. En Froglet, avec <code>Int? counts = 0;</code>, <code>counts ?? 99</code> garde zéro. Un <code>Int</code> sans <code>?</code> à gauche de <code>??</code> donne <Diag code="FLET1236"/>.</Margin>
+        <h2 id="read-a-property-safely">Lire une propriété avec ?.</h2>
+        <Example id="book/10-null-and-optional/safe"/>
+        <p><code>?.</code> lit <code>length</code> si le texte existe. Sinon le résultat est <code>null</code> et <code>?? 0</code> fournit zéro. Essayez <code>"Hi"</code>.</p>
+        <h2 id="nothing-is-a-case-too">Traiter null dans match</h2>
         <Example id="book/10-null-and-optional/door"/>
-        <p>
-            Enlevez la première ligne du <code>match</code>, et <code>_</code> prend aussi le visiteur sans nom. La porte dit
-            alors <code>Come in, null!</code>
-        </p>
-
-        <h2>L’afficher</h2>
-        <p>
-            <code>print</code> veut une valeur, donc <code>print(nickname)</code> est refusé (<Diag code="FLET1216"/>). Mettez le
-            surnom à l’intérieur d’un texte, qui montre alors le mot <code>null</code>, ou dites quoi afficher à la place.
-        </p>
+        <p>Placez <code>null</code> avant <code>_</code>. Essayez un autre nom pour déclencher la réponse générale.</p>
+        <h2 id="print-it">Afficher une absence</h2>
         <Example id="book/10-null-and-optional/show"/>
-
-        <h2>Écrire soi-même le point d’interrogation</h2>
-        <p>
-            Ici, la variable dit <code>String?</code>, et frog vérifie donc ce que vous en faites.
-        </p>
+        <p>L’interpolation écrit <code>null</code>. Avec <code>??</code>, choisissez un message lisible. Évitez de passer une valeur encore facultative directement à <code>print</code>.</p>
+        <p><code>print(nickname)</code> peut donner <Diag code="FLET1216"/> tant que le nom peut être absent.</p>
+        <h2 id="write-the-question-mark-yourself">Renvoyer une valeur facultative</h2>
         <Example id="book/10-null-and-optional/find"/>
-        <p>
-            Écrivez <code>var found</code> à la place de <code>String? found</code>, et <code>found.length</code> dans la
-            dernière ligne. Plus rien n’est refusé, et le programme s’arrête en cours de route (<Diag code="FLET3004"/>). Quand une
-            fonction peut ne rien répondre, écrivez le type de la variable qui reçoit la réponse.
-        </p>
-        <p>
-            Quelques programmes plus rares laissent aussi passer un <code>null</code>. La référence en donne la liste avec
-            les <Xref page="reference/types/nullable">types nullables</Xref>, à côté de <code>{"Optional<String>"}</code>, une
-            autre façon d’écrire <code>String?</code>. Si vous voulez dire aussi pourquoi il n’y a pas de réponse, lisez
-            le <Xref page="book/17-errors">chapitre sur les erreurs</Xref>.
-        </p>
-
-        <Recap>
-            <ul>
-                <li><code>String</code> a toujours un texte. <code>String?</code> a un texte ou <code>null</code>.</li>
-                <li>Testez si c’est <code>null</code>, et frog sait ensuite que la valeur est là.</li>
-                <li>Un champ passe d’abord dans une variable, et c’est elle qu’on teste.</li>
-                <li><code>??</code> veut dire « ou sinon ». Il remplace <code>null</code>, et rien d’autre.</li>
-            </ul>
-        </Recap>
-        <Exercise id="book/10-null-and-optional/try-greet">
-            Mint salue tout le monde à la mare, même ceux qui ne disent pas leur nom. Changez <code>greet</code> pour qu’elle
-            accepte un nom ou rien. Quand il n’y a rien, elle répond <code>hello, you</code>.
-        </Exercise>
+        <p>Écrivez <code>String?</code> ou <code>{"Optional<String>"}</code> aussi sur la variable qui reçoit le résultat. Un simple <code>var</code> peut reporter une erreur d’accès à l’exécution (<Diag code="FLET3004"/>). Pour expliquer l’absence, utilisez <code>Result</code> au chapitre 17.</p>
+        <h2 id="practice">Exercice · Saluer sans nom</h2>
+        <Exercise id="book/10-null-and-optional/practice">Acceptez <code>null</code> et renvoyez alors <code>"hello, you"</code>.</Exercise>
+        <p>Pour vérifier votre réponse, l’éditeur lance un second essai avec ce code ajouté à la fin. La console montre seulement le premier essai.</p>
+        <Code text={"print(greet(\"Alex\"), \"and\", greet(null));"}/>
+        <p>Dernière ligne attendue pour ce test</p>
+        <Code text={"hello, Alex and hello, you"}/>
+        <details><summary>Indice</summary><p>Ajoutez <code>?</code> après <code>String</code> dans le paramètre. Dans le texte, remplacez <code>name</code> par <code>name ?? "you"</code> entre les accolades.</p></details>
+        <details><summary>Correction</summary><Example id="book/10-null-and-optional/solution"/></details>
+        <details><summary>Pages liées</summary><ul>
+        <li><Xref page="reference/types/nullable">Types qui acceptent null</Xref></li>
+        <li><Xref page="book/17-errors">Erreurs, Result et ?</Xref></li>
+        </ul></details>
     </Page>;
 }

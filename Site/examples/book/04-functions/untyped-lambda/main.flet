@@ -1,4 +1,4 @@
 fun twice(f: fun(Int): Int, x: Int): Int {
     return f(f(x))
 }
-print(twice(fun(x) => x * 2, 3))   // the lambda's types are not inferred from fun(Int): Int
+print(twice(fun(x) => x * 2, 3))

@@ -1,0 +1,7 @@
+fun greet(name: String?): String {
+    if (name == null) { return "hello, you"; }
+    return "hello, ${name}";
+}
+
+print(greet("Robin"));
+print(greet("Alex"), "and", greet(null));

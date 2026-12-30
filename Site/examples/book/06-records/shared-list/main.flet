@@ -1,7 +1,5 @@
-record Frog { name: String, steps: List<String> }
-
-const mint = Frog(name: "Mint", steps: ["spin"]);
-const twin = mint with { name: "Lila" };
-
-twin.steps.add("split");
-print(mint);
+record Row { id: Int, values: List<Int> }
+const a = Row(id: 1, values: [2]);
+const b = a with { id: 2 };
+b.values.add(3);
+print(a.values);

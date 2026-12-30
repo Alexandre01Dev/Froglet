@@ -1,19 +1,13 @@
-interface Swimmer { fun swim(): String; }
-interface Flyer { fun fly(): String; }
-
-class Frog : Swimmer {
-    fun swim(): String { return "kicks across"; }
+interface Named { fun name(): String; }
+class First : Named { fun name(): String { return "A"; } }
+interface Numbered { fun number(): Int; }
+class Second : Named, Numbered {
+    fun name(): String { return "B"; }
+    fun number(): Int { return 2; }
 }
-
-class Duck : Swimmer, Flyer {
-    fun swim(): String { return "paddles across"; }
-    fun fly(): String { return "flies over the reeds"; }
+fun show(item: Named) {
+    if (item is Numbered n) { print(item.name(), n.number()); }
+    else { print(item.name()); }
 }
-
-fun cross(animal: Swimmer): String {
-    if (animal is Flyer bird) { return bird.fly(); }
-    return animal.swim();
-}
-
-print("frog", cross(Frog()));
-print("duck", cross(Duck()));
+show(First());
+show(Second());

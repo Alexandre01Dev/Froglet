@@ -1,0 +1,9 @@
+error FLET1936: This screen's 'App' is not exported, so the build writes no page.
+  --> app.fletx:2:1
+  |
+2 | fun App(): Node { return <p>Hello</p>; }
+  | ^^^
+  = help: A screen's App must be exported: the page is built from the exported App.
+  = write: export fun App(): Node { return <p>Hello</p>; }
+
+error: Compilation failed: 1 error(s)

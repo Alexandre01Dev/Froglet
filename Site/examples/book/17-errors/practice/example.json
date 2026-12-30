@@ -1,0 +1,7 @@
+{
+    "id": "book/17-errors/practice",
+    "exercise": {
+        "add": "print(check(81), check(80));",
+        "prints": "Err(too large) Ok(valid)"
+    }
+}

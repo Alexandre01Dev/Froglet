@@ -1,15 +1,12 @@
 // covers:
 include std.dom;
-import site.{Page, Diag, Xref};
+import site.{Page, Example, Xref, Diag};
 
 export fun App(): Node {
-    return <Page needs={["book/appendix-b-operators"]}>
-        <p>
-            You write a program once, and frog can make five things of it. The language and the checks are the same for
-            all five. Where one of them cannot take something yet, frog says so with a code.
-        </p>
-
-        <h2>The five</h2>
+    return <Page>
+        <h2 id="the-four">Build four common outputs</h2>
+        <p>Run this line. Save it in <code>main.flet</code> and use <code>frog run main.flet</code> to run it locally. You get <code>Hello</code>.</p>
+        <Example id="book/01-hello/hello"/>
         <table>
             <thead><tr><th></th><th>Command</th><th>What you get</th><th>A C compiler</th></tr></thead>
             <tbody>
@@ -17,15 +14,10 @@ export fun App(): Node {
                 <tr><td>A library</td><td><code>frog build --lib</code></td><td>a C library and its header, for a program in another language</td><td>clang</td></tr>
                 <tr><td>A web page</td><td><code>frog build --target web</code></td><td>a folder with the page and its scripts</td><td>not needed</td></tr>
                 <tr><td>Bytecode</td><td><code>frog build --bytecode</code></td><td>a <code>.fletbc</code> file, for FletVm</td><td>not needed</td></tr>
-                <tr><td>A jar</td><td><code>frog build --target jvm</code></td><td>a file that <code>java -jar</code> runs, on Java 17 or later</td><td>not needed, and no JDK either</td></tr>
             </tbody>
         </table>
-        <p>
-            A native program and a library are made for the system that builds them. A page, a bytecode file and a jar are the same
-            everywhere.
-        </p>
-
-        <h2>What each one takes</h2>
+        <p>Append <code>main.flet</code> to the command. Native programs and libraries target the build system. For a library, export a function as in chapter 25. Web pages and bytecode travel with their runtime.</p>
+        <h2 id="what-each-one-takes">Check compatibility</h2>
         <table>
             <thead><tr><th></th><th>Native program</th><th>Web page</th><th>FletVm</th></tr></thead>
             <tbody>
@@ -37,29 +29,20 @@ export fun App(): Node {
                 <tr><td><code>std.dom</code>, <code>std.webgl</code></td><td>no</td><td>yes</td><td>no</td></tr>
             </tbody>
         </table>
-        <p>
-            A library takes what a native program takes. The <Xref page="backends/matrix">support
-            matrix</Xref> has the rest, line by line.
-        </p>
-
-        <h2>Which one</h2>
-        <ul>
-            <li><strong>The native program</strong> is the fastest, and the one that you use while you work.
-                See <Xref page="backends/native">Native programs</Xref>.</li>
-            <li><strong>The library</strong> is for a program that already exists, in C, Python, Rust, Go or
-                Swift: <Xref page="book/25-calling-c">chapter 25</Xref>, then <Xref page="ffi/c-library">Building a C library
-                from Froglet</Xref>.</li>
-            <li><strong>The page</strong> is for what people open with a link:
-                see <Xref page="book/24-web-and-compute">chapter 24</Xref> and <Xref page="backends/js">How a browser runs
-                Froglet</Xref>.</li>
-            <li><strong>The jar</strong> is for a machine that has Java: see <Xref page="backends/jvm">Java programs</Xref>.</li>
-            <li><strong>Bytecode</strong> is the checked program, before it becomes one of the others. FletVm is the machine
-                that reads it. <code>frog debug</code> uses it to stop a program at a
-                line: <Xref page="backends/vm">Bytecode and FletVm</Xref>.</li>
-        </ul>
-        <p>
-            <Xref page="backends/index">Choosing a backend</Xref> shows them on one small program, and <Xref page="tools/frog/build">frog
-            build</Xref> has every option.
-        </p>
+        <p>Libraries accept native features except <code>extern</code>. To check bytecode compatibility without editing your file, use <code>frog check --bytecode --no-fix main.flet</code>. For this target, avoid indexing a <code>String</code> and give lambda parameters types.</p>
+        <h2 id="which-one">Choose by use case</h2>
+        <p>For fast local computation choose native code. To call Froglet from C, Python, Rust, Go or Swift, build a library. To share a link, build a web page. <code>frog debug</code> uses FletVm to pause the checked program at a line.</p>
+        <p>Check <code>frog help build</code>. The self-hosted build tested here also offers <code>frog build --target jvm main.flet</code> for a Java archive. The CLI includes FletVm, a virtual machine written in Froglet. To cap the instruction count, run <code>frog run main.flet --max-instructions 1000</code>. Exceeding the limit produces <Diag code="FLET5001"/>.</p>
+        <details><summary>Related pages</summary><ul>
+        <li><Xref page="backends/matrix">Support matrix</Xref></li>
+        <li><Xref page="backends/native">Native programs</Xref></li>
+        <li><Xref page="book/25-calling-c">Calling C</Xref></li>
+        <li><Xref page="ffi/c-library">Building a C library from Froglet</Xref></li>
+        <li><Xref page="book/24-web-and-compute">Froglet in a web page</Xref></li>
+        <li><Xref page="backends/js">How a browser runs Froglet</Xref></li>
+        <li><Xref page="backends/vm">FletVm, the bytecode machine</Xref></li>
+        <li><Xref page="backends/index">What a program can become</Xref></li>
+        <li><Xref page="tools/frog/build">frog build</Xref></li>
+        </ul></details>
     </Page>;
 }

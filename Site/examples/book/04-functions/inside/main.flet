@@ -1,10 +1,8 @@
-var eaten = 0;
-
-fun eat(flies: Int) {
-    const full = flies > 3;
-    eaten += flies;
-    print("eaten:", eaten, "full:", full);
+var total = 0;
+fun add(n: Int) {
+    const next = total + n;
+    total = next;
+    print(total);
 }
-
-eat(2);
-eat(5);
+add(2);
+add(5);

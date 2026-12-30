@@ -1,1 +1,6 @@
-FLET3002: clamp bounds are out of order.
+error FLET3002: clamp requires minimum <= maximum, neither of them NaN, but received 10 and 0.
+  --> main.flet:3:7
+  |
+3 | print(clamp(5, low, high))
+  |       ^^^^^^^^^^^^^^^^^^^
+error: Runtime error

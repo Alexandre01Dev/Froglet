@@ -1,4 +1,4 @@
-// from: e3bf8a16
+// from: 9ac66b38
 // covers: docs-tooling.docsite.runnable-component docs-tooling.runnable-examples docs-tooling.runnable-workspace
 // covers: registry.runnable-examples registry.runnable.closure registry.runnable.compiled-wasm
 // covers: registry.runnable.hosting registry.runnable.page-behaviour registry.runnable.run-origin
@@ -11,9 +11,7 @@ export fun App(): Node {
         <p>
             Un exemple du README ou des pages d’un paquet peut être exécutable : frogpkg affiche un bouton Run à côté, et le lecteur le lance, ou le modifie puis le lance, dans le navigateur, avec le paquet et ses dépendances. L’auteur le demande exemple par exemple. <code>frog publish</code> les exécute tous d’abord et refuse la publication quand l’un échoue ou affiche autre chose : la sortie qu’une page montre est donc bien celle que donne le code. Le registre lui-même n’exécute jamais le code des paquets.
         </p>
-        <Note>
-            <code>frog publish</code> n’est pas encore dans <code>frog</code>.
-        </Note>
+        <Note>Essayez <code>frog publish --dry-run</code> dans une bibliothèque écrite en Froglet. Le CLI natif accepte un dossier local comme registre. La publication sur un serveur demande un client compatible.</Note>
 
         <h2>En écrire un</h2>
         <Code text={"```froglet run\nimport pond.{Pond, total};\nprint(total([Pond(name: \"a\", frogs: 1), Pond(name: \"b\", frogs: 2)]));\n```\n\n```output\n3\n```"}/>

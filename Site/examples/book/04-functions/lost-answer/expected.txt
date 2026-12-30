@@ -1,5 +1,5 @@
 63
-error FLET2006: Function 'flies' expects return type 'Int', but returned 'Null'.
+error FLET2006: Function 'total' expects return type 'Int', but returned 'Null'.
   --> main.flet:3:1
   |
 3 | }

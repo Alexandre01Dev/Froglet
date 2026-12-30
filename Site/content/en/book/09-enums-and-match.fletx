@@ -1,104 +1,43 @@
 // covers:
 include std.dom;
-import site.{Page, Lead, Example, Dance, Margin, Note, Recap, Exercise, Diag, Xref, Term};
+import site.{Page, Example, Code, Exercise, Xref, Margin, Diag, Dance};
 
 export fun App(): Node {
     return <Page needs={["book/08-classes"]}>
-        <Lead>
-            A dance step is a jump, a spin or a split. One at a time, and nothing else. You already have that short list in
-            your head. An enum writes it down once, and frog then checks that you never forget a case.
-        </Lead>
-
-        <h2>Write the list</h2>
-        <p>
-            Write <code>enum</code>, a name, and the cases between braces. To pick one, go through the name of the
-            list: <code>Move.Spin</code>.
-        </p>
+        <h2 id="write-the-list">Choose one case</h2>
+        <p>Change <code>Move.Spin</code> to <code>Move.Wave</code>.</p>
         <Dance id="book/09-enums-and-match/dance"/>
-        <p>
-            Change <code>Spin</code> to another step, in the code or in the nodes. A name that is not in the list is refused
-            before the program even starts. In error messages, a case is called a <Term id="variant">variant</Term>.
-        </p>
-
-        <h2>A case can carry values</h2>
-        <p>
-            When it rains, one wants to know how much. Put the type of the value in parentheses after the case, and give the
-            value when you pick that case.
-        </p>
+        <p>An enumeration (<code>enum</code>) lists all possible cases. Each value represents one case. Try <code>Move.Run</code>. Look for <Diag code="FLET1213"/> on <code>Run</code> even if you also see <Diag code="FLET1202"/> on <code>Move</code>. Restore <code>Move.Wave</code>.</p>
+        <h2 id="a-case-can-carry-values">Attach data to a case</h2>
         <Example id="book/09-enums-and-match/weather"/>
-        <p>
-            Two values are equal when they are the same case with the same things inside: <code>Rain(12)</code> is
-            not <code>Rain(3)</code>. A case can carry several values, separated by commas. When they need names, carry
-            a <Xref page="book/06-records">record</Xref>.
-        </p>
-
-        <h2>Forget nothing</h2>
-        <p>
-            A <code>match</code> picks the line of the right case, and takes out the value that the case carries. This one
-            forgets a case, on purpose.
-        </p>
+        <p><code>Rain(Int)</code> expects an integer. Compare different amounts. Equality requires the same case and equal data. Separate multiple values with commas or use a record to name them.</p>
+        <p><code>var today = .Sun</code> supplies no expected type (<Diag code="FLET1253"/>). Write <code>Weather.Sun</code>.</p>
+        <h2 id="forget-nothing">Cover every case</h2>
         <Example id="book/09-enums-and-match/forgotten"/>
-        <p>
-            Add <code>{".Storm => \"under a leaf\","}</code> after the rain, and the error goes away.
-        </p>
-        <Note>
-            <strong>Why it helps.</strong> The day you add a case to the list, frog shows you every place of the program that
-            has to know about it.
-        </Note>
-        <p>
-            These lines say <code>.Sun</code>, not <code>Weather.Sun</code>. Where Froglet already knows that it is about
-            the weather, the dot is enough. It does not know it in <code>var today = .Sun</code>, so that one is
-            refused (<Diag code="FLET1253"/>).
-        </p>
-        <Margin kind="js">
-            This is what a union of object types does in TypeScript. Each member becomes a case, with its values.
-        </Margin>
-
-        <h2>The first line that fits</h2>
-        <p>
-            Between the parentheses, a name takes the value and a value must be equal. The lines are tried from the top, and
-            the first one that fits wins. <code>_</code> takes all the rest.
-        </p>
+        <p><Diag code="FLET1254"/> marks an incomplete <code>match</code>. Add <code>{".Storm => \"stay inside\","}</code> after the rain case. A leading dot works where the type is known. In <code>var today = Weather.Sun;</code> keep the type before the dot.</p>
+        <h2 id="the-first-line-that-fits">Put the specific case first</h2>
         <Example id="book/09-enums-and-match/first-fit"/>
-        <p>
-            So the most precise line goes first. In the other order, <code>.Rain(0)</code> could never be reached, and frog
-            says so (<Diag code="FLET1255"/>). Keep <code>_</code> for when you mean it: with it, frog can no longer tell you
-            about a case that you forgot.
-        </p>
-
-        <h2>Do something, case by case</h2>
-        <p>
-            A <code>match</code> can also act. The right side of a line is then a call, or a block between braces.
-        </p>
+        <p><code>.Rain(0)</code> tests a value. <code>.Rain(mm)</code> accepts any amount and names it. Swap them to make the specific pattern unreachable (<Diag code="FLET1255"/>). <code>_</code> catches even future cases, which can hide omissions.</p>
+        <h2 id="do-something-case-by-case">Run an action</h2>
         <Example id="book/09-enums-and-match/script"/>
-
-        <h2>What an enum leaves out</h2>
-        <p>
-            An enum has no methods and no order. What you want to know about its cases goes in a function with
-            a <code>match</code>, like <code>plan</code> above. Its values never change, so they can be the keys of a map.
-        </p>
-        <p>
-            A <code>match</code> also takes apart <Xref page="reference/patterns">records and types</Xref>, and
-            handles <Xref page="book/10-null-and-optional">null</Xref>. An enum can take
-            a <Xref page="reference/items/enums">type of its own</Xref>, for a tree for example. And
-            the <Xref page="book/17-errors">chapter on errors</Xref> has two well-known cases, <code>Ok</code> and <code>Err</code>.
-        </p>
-        <Margin kind="rust">
-            You know all this already. Two differences: a <code>match</code> has no guard and no <code>|</code> between
-            patterns, and <code>{"Option<T>"}</code> is written <code>T?</code>.
-        </Margin>
-
-        <Recap>
-            <ul>
-                <li>An <code>enum</code> is a list of cases. A value is always one of them, and only one.</li>
-                <li>A case can carry values: <code>Rain(12)</code>.</li>
-                <li>A <code>match</code> handles every case, and frog checks it.</li>
-                <li>The first line that fits wins, so the precise ones go first.</li>
-            </ul>
-        </Recap>
-        <Exercise id="book/09-enums-and-match/try-snow">
-            Moss would rather sleep. Add a <code>Snow</code> case to the list, and the line of the <code>match</code> that
-            answers <code>"stay in bed"</code>.
-        </Exercise>
+        <p>A branch can call a function or run a block. Change both numbers in the first move. Follow <code>x</code> and <code>y</code> after each command.</p>
+        <h2 id="what-an-enum-leaves-out">Use an enum as a key</h2>
+        <p>Cases are immutable and can serve as keys. They have no natural ordering or methods. Handle them in a function with <code>match</code>. Patterns can also cover records, types and <code>null</code>. An enum can be generic.</p>
+        <Margin kind="rust">In Froglet write one pattern per branch, without a guard or a vertical bar. Use <code>T?</code> for an optional value.</Margin>
+        <h2 id="practice">Exercise · Add a case</h2>
+        <Exercise id="book/09-enums-and-match/practice">Add <code>Snow</code> and return <code>"cold"</code> for it.</Exercise>
+        <p>The editor checks your answer in a second run with this code appended. The console shows only the first run.</p>
+        <Code text={"print(plan(Weather.Snow));"}/>
+        <p>Expected last line of the test</p>
+        <Code text={"cold"}/>
+        <details><summary>Hint</summary><p>Edit the declaration and then the <code>match</code>.</p></details>
+        <details><summary>Solution</summary><Example id="book/09-enums-and-match/solution"/></details>
+        <details><summary>Related pages</summary><ul>
+        <li><Xref page="book/06-records">Records and their fields</Xref></li>
+        <li><Xref page="reference/patterns">Patterns</Xref></li>
+        <li><Xref page="book/10-null-and-optional">Null: when there is nothing there</Xref></li>
+        <li><Xref page="reference/items/enums">Enums</Xref></li>
+        <li><Xref page="book/17-errors">Errors, Result and ?</Xref></li>
+        </ul></details>
     </Page>;
 }

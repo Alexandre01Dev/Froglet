@@ -1,7 +1,7 @@
-List<Int> jumps = [12, 31, 40, 28];
+List<Int> values = [12, 31, 40, 28];
 
-jumps.retain(jump -> jump > 20);
-print(jumps);
+values.retain(value -> value > 20);
+print(values);
 
-jumps.replaceAll(jump -> jump * 10);
-print(jumps);
+values.replaceAll(value -> value * 10);
+print(values);

@@ -1,131 +1,47 @@
 // covers:
 include std.dom;
-import site.{Page, Lead, Example, Margin, Note, Recap, Exercise, Diag, Xref, Term};
+import site.{Page, Example, Code, Exercise, Xref, Diag};
 
 export fun App(): Node {
     return <Page needs={["book/01-hello"]}>
-        <Lead>
-            Moss hides under one of a hundred lily pads, numbered from 1 to 100. Lily calls a number, and he answers higher,
-            lower or found. You will write this game piece by piece. No need to remember it all: each piece has its own
-            chapter later.
-        </Lead>
-
-        <h2>Higher, lower or found</h2>
-        <p>
-            A program can choose what it does. After <code>if</code> comes a question in parentheses, then, between braces,
-            what to do when the answer is yes. <code>else</code> is for all the other cases.
-        </p>
+        <h2 id="higher-lower-or-found">Compare two numbers</h2>
+        <p>Change <code>50</code> to <code>25</code>, then to <code>42</code>.</p>
         <Example id="book/02-guessing-game/one-guess"/>
-        <p>
-            <code>const</code> gives a name to a value: here <code>secret</code> stands for 42. <code>{"<"}</code> asks whether
-            the left side is smaller, and <code>{">"}</code> whether it is larger. Change <code>guess</code> to 25, then to 42.
-        </p>
-
-        <h2>Give the answer a name</h2>
-        <p>
-            Lily will ask many times, and nobody wants to write those lines again for each number. Put them in
-            a <Term id="function">function</Term>: a piece of program with a name, that you call when you need it.
-        </p>
+        <p><code>const</code> gives a value a fixed name. <code>if</code> tests whether <code>guess</code> is smaller than <code>secret</code> with <code>{"<"}</code>. If that fails, <code>else if</code> tests <code>{">"}</code>. When neither test succeeds, <code>else</code> runs.</p>
+        <h2 id="give-the-answer-a-name">Name the comparison</h2>
         <Example id="book/02-guessing-game/answer"/>
-        <p>
-            <code>fun</code> starts a function. This one is called <code>answer</code>. It takes a whole number,
-            an <code>Int</code>, which it names <code>guess</code>, and it gives back a text,
-            a <code>String</code>. <code>return</code> says which text and leaves the function at once, so the last <code>return</code> is
-            for the only case left: Lily is right. Add a call with a number of your own.
-        </p>
-
-        <h2>Lily tries several numbers</h2>
-        <p>
-            Numbers between square brackets make a list. <code>for</code> takes them one after the other, and does what
-            is between the braces for each one. This is a loop.
-        </p>
+        <p><code>fun</code> defines a function, a reusable block of code. <code>answer(50)</code> gives <code>guess</code> a whole number, an <code>Int</code>. <code>return</code> ends the call and sends back text, a <code>String</code>. Add <code>print(answer(41));</code>.</p>
+        <h2 id="lily-tries-several-numbers">Count attempts</h2>
         <Example id="book/02-guessing-game/player"/>
-        <p>
-            <code>var</code> gives a name to a value that will change, and <code>tries += 1</code> adds one to it. In a
-            text, <code>{"\${tries}"}</code> is replaced by the value of <code>tries</code>. Two equal
-            signs, <code>==</code>, ask whether two values are the same.
-        </p>
-        <p>
-            <code>break</code> leaves the loop: Lily never says 80. Take that line out, and she goes on after she has found
-            Moss.
-        </p>
-
-        <h2>Lily looks in the middle</h2>
-        <p>
-            Lily is quick, and she has a better idea. She always says the number in the middle of the lily pads that are
-            left. Each answer then rules out about half of them.
-        </p>
+        <p>Brackets hold a list of values. <code>for</code> takes them one at a time. <code>var</code> allows changes, <code>+= 1</code> adds one and <code>{"\${tries}"}</code> inserts the count into the text. When <code>==</code> finds a match, <code>break</code> exits the loop before 80. Move 42 to the front.</p>
+        <h2 id="lily-looks-in-the-middle">Halve an interval</h2>
         <Example id="book/02-guessing-game/middle"/>
-        <p>
-            <code>while</code> starts again as long as its question gets a yes. <code>!=</code> means "is different
-            from". <code>/</code> divides and, between two whole numbers, drops what comes after the point: the middle of 1
-            and 49 is 25, and the middle of 26 and 49 is 37.
-        </p>
-        <p>
-            Try other secrets. From 1 to 100, Lily never needs more than seven numbers. Stay between them: with 150, she
-            would look for ever.
-        </p>
-
-        <h2>50 is a number, "50" is a text</h2>
-        <p>
-            This program is wrong on purpose. What somebody types on a keyboard reaches a program as a text, even when it
-            looks like a number.
-        </p>
+        <p><code>while</code> repeats while the numbers differ (<code>!=</code>). After 50 the remaining interval is 1 through 49. Its midpoint is 25. Integer division drops the fraction. Excluding the value just tested keeps the search moving. Try 1 and 100. Stay within the bounds.</p>
+        <h2 id="50-is-a-number-50-is-a-text">Spot a number stored as text</h2>
         <Example id="book/02-guessing-game/typed-text"/>
-        <p>
-            <code>answer</code> asks for an <code>Int</code>, and <code>"50"</code> is a <code>String</code>. frog sees it
-            before the program starts, because the function says what it takes. Take the quotes away, and Moss answers.
-        </p>
-        <p>
-            Now put them back and write <code>fun answer(guess): String</code>. The program starts, then stops at the first
-            comparison (<Diag code="FLET2001"/>). So write the types of what your functions take. The <Xref page="book/03-values">next chapter</Xref> says more about them.
-        </p>
-        <Note>
-            <strong>To play yourself.</strong> On your computer, <Xref page="std/cli">std.cli</Xref> reads a line typed
-            in the terminal, and its page shows how to turn the text <code>"50"</code> into the number 50. The blocks
-            of this page cannot use a keyboard that way.
-        </Note>
-
-        <h2>A secret number from a formula</h2>
-        <p>
-            So far, you know where Moss is. This program works out the secret number by itself: it takes a number,
-            multiplies it, adds to it, and keeps what is left after a division.
-        </p>
+        <p>On the last line <Diag code="FLET1216"/> flags <code>"50"</code> as text. Use <code>50</code> and run again. Without <code>: Int</code> the problem can surface during comparison (<Diag code="FLET2001"/>). At a terminal <code>std.cli</code> reads text. Convert it before doing arithmetic.</p>
+        <h2 id="a-secret-number-from-a-formula">Repeat a sequence</h2>
         <Example id="book/02-guessing-game/secret"/>
-        <p>
-            <code>%</code> gives what is left after a division. After a division by 100 that is a number from 0 to 99, and
-            with one more, from 1 to 100. The large numbers come from an example in the standard of the C language. The
-            function changes <code>seed</code> each time, so each call gives another number.
-        </p>
-        <p>
-            Run it again: the three numbers are the same, because it starts from the same <code>seed</code>.
-            Change <code>2026</code>, and Moss hides somewhere else. The package <Xref page="canon/math">canon.math</Xref> has
-            dice that work the same way, for your own games.
-        </p>
-        <Margin kind="careful">
-            Whoever knows <code>seed</code> can work out every number that follows. This is good enough for a game, and not for a
-            password.
-        </Margin>
-
-        <h2>Where each piece comes back</h2>
-        <p>
-            Values and their types are in <Xref page="book/03-values">chapter 3</Xref>, functions
-            in <Xref page="book/04-functions">chapter 4</Xref>. <code>if</code>, <code>for</code>, <code>while</code> and <code>break</code> are
-            in <Xref page="book/05-deciding-and-repeating">chapter 5</Xref>, and lists
-            in <Xref page="book/11-collections">chapter 11</Xref>.
-        </p>
-
-        <Recap>
-            <ul>
-                <li><code>if</code> chooses, <code>for</code> and <code>while</code> repeat, <code>break</code> leaves a loop.</li>
-                <li>A function has a name, takes values, and gives one back with <code>return</code>.</li>
-                <li><code>const</code> names a value that stays, <code>var</code> one that changes.</li>
-                <li><code>50</code> is a number and <code>"50"</code> is a text. frog does not take one for the other.</li>
-            </ul>
-        </Recap>
-        <Exercise id="book/02-guessing-game/try-pond">
-            Lily gets carried away and says 150. Make <code>answer</code> give back <code>"out of the pond"</code> for any
-            number above 100. The questions are asked from the top, so the place of yours matters.
-        </Exercise>
+        <p>Run again with the same starting value, or seed. Each call changes <code>seed</code>, yet each run repeats the sequence. <code>% 100</code> gives the remainder, from 0 to 99. Adding one shifts both limits. Try <code>2027</code>. Use predictable sequences for tests, never for passwords.</p>
+        <p>The three large numbers are part of the recipe. <code>1103515245</code> multiplies the previous value. Adding <code>12345</code> moves it even when you start at zero. <code>% 2147483648</code> keeps it in a fixed range.</p>
+        <p>To work it out by hand, replace the first line inside <code>draw</code> with <code>seed = (seed * 3 + 1) % 10;</code> and start at <code>2</code>. The value becomes 7 and then 2. The program prints <code>8 3 8</code>. A sequence can repeat very quickly.</p>
+        <h2 id="where-each-piece-comes-back">Choose a loop</h2>
+        <p>Already have the values to visit? Use <code>for</code>. To keep searching until a condition changes, use <code>while</code>. Remove <code>break</code> from the first loop to see the difference.</p>
+        <h2 id="practice">Exercise · Set a limit</h2>
+        <Exercise id="book/02-guessing-game/practice">Return <code>"out of range"</code> for numbers above 100.</Exercise>
+        <p>The editor checks your answer in a second run with this code appended. The console shows only the first run.</p>
+        <Code text={"print(answer(150));"}/>
+        <p>Expected last line of the test</p>
+        <Code text={"out of range"}/>
+        <details><summary>Hint</summary><p>Test the limit before comparing with <code>secret</code>.</p></details>
+        <details><summary>Solution</summary><Example id="book/02-guessing-game/solution"/></details>
+        <details><summary>Related pages</summary><ul>
+        <li><Xref page="book/03-values">Values, var and const</Xref></li>
+        <li><Xref page="std/cli">std.cli</Xref></li>
+        <li><Xref page="canon/math">canon.math: big numbers, exact cents, dice</Xref></li>
+        <li><Xref page="book/04-functions">Functions</Xref></li>
+        <li><Xref page="book/05-deciding-and-repeating">Deciding and repeating</Xref></li>
+        <li><Xref page="book/11-collections">Lists, maps and sets</Xref></li>
+        </ul></details>
     </Page>;
 }

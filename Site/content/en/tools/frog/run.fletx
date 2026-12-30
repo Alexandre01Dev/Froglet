@@ -11,7 +11,15 @@ export fun App(): Node {
         </p>
 
         <h2>Synopsis</h2>
-        <Code text={"frog run [file.flet | folder] [--entry <function>] [--release] [--cc <compiler>] [--clang]\n         [--role <name>] [--variant <name>] [--allow-capability <c>]… [-- <argument>…]"}/>
+        <Code text={"frog run [file.flet | folder] [--entry <function>] [--native | --vm] [--release] [--max-instructions <n>] [--cc <compiler>] [--clang]\n         [--role <name>] [--variant <name>] [--allow-capability <c>]… [-- <argument>…]"}/>
+
+        <p>Save <code>print(6 * 7);</code> in <code>main.flet</code>. Try each command. Each one prints <code>42</code>.</p>
+        <Code text={"frog run main.flet\nfrog run main.flet --native\nfrog run main.flet --vm"}/>
+        <p>The first two commands compile and run a native program. The second makes the default explicit. The third runs bytecode in FletVm, the virtual machine written in Froglet and built into the CLI.</p>
+        <p>To stop a loop after a fixed number of instructions, try a limit.</p>
+        <Code text={"frog run main.flet --max-instructions 1000000"}/>
+        <p>This also selects the VM. If the program exceeds the limit, it stops with <code>FLET5001</code>.</p>
+        <Note>Use native mode for native libraries. You cannot combine <code>--native</code> with <code>--vm</code> or an instruction limit.</Note>
 
         <h2>What it runs</h2>
         <ul>
@@ -31,7 +39,7 @@ export fun App(): Node {
         <Code text={"frog run\nerror: no file given and no project.pad found in '~/empty'."}/>
         <p>
             The manifest's <code>startup</code> applies only when <code>frog run</code> picked the file from it. It
-            can name a file (<code>startup = "game.flet"</code>), or a file and a function to call after the top-level code
+            can name a file (<code>startup = "main.flet"</code>), or a file and a function to call after the top-level code
             (<code>{"startup { file = \"s.flet\", function = main }"}</code>). <Xref page="reference/runtime/startup">Program startup</Xref> gives the order in which
             a program's parts run.
         </p>
@@ -44,6 +52,10 @@ export fun App(): Node {
         <table>
             <thead><tr><th>Option</th><th>What it does</th><th>Default</th></tr></thead>
             <tbody>
+                <tr><td><code>--native</code></td><td>compile and run a native executable</td><td>enabled</td></tr>
+                <tr><td><code>--native-out file</code></td><td>save the native executable without running it</td><td></td></tr>
+                <tr><td><code>--vm</code></td><td>run bytecode in FletVm</td><td>native execution</td></tr>
+                <tr><td><code>--max-instructions n</code></td><td>select the VM and stop after the instruction budget</td><td>no limit</td></tr>
                 <tr><td><code>--entry function</code></td><td>calls this function, which takes no parameter, after the top-level code</td><td>the manifest's <code>startup … function</code></td></tr>
                 <tr><td><code>--release</code></td><td>every optimization, as <code>frog build</code> does: slower to build, faster to run</td><td>a quick build</td></tr>
                 <tr><td><code>--cc compiler</code></td><td>the clang to use</td><td><code>FROGLET_CC</code>, <code>CC</code>, then clang</td></tr>
@@ -87,7 +99,7 @@ export fun App(): Node {
             <Xref page="backends/c-compilers">What frog needs to build a program</Xref> has the details.
         </p>
         <Note>
-            Nothing counts the instructions of a program: Ctrl+C stops a loop that never ends.
+            Press Ctrl+C to stop a native loop. To set a limit before running a program, use the VM with <code>--max-instructions</code>.
         </Note>
 
         <h2>Exit codes</h2>

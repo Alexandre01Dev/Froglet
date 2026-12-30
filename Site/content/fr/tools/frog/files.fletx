@@ -1,4 +1,4 @@
-// from: 08e1bd16
+// from: c2c9f3d2
 // covers: toolchain-cli.files-and-folders toolchain-cli.user-config toolchain-cli.files.today
 include std.dom;
 import site.{Page, Code, Note, Xref};
@@ -42,7 +42,7 @@ export fun App(): Node {
         </table>
 
         <h3>Pour les paquets</h3>
-        <Note>Pas encore dans <code>frog</code>, comme les commandes qui s’en servent.</Note>
+        <Note>Les dossiers présents dépendent des composants installés. Utilisez <code>frog doctor</code> pour voir ceux que la commande trouve.</Note>
         <table>
             <thead><tr><th>Chemin</th><th>Ce qu’il contient</th><th>Écrit par</th></tr></thead>
             <tbody>

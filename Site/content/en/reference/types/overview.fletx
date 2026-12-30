@@ -93,11 +93,7 @@ export fun App(): Node {
             </tbody>
         </table>
         <Example id="reference/types/overview/boundary"/>
-        <p>
-            An argument of a typed parameter is checked too (<Diag code="FLET2005"/>), and so are a result
-            (<Diag code="FLET2006"/>) and a value written into a field of a class (<Diag code="FLET2403"/>).
-        </p>
-        <p>Here the function promises an Int and the list holds a String:</p>
+        <p>A value of type <code>Any</code> can reach a typed function. The runtime checks the argument when the function starts and the result when it returns. A wrong argument can trigger <Diag code="FLET2005"/>. Here the first item is a string. Returning it from a function that promises an integer triggers <Diag code="FLET2006"/>. Try replacing the first item with <code>1</code>. Writing a value of the wrong type into a class field can trigger <Diag code="FLET2403"/>.</p>
         <Example id="reference/types/overview/return-contract"/>
         <p>
             A value of unknown type that enters a collection is not checked. Neither is the range of a sized number

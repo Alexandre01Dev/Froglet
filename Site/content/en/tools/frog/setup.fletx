@@ -5,20 +5,13 @@ import site.{Page, Code, Note, Xref};
 
 export fun App(): Node {
     return <Page needs={["tools/frog/overview"]}>
-        <p>
-            The first installable release of Froglet will be on GitHub.
-        </p>
-        <p>
-            Three commands look after what goes around <code>frog</code>. <code>frog doctor</code> says whether your machine
-            can build a program. <code>frog setup</code> will install the parts that go with frog,
-            and <code>frog update --self</code> will update frog itself.
-        </p>
+        <p>Run <code>frog --version</code> to identify the program your terminal uses. Run <code>frog doctor</code> to check the installation. A development build can report missing components even if it can compile a program.</p>
 
         <h2>frog doctor</h2>
-        <Code text={"frog doctor [--cc <compiler>] [--clang]"}/>
+        <Code text={"frog doctor --toolchain [--cc <compiler>] [--clang]"}/>
         <p>
             <code>frog run</code>, <code>frog test</code> and <code>frog build</code> make a native program, and they need
-            clang for it, except on Windows x86-64. <code>frog doctor</code> looks for it as they do. It prints the compiler it found with its
+            clang for it, except on Windows x86-64. <code>frog doctor --toolchain</code> looks for it as they do. It prints the compiler it found with its
             version, the folders of Froglet's runtime, and the folder where frog keeps what it compiled. The last line
             is <code>Status: OK</code>.
         </p>
@@ -28,8 +21,7 @@ export fun App(): Node {
         <Code text={"No C compiler found: frog run, frog test and frog build compile your program with clang, and `clang` is not on PATH (frog check and frog build --bytecode need none). Install it, then run `frog doctor`:\n  Linux:   sudo apt install clang   (Fedora: sudo dnf install clang)\n  macOS:   xcode-select --install\n  Windows: winget install LLVM.LLVM, and the Visual Studio Build Tools (C++ workload) for the linker and headers"}/>
         <p>
             <code>--cc</code> tries another compiler than the one frog would take. <code>--clang</code> asks for clang on
-            Windows x86-64 too. <code>frog diagnose</code> is another name of the same
-            command.
+            Windows x86-64 too. <code>frog diagnose</code> measures a program as it runs. See <Xref page="perf/profiling">Profiling a program</Xref>.
         </p>
         <table>
             <thead><tr><th>Exit code</th><th>When</th></tr></thead>
@@ -42,14 +34,9 @@ export fun App(): Node {
 
         <h2>frog setup and frog update --self</h2>
         <Note>
-            Not in <code>frog</code> yet.
+            This native build configures the registry. It cannot install the editor or update itself. Check your installation with <code>frog doctor</code>.
         </Note>
-        <p>
-            <code>frog setup</code> will ask before each part it installs: the registry your packages come from, and the
-            extension for VS Code. <code>--only</code> names the parts you want, and <code>--yes</code> answers yes to every
-            question. <code>frog update --self</code> will take the newest release, check each file against the SHA-256 that
-            the release gives, and only then replace the frog you have.
-        </p>
+        <p>Use <code>frog setup --only registry</code> to configure the package registry. For a single project, pass <code>--registry</code> to the package command instead. Installing editor components and running <code>frog update --self</code> require a distribution that provides those operations.</p>
         <p>
             Next: <Xref page="tools/editors/overview">Editors</Xref>.
         </p>

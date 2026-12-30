@@ -1,124 +1,50 @@
 // covers:
 include std.dom;
-import site.{Page, Lead, Example, Margin, Recap, Exercise, Diag, Xref};
+import site.{Page, Example, Code, Exercise, Xref, Diag};
 
 export fun App(): Node {
     return <Page needs={["book/05-deciding-and-repeating"]}>
-        <Lead>
-            For the race across the pond, every frog has a card with its name, its color and how far it jumps. Nobody would
-            write the three on separate sheets. A record is such a card: facts that belong together become one value.
-        </Lead>
-
-        <h2>Write the card</h2>
-        <p>
-            Write <code>record</code>, a name, and the fields between braces, each with its type. To fill in a card, use the
-            name of the record like a function, and give each field its value.
-        </p>
+        <h2 id="write-the-card">Group two coordinates</h2>
+        <p>Print <code>b.y</code>.</p>
         <Example id="book/06-records/card"/>
-        <p>
-            A dot reads a field: <code>mint.jump</code>. The fields come in any order, always with their names, and none may
-            be missing. <code>Frog("Lily", "green", 5)</code> is refused, and so is a card
-            without a color (<Diag code="FLET1276"/>).
-        </p>
-
-        <h2>A card does not change</h2>
-        <p>
-            Mint has grown, and she now jumps four meters. Correcting her card is the first thing one tries, and it is a
-            mistake.
-        </p>
+        <p>A <code>record</code> groups values in named fields. A dot reads a field. Supply every field by name in any order. Try leaving one out.</p>
+        <p><Diag code="FLET1276"/> names the missing field. Write its name before the colon.</p>
+        <h2 id="a-card-does-not-change">Understand a rejected assignment</h2>
         <Example id="book/06-records/no-change"/>
-        <p>
-            Put <code>{"mint = mint with { jump: 4 };"}</code> in the place of that line. It makes a new card, and
-            the variable <code>mint</code> takes it. In exchange, you can give a card to any function and know that its
-            fields will be the same afterwards.
-        </p>
-
-        <h2>Copy it with a change</h2>
-        <p>
-            After <code>with</code>, write only the fields that change. The others are copied.
-        </p>
+        <p>On line 3 <Diag code="FLET1274"/> protects the field. <code>var</code> lets you replace the whole point. Try <code>{"a = a with { x: 4 };"}</code>.</p>
+        <h2 id="copy-it-with-a-change">Copy with a change</h2>
         <Example id="book/06-records/with"/>
-        <p>
-            The first card is still there, as it was. Change the color too, after a comma. A field that the record does not
-            have is refused (<Diag code="FLET1271"/>).
-        </p>
-
-        <h2>Same facts, same card</h2>
-        <p>
-            Two records are equal when they come from the same <code>record</code> and all their fields are equal. It does not
-            matter who filled them in.
-        </p>
+        <p><code>with</code> takes the fields of <code>a</code> and changes only <code>x</code> in the copy. Add <code>, y: 5</code>. Unknown fields are rejected.</p>
+        <p>Try <code>{"a with { z: 4 }"}</code>. <Diag code="FLET1271"/> points to the unknown field.</p>
+        <h2 id="same-facts-same-card">Compare fields</h2>
         <Example id="book/06-records/same-card"/>
-        <p>
-            A <code>Map</code> keeps a value under a key. Between the angle brackets are the type of the key and the
-            type of the value. What was stored with one card is found with the other, because they are equal.
-            Give <code>yours</code> another jump: the first line says <code>false</code>, and the map no longer finds
-            anything (<Diag code="FLET2502"/>).
-        </p>
-        <Margin kind="js">
-            Two objects with the same contents are different in JavaScript. Two records are equal, and <code>with</code> does
-            what <code>{"{ ...mint, jump: 4 }"}</code> does.
-        </Margin>
-
-        <h2>Answer with two values</h2>
-        <p>
-            A function returns one value. When you want two of them, the winner and the lead for example, put them in a record.
-        </p>
+        <p>Points with equal fields compare equal. A <code>Map</code> looks up a value by key. Here the key is a point and the value is text. Storing under <code>a</code> lets you look up the value with <code>b</code>.</p>
+        <p>Set <code>x: 3</code> in <code>b</code>. The points now differ. The map no longer contains that key (<Diag code="FLET2502"/>).</p>
+        <h2 id="answer-with-two-values">Return two results</h2>
         <Example id="book/06-records/race"/>
-        <p>
-            Let Mint jump <code>7</code> and run it again.
-        </p>
-
-        <h2>Taking a record apart</h2>
-        <p>
-            In a <code>match</code>, you can look at the fields. A field with a value must be equal to it. A field with its name
-            alone comes out, and you can use it on the right of the arrow.
-        </p>
+        <p><code>split</code> returns the quotient and remainder together. Change 7 to 8 and check the remainder.</p>
+        <h2 id="taking-a-record-apart">Extract fields with match</h2>
         <Example id="book/06-records/apart"/>
-        <p>
-            The last line takes every spot that is left, so no <code>_</code> is needed. A field that you do not write is not
-            looked at: <code>{"Spot { right: 0 }"}</code> fits however far ahead the frog is. The page
-            on <Xref page="reference/patterns">patterns</Xref> has the other forms.
-        </p>
-
-        <h2>A list on a card can still grow</h2>
-        <p>
-            The card itself does not change. A list written on it can. A field <code>{"List<String>"}</code> holds a
-            list of texts.
-        </p>
+        <p>A pattern describes the fields to check. <code>right: 0</code> requires zero. A bare <code>ahead</code> binds a name to its value. Omitted fields are ignored. The last pattern covers every remaining point.</p>
+        <h2 id="a-list-on-a-card-can-still-grow">Spot a shared list</h2>
         <Example id="book/06-records/shared-list"/>
-        <p>
-            Only the twin learned to split, and Mint’s card says it too. <code>with</code> copied the card, and both cards
-            lead to the same list. For the same reason, two cards that each have a list of their own are not equal, even when
-            the lists say the same thing. For a card where nothing can change, use
-            a <Xref page="reference/types/persistent"><code>PersistentList</code></Xref>.
-        </p>
-
-        <h2>What a record leaves out</h2>
-        <p>
-            A record has fields and nothing else: no default values, no functions of its own. What you want to do with a card
-            goes in a function that takes it, like <code>race</code>.
-        </p>
-        <p>
-            When in doubt, start with a record. When a small value has to change all the time, like a place on the screen, there is
-            the <Xref page="book/07-structs">struct</Xref>. When several parts of the program must see the same thing change,
-            there is the <Xref page="book/08-classes">class</Xref>. A record can also leave the type of a field open, to fill
-            it in later: see <Xref page="reference/items/records">records</Xref> in the reference.
-        </p>
-        <Margin kind="python">
-            A record is a frozen dataclass without methods. <code>with</code> is <code>replace</code>.
-        </Margin>
-
-        <Recap>
-            <ul>
-                <li>A <code>record</code> keeps facts together. Each field is given by its name.</li>
-                <li>Its fields never change. <code>with</code> makes a copy with other values.</li>
-                <li>Two records are equal when all their fields are.</li>
-                <li>A list in a record is shared with its copies, and it can change.</li>
-            </ul>
-        </Recap>
-        <Exercise id="book/06-records/try-train">
-            Training pays. Make <code>train</code> give back the card of the same frog, with a jump that is one meter longer.
-        </Exercise>
+        <p><code>{"List<Int>"}</code> holds integers. <code>add</code> appends 3 to the shared list. The field still refers to that list. Separate lists with identical contents do not make two records equal.</p>
+        <h2 id="what-a-record-leaves-out">Choose a record</h2>
+        <p>Start with a record for fixed data. It has no methods or field defaults. Write operations in separate functions. Chapter 20 shows how to leave a field type open. For a mutable value, try a struct next.</p>
+        <h2 id="practice">Exercise · Shift a point</h2>
+        <Exercise id="book/06-records/practice">Return a point shifted one unit horizontally.</Exercise>
+        <p>The editor checks your answer in a second run with this code appended. The console shows only the first run.</p>
+        <Code text={"print(shift(Point(x: 1, y: 2)));"}/>
+        <p>Expected last line of the test</p>
+        <Code text={"Point(2, 2)"}/>
+        <details><summary>Hint</summary><p>Use <code>with</code> and compute <code>p.x + 1</code>.</p></details>
+        <details><summary>Solution</summary><Example id="book/06-records/solution"/></details>
+        <details><summary>Related pages</summary><ul>
+        <li><Xref page="reference/patterns">Patterns</Xref></li>
+        <li><Xref page="reference/types/persistent">Persistent collections</Xref></li>
+        <li><Xref page="book/07-structs">Structs: small values that copy</Xref></li>
+        <li><Xref page="book/08-classes">Classes and objects</Xref></li>
+        <li><Xref page="reference/items/records">Records</Xref></li>
+        </ul></details>
     </Page>;
 }

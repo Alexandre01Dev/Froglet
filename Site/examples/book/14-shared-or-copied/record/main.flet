@@ -1,7 +1,7 @@
-record Frog { name: String, jump: Int }
+record Item { name: String, value: Int }
 
-const mint = Frog(name: "Mint", jump: 31);
-const same = mint;
-const trained = mint with { jump: 40 };
+const b = Item(name: "Robin", value: 31);
+const same = b;
+const updated = b with { value: 40 };
 
-print(mint.jump, same.jump, trained.jump);
+print(b.value, same.value, updated.value);

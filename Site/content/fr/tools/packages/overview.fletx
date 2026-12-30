@@ -1,4 +1,4 @@
-// from: fd1add5c
+// from: fe65fcf0
 // covers: packages.ai-skills packages.archive-format packages.manager packages.platforms-line registry.kinds
 include std.dom;
 import site.{Page, Example, Code, Note, Term, Xref, Diag};
@@ -8,12 +8,10 @@ export fun App(): Node {
         <p>
             Un <Term id="package">paquet</Term> est un projet Froglet que d’autres peuvent utiliser : un dossier avec un <code>project.pad</code> qui lui donne un nom et une version, et les modules qu’il exporte. Il est publié sur un <Term id="registry">registre</Term> sous forme d’archive, et installé dans chaque projet qui s’en sert. Cette page décrit tout le cycle ; les pages qui suivent en reprennent chaque partie.
         </p>
-        <Note>
-            <code>frog install</code> prend les paquets dans des dossiers de votre machine. Les registres, les sources Git, <code>frog add</code> et <code>frog publish</code> ne sont pas encore dans <code>frog</code> pour un paquet écrit en Froglet. Pour un paquet Rust, Python, Java ou .NET, lisez <Xref page="ffi/foreign-files#packages-of-other-languages">Paquets d’autres langages</Xref>.
-        </Note>
+        <Note><code>frog install</code> accepte les dossiers locaux et les paquets du registre. Vérifiez la prise en charge de Git dans votre version. Pour Rust, Python, Java ou .NET, consultez <Xref page="ffi/foreign-files#packages-of-other-languages">les paquets d’autres langages</Xref>.</Note>
 
         <h2>Le cycle</h2>
-        <Code text={"project.pad  ──frog install──▶  frog.lock         commité : versions exactes et SHA-256\n  dependencies { json = \"^1.2.0\" }  .frog/packages/   pas commité : les paquets décompressés\n                                         │\n                    import json.{…}       ▼  le compilateur résout les imports par eux"}/>
+        <Code text={"project.pad  ──frog install──▶  frog.lock         committed: exact versions and SHA-256\n  dependencies { json = \"^1.2.0\" }  .frog/packages/   not committed: the unpacked packages\n                                         │\n                    import json.{…}       ▼  the compiler resolves imports through them"}/>
         <ol>
             <li>Un auteur écrit une bibliothèque (<code>frog new name --kind lib</code>) et la publie avec <code>frog publish</code> : frog la vérifie, l’empaquette dans une archive et l’envoie à un registre.</li>
             <li>Un projet la déclare dans son manifeste, en général avec <code>frog add name</code>, qui écrit une plage de versions dans <code>dependencies</code>.</li>
@@ -77,7 +75,7 @@ export fun App(): Node {
         <p>
             Un paquet peut apporter des fiches (« skills » en anglais) : du texte qu’un assistant de code lit pour bien se servir du paquet. Il y a un fichier Markdown par fiche, dans <code>ai-skills/</code>. Aucune n’est active tant que vous ne l’avez pas lue et activée (<Xref page="tools/packages/ai-skills">les fiches pour l’IA dans les paquets</Xref>) :
         </p>
-        <Code text={"frog ai list                  # les fiches des paquets installés, et celles qui sont actives\nfrog ai export                # écrire les fiches actives là où vos agents les lisent\nfrog ai disable acme.json     # les reprendre ; leurs fichiers exportés sont supprimés"}/>
+        <Code text={"frog ai list                  # the skills of the installed packages, and which are enabled\nfrog ai export                # write the enabled skills where your agents read them\nfrog ai disable acme.json     # take them back; their exported files are removed"}/>
         <p>
             <code>frog.lock</code> garde le SHA-256 de ce que vous avez accepté : un autre texte doit être accepté à nouveau. <code>frog ai skills</code> écrit la fiche propre à Froglet dans un projet (<Xref page="tools/frog/mcp">frog mcp et le mode IA</Xref>).
         </p>

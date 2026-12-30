@@ -1,0 +1,7 @@
+{
+    "id": "book/14-shared-or-copied/practice",
+    "exercise": {
+        "add": "print(original);",
+        "prints": "[Alex, Robin]"
+    }
+}

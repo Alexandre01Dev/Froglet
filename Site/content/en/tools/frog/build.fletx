@@ -59,7 +59,9 @@ export fun App(): Node {
         </p>
 
         <h2>What an application or a game needs</h2>
-        <Note>Not in <code>frog</code> yet.</Note>
+        <Note>
+            The native CLI can print platform files for a configured application. A bare source file lacks the application metadata. This build refuses <code>--mod</code> and <code>--package</code>.
+        </Note>
         <table>
             <thead><tr><th>Form</th><th>What it makes</th></tr></thead>
             <tbody>
@@ -68,6 +70,12 @@ export fun App(): Node {
                 <tr><td><code>--package</code></td><td>a library without its sources: its manifest, a header for each public module, and its bytecode</td></tr>
             </tbody>
         </table>
+
+        <h2>Export an application</h2>
+        <p>Open a fresh copy of <code>Examples/Froglet/export-demo/app</code>. The project imports a local library. Keep its sibling folder alongside it. Each profile in <code>export.json</code> chooses a format and a name.</p>
+        <Code text={"frog install\nfrog export --list\nfrog export\nfrog export portable\nfrog export archive"}/>
+        <p>Run <code>build/exports/default/answer</code> on macOS or Linux, or <code>build/exports/default/answer.exe</code> on Windows. The program prints <code>42</code>. Each export needs a new directory. Use <code>-o</code> to choose one.</p>
+        <p>Choose <code>single</code> for a standalone executable, <code>folder</code> to include resources or native libraries, or <code>zip</code> to compress that folder. On macOS, <code>app</code> and <code>dmg</code> create an application or disk image. On Windows, <code>setup</code> requires NSIS to build the installer. These formats target your current machine.</p>
 
         <h2>Exit codes</h2>
         <p>

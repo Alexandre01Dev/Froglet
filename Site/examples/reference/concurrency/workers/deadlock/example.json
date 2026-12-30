@@ -1,1 +1,1 @@
-{"id":"reference/concurrency/workers/deadlock","run":false,"reason":"it starts operating-system threads, which the page's runner does not offer; the output shown is a run of frog run main.flet"}
+{"id":"reference/concurrency/workers/deadlock","expectExit":2,"expectCodes":["FLET2042"],"run":false,"reason":"it starts operating-system threads, which the page's runner does not offer; the output shown is a run of frog run main.flet"}

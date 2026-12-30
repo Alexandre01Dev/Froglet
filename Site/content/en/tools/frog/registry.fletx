@@ -11,7 +11,7 @@ export fun App(): Node {
             and manages its tokens.
         </p>
         <Note>
-            Not in <code>frog</code> yet, nor the commands that use a registry.
+            For a local test, use a folder as the registry. In the native CLI, <code>frog registry serve</code> serves reads on the loopback interface. The private server and HTTP write operations below require a different server implementation.
         </Note>
 
         <h2>Synopsis</h2>
@@ -55,7 +55,7 @@ export fun App(): Node {
 
         <h2>frog registry serve</h2>
         <p>
-            Serves a folder registry over HTTP (<Xref page="tools/frogpkg/api">protocol v1</Xref>),
+            The native server serves a local folder for reading. Requests for missing packages return HTTP 404. It refuses the shared token options below. Use a compatible HTTP registry for authenticated reads or uploads. The full server protocol exposes packages over HTTP (<Xref page="tools/frogpkg/api">protocol v1</Xref>),
             on <code>localhost:4873</code> by default:
         </p>
         <table>
@@ -69,7 +69,7 @@ export fun App(): Node {
             </tbody>
         </table>
         <ul>
-            <li>Publishing is open to anyone, unless a shared token is given or the root holds
+            <li>On a server configured for open uploads, publishing is open to anyone unless a shared token is given or the root holds
                 a <code>tokens.json</code> of owners.</li>
             <li>Reading is open to anyone who reaches the server, whatever publishing asks. <a href="#a-registry-that-needs-a-token-to-read">Close
                 it</a> when the packages are not for everyone.</li>

@@ -1,139 +1,46 @@
 // covers:
 include std.dom;
-import site.{Page, Lead, Example, Margin, Note, Recap, Exercise, Diag, Xref, Term};
+import site.{Page, Example, Code, Exercise, Xref, Diag};
 
 export fun App(): Node {
     return <Page needs={["book/11-collections"]}>
-        <Lead>
-            "When a fly lands, jump." You say it now, and the frog does it later, when the fly is there. A program needs such
-            small instructions too: you write one, hand it over, and somebody else picks the moment. In Froglet it is called
-            a lambda.
-        </Lead>
-
-        <h2>A function without a name</h2>
-        <p>
-            A lambda is a small function, often written on one line. What it takes goes before the arrow, what it gives back goes
-            after it. When it takes nothing, the parentheses are empty.
-        </p>
+        <h2 id="a-function-without-a-name">Write an anonymous function</h2>
+        <p>Change 5 to 1.</p>
         <Example id="book/12-lambdas/short"/>
-        <p>
-            Kept in a variable, it is called like any other <Xref page="book/04-functions">function</Xref>. Make
-            Lily stretch by 10, or jump twice as far with <code>jump * 2</code>.
-        </p>
-        <Margin kind="js">
-            This is the arrow function of JavaScript, with <code>{"->"}</code>. Froglet accepts <code>{"=>"}</code> too.
-        </Margin>
-
-        <h2>Hand it to a function</h2>
-        <p>
-            Moss trains Lily, and every exercise is done twice. The function <code>train</code> does not know which exercise
-            it will get, so it asks for one. The type <code>{"fun(Int): Int"}</code> says what fits: a function that takes
-            an <code>Int</code> and gives back an <code>Int</code>.
-        </p>
+        <p>A lambda is a function written on the spot. Its parameters come before the arrow and its result comes after it. <code>()</code> means it takes no arguments.</p>
+        <h2 id="hand-it-to-a-function">Supply an operation</h2>
         <Example id="book/12-lambdas/train"/>
-        <p>
-            Hand over a third exercise, <code>{"(jump: Int) -> jump - 1"}</code>, for a day when Lily is tired.
-        </p>
-        <p>
-            In the last line, <code>filter</code> calls the lambda once for each jump and keeps those for which the answer is
-            true. The list knows that it holds numbers, so <code>jump</code> needs no type there, and without a type it needs
-            no parentheses. For your own functions, write the type: frog then checks what the lambda does
-            with <code>jump</code> before the program starts.
-        </p>
-        <Note>
-            <strong>Look twice.</strong> frog does not compare a lambda written with an arrow to the type that the
-            function asks for. <code>{"(jump: Int) -> \"far\""}</code> gets through, and <code>train</code> gives back a text
-            where it promised a number. The longer form, <code>{"fun(jump: Int): Int { return jump + 5; }"}</code>, is compared (<Diag code="FLET1216"/>).
-        </Note>
-
-        <h2>When one line is too short</h2>
-        <p>
-            Put a block between braces after the arrow. The last expression of the block, here the text, is what the lambda
-            gives back.
-        </p>
+        <p><code>applyTwice</code> uses the same operation twice. <code>filter</code> keeps items that pass a test. The list supplies the parameter type. For an explicit result check use <code>{"fun(n: Int): Int { return n + 5; }"}</code>. An arrow alone can miss a mismatch.</p>
+        <p>Pass <code>{"fun(n: Int): String { return \"two\"; }"}</code> as the second argument of <code>applyTwice</code>. <Diag code="FLET1216"/> says the function needs to return an integer.</p>
+        <h2 id="when-one-line-is-too-short">Use a block</h2>
         <Example id="book/12-lambdas/block"/>
-        <p>
-            Give Moss half an hour more: <code>hours * 60 + 30</code>. To leave a longer block early, use <code>return</code>, as
-            in a function.
-        </p>
-
-        <h2>It remembers</h2>
-        <p>
-            A lambda can use the variables around it, and it keeps them. Here each call of <code>makeCounter</code> makes
-            a <code>count</code>, and gives back a lambda that adds one to it.
-        </p>
+        <p>The block’s last expression supplies the result. Add 30 to the minute calculation. Use <code>return</code> to exit early.</p>
+        <h2 id="it-remembers">Keep a counter alive</h2>
         <Example id="book/12-lambdas/counter"/>
-        <p>
-            <code>makeCounter</code> has finished long ago, and Lily's <code>count</code> is still there, because her lambda
-            holds it. Mint's lambda holds another one. Nothing else in the program can reach either of them. A function that
-            keeps variables this way is called a <Term id="closure">closure</Term>. Call <code>mint()</code> a few times before
-            the last line: Lily's number stays the same.
-        </p>
-
-        <h2>It reads the variable when it runs</h2>
-        <p>
-            A lambda holds the variable itself. When it runs, it finds the value of that moment, which may have changed since
-            you wrote it. Both loops below write three notes and read them at the end.
-        </p>
+        <p>Each call to <code>makeCounter</code> creates a local variable. The returned function keeps it alive. That combination is a closure. Call <code>b()</code> once more. Only its count increases.</p>
+        <h2 id="it-reads-the-variable-when-it-runs">Read a variable later</h2>
         <Example id="book/12-lambdas/which-day"/>
-        <p>
-            A <code>for</code> makes a new <code>day</code> on each turn, so each note has its own. The <code>while</code> has
-            only one <code>hour</code>, and it is 4 when the notes are read. To keep the hour of each turn, copy it inside the
-            loop, with <code>const now = hour;</code>, and use <code>now</code> in the lambda.
-        </p>
-        <Margin kind="careful">
-            You check that <code>name</code> is not <Xref page="book/10-null-and-optional">null</Xref>, a lambda uses it, and
-            then <code>name</code> becomes null. frog lets this through, and the program stops when the lambda
-            runs (<Diag code="FLET3004"/>). After the check, copy the name into a <code>const</code> and use that one.
-        </Margin>
-
-        <h2>Handing over a method</h2>
-        <p>
-            Lily should jump three times. This program hands over <code>lily.jump</code>, and frog refuses it.
-        </p>
+        <p><code>for</code> creates a variable per iteration. All three functions in <code>while</code> read one variable, which ends at 4. Save <code>const now = hour;</code> inside the loop and capture <code>now</code>. A captured optional can become <code>null</code> after a check.</p>
+        <p>After checking an optional name, copy it into a constant before capturing it. Depending on scope, assigning <code>null</code> again may already fail (<Diag code="FLET1215"/>). If it passes, later access on the absent value can fail (<Diag code="FLET3004"/>).</p>
+        <h2 id="handing-over-a-method">Pass a method</h2>
         <Example id="book/12-lambdas/by-name"/>
-        <p>
-            Without its parentheses, <code>lily.jump</code> asks for a field called <code>jump</code>, and a frog has
-            none. Write a lambda that makes the call: <code>{"threeTimes(() -> lily.jump());"}</code>. One of your own
-            functions, outside a class, can be handed over by its name alone.
-            In <code>{"fun(): Void"}</code>, <code>Void</code> says that the action gives nothing back.
-        </p>
-
-        <h2>Tell everybody at once</h2>
-        <p>
-            A fly lands and several frogs want to know. An <Term id="event">event</Term> is an announcement.
-            The line with <code>event</code> says what it is called and what it carries, each <code>on</code> says what to do
-            when it comes, and <code>emit</code> makes it.
-        </p>
+        <p><code>a.value</code> looks for a field. Use <code>{"threeTimes(() -> a.value());"}</code> to get 3. <code>Void</code> means no result is expected. A standalone function can be passed by name. Calls through a variable need all arguments by position.</p>
+        <h2 id="tell-everybody-at-once">Notify several handlers</h2>
         <Example id="book/12-lambdas/landed"/>
-        <p>
-            Every <code>on</code> of that event runs, in the order of the file, and <code>emit</code> waits until the last one
-            has finished. They are all ready before the first line of the program: move the first <code>emit</code> to the
-            top, and Mint still jumps.
-        </p>
-        <p>
-            If one of them stops with an <Xref page="book/17-errors">error</Xref>, those after it do not run, and the error
-            arrives at the <code>emit</code>.
-        </p>
-        <p>
-            An <code>on</code> stands at the top level of the file, never inside a function, and it is there for the whole
-            program. When frogs come and go, keep lambdas in a list instead, like the notes above, and call them in a loop.
-            The <Xref page="reference/items/events">page on events</Xref> has the rest: an <code>on</code> that waits for
-            something, and events that come from another file, from a game engine or from the command line.
-        </p>
-
-        <Recap>
-            <ul>
-                <li>A lambda is a small function: <code>{"jump -> jump + 5"}</code>.</li>
-                <li>A function asks for one with a type such as <code>{"fun(Int): Int"}</code>.</li>
-                <li>It keeps the variables that it uses, and reads them when it runs.</li>
-                <li>To hand over a method, write a lambda that calls it.</li>
-                <li><code>emit</code> runs every <code>on</code> of an event, in order, before it goes on.</li>
-            </ul>
-        </Recap>
-        <Exercise id="book/12-lambdas/try-counter">
-            Mint eats flies by the handful. Give <code>makeCounter</code> a parameter <code>step</code>, an <code>Int</code>, and
-            make each call add <code>step</code> in place of 1. Lily then counts with <code>makeCounter(1)</code>.
-        </Exercise>
+        <p><code>event</code> declares a typed event. <code>on</code> registers a handler. <code>emit</code> evaluates each argument once and runs handlers in order before moving on. Only the host can emit its own events.</p>
+        <h2 id="practice">Exercise · Count by fives</h2>
+        <Exercise id="book/12-lambdas/practice">Give the counter a <code>step</code> that defaults to 1.</Exercise>
+        <p>The editor checks your answer in a second run with this code appended. The console shows only the first run.</p>
+        <Code text={"const byFive = makeCounter(5); byFive(); byFive(); print(byFive());"}/>
+        <p>Expected last line of the test</p>
+        <Code text={"15"}/>
+        <details><summary>Hint</summary><p>The closure can read the parameter of <code>makeCounter</code>.</p></details>
+        <details><summary>Solution</summary><Example id="book/12-lambdas/solution"/></details>
+        <details><summary>Related pages</summary><ul>
+        <li><Xref page="book/04-functions">Functions</Xref></li>
+        <li><Xref page="book/10-null-and-optional">Null: when there is nothing there</Xref></li>
+        <li><Xref page="book/17-errors">Errors, Result and ?</Xref></li>
+        <li><Xref page="reference/items/events">Events and handlers</Xref></li>
+        </ul></details>
     </Page>;
 }

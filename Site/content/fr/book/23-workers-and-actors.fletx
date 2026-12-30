@@ -1,166 +1,60 @@
-// from: 74f62a6e
+// from: 79a11dfe
 include std.dom;
-import site.{Page, Lead, Example, Code, Margin, Note, Recap, Exercise, Diag, Xref, Term};
+import site.{Page, Example, Code, Exercise, Xref, Diag};
 
 export fun App(): Node {
     return <Page needs={["book/22-async"]}>
-        <Lead>
-            Combien de grenouilles vivent dans la mare ? Toute seule, une grenouille compte toute la journée. À quatre, chacune
-            prend un coin, elles comptent en même temps, et le soir, quelqu’un additionne quatre nombres. Votre ordinateur a
-            plusieurs cœurs, et un programme peut partager son travail de la même façon.
-        </Lead>
-
-        <h2>Chacun son coin</h2>
-        <p>
-            Combien y a-t-il de nombres premiers en dessous de 20 000 ? Un nombre premier se divise par 1 et par lui-même, et par
-            rien d’autre. Les essayer tous est un long travail, facile à découper. <code>Worker.spawn</code> lance
-            un <Term id="worker">worker</Term>. Vous lui donnez une fonction et ce dont elle a besoin, et votre programme
-            continue tout de suite.
-        </p>
+        <h2 id="a-corner-for-each">Répartir un calcul</h2>
+        <p>Sur votre ordinateur, enregistrez <code>main.flet</code> et lancez <code>frog run main.flet</code>. Repérez les quatre appels à <code>Worker.spawn</code> dans la boucle.</p>
         <Example id="book/23-workers-and-actors/sum"/>
-        <p>
-            Regardez <code>main</code>. Chacun des quatre workers reçoit un quart des nombres. <code>join()</code> est
-            un <Xref page="book/22-async">future</Xref> : vous attendez le compte de chaque worker, et vous l’ajoutez aux autres.
-        </p>
-        <p>
-            Chaque worker est un thread, ce qui veut dire que le système peut le faire tourner sur un cœur à lui. Pour savoir
-            combien il y a de cœurs, appelez <code>cpuCount()</code>. Donnez à <code>Worker.spawn</code> le nom d’une fonction écrite
-            hors de toute classe et de toute fonction, ou écrivez une lambda dans l’appel.
-        </p>
-        <Note>
-            Une page ne peut pas lancer de threads. Les programmes de ce chapitre qui en ont besoin sont là pour être lus, avec
-            ce qu’ils affichent. Les autres s’exécutent.
-        </Note>
-
-        <h2>Pas de carnet commun</h2>
-        <p>
-            Lily et Mint regardent chacun un coin, et veulent ajouter ce qu’ils ont vu au même nombre. frog refuse.
-        </p>
+        <p>Un worker exécute une fonction sur un fil distinct. Ici chacun compte les nombres premiers de son intervalle. <code>await w.join()</code> récupère son total. Passez de quatre à deux parts. Le total reste 2262.</p>
+        <p><code>cpuCount()</code> indique les cœurs disponibles. Donnez à <code>spawn</code> une fonction du fichier ou une lambda. Le navigateur ne lance pas ces fils natifs.</p>
+        <h2 id="no-common-notebook">Isoler les données</h2>
         <Example id="book/23-workers-and-actors/one-notebook"/>
-        <p>
-            Chaque worker a sa propre mémoire, et <code>seen</code> est dans la vôtre. Chacun rend donc son nombre, et c’est vous
-            qui additionnez : écrivez <code>return corner * 10;</code> comme seule ligne de <code>look</code>. Un worker peut lire
-            un <code>const</code> du fichier si rien ne peut y changer, comme un nombre ou un texte.
-        </p>
-        <Margin kind="cpp">
-            Il n’y a pas de verrou dans le langage. Les workers ne partagent aucune valeur qui peut changer : le code Froglet ne
-            peut donc pas contenir de data race. Le code C que vous appelez échappe à cette règle.
-        </Margin>
-
-        <h2>Donner la liste pour de bon</h2>
-        <p>
-            Un nombre ou un texte ne change jamais : il passe tel quel à un worker, et
-            un <Xref page="book/06-records">record</Xref> qui en est fait aussi. Une liste, elle, peut changer. Ici, le juge
-            additionne les sauts pendant que quelqu’un en écrit un de plus dans la liste.
-        </p>
+        <p><Diag code="FLET1983"/> signale la variable partagée <code>seen</code>. Remplacez le corps de <code>look</code> par <code>return corner * 10;</code> et additionnez les résultats dans le parent. Les constantes immuables du fichier restent lisibles. Cette isolation ne protège pas du code C externe.</p>
+        <p>Après correction, utilisez le terminal pour obtenir <code>30</code>. <Diag code="FLET3301"/> dans la page indique que le navigateur ne peut pas lancer ce worker.</p>
+        <h2 id="give-the-list-away">Transférer une liste</h2>
         <Example id="book/23-workers-and-actors/no-move"/>
-        <p>
-            Écrivez <code>move jumps</code> dans l’appel. La liste est alors donnée, sans être copiée. C’est maintenant la ligne
-            suivante que frog refuse (<Diag code="FLET1988"/>), parce que la liste n’est plus à vous. Ajoutez le saut avant de
-            donner la liste, ou donnez une copie : <code>const copy = jumps[:];</code>, puis <code>move copy</code>.
-        </p>
-        <p>
-            Ce qu’un worker rend est à vous. Cette liste-ci part, est modifiée et revient, sans jamais être copiée.
-        </p>
+        <p>Les nombres, textes et records immuables passent directement. Pour cette liste, écrivez <code>move values</code>. Déplacez aussi <code>add</code> avant le transfert, sinon <Diag code="FLET1988"/> signale une utilisation après transfert. Vous pouvez transférer une copie <code>values[:]</code>.</p>
         <Example id="book/23-workers-and-actors/move"/>
-
-        <h2>Quand l’un d’eux échoue</h2>
-        <p>
-            Un worker peut s’arrêter sur une <Xref page="book/17-errors">erreur</Xref>. Vous l’apprenez au <code>join</code>, avec
-            le même code et le même message.
-        </p>
+        <p>La liste renvoyée par <code>join</code> revient à l’appelant sans copie.</p>
+        <p>Exécutez la correction localement. Le total attendu est <code>525</code>. La page seule peut donner <Diag code="FLET3301"/>.</p>
+        <h2 id="when-one-of-them-fails">Récupérer une erreur</h2>
         <Example id="book/23-workers-and-actors/worker-error"/>
-        <p>
-            Si vous n’appelez jamais <code>join</code>, le programme attend quand même le worker avant de se terminer. Et si le
-            worker a échoué, le programme se termine lui aussi sur une erreur (<Diag code="FLET2041"/>).
-        </p>
-
-        <h2>Un nombre après l’autre</h2>
-        <p>
-            Parfois, on ne veut pas attendre le soir. Un <code>WorkerChannel</code> est le panier du chapitre précédent, entre un
-            worker et votre programme, ou entre deux workers. Ici, le worker y met des nombres à mesure qu’il les trouve, et le
-            programme les en sort.
-        </p>
+        <p><code>join</code> transmet le code et le message. Sans <code>join</code>, le programme attend tout de même la fin du worker et signale un échec ignoré (<Diag code="FLET2041"/>).</p>
+        <h2 id="one-number-after-another">Recevoir des résultats partiels</h2>
         <Example id="book/23-workers-and-actors/channel"/>
-        <p>
-            Quand il y a quatre nombres dedans, <code>sendBlocking</code> attend qu’il y ait de la place. <code>close</code> dit
-            qu’il n’en viendra plus, et le <code>for await</code> s’arrête quand le dernier est sorti.
-        </p>
-
-        <h2>Un pool répartit une boucle sur tous les cœurs</h2>
-        <p>
-            Pour une boucle, vous n’avez pas besoin de lancer les workers vous-même. Écrivez <code>pool</code> devant, et Froglet
-            partage les tours entre plusieurs workers. Ce groupe s’appelle un <Term id="pool">pool</Term>.
-        </p>
-        <Code text={"pool for (frog in frogs) {\n    wash(frog);\n}\n\nconst squares = await pool for (n in numbers) { n * n };"}/>
-        <p>
-            La première boucle attend que toutes les grenouilles soient propres. La deuxième rend une liste, dans l’ordre
-            de <code>numbers</code>. Chaque tour s’exécute dans un worker, il ne peut donc rien ajouter à une variable du dehors
-            (<Diag code="FLET1982"/>) : demandez les valeurs, et additionnez-les après. S’il y a moins de 256 tours, Froglet les
-            fait l’un après l’autre.
-        </p>
-
-        <h2>Moss garde le bocal</h2>
-        <p>
-            Lily apporte des mouches, Mint en mange, et au chapitre précédent, deux grenouilles ont mangé la même. Alors Moss
-            s’assied à côté du bocal, et personne d’autre n’y touche. Vous lui dites ce que vous voulez, et il fait une chose
-            après l’autre. C’est un <Term id="actor">acteur</Term>.
-        </p>
+        <p><code>{"WorkerChannel<Int>"}</code> relie deux fils. <code>sendBlocking</code> attend si les quatre places sont occupées. Après <code>close</code>, la boucle lit les derniers nombres et termine sur 55.</p>
+        <h2 id="a-pool-runs-a-loop-on-every-core">Répartir une boucle</h2>
+        <p><code>pool for</code> distribue les tours à un groupe de workers. Comme instruction, il attend la fin. Comme expression, il garde l’ordre des entrées. Dans une fonction asynchrone, essayez ce fragment.</p>
+        <Code text={"const numbers = [1, 2, 3];\nconst squares = await pool for (n in numbers) { n * n };\nprint(squares);"}/>
+        <p>Le seuil habituel est de 256 tours. Les petites boucles restent séquentielles. Additionnez après la boucle (<Diag code="FLET1982"/>). Le fragment donne <code>[1, 4, 9]</code>. Les anciens diagnostics <Diag code="FLET2046"/> et <Diag code="FLET2040"/> concernaient des captures locales. Une capture de constante entière a fonctionné ici. Pour plusieurs versions du moteur, préférez les constantes de fichier.</p>
+        <h2 id="moss-keeps-the-jar">Sérialiser les modifications</h2>
         <Example id="book/23-workers-and-actors/jar"/>
-        <p>
-            L’<Xref page="book/09-enums-and-match">enum</Xref> donne la liste de ce qu’on peut demander. <code>keep</code> reçoit
-            les mouches qui sont là et un souhait, et rend les mouches qui restent ensuite. Personne d’autre n’a ce nombre. Même
-            si <code>keep</code> doit attendre quelque chose, Moss ne prend le souhait suivant qu’une fois celui-ci terminé.
-        </p>
-        <p>
-            Envoyez-lui le texte <code>"fly"</code> à la place d’un souhait, et frog le refuse avant que le programme démarre
-            (<Diag code="FLET1216"/>). Tous les acteurs se relaient sur un seul thread. Ils mettent de l’ordre, et ne font rien
-            aller plus vite.
-        </p>
-
-        <h2>Lui demander combien il en reste</h2>
-        <p>
-            Pour avoir une réponse, glissez un <code>Reply</code> dans le souhait, comme une enveloppe à votre adresse. Moss met
-            le nombre dedans, et elle vous revient.
-        </p>
+        <p>Un acteur garde un état privé. <code>keep</code> reçoit l’état et le message typé puis renvoie l’état suivant. Il traite un seul message à la fois, même s’il attend. Les acteurs partagent un fil et ordonnent le travail.</p>
+        <p>Remplacez <code>Change.Add(5)</code> par <code>"five"</code>. <Diag code="FLET1216"/> signale le message du mauvais type. Rétablissez le cas de l’énumération.</p>
+        <h2 id="ask-him-how-many">Demander une réponse</h2>
         <Example id="book/23-workers-and-actors/ask"/>
-        <p>
-            <code>send</code> remet un souhait et continue, sauf s’il y en a déjà 64 qui attendent : il patiente alors jusqu’à ce
-            qu’il y ait de la place. <code>call</code> attend la réponse, cinq secondes au plus, puis lance une erreur. Pour une
-            autre limite, ajoutez <code>timeout: 1s</code>.
-        </p>
-
-        <h2>Il se trompe, et recommence</h2>
-        <p>
-            Quelqu’un demande cinquante mouches à Moss, qui en a six. Sa fonction lance une erreur. Sans aide, le programme
-            s’arrêterait là. Mais Mint est son <code>Supervisor</code>, et elle le remet en route.
-        </p>
+        <p><code>send</code> attend une place si la file de 64 messages est pleine. <code>call</code> attend la réponse. <code>{"Reply<Int>"}</code> et <code>answer</code> la relient à la demande. Le délai par défaut est de cinq secondes. Essayez <code>timeout: 1s</code>.</p>
+        <h2 id="he-gets-it-wrong-and-starts-afresh">Redémarrer après un échec</h2>
         <Example id="book/23-workers-and-actors/afresh"/>
-        <p>
-            Le souhait qui a échoué est abandonné, et ceux qui le suivent restent dans la file. Moss repart du nombre de départ,
-            10, et une mouche de moins, cela fait 9. Après plus de trois échecs en cinq secondes, Mint renonce, et le programme
-            se termine sur l’erreur.
-        </p>
-        <p>
-            Pour attendre beaucoup de choses, <code>await</code> suffit. Pour calculer sur plusieurs cœurs, prenez des workers ou
-            un pool. Quand plusieurs veulent changer la même chose, confiez-la à un acteur. La référence donne les règles
-            des <Xref page="reference/concurrency/workers">workers</Xref> et
-            des <Xref page="reference/concurrency/actors">acteurs</Xref>, et les Notes de terrain ont des programmes
-            qui <Xref page="notes/concurrency">travaillent en parallèle</Xref>.
-        </p>
-
-        <Recap>
-            <ul>
-                <li>Un worker exécute une fonction sur un thread à lui. <code>join</code> donne son résultat, ou son erreur.</li>
-                <li>Les workers ne partagent rien qui puisse changer. Une liste se donne avec <code>move</code>.</li>
-                <li><code>pool for</code> partage les tours d’une boucle.</li>
-                <li>Un acteur garde une seule chose, et traite un message après l’autre.</li>
-                <li>Un <code>Supervisor</code> relance un acteur qui échoue.</li>
-            </ul>
-        </Recap>
-        <Exercise id="book/23-workers-and-actors/try-empty">
-            La journée est finie, et on vide le bocal dans la mare. Ajoutez un souhait <code>Empty</code>, après lequel il ne
-            reste plus une mouche.
-        </Exercise>
+        <p>Le superviseur redémarre seulement l’acteur fautif. Le message en échec disparaît et les suivants restent en attente. L’état repart de 10. Enlever 1 donne 9. Au-delà de trois échecs en cinq secondes, l’erreur remonte.</p>
+        <h2 id="practice">Exercice · Réinitialiser un acteur</h2>
+        <Exercise id="book/23-workers-and-actors/practice">Ajoutez un message <code>Reset</code> qui remet le compteur à zéro.</Exercise>
+        <p>Pour vérifier votre réponse, l’éditeur lance un second essai avec ce code ajouté à la fin. La console montre seulement le premier essai.</p>
+        <Code text={"keep(12, Change.Reset).detach();"}/>
+        <p>Dernière ligne attendue pour ce test</p>
+        <Code text={"count: 0"}/>
+        <details><summary>Indice</summary><p>Étendez <code>Change</code> puis ajoutez une branche au <code>match</code> du gestionnaire.</p></details>
+        <details><summary>Correction</summary><Example id="book/23-workers-and-actors/solution"/></details>
+        <details><summary>Pages liées</summary><ul>
+        <li><Xref page="book/22-async">async et await</Xref></li>
+        <li><Xref page="book/06-records">Records et champs</Xref></li>
+        <li><Xref page="book/17-errors">Erreurs, Result et ?</Xref></li>
+        <li><Xref page="book/09-enums-and-match">Enums et match : une valeur parmi plusieurs cas</Xref></li>
+        <li><Xref page="reference/concurrency/workers">Workers</Xref></li>
+        <li><Xref page="reference/concurrency/actors">Acteurs et messages</Xref></li>
+        <li><Xref page="notes/concurrency">Travailler en parallèle</Xref></li>
+        </ul></details>
     </Page>;
 }

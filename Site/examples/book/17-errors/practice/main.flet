@@ -1,0 +1,5 @@
+fun check(n: Int): Result<String, String> {
+    return Ok("valid");
+}
+print(check(60));
+print(check(95));

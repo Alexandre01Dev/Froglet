@@ -1,2 +1,1 @@
-Frog(Lily, green, 5)
-Mint jumps 3 m
+Point(1, 2) 3

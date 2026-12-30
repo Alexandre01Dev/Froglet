@@ -1,0 +1,4 @@
+project sample.bag {
+    version = "0.2.0"
+    include std
+}

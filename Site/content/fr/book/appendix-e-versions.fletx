@@ -1,47 +1,30 @@
-// from: 0da6e438
-// covers:
+// from: 6e661b51
 include std.dom;
-import site.{Page, Example, Diag, Note, Term, Xref};
+import site.{Page, Example, Xref, Diag};
 
 export fun App(): Node {
-    return <Page needs={["book/appendix-d-tools"]}>
-        <p>
-            Le langage a une version, la 0.1. Un projet peut dire de quelle version il a besoin, selon les règles de quelle année il est écrit, et avec quelle sévérité frog doit le traiter. Les trois se notent dans <code>project.pad</code>.
-        </p>
-
-        <h2>Demander une version</h2>
-        <p>
-            Avec la ligne <code>froglet = "0.1"</code>, un projet dit de quelle version du langage il a besoin. frog refuse un projet qui en demande une plus récente :
-        </p>
+    return <Page>
+        <h2 id="asking-for-a-version">Demander une version</h2>
+        <p>Ouvrez <code>project.pad</code>. Dans cet exemple, la version demandée dépasse 0.1. Remplacez la ligne par <code>froglet = "0.1"</code> puis recommencez.</p>
         <Example id="book/appendix-e-versions/requires-newer"/>
-        <p>
-            La version est un texte : <code>0.10</code> et <code>0.1</code> sont deux versions différentes, et un nombre nu est donc refusé (<Diag code="FLET1524"/>). Les lignes du manifeste sont listées dans <Xref page="tools/manifest/directives">les directives</Xref>.
-        </p>
-
-        <h2>Les éditions</h2>
-        <p>
-            Une <Term id="edition">édition</Term> est une année du langage. La ligne <code>edition = 2026</code> dit que le projet suit les règles de cette année-là. Il n’y a qu’une édition pour l’instant, et un projet qui ne dit rien est dans celle-là. Quand la suivante arrivera, votre projet restera dans la sienne tant que vous ne taperez pas <code>frog migrate</code>. La page <Xref page="reference/editions">Éditions</Xref> dit comment cela se passera.
-        </p>
-
-        <h2>Graduel ou strict</h2>
-        <p>
-            Le code est graduel quand vous ne choisissez rien. Il peut se passer de types, et une condition peut être n’importe quelle valeur, jugée d’après sa véracité :
-        </p>
+        <p>Gardez les guillemets. <code>"0.10"</code> et <code>"0.1"</code> désignent deux versions différentes. Un nombre donne <Diag code="FLET1524"/>.</p>
+        <h2 id="editions">Fixer les règles d’une année</h2>
+        <p>Une édition fixe les règles du langage. <code>edition = 2026</code> choisit la première édition, utilisée aussi par défaut. Lorsqu’une nouvelle édition arrive, utilisez <code>frog migrate</code> pour changer les règles du projet.</p>
+        <h2 id="gradual-or-strict">Comparer les deux modes</h2>
+        <p>En mode graduel, vous pouvez omettre des types. La condition accepte des valeurs qui se comportent comme vrai ou faux.</p>
         <Example id="book/appendix-e-versions/gradual"/>
-        <p>
-            Un fichier choisit le mode strict avec <code>strict;</code> comme première instruction. Le code strict exige une condition de type <code>Bool</code> dans un <code>if</code> qui donne une valeur (<Diag code="FLET1801"/>) :
-        </p>
+        <p>Placez <code>strict;</code> en tête du fichier. Quand <code>if</code> produit une valeur, il exige alors un <code>Bool</code> (<Diag code="FLET1801"/>). Comparez explicitement la quantité à zéro.</p>
         <Example id="book/appendix-e-versions/strict-header"/>
-        <p>
-            Un projet le choisit pour tous ses fichiers avec <code>edition = [2026, strict]</code>. Le code strict fait aussi d’un <code>Future</code> ignoré, un avertissement en code graduel, une erreur (<Diag code="FLET1961"/>, <Xref page="book/22-async">chapitre 22</Xref>) :
-        </p>
+        <p>Pour tout le projet, écrivez <code>edition = [2026, strict]</code>. Ignorer un <code>Future</code> devient une erreur (<Diag code="FLET1961"/>). Attendez le résultat dans une fonction asynchrone ou choisissez explicitement <code>.detach()</code>.</p>
         <Example id="book/appendix-e-versions/strict-project"/>
-        <p>
-            Ces deux règles sont tout le mode strict en 0.1. Le <code>if</code> qui ne fait qu’agir, <code>while</code> et <code>!</code> jugent toujours la véracité dans les deux modes, et d’autres règles strictes sont prévues. La référence décrit les types qu’elles vérifient, dans <Xref page="reference/types/overview">les types</Xref>.
-        </p>
-
-        <Note>
-            Si frog vous avertit avec <Diag code="FLET1523"/>, votre <code>project.pad</code> a un réglage par ligne et pas de bloc de projet. Il est lu jusqu’au 31 mars 2027. Placez les réglages entre les accolades de <code>{"project name { … }"}</code> : voyez <Xref page="tools/manifest/project-pad">project.pad</Xref>.
-        </Note>
+        <p>Ces deux contrôles concernent la version 0.1. Une instruction <code>if</code> sans valeur, <code>while</code> et <code>!</code> conservent les mêmes règles dans les deux modes.</p>
+        <p><Diag code="FLET1523"/> signale un ancien manifeste composé de lignes isolées. La transition annoncée va jusqu’au 31 mars 2027. Placez les réglages dans <code>{"project notes { … }"}</code>.</p>
+        <details><summary>Pages liées</summary><ul>
+        <li><Xref page="tools/manifest/directives">Toutes les directives de project.pad</Xref></li>
+        <li><Xref page="reference/editions">Éditions</Xref></li>
+        <li><Xref page="book/22-async">async et await</Xref></li>
+        <li><Xref page="reference/types/overview">Le système de types</Xref></li>
+        <li><Xref page="tools/manifest/project-pad">project.pad</Xref></li>
+        </ul></details>
     </Page>;
 }

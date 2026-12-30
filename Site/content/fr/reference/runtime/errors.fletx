@@ -1,4 +1,4 @@
-// from: 21a65098
+// from: c39fe5c9
 // covers: language.error-model-details types.error types.error.class-without-init
 include std.dom;
 import site.{Page, Example, Code, Note, Warning, Planned, Xref, Diag};
@@ -69,6 +69,7 @@ export fun App(): Node {
         </ul>
         <Example id="reference/runtime/errors/error-class"/>
         <Example id="reference/runtime/errors/error-class-init"/>
+        <Warning>Essayez les deux constructeurs. Le CLI natif et la VM affichent <code>slot-1</code> et <code>level.json</code>. Un ancien moteur natif pouvait s’arrêter au second constructeur avec <Diag code="FLET2401"/>. Dans ce cas, donnez à chaque classe un <code>init</code> explicite.</Warning>
         <Example id="reference/runtime/errors/second-implicit"/>
 
         <h2>Les erreurs lancées par l’exécution</h2>

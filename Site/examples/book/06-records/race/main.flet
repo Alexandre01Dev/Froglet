@@ -1,12 +1,6 @@
-record Frog { name: String, jump: Int }
-record Race { winner: String, lead: Int }
-
-fun race(a: Frog, b: Frog): Race {
-    if (a.jump > b.jump) {
-        return Race(winner: a.name, lead: a.jump - b.jump);
-    }
-    return Race(winner: b.name, lead: b.jump - a.jump);
+record Parts { whole: Int, rest: Int }
+fun split(n: Int): Parts {
+    return Parts(whole: n / 2, rest: n % 2);
 }
-
-const today = race(Frog(name: "Mint", jump: 3), Frog(name: "Lily", jump: 5));
-print(today.winner, "wins by", today.lead, "m");
+const parts = split(7);
+print(parts.whole, parts.rest);

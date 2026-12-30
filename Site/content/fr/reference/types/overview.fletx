@@ -1,4 +1,4 @@
-// from: f51f53a6
+// from: dd97cc38
 // covers: lang.modules.strict-edition types.builtin-table types.gradual-typing types.grammar.type-ref
 // covers: types.checked-while-running
 include std.dom;
@@ -104,7 +104,7 @@ export fun App(): Node {
             L’argument d’un paramètre typé est vérifié aussi (<Diag code="FLET2005"/>), tout comme un résultat
             (<Diag code="FLET2006"/>) et une valeur écrite dans un champ de classe (<Diag code="FLET2403"/>).
         </p>
-        <p>Ici, la fonction promet un Int et la liste contient une String :</p>
+        <p>Ici, la fonction promet un Int et le premier élément de la liste est une chaîne. Remplacez-le par <code>1</code> puis relancez le programme.</p>
         <Example id="reference/types/overview/return-contract"/>
         <p>
             Une valeur de type inconnu qui entre dans une collection n’est pas vérifiée. Les bornes d’un nombre d’une

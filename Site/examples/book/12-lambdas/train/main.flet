@@ -1,9 +1,9 @@
-fun train(jump: Int, exercise: fun(Int): Int): Int {
-    return exercise(exercise(jump));
+fun applyTwice(value: Int, step: fun(Int): Int): Int {
+    return step(step(value));
 }
 
-print(train(10, (jump: Int) -> jump + 5));
-print(train(10, (jump: Int) -> jump * 2));
+print(applyTwice(10, (value: Int) -> value + 5));
+print(applyTwice(10, (value: Int) -> value * 2));
 
-List<Int> jumps = [12, 31, 40, 28];
-print(jumps.filter(jump -> jump > 30));
+List<Int> values = [12, 31, 40, 28];
+print(values.filter(value -> value > 30));

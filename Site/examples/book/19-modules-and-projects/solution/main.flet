@@ -1,0 +1,4 @@
+import counter.{step, total};
+step(); step(); step();
+print("done");
+print(total());

@@ -1,7 +1,7 @@
-fun longest(readonly jumps: List<Int>): Int {
-    jumps.sort();
-    return jumps[-1];
+fun largest(readonly values: List<Int>): Int {
+    values.sort();
+    return values[-1];
 }
 
-const jumps = [12, 31, 4];
-print("longest:", longest(jumps));
+const values = [12, 31, 4];
+print("largest:", largest(values));

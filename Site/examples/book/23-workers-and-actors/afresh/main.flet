@@ -1,18 +1,18 @@
 import std.actors.{Supervisor, Strategy, spawn, send};
 
-enum Wish { Eat(Int) }
+enum Change { Remove(Int) }
 
-async fun keep(flies: Int, wish: Wish): Int {
-    const left = match (wish) { .Eat(count) => flies - count };
-    if (left < 0) { throw Error("JAR", "not enough flies"); }
-    print("in the jar:", left);
+async fun keep(value: Int, change: Change): Int {
+    const left = match (change) { .Remove(count) => value - count };
+    if (left < 0) { throw Error("COUNT", "negative count"); }
+    print("count:", left);
     return left;
 }
 
-fun afternoon() {
-    const mint = Supervisor("Mint", Strategy.OneForOne);
-    const moss = spawn(name: "Moss", initial: 10, handle: keep, supervisor: mint);
-    for (count in [4, 50, 1]) { await send(moss, Wish.Eat(count)); }
+fun main() {
+    const monitor = Supervisor("Monitor", Strategy.OneForOne);
+    const counter = spawn(name: "Counter", initial: 10, handle: keep, supervisor: monitor);
+    for (count in [4, 50, 1]) { await send(counter, Change.Remove(count)); }
 }
 
-afternoon().detach();
+main().detach();

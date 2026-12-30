@@ -1,4 +1,4 @@
-project lily.seek {
+project sample.seek {
     version = "0.1.0"
     include std
     capability fs-read "texts"

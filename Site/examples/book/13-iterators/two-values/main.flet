@@ -1,5 +1,5 @@
-List<String> frogs = ["Lily", "Mint", "Moss"];
-print(frogs.enumerate().map((place, name) -> "${place + 1} ${name}"));
+List<String> items = ["Alex", "Robin", "Sam"];
+print(items.enumerate().map((place, name) -> "${place + 1} ${name}"));
 
-Map<String, Int> flies = {"Lily": 3, "Mint": 7, "Moss": 0};
-print(flies.filter((name, caught) -> caught > 0).map((name, caught) -> name));
+Map<String, Int> counts = {"Alex": 3, "Robin": 7, "Sam": 0};
+print(counts.filter((name, caught) -> caught > 0).map((name, caught) -> name));

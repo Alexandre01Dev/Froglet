@@ -1,7 +1,4 @@
-record Frog { name: String, color: String, jump: Int }
-
-const lily = Frog(name: "Lily", color: "green", jump: 5);
-const mint = Frog(jump: 3, name: "Mint", color: "blue");
-
-print(lily);
-print(mint.name, "jumps", mint.jump, "m");
+record Point { x: Int, y: Int }
+const a = Point(x: 1, y: 2);
+const b = Point(y: 4, x: 3);
+print(a, b.x);

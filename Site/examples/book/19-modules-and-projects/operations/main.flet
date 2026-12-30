@@ -1,0 +1,2 @@
+import numbers.{twice, square};
+print(twice(3), square(3));

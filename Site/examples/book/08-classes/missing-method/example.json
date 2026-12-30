@@ -1,0 +1,7 @@
+{
+    "id": "book/08-classes/missing-method",
+    "expectExit": 1,
+    "expectCodes": [
+        "FLET1426"
+    ]
+}

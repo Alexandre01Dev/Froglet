@@ -1,0 +1,5 @@
+project capture {
+    include std
+    capability camera "Scan a page."
+    capability microphone "Record a voice note."
+}

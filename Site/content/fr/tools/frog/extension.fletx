@@ -1,4 +1,4 @@
-// from: 5d78204d
+// from: 59b261df
 include std.dom;
 import site.{Page, Code, Note, Warning, Xref};
 
@@ -10,12 +10,12 @@ export fun App(): Node {
             « jeu d’arcade ». Pour une bibliothèque que votre programme importe, voyez
             les <Xref page="tools/packages/overview">paquets</Xref>.
         </p>
-        <Note>Pas encore dans <code>frog</code>.</Note>
-        <Code text={"frog extension install gamekit.frogpkg\nfrog new snake --template ext:gamekit/arcade"}/>
-        <p>
-            Avant d’installer, frog montre qui publie l’extension, son empreinte et ce qu’elle ajoute, puis demande si vous lui
-            faites confiance.
-        </p>
+        <p>Dans un dossier contenant le kit, commencez par lire son identité, sa version et son empreinte.</p>
+        <Code text={"frog extension inspect gamekit.frogpkg --json"}/>
+        <p>Si vous avez vérifié la provenance de cette archive et approuvez son contenu, confirmez l’installation. Vérifiez ensuite que la liste contient <code>gamekit</code>.</p>
+        <Code text={"frog extension install gamekit.frogpkg --yes\nfrog extension list"}/>
+        <Note>Le CLI natif peut afficher <code>enabled=true</code> puis refuser le modèle <code>ext:gamekit/arcade</code> avec le code 64. La commande suivante exige une version qui prend en charge les modèles de cette extension.</Note>
+        <Code text={"frog new snake --template ext:gamekit/arcade"}/>
         <table>
             <thead><tr><th>Commande</th><th>Ce qu’elle fait</th></tr></thead>
             <tbody>

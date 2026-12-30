@@ -1,4 +1,4 @@
-// from: 3e22410e
+// from: fa00f6f5
 // covers: manifest.blackbox manifest.blackbox~c manifest.blackbox~d manifest.directive-providers manifest.edition
 // covers: manifest.edition~c manifest.extensions manifest.froglet manifest.host-directives manifest.include
 // covers: manifest.include~c manifest.metadata manifest.package-metadata manifest.registry manifest.targets
@@ -37,7 +37,7 @@ export fun App(): Node {
         </p>
 
         <h2>registry</h2>
-        <Code text={"registry = \"https://your-registry/\"     // ou un dossier : \"../packages\""}/>
+        <Code text={"registry = \"https://your-registry/\"     // or a folder: \"../packages\""}/>
         <p>
             C’est le registre qu’utilisent les commandes de ce projet, sauf si <code>--registry</code> ou <code>FROG_REGISTRY</code> en désigne un autre. Un dossier relatif est lu depuis le dossier du manifeste. Une valeur vide donne <Diag code="FLET1518"/>. La page <Xref page="tools/frog/registry">Quel registre</Xref> donne l’ordre complet.
         </p>
@@ -63,7 +63,7 @@ export fun App(): Node {
         </p>
 
         <h2>edition</h2>
-        <Code text={"edition = 2026\nedition = [2026, strict]     // ou gradual, la valeur par défaut"}/>
+        <Code text={"edition = 2026\nedition = [2026, strict]     // or gradual, the default"}/>
         <p>
             C’est l’<Term id="edition">édition</Term> du langage dans laquelle sont écrits tous les fichiers du projet, et la sévérité de ses contrôles. Sans ce réglage, un projet est en édition 2026. La page <Xref page="reference/editions">Éditions</Xref> dit ce que signifie une année.
         </p>
@@ -77,7 +77,7 @@ export fun App(): Node {
         </p>
 
         <h2>capabilities et capability</h2>
-        <Code text={"capabilities net, fs                      // ce que le code peut atteindre\n\ncapability fs \"scores\"                    // ce que le programme demande quand il tourne\ncapability process \"To start git.\""}/>
+        <Code text={"capabilities net, fs                      // what the code may reach\n\ncapability fs \"scores\"                    // what the program asks for when it runs\ncapability process \"To start git.\""}/>
         <p>
             <code>capabilities</code> dit ce que le code d’un paquet atteint en dehors du programme : <code>net</code>, <code>fs</code>, <code>process</code>, <code>env</code>, <code>ffi</code> et <code>system</code>, ainsi que les permissions des appareils. Un paquet sans cette ligne ne peut en atteindre aucune. Un projet qui a la ligne y est tenu aussi. Un module ou un <code>extern</code> hors de la liste donne <Diag code="FLET1736"/> :
         </p>
@@ -139,7 +139,7 @@ export fun App(): Node {
         </p>
 
         <h2>sources et site</h2>
-        <Code text={"sources = \"src\"     // les chemins des modules partent de src/\nsite    = \"ui\"      // le dossier des écrans\npublic  = \"assets\"  // les fichiers copiés à côté des pages"}/>
+        <Code text={"sources = \"src\"     // the paths of modules start in src/\nsite    = \"ui\"      // the folder of the screens\npublic  = \"assets\"  // files copied beside the pages"}/>
         <p>
             Ce sont les dossiers du projet, écrits à partir du dossier du manifeste. Avec <code>sources</code>, le module <code>text.greet</code> est le fichier <code>src/text/greet.flet</code> :
         </p>
@@ -163,7 +163,7 @@ export fun App(): Node {
         </table>
 
         <h2>Comment un programme natif est construit</h2>
-        <Code text={"allocator      = mimalloc    // auto, malloc ou mimalloc\nparallel       = off         // on par défaut\ngc-warning     = off         // on par défaut\ngc-preallocate = on          // auto par défaut\nhybrid         = llvm        // off, on ou llvm"}/>
+        <Code text={"allocator      = mimalloc    // auto, malloc or mimalloc\nparallel       = off         // on by default\ngc-warning     = off         // on by default\ngc-preallocate = on          // auto by default\nhybrid         = llvm        // off, on or llvm"}/>
         <table>
             <thead><tr><th>Réglage</th><th>Ce qu’il fait</th><th>Une valeur fausse</th></tr></thead>
             <tbody>
@@ -182,7 +182,7 @@ export fun App(): Node {
         </p>
 
         <h2>Les types de fichiers et les écritures propres au projet</h2>
-        <Code text={"languages { calc = \"calc.fgram\" }     // les fichiers .calc sont lus par cette grammaire\ndatasets  { stock = \"items.csv\" }     // include stock; lit ce fichier\nrename    { si = if }                 // une autre écriture d’un mot-clé\nreplace   { allocator = arena }       // un module qui en remplace un autre\nprofile   = shader                    // aucune allocation et aucune récursion"}/>
+        <Code text={"languages { calc = \"calc.fgram\" }     // .calc files are read by that grammar\ndatasets  { stock = \"items.csv\" }     // include stock; reads that file\nrename    { si = if }                 // another spelling of a keyword\nreplace   { allocator = arena }       // a module that stands for another\nprofile   = shader                    // no allocation and no recursion"}/>
         <p>
             <code>rename</code> compte dans les fichiers du projet lui-même. Un réglage faux ou donné deux fois donne <Diag code="FLET1763"/>. Les grammaires sont décrites dans <Xref page="workbench/extension-packages">paquets d’extension</Xref>.
         </p>

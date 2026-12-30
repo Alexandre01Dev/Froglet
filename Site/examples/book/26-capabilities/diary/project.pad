@@ -1,4 +1,4 @@
-project moss {
+project sample {
     include std
-    capability fs "diary"
+    capability fs "notes"
 }

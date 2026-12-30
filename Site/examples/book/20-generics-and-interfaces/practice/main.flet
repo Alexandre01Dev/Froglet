@@ -1,0 +1,9 @@
+fun count(items: List<Int>, test: fun(Int): Bool): Int {
+    var total = 0;
+    for (item in items) {
+        if (test(item)) { total += 1; }
+    }
+    return total;
+}
+
+print(count([210, 180, 40], item -> item > 100));

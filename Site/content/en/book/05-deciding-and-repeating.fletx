@@ -1,138 +1,51 @@
 // covers:
 include std.dom;
-import site.{Page, Lead, Example, Margin, Recap, Exercise, Diag, Xref};
+import site.{Page, Example, Code, Exercise, Xref, Diag};
 
 export fun App(): Node {
     return <Page needs={["book/04-functions"]}>
-        <Lead>
-            In the morning Mint looks at the sky. If it rains, she stays under her leaf. If not, she hops from pad to pad
-            until she is hungry. A program decides and repeats in the same way, with a few short words.
-        </Lead>
-
-        <h2>If it is cold</h2>
-        <p>
-            Write <code>if</code>, a question in parentheses, and lines between braces. The lines run when the answer is
-            yes. <code>else if</code> asks another question, and <code>else</code> takes all the rest.
-        </p>
+        <h2 id="if-it-is-cold">Test conditions in order</h2>
+        <p>Try 3, 12 and 20.</p>
         <Example id="book/05-deciding-and-repeating/morning"/>
-        <p>
-            Change <code>degrees</code> to <code>3</code>, then to <code>20</code>. The questions are asked from the top, and
-            only the first block that fits runs. Three degrees is also less than fifteen, but Mint’s line is not printed.
-        </p>
-
-        <Margin kind="python">
-            <code>elif</code> is <code>else if</code>. The braces say what belongs to the <code>if</code>: the spaces at the
-            start of a line are there for people, and frog does not look at them.
-        </Margin>
-
-        <h2>The braces must be there</h2>
-        <p>
-            Many languages let you drop the braces around a single line. Froglet does not. Here is what happens when
-            they are missing.
-        </p>
+        <p>At 3 degrees both tests would pass. Only the first matching block runs. <code>elif</code> is short for <code>else if</code>. Without a final <code>else</code> the program can skip all branches.</p>
+        <h2 id="the-braces-must-be-there">Mark a block</h2>
         <Example id="book/05-deciding-and-repeating/no-braces"/>
-        <p>
-            Without them, frog takes this for the other <code>if</code>, the one of the next section, and asks for
-            its <code>else</code>. Write <code>{"if (flies > 0) { print(\"lunch\"); }"}</code> and it works.
-        </p>
-        <p>
-            You may leave out the parentheses: <code>{"if flies > 0 { … }"}</code> works, and it is the same
-            for <code>while</code> and <code>for</code> below. This course keeps them.
-        </p>
-
-        <h2>Choose between two values</h2>
-        <p>
-            Often the two sides differ by one value only. An <code>if</code> can give that value itself.
-        </p>
+        <p>On line 2 Froglet expects an expression with an <code>else</code>. Put <code>{"{"}</code> and <code>{"}"}</code> around the call. With a block, <code>{"if count > 0 { print(\"positive\"); }"}</code> also works when the project allows this shortcut.</p>
+        <h2 id="choose-between-two-values">Choose a value</h2>
         <Example id="book/05-deciding-and-repeating/two-values"/>
-        <p>
-            This form has no braces. It needs its parentheses and its <code>else</code>, since there must be a value in both
-            cases. The two values are of the same type, or of types that go together, like <code>Int</code> and <code>Float</code>.
-            A number on one side and a text on the other are refused (<Diag code="FLET1299"/>).
-        </p>
-        <Margin kind="js">
-            This takes the place of <code>a ? b : c</code>, which Froglet does not have.
-        </Margin>
-
-        <h2>Two questions at once</h2>
-        <p>
-            <code>&amp;&amp;</code> means “and”, <code>||</code> means “or”, and <code>!</code> turns an answer around.
-        </p>
+        <p>An <code>if</code> that supplies a value needs parentheses and <code>else</code>. Both results must have compatible types, such as <code>Int</code> and <code>Float</code>. Only the chosen branch runs.</p>
+        <p>With <code>if (true) 1 else "none"</code> the types clash (<Diag code="FLET1299"/>). Use two numbers or two strings.</p>
+        <h2 id="two-questions-at-once">Combine tests</h2>
         <Example id="book/05-deciding-and-repeating/two-questions"/>
-        <p>
-            Make it rain, and see who stays at home. <code>==</code> asks whether two values are equal, <code>!=</code> whether
-            they differ. A single <code>=</code> puts a value in a variable, even inside
-            an <code>if</code>: <code>if (flies = 0)</code> sets <code>flies</code> to zero, and frog does not warn you.
-        </p>
-        <p>
-            A value can also stand alone as a question. Zero, an empty text and <code>null</code> then
-            count as no (<Xref page="reference/types/bool">the whole list</Xref>). <code>{"flies > 0"}</code> is
-            easier to read.
-        </p>
-
-        <h2>Repeat while it is true</h2>
-        <p>
-            The pond is ten meters wide, and Mint jumps three. How many jumps does she need? <code>while</code> runs its block,
-            asks its question again, and stops when the answer is no.
-        </p>
+        <p>Change <code>paused</code>. <code>!</code> negates a test, <code>{"&&"}</code> requires both and <code>||</code> requires at least one. Once the answer is known, the second test is skipped. <code>==</code> compares and <code>=</code> assigns, even inside a condition.</p>
+        <p>In gradual mode <code>false</code>, <code>null</code>, zero, empty text, empty lists and empty maps count as false. Prefer an explicit test.</p>
+        <h2 id="repeat-while-it-is-true">Make a loop progress</h2>
         <Example id="book/05-deciding-and-repeating/crossing"/>
-        <p>
-            <code>left -= 3</code> is short for <code>left = left - 3</code>. Something in the block must change the answer.
-            Without that line the loop never ends. This page stops such a program by itself, in less than a second. In a
-            terminal, press Ctrl and C together.
-        </p>
-
-        <h2>Counting with for</h2>
-        <p>
-            <code>for</code> takes things one after the other, and gives each of them a name for one turn.
-        </p>
+        <p><code>left -= 3</code> subtracts three each time. Try 2. Without a change the loop could run forever. The page limits execution. In a terminal use <code>Ctrl+C</code>.</p>
+        <h2 id="counting-with-for">Count up and down</h2>
         <Example id="book/05-deciding-and-repeating/counting"/>
-        <p>
-            <code>1..4</code> counts 1, 2, 3. The end is left out, which suits lists: their first element has the
-            number 0. <code>step</code> says how far to go each time, and a step below zero counts down. A step of zero is
-            refused (<Diag code="FLET1221"/>).
-        </p>
-        <p>
-            <code>for</code> goes through maps too, which come in <Xref page="book/11-collections">chapter 11</Xref>,
-            with <code>for (key, value in map)</code>. It does not go through the letters of a text
-            (<Diag code="FLET1219"/>). The page on <Xref page="reference/statements/loops">loops</Xref> has the whole
-            list.
-        </p>
-
-        <h2>Skip one, or stop</h2>
-        <p>
-            <code>continue</code> goes straight to the next turn. <code>break</code> leaves the loop.
-        </p>
+        <p><code>1..4</code> includes 1 and excludes 4. <code>step -1</code> counts down. A step cannot be zero. <code>for</code> also visits list elements and map keys. You cannot loop directly over a string.</p>
+        <p>A zero step gives <Diag code="FLET1221"/>. Looping over a string gives <Diag code="FLET1219"/>. In chapter 11, <code>for (key, value in map)</code> will read pairs from a map.</p>
+        <h2 id="skip-one-or-stop">Skip or stop</h2>
         <Example id="book/05-deciding-and-repeating/heron"/>
-        <p>
-            Send the heron to pad 1, or let Mint go as far as 7. Both words act on the closest loop around them. To leave two
-            loops at once, put them in a function and use <code>return</code>.
-        </p>
-
-        <h2>One value, many cases</h2>
-        <p>
-            When the same value is compared again and again, <code>match</code> reads better than a row of <code>else if</code>.
-            It takes the first line that fits, and <code>_</code> takes all the rest.
-        </p>
+        <p><code>continue</code> skips 3. <code>break</code> ends the loop at 6. Both affect the nearest enclosing loop. Use <code>return</code> to leave several loops inside a function.</p>
+        <h2 id="one-value-many-cases">Match several cases</h2>
         <Example id="book/05-deciding-and-repeating/prizes"/>
-        <p>
-            Take the <code>_</code> line away, and the program is refused (<Diag code="FLET1250"/>), for it has no answer for
-            the other numbers. <code>match</code> does more in the chapter
-            on <Xref page="book/09-enums-and-match">enums</Xref>.
-        </p>
-
-        <Recap>
-            <ul>
-                <li><code>if</code> runs the first block that fits. The braces are always there.</li>
-                <li><code>if (a) b else c</code> gives a value.</li>
-                <li><code>while</code> repeats until the answer is no, so its block must change something.</li>
-                <li><code>for</code> goes through numbers or a list, and <code>1..4</code> stops at 3.</li>
-                <li><code>match</code> compares one value with many, and <code>_</code> takes the rest.</li>
-            </ul>
-        </Recap>
-        <Exercise id="book/05-deciding-and-repeating/try-rain">
-            Mint eats one fly on the first day, two on the second, and so on. On day 3 it rains, and she eats nothing. Leave
-            that day out of the total.
-        </Exercise>
+        <p><code>match</code> picks the first case that fits. <code>_</code> covers everything else, including 8. Remove it to see why some integers would have no answer.</p>
+        <p>Look for <Diag code="FLET1250"/>, then restore <code>_</code>.</p>
+        <h2 id="practice">Exercise · Skip a number</h2>
+        <Exercise id="book/05-deciding-and-repeating/practice">Sum the numbers up to and including the limit, skipping 3.</Exercise>
+        <p>The editor checks your answer in a second run with this code appended. The console shows only the first run.</p>
+        <Code text={"print(sum(5));"}/>
+        <p>Expected last line of the test</p>
+        <Code text={"12"}/>
+        <details><summary>Hint</summary><p>Use <code>continue</code> before adding when <code>day == 3</code>.</p></details>
+        <details><summary>Solution</summary><Example id="book/05-deciding-and-repeating/solution"/></details>
+        <details><summary>Related pages</summary><ul>
+        <li><Xref page="reference/types/bool">Bool</Xref></li>
+        <li><Xref page="book/11-collections">Lists, maps and sets</Xref></li>
+        <li><Xref page="reference/statements/loops">while, for, break and continue</Xref></li>
+        <li><Xref page="book/09-enums-and-match">Enums and match: one value among several cases</Xref></li>
+        </ul></details>
     </Page>;
 }

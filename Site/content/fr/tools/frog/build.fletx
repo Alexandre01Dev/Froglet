@@ -1,4 +1,4 @@
-// from: 7f50b8cd
+// from: 1623b156
 // covers: toolchain-cli.frog-build toolchain-cli.build-native-files toolchain-cli.target-option
 // covers: toolchain-cli.target-platform-and-print-native-files toolchain-cli.build.native
 include std.dom;
@@ -65,7 +65,7 @@ export fun App(): Node {
         </p>
 
         <h2>Ce qu’il faut à une application ou à un jeu</h2>
-        <Note>Pas encore dans <code>frog</code>.</Note>
+        <Note>Pour afficher les fichiers de plateforme, utilisez un projet qui décrit une application dans son manifeste. Cette version refuse <code>--mod</code> et <code>--package</code>.</Note>
         <table>
             <thead><tr><th>Forme</th><th>Ce qu’elle fabrique</th></tr></thead>
             <tbody>
@@ -74,6 +74,12 @@ export fun App(): Node {
                 <tr><td><code>--package</code></td><td>une bibliothèque sans ses sources : son manifeste, un en-tête pour chaque module public et son bytecode</td></tr>
             </tbody>
         </table>
+
+        <h2>Exporter une application</h2>
+        <p>Ouvrez une copie neuve de <code>Examples/Froglet/export-demo/app</code>. Conservez le dossier voisin qui contient la bibliothèque importée. Chaque profil du fichier <code>export.json</code> choisit un format et un nom.</p>
+        <Code text={"frog install\nfrog export --list\nfrog export\nfrog export portable\nfrog export archive"}/>
+        <p>Lancez <code>build/exports/default/answer</code> sous macOS ou Linux, ou <code>build/exports/default/answer.exe</code> sous Windows. Le programme affiche <code>42</code>. Chaque export demande un nouveau dossier. Choisissez-le avec <code>-o</code>.</p>
+        <p>Choisissez <code>single</code> pour un exécutable autonome, <code>folder</code> pour joindre des ressources ou des bibliothèques natives, ou <code>zip</code> pour compresser ce dossier. Sur Mac, <code>app</code> crée une application et <code>dmg</code> une image disque. Sous Windows, <code>setup</code> demande NSIS pour créer l’installateur. Ces formats ciblent le système de votre machine.</p>
 
         <h2>Les codes de sortie</h2>
         <p>

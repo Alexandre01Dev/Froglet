@@ -1,164 +1,58 @@
 // covers: docs-tooling.guide.syntax-types
 include std.dom;
-import site.{Page, Lead, Example, Nodes, Margin, Recap, Exercise, Diag, Xref, Term};
+import site.{Page, Example, Code, Exercise, Xref, Diag, Nodes};
 
 export fun App(): Node {
     return <Page needs={["book/02-guessing-game"]}>
-        <Lead>
-            It is jumping day at the pond, and Mint writes everything down: who jumps, how far, how many flies there are to
-            share, who fell in the water. A program keeps such things too. It gives each one a name, to find it again.
-        </Lead>
-
-        <h2>var can change, const cannot</h2>
-        <p>
-            Lily keeps her name all day, so it is a <code>const</code>. Her jumps go up, so they are a <code>var</code>.
-        </p>
+        <h2 id="var-can-change-const-cannot">Change a variable</h2>
+        <p>Change <code>1</code> to <code>2</code>.</p>
         <Example id="book/03-values/change"/>
-        <p>
-            In a program, <code>=</code> means "put this value under this name". So <code>jumps = jumps + 1</code> takes
-            the 3, adds one, and puts 4 in its place. Write <code>var</code> or <code>const</code> once, the first time,
-            and only the name after that. A name whose value can change is a variable, the other one is a constant.
-        </p>
-        <p>
-            Try <code>name = "Mint"</code>: it is refused (<Diag code="FLET1206"/>). A name that you mistype, such
-            as <code>jumsp = 5</code>, is refused too (<Diag code="FLET1202"/>), and frog shows you the nearest one it knows.
-        </p>
-
-        <h2>Four kinds of values</h2>
-        <p>
-            A name, a number of flies, a distance, a yes or a no: most of what Mint writes is one of these.
-        </p>
+        <p>A variable stores a value under a name. Declare it once with <code>var</code>. The right side of <code>=</code> is evaluated first and stored on the left. <code>const</code> prevents reassignment. Try <code>name = "Total";</code> and undo it. Misspelled names can also trigger a suggestion.</p>
+        <p>Try <code>name = "Total";</code> and <code>coutn = 5;</code> separately. <Diag code="FLET1206"/> flags a constant. <Diag code="FLET1202"/> flags an unknown name and may suggest <code>count</code>.</p>
+        <h2 id="four-kinds-of-values">Recognize four types</h2>
         <Nodes id="book/03-values/kinds"/>
-        <p>
-            In Froglet the kind of a value is its <Term id="type">type</Term>. A text is a <code>String</code>. A whole
-            number is an <code>Int</code>, and a number with a point is a <code>Float</code>. <code>true</code> and <code>false</code>,
-            for yes and no, are a <code>Bool</code>. You will see these four names in the messages of frog. Change the values,
-            in the code or in the nodes.
-        </p>
-
-        <h2>Seven flies for two frogs</h2>
-        <p>
-            Lily and Mint share seven flies. Each gets three, and one is left.
-        </p>
+        <p>A type tells you which operations make sense. In order you see text (<code>String</code>), a whole number (<code>Int</code>), a decimal number (<code>Float</code>) and a truth value (<code>Bool</code>, either <code>true</code> or <code>false</code>). Both common numeric types use 64 bits.</p>
+        <h2 id="seven-flies-for-two-frogs">Divide and keep the remainder</h2>
         <Example id="book/03-values/share"/>
-        <p>
-            Between two whole numbers, <code>/</code> gives a whole number and drops the rest. <code>%</code> gives that
-            rest. When one of the two numbers has a point, the division goes on after the point. Try with eight flies.
-        </p>
-        <p>
-            Dividing by zero stops the program (<Diag code="FLET2002"/>). So does a calculation whose result is too large
-            for an <code>Int</code> (<Diag code="FLET2003"/>), and there is room before that: an <code>Int</code> goes past
-            nine billion billion.
-        </p>
-        <Margin kind="python">
-            Here <code>7 / 2</code> is 3, where Python gives 3.5. And <code>-7 / 2</code> is -3, where
-            Python's <code>-7 // 2</code> gives -4.
-        </Margin>
-
-        <h2>How far, on average</h2>
-        <p>
-            Three jumps, of 2.5, 3.25 and 1.9 meters. What is the average?
-        </p>
+        <p><code>7/2</code> gives 3 and <code>7 % 2</code> gives 1. With <code>2.0</code> you get 3.5. Try 8 instead of 7. A divisor must be nonzero.</p>
+        <p>Integer division truncates toward zero. <code>-7 / 2</code> gives −3. In Python, <code>7 / 2</code> gives 3.5 and <code>-7 // 2</code> gives −4.</p>
+        <p>Division by zero gives <Diag code="FLET2002"/>. Exceeding the <code>Int</code> limit gives <Diag code="FLET2003"/>. Try <code>var a = 9223372036854775807; print(a + 1);</code>.</p>
+        <h2 id="how-far-on-average">Round for display</h2>
         <Example id="book/03-values/distance"/>
-        <p>
-            The second line has a long tail. A computer keeps numbers with a point in binary, where most of them have to be
-            rounded, very slightly. For people, write <code>toFixed(2)</code>, which gives a text with two digits after the
-            point.
-        </p>
-        <p>
-            <code>Int(average)</code> cuts everything after the point. You have to ask for it: <code>Int meters =
-            2.5</code> is refused, because half a meter would be lost without a word. The other way needs no call:
-            a <code>Float</code> takes a whole number.
-        </p>
-
-        <h2>Text joins with text</h2>
-        <p>
-            <code>+</code> adds two numbers, and it also joins two texts. Here somebody wants to join a number to a
-            text, and frog refuses.
-        </p>
+        <p>Binary storage can introduce a tiny rounding error. <code>toFixed(2)</code> produces text rounded to two decimal places. <code>Int</code> drops the fraction. Try <code>toFixed(1)</code>.</p>
+        <p><code>Int length = 2.5</code> would lose the fraction. Froglet requires an explicit conversion in this direction. You can pass an integer where a <code>Float</code> is expected.</p>
+        <h2 id="text-joins-with-text">Put a number in text</h2>
         <Example id="book/03-values/text-and-numbers"/>
-        <p>
-            Put the number inside the text, with a dollar sign and braces: <code>{"print(\"Lily jumped \${meters} meters\");"}</code>.
-            Between these braces you can write a calculation as well, such as <code>{"\${meters * 2}"}</code>.
-        </p>
-        <p>
-            A text can also hold a quote, written <code>{"\\\""}</code>, and a line break, written <code>{"\\n"}</code>.
-        </p>
-
-        <h2>What you can ask a text</h2>
-        <p>
-            Write a dot after a name, then what you want to know or to get.
-        </p>
+        <p>On line 2, <code>+</code> cannot join these types. Replace <code>count</code> with <code>str(count)</code>. Or put the calculation in braces after a dollar sign.</p>
+        <Example id="book/03-values/interpolate"/>
+        <p>This is interpolation. Froglet evaluates each expression once from left to right. <code>{"\\\$"}</code> keeps a literal dollar sign.</p>
+        <h2 id="what-you-can-ask-a-text">Read part of a string</h2>
         <Example id="book/03-values/ask-a-text"/>
-        <p>
-            In the last line, Moss is still <code>Moss</code>. A text never changes. <code>toUpper</code> and <code>replace</code> give
-            a new one, that you can keep under a name.
-        </p>
-        <p>
-            <code>substring(0, 2)</code> starts at position 0, which is the first letter, and takes two letters. The
-            second number says how many letters to take, not where to stop. Asking for more than there are stops the
-            program (<Diag code="FLET3002"/>). The page <Xref page="std/core">std: core</Xref> has the whole list.
-        </p>
-
-        <h2>A type is a promise</h2>
-        <p>
-            You can write the type before the name. Froglet then watches that name for you.
-        </p>
+        <p>A dot selects a property like <code>length</code> or an operation like <code>contains</code>. <code>substring(0, 2)</code> takes two characters starting at position zero. Stay within bounds. <code>replace</code> and <code>toUpper</code> create new strings. Check the last line.</p>
+        <p>The second number is a length. <code>name.substring(0, 9)</code> runs past the string (<Diag code="FLET3002"/>). In a string, <code>\"</code> inserts a quote and <code>\n</code> starts a new line.</p>
+        <h2 id="a-type-is-a-promise">Specify a type</h2>
         <Example id="book/03-values/promise"/>
-        <p>
-            <code>jumps</code> will only ever hold whole numbers. Add <code>jumps = "four";</code> and the program does not
-            start. <code>anything</code> has no type, so it takes any value, and nobody warns you when a text
-            arrives where you expected a number.
-        </p>
-        <p>
-            You choose, one name after the other: this is <Term id="gradual-typing">gradual typing</Term>. Now
-            write <code>jumps = anything;</code> on the last line. frog cannot tell what <code>anything</code> holds, so the
-            program starts, and stops when the text arrives in <code>jumps</code> (<Diag code="FLET2005"/>). The type may
-            also come after the name: <code>var jumps: Int = 3</code> says the same.
-        </p>
-        <p>
-            A function that takes an <code>Int</code> watches too: hand it <code>anything</code> while it holds a text, and
-            the program stops at the call (<Diag code="FLET2005"/>).
-        </p>
-        <Margin kind="csharp">
-            <code>var jumps = 3</code> does not make <code>jumps</code> an <code>Int</code> for good. Write <code>Int jumps =
-            3</code> for that.
-        </Margin>
-
-        <h2>A name lives in its block</h2>
-        <p>
-            What stands between two braces is a block. A name that you create there is gone after the closing brace.
-        </p>
+        <p>Add <code>count = "four";</code>. <code>Int</code> requires whole numbers. An unannotated variable can hold different types. Some checks then happen at run time. <code>as</code> checks a type. <code>Int(...)</code> converts a value.</p>
+        <p><code>var count: Int = 3</code> means the same as <code>Int count = 3</code>. Reset the program and append <code>count = anything;</code>. The string arrives at run time and the type check fails (<Diag code="FLET2005"/>).</p>
+        <h2 id="a-name-lives-in-its-block">Limit the scope of a name</h2>
         <Example id="book/03-values/block"/>
-        <p>
-            Lily won a fly, and it is lost at the end. The second <code>var</code> made another <code>prize</code>, which
-            hides the first one until the brace. Take that <code>var</code> away, and the line changes the
-            first <code>prize</code>: Lily keeps her fly.
-        </p>
-
-        <h2>For later</h2>
-        <p>
-            Froglet also writes <Xref page="reference/types/units">times and lengths</Xref>, such
-            as <code>250ms</code> and <code>12px</code>. It has <Xref page="reference/types/numbers">numbers of an exact
-            size</Xref>, for files and for C. A name that may hold nothing has its
-            own <Xref page="book/10-null-and-optional">chapter</Xref>, and so
-            have <Xref page="book/11-collections">lists</Xref>. One surprise to know before you get there: a list
-            under a <code>const</code> can still grow. The name keeps the same list, and
-            the <Xref page="reference/items/variables">list itself can change</Xref>.
-        </p>
-
-        <Recap>
-            <ul>
-                <li><code>const</code> for what stays, <code>var</code> for what changes.</li>
-                <li><code>String</code>, <code>Int</code>, <code>Float</code> and <code>Bool</code> are the types you meet every day.</li>
-                <li>Two whole numbers divide into a whole number. A point in one of them keeps the rest.</li>
-                <li><code>{"\"\${meters} meters\""}</code> puts a value in a text.</li>
-                <li>A type in front of a name is a promise, and frog checks it.</li>
-            </ul>
-        </Recap>
-        <Exercise id="book/03-values/try-sentence">
-            Each frog jumps twice. Make <code>result</code> give back a sentence such as <code>Mint jumped 3.75 meters</code>,
-            with the name of the frog and the sum of its two jumps.
-        </Exercise>
+        <p>Scope is the region where a name is visible. The second <code>var</code> hides the first variable up to the closing brace. Remove just that <code>var</code> and compare.</p>
+        <h2 id="for-later">Calculate with units</h2>
+        <Example id="book/03-values/measures"/>
+        <p>Durations and angles use seconds and radians internally. Lengths retain their units. Add compatible units or multiply by a number. <code>50%</code> is a relative length. Fixed-width integers are also available for binary files and C.</p>
+        <h2 id="practice">Exercise · Display a total</h2>
+        <Exercise id="book/03-values/practice">Insert the sum of both numbers in the string.</Exercise>
+        <p>Expected last line</p>
+        <Code text={"Total: 3.75"}/>
+        <details><summary>Hint</summary><p>Put <code>first + second</code> inside the braces.</p></details>
+        <details><summary>Solution</summary><Example id="book/03-values/solution"/></details>
+        <details><summary>Related pages</summary><ul>
+        <li><Xref page="std/core">core: numbers, strings, conversions</Xref></li>
+        <li><Xref page="reference/types/units">Units and newtypes</Xref></li>
+        <li><Xref page="reference/types/numbers">Numeric types</Xref></li>
+        <li><Xref page="book/10-null-and-optional">Null: when there is nothing there</Xref></li>
+        <li><Xref page="book/11-collections">Lists, maps and sets</Xref></li>
+        <li><Xref page="reference/items/variables">Variables and constants</Xref></li>
+        </ul></details>
     </Page>;
 }

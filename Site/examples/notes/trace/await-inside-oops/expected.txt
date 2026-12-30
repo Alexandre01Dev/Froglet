@@ -1,6 +1,8 @@
-error FLET2005: Parameter 'body' expects 'fun(): Void', but received 'Function'.
-  --> main.flet:3:5
-  |
-3 |     trace.measure("load", fun() {
-  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+before the await: measured
+measure returned
+error FLET3004: Type 'Null' has no method 'detach'.
+   --> main.flet:10:1
+   |
+10 | loadLevel().detach()
+   | ^^^^^^^^^^^^^^^^^^^^
 error: Runtime error

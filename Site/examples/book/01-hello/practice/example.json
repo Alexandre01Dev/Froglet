@@ -1,0 +1,7 @@
+{
+    "id": "book/01-hello/practice",
+    "exercise": {
+        "add": "// Check the last line.",
+        "prints": "Answer 22"
+    }
+}

@@ -1,114 +1,69 @@
-// from: 60296a0d
-// covers: toolchain-cli.run toolchain-cli.frog-run toolchain-cli.run-tiers backends.run-tiers toolchain-cli.run-events
-// covers: toolchain-cli.run-serving toolchain-cli.run.native
+// from: 144a3ab1
 include std.dom;
 import site.{Page, Example, Code, Note, Term, Xref};
 
 export fun App(): Node {
     return <Page needs={["tools/frog/overview"]}>
-        <p>
-            <code>frog run</code> compile un programme Froglet et l’exécute, dans un projet ou seul dans son fichier. C’est
-            la commande qu’utilise le premier chapitre du cours (<Xref page="book/01-hello">Dire bonjour</Xref>).
-        </p>
-
-        <h2>Syntaxe</h2>
-        <Code text={"frog run [file.flet | folder] [--entry <function>] [--release] [--cc <compiler>] [--clang]\n         [--role <name>] [--variant <name>] [--allow-capability <c>]… [-- <argument>…]"}/>
-
-        <h2>Ce qu’elle exécute</h2>
+        <p>Enregistrez <code>print(6 * 7);</code> dans <code>main.flet</code>. Ouvrez un terminal dans le même dossier. Vous pouvez aussi repartir du <Xref page="book/01-hello">premier chapitre</Xref>.</p>
+        <h2 id="synopsis">Choisir le moteur</h2>
+        <p>Essayez ces trois commandes. Chacune affiche <code>42</code>.</p>
+        <Code text={"frog run [file.flet | folder] [--entry <function>] [--native | --vm] [--release] [--max-instructions <n>] [--cc <compiler>] [--clang]\n         [--role <name>] [--variant <name>] [--allow-capability <c>]… [-- <argument>…]"}/>
+        <Code text={"frog run main.flet\nfrog run main.flet --native\nfrog run main.flet --vm"}/>
+        <p>Les deux premières commandes compilent et lancent un programme natif. La deuxième précise le choix par défaut. La troisième exécute du bytecode dans FletVm, la machine virtuelle écrite en Froglet et intégrée au CLI.</p>
+        <p>Pour arrêter une boucle après un nombre donné d’instructions, essayez une limite.</p>
+        <Code text={"frog run main.flet --max-instructions 1000000"}/>
+        <p>Cette option choisit aussi la VM. Si le programme dépasse la limite, il s’arrête avec <code>FLET5001</code>.</p>
+        <Note>Gardez le mode natif pour les bibliothèques natives. Ne combinez <code>--native</code> ni avec <code>--vm</code> ni avec une limite d’instructions.</Note>
+        <h2 id="what-it-runs">Trouver le programme à lancer</h2>
         <ul>
-            <li>Avec un fichier : ce fichier. Le projet qui le contient, s’il y en a un, donne ses paquets et ses réglages,
-                d’où que <code>frog run</code> soit lancé ; un fichier hors de tout projet s’exécute avec la seule
-                bibliothèque standard.</li>
-            <li>Avec un dossier : le projet qu’il contient.</li>
-            <li>Sans fichier : le projet du dossier courant (ou d’un dossier au-dessus), à partir du fichier que nomme
-                le <code>startup</code> de son manifeste, sinon de son <code>main.flet</code>.</li>
+            <li>Avec un fichier, Froglet utilise les réglages et les paquets de son projet, même depuis un autre dossier. Un fichier isolé dispose de la bibliothèque standard.</li>
+            <li>Avec un dossier, Froglet lance le projet qu’il contient.</li>
+            <li>Sans argument, Froglet cherche le projet dans le dossier courant puis dans ses parents. Il lit <code>startup</code> ou choisit <code>main.flet</code>.</li>
         </ul>
-        <p>
-            Dans un projet dont les paquets ne sont pas installés, ou dont le <code>frog.lock</code> ne correspond plus au
-            manifeste, <code>frog run</code> les installe d’abord, avec les règles
-            de <Xref page="tools/frog/packages">frog install</Xref> : une permission que personne n’a accordée est refusée,
-            et <code>--allow-capability</code> l’accorde. Une erreur de compilation empêche le programme de démarrer.
-        </p>
+        <p>Si les paquets manquent ou si <code>frog.lock</code> ne correspond plus au manifeste, le CLI applique les règles de <Xref page="tools/frog/packages">frog install</Xref>. Une autorisation manquante ou une erreur de compilation empêche le démarrage.</p>
         <Code text={"frog run\nerror: no file given and no project.pad found in '~/empty'."}/>
-        <p>
-            Le <code>startup</code> du manifeste ne s’applique que quand <code>frog run</code> y a pris le fichier. Il
-            peut nommer un fichier (<code>startup = "game.flet"</code>), ou un fichier et une fonction à appeler après
-            le code de premier niveau (<code>{"startup { file = \"s.flet\", function = main }"}</code>). La
-            page <Xref page="reference/runtime/startup">Démarrage d’un programme et point d’entrée</Xref> donne l’ordre dans lequel s’exécutent les
-            parties d’un programme.
-        </p>
-        <p>
-            Dans un projet qui a un dossier <code>site</code>, il n’y a pas de programme à démarrer
-            : <code>frog run</code> construit les pages, comme <Xref page="tools/frog/build-web">frog build</Xref>, et
-            nomme celle à ouvrir dans un navigateur. Elle ne sert rien.
-        </p>
-
-        <h2>Les options</h2>
+        <p>Dans un dossier vide, indiquez un fichier existant ou placez-vous dans votre projet. Le réglage <code>startup</code> s’applique quand Froglet choisit le fichier. Il peut aussi préciser la fonction à appeler après les instructions du fichier.</p>
+        <p>Comparez <code>startup = "main.flet"</code> et <code>{"startup { file = \"s.flet\", function = main }"}</code>. Consultez l’<Xref page="reference/runtime/startup">ordre de démarrage</Xref>.</p>
+        <p>Pour un projet de site, la commande <Xref page="tools/frog/build-web">construit les pages</Xref> et indique laquelle ouvrir. Elle ne démarre aucun serveur.</p>
+        <h2 id="options">Options</h2>
         <table>
-            <thead><tr><th>Option</th><th>Ce qu’elle fait</th><th>Par défaut</th></tr></thead>
+            <thead><tr><th>Option</th><th>Effet</th><th>Par défaut</th></tr></thead>
             <tbody>
-                <tr><td><code>--entry function</code></td><td>appelle cette fonction, qui ne prend aucun paramètre, après le code de premier niveau</td><td>le <code>startup … function</code> du manifeste</td></tr>
-                <tr><td><code>--release</code></td><td>toutes les optimisations, comme <code>frog build</code> : plus long à construire, plus rapide à l’exécution</td><td>une construction rapide</td></tr>
-                <tr><td><code>--cc compiler</code></td><td>le clang à utiliser</td><td><code>FROGLET_CC</code>, <code>CC</code>, puis clang</td></tr>
-                <tr><td><code>--clang</code></td><td>sous Windows x86-64, où frog fabrique lui-même le programme, le fait fabriquer par clang</td><td></td></tr>
-                <tr><td><code>--allow-capability c</code></td><td>accorde cette <Xref page="security/capabilities">permission</Xref> aux paquets installés d’abord</td><td></td></tr>
-                <tr><td><code>--port n</code></td><td>le port de tous les serveurs que démarre le programme ; 0 en choisit un libre</td><td>le port que demande le programme</td></tr>
-                <tr><td><code>--verbose</code></td><td>dit ce qui a été compilé et ce qui a été réutilisé</td><td></td></tr>
-                <tr><td><code>-- argument…</code></td><td>les arguments du programme : <code>cli.args()</code> de <Xref page="std/cli">std.cli</Xref></td><td></td></tr>
+                <tr><td><code>--native</code></td><td>Compile et lance un exécutable natif</td><td>Activé</td></tr>
+                <tr><td><code>--native-out file</code></td><td>Enregistre l’exécutable natif sans le lancer</td><td></td></tr>
+                <tr><td><code>--vm</code></td><td>Exécute le bytecode avec FletVm</td><td>Exécution native</td></tr>
+                <tr><td><code>--max-instructions n</code></td><td>Choisit la VM et limite le nombre d’instructions</td><td>Aucune limite</td></tr>
+                <tr><td><code>--entry function</code></td><td>Appelle une fonction sans paramètre après les instructions du fichier</td><td>Fonction de <code>startup</code></td></tr>
+                <tr><td><code>--release</code></td><td>Optimise comme <code>frog build</code>, ce qui allonge la compilation</td><td>Compilation rapide</td></tr>
+                <tr><td><code>--cc compiler</code></td><td>Choisit Clang</td><td><code>FROGLET_CC</code>, puis <code>CC</code>, puis Clang</td></tr>
+                <tr><td><code>--clang</code></td><td>Utilise Clang sur Windows x86-64</td><td>Chaîne intégrée sur cette cible</td></tr>
+                <tr><td><code>--allow-capability c</code></td><td>Accorde une <Xref page="security/capabilities">autorisation</Xref> aux paquets à installer</td><td></td></tr>
+                <tr><td><code>--verbose</code></td><td>Détaille la compilation et les éléments réutilisés</td><td></td></tr>
+                <tr><td><code>-- argument…</code></td><td>Transmet les arguments au programme, accessibles avec <code>cli.args()</code> dans <Xref page="std/cli">std.cli</Xref></td><td></td></tr>
             </tbody>
         </table>
-
-        <h2>Une fonction d’entrée</h2>
-        <p>
-            Ce programme déclare une fonction, et son code de premier niveau affiche une ligne :
-        </p>
+        <h2 id="an-entry-function">Appeler une fonction au démarrage</h2>
         <Example id="tools/frog/run/entry"/>
-        <p>
-            <code>--entry</code> appelle la fonction après le code de premier niveau. Quand elle rend un Int, ce nombre est
-            le <Term id="exit-code">code de sortie</Term> du programme ; tout autre résultat est abandonné. Une fonction
-            appelée <code>main</code> est comme les autres : elle ne s’exécute que si <code>--entry</code> ou le manifeste
-            la nomme.
-        </p>
+        <p>Avec <code>--entry answer</code>, la première ligne s’affiche avant l’appel. Le résultat entier de la fonction devient le <Term id="exit-code">code de sortie</Term>. Le terminal peut le lire avec <code>echo $?</code>. Un autre type de résultat est ignoré.</p>
         <Code text={"$ frog run main.flet --entry answer\ntop-level code runs first\n$ echo $?\n42"}/>
-        <p>
-            Une fonction qui n’existe pas, ou qui prend un paramètre, est refusée avant le démarrage du programme :
-        </p>
+        <p>Une fonction nommée <code>main</code> doit aussi être choisie par le manifeste ou par <code>--entry</code>. Si la fonction manque ou demande un paramètre, Froglet refuse de démarrer.</p>
         <Code text={"frog run main.flet --entry nope\nerror FLET4008: there is no function 'nope' to start from: --entry or project.pad's 'startup' names it, and this program does not declare it."}/>
-
-        <h2>Un programme natif, construit et gardé</h2>
-        <p>
-            <code>frog run</code> fabrique un <Xref page="backends/native">programme natif</Xref> et le lance. Il garde
-            le résultat dans <code>~/.frog/cache/</code> : tant que rien n’a changé, le lancement suivant démarre
-            aussitôt le même programme, et après une modification seules les parties changées sont recompilées.
-            Plusieurs parties sont compilées en même temps, autant que le permettent les processeurs et la mémoire libre
-            ; <code>FROG_JOBS</code> fixe leur nombre.
-        </p>
-        <p>
-            La commande a besoin de clang, sauf sous Windows x86-64 : <code>--cc</code>, puis <code>FROGLET_CC</code>,
-            puis <code>CC</code>, puis le clang du PATH. Sans aucun, frog dit comment en installer un et sort avec 1 :
-        </p>
+        <h2 id="a-native-program-built-and-kept">Réutiliser le programme compilé</h2>
+        <p>Froglet conserve le <Xref page="backends/native">programme natif</Xref> dans <code>~/.frog/cache/</code>. Relancez-le sans modification pour réutiliser le résultat. Après une modification, le compilateur reprend les parties concernées. Le nombre de tâches dépend des processeurs et de la mémoire disponibles. Réglez-le avec <code>FROG_JOBS</code>.</p>
+        <p>La compilation native demande Clang, sauf avec la chaîne intégrée de Windows x86-64. Froglet consulte <code>--cc</code>, puis <code>FROGLET_CC</code>, puis <code>CC</code> et enfin le chemin de recherche du terminal. Si Clang manque, le CLI renvoie 1.</p>
         <Code text={"error: No C compiler found: frog run, frog test and frog build compile your program with clang, and `clang` is not on PATH (frog check and frog build --bytecode need none). Install it, then run `frog doctor`:\n  Linux:   sudo apt install clang   (Fedora: sudo dnf install clang)\n  macOS:   xcode-select --install\n  Windows: winget install LLVM.LLVM, and the Visual Studio Build Tools (C++ workload) for the linker and headers"}/>
-        <p>
-            La page <Xref page="backends/c-compilers">Ce qu’il faut à frog pour construire un programme</Xref> donne les
-            détails.
-        </p>
-        <Note>
-            Rien ne compte les instructions d’un programme : Ctrl+C arrête une boucle sans fin.
-        </Note>
-
-        <h2>Les codes de sortie</h2>
+        <p>Consultez les <Xref page="backends/c-compilers">prérequis de compilation</Xref>. Utilisez Ctrl+C pour interrompre une boucle native. Pour fixer une limite à l’avance, choisissez la VM avec <code>--max-instructions</code>.</p>
+        <h2 id="exit-codes">Codes de sortie</h2>
         <table>
-            <thead><tr><th>Code</th><th>Quand</th></tr></thead>
+            <thead><tr><th>Code</th><th>Signification</th></tr></thead>
             <tbody>
-                <tr><td>0</td><td>le programme est allé jusqu’au bout</td></tr>
-                <tr><td>1</td><td>il ne compile pas ; le fichier ou le projet manque ; il n’y a pas de clang ; une installation a échoué</td></tr>
-                <tr><td>2</td><td>une erreur que rien n’a attrapée, pendant l’exécution</td></tr>
-                <tr><td>64</td><td>une option inconnue, ou une option sans sa valeur</td></tr>
-                <tr><td>autre</td><td>le code de sortie du programme, transmis tel quel</td></tr>
+                <tr><td>0</td><td>Fin normale</td></tr>
+                <tr><td>1</td><td>Échec de compilation ou d’installation, fichier, projet ou compilateur manquant</td></tr>
+                <tr><td>2</td><td>Erreur non interceptée pendant l’exécution</td></tr>
+                <tr><td>64</td><td>Option inconnue, incompatible ou sans valeur</td></tr>
+                <tr><td>Autre</td><td>Code renvoyé par le programme</td></tr>
             </tbody>
         </table>
-        <p>
-            Ensuite : <Xref page="tools/frog/build">frog build</Xref>, pour un programme à donner à quelqu’un.
-        </p>
+        <p>Pour créer un programme à distribuer, utilisez <Xref page="tools/frog/build">frog build</Xref>.</p>
     </Page>;
 }

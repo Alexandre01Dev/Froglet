@@ -1,122 +1,48 @@
-// from: d0421fa9
+// from: c5f528a0
 include std.dom;
-import site.{Page, Lead, Example, Code, Margin, Recap, Exercise, Diag, Xref, Term};
+import site.{Page, Example, Code, Exercise, Xref, Diag};
 
 export fun App(): Node {
     return <Page needs={["book/06-records"]}>
-        <Lead>
-            Mint note où elle est sur la mare : trois à droite, deux devant. Lily recopie sa note. Quand Mint saute, elle corrige
-            la sienne, et celle de Lily donne toujours l’ancienne place. Un struct est une note de ce genre : quelques valeurs
-            que l’on peut corriger, et qui se copient quand elles passent à quelqu’un d’autre.
-        </Lead>
-
-        <h2>Une valeur que l’on peut corriger</h2>
-        <p>
-            On écrit <code>struct</code>, un nom, puis les champs entre accolades. Chacun est un <code>var</code>, avec son type
-            et sa valeur de départ.
-        </p>
+        <h2 id="a-value-that-you-can-correct">Modifier un champ</h2>
+        <p>Changez la coordonnée <code>a.x</code>.</p>
         <Example id="book/07-structs/spot"/>
-        <p>
-            <code>Spot()</code> en fait un nouveau, avec chaque champ à sa valeur de départ. Un champ
-            de <Xref page="book/06-records">record</Xref> ne peut pas recevoir une autre valeur. Ceux-ci, si : donnez un autre
-            nombre à <code>mint.x</code>.
-        </p>
-
-        <h2>Chacun a sa copie</h2>
-        <p>
-            Un struct est copié quand vous le mettez dans une autre variable, le donnez à une fonction, le rendez
-            avec <code>return</code> ou le rangez dans une liste.
-        </p>
+        <p>Une structure (<code>struct</code>) est une valeur dont les champs peuvent changer. <code>Spot()</code> utilise les valeurs initiales déclarées.</p>
+        <h2 id="everybody-has-a-copy">Suivre les copies</h2>
         <Example id="book/07-structs/copies"/>
-        <p>
-            Lily bouge, et Mint reste où elle était. <code>ahead</code>, « devant », avance sa propre copie, et la rend. La place
-            de Mint est la même qu’avant l’appel. Pour garder la nouvelle, écrivez <code>mint = ahead(mint);</code>.
-        </p>
-
-        <h2>Dire où il commence</h2>
-        <p>
-            Après le chapitre sur les records, on écrirait ceci. C’est refusé.
-        </p>
+        <p><code>b</code> reçoit une copie. La fonction aussi. Pour conserver son résultat, ajoutez <code>a = ahead(a);</code> puis affichez <code>a</code>.</p>
+        <h2 id="say-where-it-starts">Accepter des coordonnées avec init</h2>
         <Example id="book/07-structs/no-init"/>
-        <p>
-            Un struct ne prend pas de lui-même ses champs en arguments. Il prend ce que dit son <code>init</code>. Ajoutez ces
-            lignes après les deux champs, et le programme affiche <code>Spot(3, 2)</code> :
-        </p>
-        <Code text={"init(x: Int, y: Int) {\n    this.x = x;\n    this.y = y;\n}"}/>
-        <p>
-            <code>this</code> est le struct que l’on est en train de faire : <code>this.x</code> est donc son champ,
-            et <code>x</code> tout seul est la valeur reçue. À partir de là, <code>Spot()</code> sans rien entre les
-            parenthèses est refusé (<Diag code="FLET1205"/>).
-        </p>
-
-        <h2>Des fonctions à lui</h2>
-        <p>
-            Une fonction écrite dans un struct s’appelle une <Term id="method">méthode</Term>. On l’appelle avec un point, sur le
-            struct avec lequel elle doit travailler.
-        </p>
+        <p><Diag code="FLET1290"/> désigne l’appel qui fournit <code>x</code> et <code>y</code>. Une structure ne crée pas ces paramètres toute seule. Définissez son constructeur, la fonction qui prépare la valeur.</p>
+        <Example id="book/07-structs/create"/>
+        <p><code>this.x</code> est le champ de la structure en construction. <code>x</code> est le paramètre.</p>
+        <h2 id="functions-of-its-own">Appeler une méthode</h2>
         <Example id="book/07-structs/methods"/>
-        <p>
-            Dans une méthode, <code>this</code> est le struct qui est avant le point. <code>hop</code> le
-            change, <code>isHome</code> ne fait que le regarder. Ramenez Mint chez elle
-            avec <code>mint.hop(-3, -2);</code> et posez de nouveau la question.
-        </p>
-
-        <h2>Dans une liste, et dans une boucle</h2>
-        <p>
-            Dans une liste, on peut corriger un struct sur place. Dans un <code>for</code>, il y a un piège.
-        </p>
+        <p>Une méthode est une fonction définie dans le type. <code>this</code> désigne la valeur avant le point. Ajoutez <code>a.move(-3, -2);</code> puis <code>print(a.isHome());</code>.</p>
+        <p>Avec le constructeur à deux paramètres de la leçon précédente, <code>Spot()</code> échoue (<Diag code="FLET1205"/>). Ici, les champs ont des valeurs initiales et la structure ne déclare aucun constructeur.</p>
+        <h2 id="in-a-list-and-in-a-loop">Modifier une structure dans une liste</h2>
         <Example id="book/07-structs/in-a-list"/>
-        <p>
-            <code>frogs[0].x = 9</code> change la grenouille qui est dans la liste. La première boucle n’y change rien, parce que
-            chaque tour vous donne une copie de la grenouille, et que cette copie est jetée. La seconde boucle passe par les
-            numéros, et corrige chaque grenouille à sa place.
-        </p>
-
-        <h2>Corriger celui d’un autre</h2>
-        <p>
-            Parfois, une fonction doit changer le struct de celui qui l’appelle. Écrivez <code>ref</code> avant le paramètre, et
-            encore une fois dans l’appel.
-        </p>
+        <p>Comparez les trois lignes. La première boucle modifie des copies. La seconde accède aux éléments par leur position entre crochets, à partir de zéro. <code>length</code> donne la taille.</p>
+        <h2 id="correct-somebody-else-s">Modifier l’original avec ref</h2>
         <Example id="book/07-structs/ref"/>
-        <p>
-            Le mot est aussi dans l’appel : en le lisant, on sait que <code>moss</code> peut changer. Sans lui, l’appel est
-            refusé (<Diag code="FLET1233"/>). Il y a <Xref page="book/15-ref">tout un chapitre sur ref</Xref>.
-        </p>
-        <Margin kind="careful">
-            <code>const</code> ne protège pas un struct. Vous ne pouvez pas mettre une autre place dans la constante,
-            mais <code>moss.x = 9</code> est accepté. Quand rien ne doit changer, prenez un record.
-        </Margin>
-
-        <h2>Struct, record ou classe</h2>
-        <p>
-            Un struct convient à quelques nombres qui changent souvent : une place, une vitesse, une couleur. Un record convient à
-            ce qui reste comme c’est. Deux structs sont égaux quand leurs champs le sont, comme deux records, et un struct peut
-            lui aussi servir de clé dans un dictionnaire. Quand tout le monde doit voir changer la même chose, prenez
-            une <Xref page="book/08-classes">classe</Xref>.
-        </p>
-        <p>
-            Un struct qui a beaucoup de champs coûte une copie à chaque fois qu’il va quelque part. Passez-le
-            avec <code>ref</code>, ou faites-en une classe. On ne peut pas construire un struct à partir d’un
-            autre (<Diag code="FLET1436"/>), mais il peut suivre
-            une <Xref page="reference/items/interfaces">interface</Xref>. La page sur
-            les <Xref page="reference/items/structs">structs</Xref> donne toutes les règles.
-        </p>
-        <Margin kind="cpp">
-            En C++, un struct et une classe sont presque la même chose. En Froglet, un struct est copié, et un objet d’une classe
-            est partagé.
-        </Margin>
-
-        <Recap>
-            <ul>
-                <li>Un <code>struct</code> a des champs qui changent, et des méthodes qui peuvent les changer.</li>
-                <li>Il est copié chaque fois qu’il va dans une variable, une fonction, une liste ou un tour de boucle.</li>
-                <li><code>init</code> dit ce qu’il faut lui donner pour le faire.</li>
-                <li>Avec <code>ref</code>, une fonction travaille sur le struct de celui qui l’appelle.</li>
-            </ul>
-        </Recap>
-        <Exercise id="book/07-structs/try-home">
-            Le soir tombe, et les grenouilles rentrent. Donnez à <code>Spot</code> une méthode <code>home</code> qui remet ses deux
-            champs à 0.
-        </Exercise>
+        <p><code>ref</code> donne accès à la variable d’origine. Retirez-le dans le deuxième appel et repérez le refus. Rétablissez-le pour cumuler les deux déplacements. Même avec <code>const</code>, certains champs restent modifiables.</p>
+        <p>L’absence de <code>ref</code> à l’appel donne <Diag code="FLET1233"/>. Une structure ne peut pas utiliser <code>extends</code> (<Diag code="FLET1436"/>). Le chapitre suivant présente cette syntaxe pour les classes.</p>
+        <h2 id="struct-record-or-class">Choisir entre trois types</h2>
+        <p>On ne peut pas réaffecter un champ de record. Une liste dans ce champ peut encore changer. Une petite structure se copie et se modifie. Les deux comparent leurs champs et servent de clés. Pour partager les changements ou éviter de grosses copies, envisagez une classe. Une structure accepte une interface mais ne peut pas hériter d’une autre structure.</p>
+        <h2 id="practice">Exercice · Revenir à l’origine</h2>
+        <Exercise id="book/07-structs/practice">Ajoutez une méthode <code>home()</code> qui remet les deux champs à zéro.</Exercise>
+        <p>Pour vérifier votre réponse, l’éditeur lance un second essai avec ce code ajouté à la fin. La console montre seulement le premier essai.</p>
+        <Code text={"var p = Spot(4, 1); const before = p; p.home(); print(before, p);"}/>
+        <p>Dernière ligne attendue pour ce test</p>
+        <Code text={"Spot(4, 1) Spot(0, 0)"}/>
+        <details><summary>Indice</summary><p>Écrivez <code>this.x = 0;</code> et faites de même pour <code>y</code>.</p></details>
+        <details><summary>Correction</summary><Example id="book/07-structs/solution"/></details>
+        <details><summary>Pages liées</summary><ul>
+        <li><Xref page="book/06-records">Records et champs</Xref></li>
+        <li><Xref page="book/15-ref">ref : modifier sur place</Xref></li>
+        <li><Xref page="book/08-classes">Classes et objets</Xref></li>
+        <li><Xref page="reference/items/interfaces">Interfaces</Xref></li>
+        <li><Xref page="reference/items/structs">Structs</Xref></li>
+        </ul></details>
     </Page>;
 }

@@ -1,0 +1,7 @@
+{
+    "id": "book/27-final-project/practice",
+    "exercise": {
+        "add": "print(report([\"A blue line.\", \"Blue sky.\"], true).join(\", \"));",
+        "prints": "2"
+    }
+}

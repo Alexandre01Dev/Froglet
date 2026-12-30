@@ -13,8 +13,7 @@ export fun App(): Node {
             compiles.
         </p>
         <Note>
-            <code>frog install</code> takes packages from folders on your machine. What this page says of archives,
-            registries, Git and the native libraries of packages is not in <code>frog</code> yet.
+            Run <code>frog install</code> once to create <code>frog.lock</code>. Commit it with the manifest. Then <code>frog install --frozen</code> checks the locked versions. Folder dependencies and a configured registry both work in the native CLI.
         </Note>
         <Example id="tools/packages/lock/installed"/>
 

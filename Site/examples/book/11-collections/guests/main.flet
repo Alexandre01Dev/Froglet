@@ -1,5 +1,5 @@
-var guests = ["Lily", "Mint"];
-guests.add("Moss");
+var guests = ["Alex", "Robin"];
+guests.add("Sam");
 
 print(guests);
 print(guests[0], "came first");

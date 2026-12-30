@@ -1,0 +1,7 @@
+{
+    "id": "book/06-records/practice",
+    "exercise": {
+        "add": "print(shift(Point(x: 1, y: 2)));",
+        "prints": "Point(2, 2)"
+    }
+}

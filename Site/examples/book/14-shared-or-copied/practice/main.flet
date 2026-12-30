@@ -1,0 +1,6 @@
+fun withSam(names: List<String>): List<String> {
+    names.add("Sam");
+    return names;
+}
+const original = ["Alex", "Robin"];
+print(withSam(original));

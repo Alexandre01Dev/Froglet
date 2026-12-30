@@ -1,0 +1,4 @@
+/// What to say of the things in the bag.
+export fun pack(things: List<String>): String {
+    return "${things.length} things: ${things.join(", ")}";
+}

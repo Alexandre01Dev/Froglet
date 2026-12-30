@@ -1,0 +1,31 @@
+/// Counts the primes n with start <= n < end.
+export fun countPrimes(start: Int, end: Int): Int {
+    var count = 0
+    for (n in start..end) {
+        if (n < 2) { continue }
+        var prime = true
+        var d = 2
+        while (d * d <= n) {
+            if (n % d == 0) {
+                prime = false
+                break
+            }
+            d += 1
+        }
+        if (prime) { count += 1 }
+    }
+    return count
+}
+
+/// Counts the primes below limit, one band of numbers per worker, each on a thread of its own.
+export async fun parallelCount(limit: Int, parts: Int): Int {
+    List<Worker<Int>> workers = []
+    for (p in 0..parts) {
+        workers.add(Worker.spawn(countPrimes, p * limit / parts, (p + 1) * limit / parts))
+    }
+    var total = 0
+    for (w in workers) {
+        total += await w.join()
+    }
+    return total
+}

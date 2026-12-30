@@ -1,11 +1,12 @@
-List<Int> jumps = [12, 31, 40, 28];
+List<Int> values = [12, 31, 40, 28];
 
 var total = 0;
-for (jump in jumps) {
-    if (jump > 30) {
-        total += jump * 10;
+for (value in values) {
+    if (value > 30) {
+        total += value * 10;
     }
 }
 print(total);
 
-print(jumps.filter(jump -> jump > 30).map(jump -> jump * 10).sum());
+const kept = values.filter(n -> n > 30);
+print(kept.map(n -> n * 10).sum());

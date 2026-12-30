@@ -1,16 +1,5 @@
-interface Swimmer {
-    fun swim(): String;
-}
-
-class Frog : Swimmer {
-    fun swim(): String { return "the frog kicks"; }
-}
-
-class Duck : Swimmer {
-    fun swim(): String { return "the duck paddles"; }
-}
-
-List<Swimmer> race = [Frog(), Duck()];
-for (swimmer in race) {
-    print(swimmer.swim());
-}
+interface Named { fun name(): String; }
+class First : Named { fun name(): String { return "A"; } }
+class Second : Named { fun name(): String { return "B"; } }
+List<Named> items = [First(), Second()];
+for (item in items) { print(item.name()); }

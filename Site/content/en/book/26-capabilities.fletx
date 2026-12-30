@@ -1,140 +1,42 @@
 // covers:
 include std.dom;
-import site.{Page, Lead, Example, Code, Note, Warning, Recap, Exercise, Diag, Xref, Term};
+import site.{Page, Example, Code, Exercise, Xref, Diag};
 
 export fun App(): Node {
     return <Page needs={["book/21-frog-and-frogpkg"]}>
-        <Lead>
-            You go away for a week, and a neighbor comes to water the garden. You give them the key of the garden gate,
-            and you keep the one of the house. A program, and the packages it borrows, can be given keys in the same
-            way: this one may read files, that one may use the network, and the others get nothing.
-        </Lead>
-
-        <h2>Ask for a key</h2>
-        <p>
-            Moss keeps a diary, in a folder of that name. His program reads and writes files, and nobody has said that
-            it may.
-        </p>
+        <h2 id="ask-for-a-key">Declare file access</h2>
+        <p>Find <Diag code="FLET4202"/> at the <code>std.fs</code> import. Add <code>capability fs "notes"</code> after <code>include std</code> in <code>project.pad</code>.</p>
         <Example id="book/26-capabilities/no-key"/>
-        <p>
-            Such a key is called a <Term id="capability">capability</Term>. A project asks for it
-            in <code>project.pad</code>. Add the line that the message gives, with the name of the folder,
-            after <code>include std</code>:
-        </p>
-        <Code text={"capability fs \"diary\""}/>
-        <p>
-            Run it again, and Moss has his diary. On this page the files are kept in the memory of the page, so nothing
-            is written on your disk.
-        </p>
-        <p>
-            The word <code>fs</code> stands for files. <code>env</code> is for the variables of the
-            system, <code>process</code> for starting other programs and <code>net</code> for the network. Printing and
-            calculating need no key.
-        </p>
-
-        <h2>One key, one folder</h2>
-        <p>
-            Here is the diary with its line. The line says <code>"diary"</code>, and the program is kept in that folder.
-        </p>
+        <p>A capability is a declared permission. <code>fs</code> covers files, <code>env</code> environment variables, <code>net</code> networking and <code>process</code> starting programs. Calculations and <code>print</code> require none.</p>
+        <h2 id="one-key-one-folder">Limit access to one folder</h2>
         <Example id="book/26-capabilities/diary"/>
-        <p>
-            Change the paths to <code>"elsewhere"</code>, and <code>frog run</code> stops the program when it gets there,
-            with <Diag code="FLET3006"/>. The line also tells whoever reads the project what the program wants to touch.
-        </p>
-        <Warning>
-            The <code>project.pad</code> was written by the same person as the program. So a modest one is no reason to
-            run a program that you do not trust. And a file that belongs to no project is not kept anywhere: it can open
-            any file that you can open yourself.
-        </Warning>
-
-        <h2>Ask a person</h2>
-        <p>
-            A camera belongs to somebody. The project says why it wants it, in a sentence that this person can read. The
-            program then asks, and gets the answer.
-        </p>
+        <p>Here the file goes into <code>notes</code>. The page uses an in-memory disk. Locally use an empty working directory and <code>frog run main.flet</code>. Another path can trigger <Diag code="FLET3006"/> at run time. For reading alone choose <code>fs-read</code>.</p>
+        <p>The programmer also writes the manifest. Review both before running a program. A standalone file may have your account’s access.</p>
+        <h2 id="ask-a-person">Request permission</h2>
         <Example id="book/26-capabilities/permissions"/>
-        <p>
-            On a phone, <code>request</code> is made to open the window that you know, with your sentence in it, and the
-            answer can be <code>"denied"</code>. That part is not written yet. For now nobody is asked, and the answer
-            is always <code>"granted"</code>. Write your program for a no all the same.
-        </p>
-        <p>
-            Take the <code>capability</code> line out, and frog refuses the program
-            (<Diag code="FLET4205"/>). There is a line for the
-            microphone, the location, the photos and more, all in the <Xref page="security/capabilities">list of
-            capabilities</Xref>.
-        </p>
-
-        <h2>The clock that reads your diary</h2>
-        <p>
-            Lily borrows a clock from Moss. It has to say "ding", and nothing else. Her own program may use the files of
-            the <code>diary</code> folder. Look at what the clock does with that.
-        </p>
+        <p>The manifest explains camera use. <code>status</code> reads the state and <code>request</code> passes a response to a function. The simulator returns <code>granted</code> without opening a camera. Handle <code>denied</code> on a device. Omitting the declaration can trigger <Diag code="FLET4205"/>.</p>
+        <h2 id="the-clock-that-reads-your-diary">Check a package’s code</h2>
         <Example id="book/26-capabilities/borrowed"/>
-        <p>
-            Lily's key is for Lily. A package has to say in its own <code>project.pad</code> what its code reaches,
-            with <code>capabilities</code>, in the plural. The clock says nothing and opens a file, so it is refused,
-            and the message names the file and the line.
-        </p>
-        <p>
-            Froglet can be sure of this because everything a program reaches is written in its code. There is
-            no <code>eval</code>, which runs a text as a program, and no way to load a module by a name made up while
-            running. A package that calls <Xref page="book/25-calling-c">C</Xref> needs the key <code>ffi</code>. Be
-            careful with that one: C code is not checked, so it can do everything that the other keys are about.
-        </p>
-
-        <h2>You hand over the key</h2>
-        <p>
-            Suppose the clock is honest, and its <code>project.pad</code> says <code>capabilities fs</code>. That is a
-            request, and Lily has not said yes.
-        </p>
-        <Code text={"frog install\nerror: New capabilities need your approval\n  A package would reach more than frog.lock grants it:\n    • moss.clock 0.2.0 wants fs (reading and writing files)\n  frog never grants a capability silently: a version that suddenly wants more is how a taken-over package\n  starts. Only 'frog add' grants without asking, and it prints what it grants.\n  → If you trust it, run the same command again with --allow-capability fs."}/>
-        <p>
-            Why would a clock want files? That is the question to ask before the next command.
-        </p>
-        <Code text={"frog install --allow-capability fs\nAlready up to date\n  1 package, all up to date\n  granted: moss.clock 0.2.0 may use fs (reading and writing files)"}/>
-        <p>
-            Her yes is written in <code>frog.lock</code>, beside the name of the package. Since that file is kept with
-            the sources, the others who work on the project see it too.
-        </p>
-
-        <h2>A package that wants more</h2>
-        <p>
-            The usual trick is to steal the account of somebody who writes a well-known package, and to publish a new
-            version with something hidden in it.
-        </p>
-        <Note>Not in <code>frog</code> yet: <code>frog update</code> and <code>frog add</code> for Froglet packages.</Note>
-        <Code text={"frog update pinger\nerror: New capabilities need your approval\n  A package would reach more than frog.lock grants it:\n    • pinger 0.1.0 → 0.1.1 now wants process (starting programs)\n  frog never grants a capability silently. Only 'frog add' grants without asking, and it prints what it grants.\n  → If you trust it, run the same command again with --allow-capability process."}/>
-        <p>
-            Yesterday <code>pinger</code> needed the network, and today it wants to start programs. The update stops,
-            and your project keeps the version it had. Read the last line of what <code>frog add</code> prints as well,
-            because that command gives a new package all the keys it asks for.
-        </p>
-
-        <h2>Say never</h2>
-        <p>
-            A project can also refuse a key for good, to itself and to everything it borrows. This one wants a quiet
-            evening, without the network.
-        </p>
+        <p>Why does <code>ring</code> read a file? <Diag code="FLET1736"/> points into the package. The project’s access alone is insufficient. The package must declare <code>capabilities fs</code> in the plural. Known imports allow this check without loading code from a string.</p>
+        <h2 id="you-hand-over-the-key">Review a request</h2>
+        <p>For this clock, remove the unnecessary read, the import and the reference to <code>secret</code>. If a trusted package really needs file access, first check its <code>capabilities fs</code> declaration. Run <code>frog install</code>. If you accept the request, <code>frog install --allow-capability fs</code> records your approval in <code>frog.lock</code>. The package still needs its own declaration.</p>
+        <h2 id="a-package-that-wants-more">Compare two versions</h2>
+        <p>If a release requests <code>process</code> in addition to <code>net</code>, check what changed before approving. A registry client can stop <code>frog update</code> and retain the prior version. Review initial grants from <code>frog add</code> too.</p>
+        <h2 id="say-never">Forbid access</h2>
         <Example id="book/26-capabilities/offline"/>
-        <p>
-            Take out the <code>include</code>, and the evening is quiet. To allow the network again, somebody has to
-            change the <code>forbid</code> line, and that change can be seen. You can also forbid one module, or one
-            package by its name (<Xref page="security/forbid">forbid</Xref>).
-        </p>
-
-        <Recap>
-            <ul>
-                <li>A project asks for what it reaches with <code>capability</code>, and frog checks the code against it.</li>
-                <li>A package says what it reaches with <code>capabilities</code>. You say yes once, and <code>frog.lock</code> remembers.</li>
-                <li>A version that asks for more has to ask you again.</li>
-                <li>All of this is checked when the program is compiled. Folders and variables are checked again while it runs.</li>
-                <li><code>forbid</code> says never.</li>
-            </ul>
-        </Recap>
-        <Exercise id="book/26-capabilities/try-ear">
-            This program watches who jumps in the pond, and it would like to hear who sings. Give it the right to
-            the <code>microphone</code>, with a reason that a person can read.
-        </Exercise>
+        <p><code>forbid net</code> applies to the project and its packages. Remove <code>include std.http;</code> and run again. A module or package can also be forbidden by name.</p>
+        <h2 id="practice">Exercise · Explain a permission</h2>
+        <Exercise id="book/26-capabilities/practice">Add microphone access with a clear English reason in the manifest. The test only reads permission status.</Exercise>
+        <p>The editor checks your answer in a second run with this code appended. The console shows only the first run.</p>
+        <Code text={"print(\"microphone:\", permissions.status(\"microphone\"));"}/>
+        <p>Expected last line of the test</p>
+        <Code text={"microphone: granted"}/>
+        <details><summary>Hint</summary><p>Follow the camera declaration using <code>microphone</code> and a different reason.</p></details>
+        <details><summary>Solution</summary><Example id="book/26-capabilities/solution"/></details>
+        <details><summary>Related pages</summary><ul>
+        <li><Xref page="security/capabilities">Capabilities</Xref></li>
+        <li><Xref page="book/25-calling-c">Calling C</Xref></li>
+        <li><Xref page="security/forbid">forbid: refusing rights to a project and its dependencies</Xref></li>
+        </ul></details>
     </Page>;
 }

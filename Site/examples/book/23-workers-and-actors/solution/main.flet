@@ -1,0 +1,16 @@
+import std.actors.{spawn, send};
+
+enum Change { Add(Int), Remove(Int), Reset }
+
+async fun keep(value: Int, change: Change): Int {
+    const left = match (change) {
+        .Add(count) => value + count,
+        .Remove(count) => value - count,
+        .Reset => 0,
+    };
+    print("count:", left);
+    return left;
+}
+
+keep(5, Change.Remove(2)).detach();
+keep(12, Change.Reset).detach();

@@ -1,10 +1,10 @@
-error FLET1224: Operator '+' requires two numbers or two Strings, but found 'String' and 'Int': the var meters never holds a String, so this fails whenever the program runs.
-  --> main.flet:3:7
+error FLET1224: Operator '+' requires two numbers or two Strings, but found 'String' and 'Int': the var count never holds a String, so this fails whenever the program runs.
+  --> main.flet:2:7
   |
-3 | print("Lily jumped " + meters + " meters");
-  |       ^^^^^^^^^^^^^^^^^^^^^^^
+2 | print("Count: " + count);
+  |       ^^^^^^^^^^^^^^^^^
   = help: Froglet's '+' joins two Strings only: write the text as one string, with each value in "${...}".
-  = write: print("Lily jumped ${meters} meters");
+  = write: print("Count: ${count}");
 
 error: Compilation failed: 1 error(s)
 fix: `frog fix main.flet` applies the certain `write:` lines above to main.flet (or `frog check`, which applies them, then checks); frog run never changes a file.

@@ -1,4 +1,4 @@
-// from: c555116a
+// from: 2682fe52
 // covers: installers.code-signing installers.download-token installers.frog installers.homebrew
 // covers: installers.install-ps1 installers.install-sh installers.musl installers.overview
 // covers: installers.release-manifest installers.releases installers.standalone-frog installers.windows-setup
@@ -8,15 +8,16 @@ import site.{Page, Example, Code, Xref};
 
 export fun App(): Node {
     return <Page>
-        <p>La première version installable de Froglet sera disponible sur GitHub.</p>
-        <p>En attendant, vous pouvez exécuter un programme dans votre navigateur avec l’<Xref page="web/playground">atelier en ligne</Xref>.</p>
+        <p>Pour commencer sans installation, ouvrez l’<Xref page="web/playground">atelier en ligne</Xref>. Si vous avez déjà le CLI Froglet, ouvrez le terminal et identifiez la version utilisée.</p>
+        <Code text={"frog --version\nfrog doctor"}/>
+        <p>Une version de développement peut exécuter des programmes même si le contrôle signale une extension d’éditeur manquante. Vérifiez la compilation native avec <code>frog doctor --toolchain</code>.</p>
         <h2>Ce dont frog aura besoin</h2>
         <p>Froglet comprend un programme, <code>frog</code>, et les fichiers nécessaires à son exécution. Il fonctionne sous Windows, macOS et Linux.</p>
         <ul>
             <li>Pour exécuter, tester ou compiler un programme, <code>frog</code> utilise clang, un compilateur C gratuit. Sous Windows sur processeur x86-64, rien de plus à installer.</li>
             <li>Pour vérifier un programme ou créer une page web, aucune installation supplémentaire n’est nécessaire, quel que soit le système.</li>
         </ul>
-        <p>La commande <Xref page="tools/frog/setup">frog doctor</Xref> indique si clang est présent et comment l’obtenir.</p>
+        <p>La commande <Xref page="tools/frog/setup">frog doctor --toolchain</Xref> indique si clang est présent et comment l’obtenir.</p>
         <h2>Le premier projet</h2>
         <p>Une fois <code>frog</code> installé, ces trois commandes créent un projet et le lancent.</p>
         <Code text={"frog new hello\ncd hello\nfrog run"}/>

@@ -48,11 +48,9 @@ export fun App(): Node {
             the <code>forbid</code> line. Only the lines of your own project count. Those of a package hold when that
             package is built by itself.
         </p>
-        <p>
-            <code>forbid ffi</code> also refuses every package of another language: <code>frog add rust regex</code> stops
-            and names the line.
-        </p>
-        <Note>Not in <code>frog</code> yet: <code>frog add</code>, <code>frog update</code> and <code>frog search</code> for Froglet packages.</Note>
+        <Note>
+            The native CLI supports adding, updating and searching for packages by name. Check each restriction on a disposable project before relying on it.
+        </Note>
         <p>
             They read the line too. <code>frog add</code> refuses a forbidden name before it downloads anything. For a
             forbidden capability it takes the newest version that does not ask for it, and says so. <code>frog

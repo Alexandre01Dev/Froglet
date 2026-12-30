@@ -41,7 +41,9 @@ export fun App(): Node {
         </table>
 
         <h3>For packages</h3>
-        <Note>Not in <code>frog</code> yet, like the commands that use them.</Note>
+        <Note>
+            The folders below depend on the installed components. Use <code>frog doctor</code> to see which ones this installation can find.
+        </Note>
         <table>
             <thead><tr><th>Path</th><th>What it holds</th><th>Written by</th></tr></thead>
             <tbody>

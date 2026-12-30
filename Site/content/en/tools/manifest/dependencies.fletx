@@ -11,9 +11,7 @@ export fun App(): Node {
             syntax of version <Term id="range">ranges</Term>, and how the choice is made.
         </p>
         <Note>
-            <code>frog install</code> takes packages from folders. Version ranges, registries and Git sources are not
-            in <code>frog</code> yet for a package written in Froglet: it reads them, and refuses to install them. For one of
-            Rust, Python, Java or .NET, read <Xref page="ffi/foreign-files#packages-of-other-languages">Packages of other languages</Xref>.
+            A dependency can name a folder or a version from a registry. Use <code>frog install</code> to resolve it and <code>frog install --frozen</code> to check the resulting lock. The Git examples require a client with Git support.
         </Note>
 
         <h2>The block</h2>

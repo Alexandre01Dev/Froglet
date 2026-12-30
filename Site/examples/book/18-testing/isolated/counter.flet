@@ -1,0 +1,6 @@
+var count = 0;
+
+export fun next(): Int {
+    count += 1;
+    return count;
+}

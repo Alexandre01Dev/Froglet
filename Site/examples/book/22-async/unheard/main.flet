@@ -1,7 +1,7 @@
-fun makeTea(): String {
+fun load(): String {
     await sleep(1s);
-    throw Error("KETTLE", "the kettle is empty");
+    throw Error("EMPTY", "no data");
 }
 
-makeTea().detach();
-print("Mint catches a fly");
+load().detach();
+print("working");

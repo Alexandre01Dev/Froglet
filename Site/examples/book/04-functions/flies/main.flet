@@ -1,7 +1,7 @@
-fun flies(frogs: Int, days: Int): Int {
-    return frogs * days * 3;
+fun total(rows: Int, columns: Int): Int {
+    return rows * columns * 3;
 }
 
-const week = flies(3, 7);
-print(week);
-print(flies(1, 7) + 10);
+const size = total(3, 7);
+print(size);
+print(total(1, 7) + 10);

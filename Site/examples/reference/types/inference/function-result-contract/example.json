@@ -1,1 +1,7 @@
-{ "id": "reference/types/inference/function-result-contract", "expectCodes": ["FLET2006"], "expectExit": 2 }
+{
+  "id": "reference/types/inference/function-result-contract",
+  "expectCodes": [
+    "FLET2006"
+  ],
+  "expectExit": 2
+}

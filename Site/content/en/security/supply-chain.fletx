@@ -57,7 +57,9 @@ export fun App(): Node {
         </p>
 
         <h2>With a registry</h2>
-        <Note>Not in <code>frog</code> yet: a registry of Froglet packages. These come from folders on your machine.</Note>
+        <Note>
+            For a registry package, inspect the version in <code>frog.lock</code> and use <code>frog install --frozen</code> on the next installation. Check which signing and approval rules your registry supports.
+        </Note>
         <table>
             <thead><tr><th>What the thief tries</th><th>What stops it</th></tr></thead>
             <tbody>

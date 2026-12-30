@@ -1,142 +1,45 @@
-// from: 60613b6a
+// from: 0d3ef25b
 include std.dom;
-import site.{Page, Lead, Example, Code, Margin, Warning, Recap, Exercise, Diag, Xref, Term};
+import site.{Page, Example, Code, Exercise, Xref, Diag};
 
 export fun App(): Node {
     return <Page needs={["book/18-testing"]}>
-        <Lead>
-            Au début, tout tient dans un tiroir. Puis le tiroir se remplit, et vous cherchez une cuillère au milieu des
-            chaussettes. Un programme qui grandit, c’est pareil. Chaque chose a son fichier, et vous dites ce que les autres
-            fichiers peuvent y prendre.
-        </Lead>
-
-        <h2>Un fichier pour chaque chose</h2>
-        <p>
-            Il y a sur la mare une boutique qui vend des mouches. Tout ce que sait la boutique est
-            dans <code>shop.flet</code>, et le programme demande les deux choses dont il a besoin.
-        </p>
-        <Example id="book/19-modules-and-projects/shop"/>
-        <p>
-            En Froglet, chaque fichier est un <Term id="module">module</Term>, qui porte le nom du
-            fichier : <code>shop.flet</code> est le module <code>shop</code>. Le mot <code>export</code> laisse sortir une
-            fonction, et <code>import</code> la fait entrer. Changez le prix d’une mouche dans <code>shop.flet</code> : le
-            programme suit, sans qu’on y touche.
-        </p>
-
-        <h2>Ce que vous n’exportez pas reste dedans</h2>
-        <p>
-            La boutique a aussi une fonction <code>discount</code>, sans <code>export</code>. Ce programme la demande quand
-            même.
-        </p>
-        <Example id="book/19-modules-and-projects/private"/>
-        <p>
-            Il y a deux façons de réparer. Écrivez <code>export</code> devant <code>fun discount</code>, si tout le monde peut
-            s’en servir. Ou laissez-la dedans, et enlevez son nom de l’<code>import</code>, avec la ligne qui l’appelle. De
-            cette façon, vous pourrez encore changer la fonction plus tard sans casser un autre fichier.
-        </p>
-
-        <h2>Les dossiers font partie du nom</h2>
-        <p>
-            Quand les modules sont nombreux, rangez-les dans des dossiers. Le nom suit alors le chemin, avec des points à la
-            place des barres obliques.
-        </p>
-        <Example id="book/19-modules-and-projects/folders"/>
-        <p>
-            Le dernier mot d’un <code>import</code> est ce que vous prenez, et les mots d’avant disent où c’est. Le chemin part
-            du dossier du programme, quel que soit le fichier qui importe. C’est pourquoi <code>guests.flet</code>, qui est à
-            côté de <code>weather.flet</code>, écrit lui aussi <code>pond.weather</code>. Un chemin qui ne mène à aucun fichier
-            donne <Diag code="FLET1302"/>.
-        </p>
-        <p>
-            Deux modules ne peuvent pas s’importer l’un l’autre (<Diag code="FLET1303"/>). Si chacun a besoin de quelque chose
-            de l’autre, mettez cette chose dans un troisième fichier, que les deux importent.
-        </p>
-
-        <h2>Deux modules, le même nom</h2>
-        <p>
-            Il y a une mare au nord et une au sud, et les deux fichiers ont une fonction <code>depth</code>. Importez les deux,
-            et frog vous arrête (<Diag code="FLET1308"/>), car il ne peut pas savoir de laquelle vous parlez. Prenez plutôt
-            chaque module en entier, sous un nom.
-        </p>
+        <h2 id="give-each-thing-its-file">Appeler une fonction d’un autre fichier</h2>
+        <p>Modifiez <code>twice</code> dans <code>numbers.flet</code> puis relancez <code>main.flet</code>.</p>
+        <Example id="book/19-modules-and-projects/operations"/>
+        <p>Chaque fichier est un module. <code>export</code> expose une déclaration. <code>{"import numbers.{twice, square};"}</code> sélectionne deux noms du module sans écrire l’extension.</p>
+        <h2 id="what-you-do-not-export-stays-inside">Garder une fonction interne</h2>
+        <Example id="book/19-modules-and-projects/internal"/>
+        <p><Diag code="FLET1306"/> signale <code>add</code> à la première ligne. Ajoutez <code>export</code> devant sa définition ou retirez son import et son appel direct. <code>twice</code> peut toujours l’utiliser dans le même fichier.</p>
+        <h2 id="folders-are-part-of-the-name">Suivre le chemin des dossiers</h2>
+        <Example id="book/19-modules-and-projects/nested"/>
+        <p>Les points remplacent les séparateurs du chemin. Même depuis un fichier voisin, partez du dossier d’entrée ou de la racine des sources. Un chemin introuvable produit <Diag code="FLET1302"/>. En cas d’imports circulaires (<Diag code="FLET1303"/>), extrayez le code commun dans un troisième fichier.</p>
+        <h2 id="two-modules-the-same-name">Éviter un conflit de noms</h2>
         <Example id="book/19-modules-and-projects/two-ponds"/>
-        <p>
-            Maintenant, <code>north.depth()</code> dit de quelle mare il s’agit. Le nom qui suit <code>as</code> est à vous :
-            essayez-en un plus court. Quand aucun nom ne gêne, <code>import north.*</code> fait entrer tout ce
-            que <code>north</code> exporte. Les autres formes sont
-            dans <Xref page="reference/names/modules">Modules, import et include</Xref>.
-        </p>
-        <Margin kind="python">
-            <code>{"import shop.{price, hours}"}</code> est votre <code>from shop import price, hours</code>,
-            et <code>include north as north</code> votre <code>import north</code>. La différence est <code>export</code> : un nom
-            qui ne l’a pas ne peut pas être pris.
-        </Margin>
-
-        <h2>Un module a de la mémoire</h2>
-        <p>
-            Avant une course, chaque grenouille prend un numéro. Le module garde le dernier dans une variable à lui.
-        </p>
+        <p><code>include</code> avec <code>as</code> donne un nom au module. Raccourcissez <code>north</code> après <code>as</code> et dans l’appel. <code>import north.*</code> importe tout ce qui est exporté, avec un risque de conflit (<Diag code="FLET1308"/>).</p>
+        <h2 id="a-module-can-remember">Conserver un état privé</h2>
         <Example id="book/19-modules-and-projects/tickets"/>
-        <p>
-            Personne d’autre ne peut toucher à <code>last</code>. Une variable ne s’exporte jamais d’un module à
-            l’autre (<Diag code="FLET1305"/>) : il faut passer par les fonctions, et aucun numéro n’est donné deux fois. Les
-            fonctions et les types s’exportent, et aussi une constante dont la valeur est écrite telle
-            quelle : <code>export const LANES: Int = 8;</code>.
-        </p>
-        <p>
-            Un module que d’autres importent ne fait rien de lui-même. Un <code>print</code> ou une boucle en dehors de ses
-            fonctions est refusé (<Diag code="FLET1307"/>). Ces lignes vont dans le fichier que vous lancez.
-        </p>
-
-        <h2>En faire un projet</h2>
-        <p>
-            Un dossier qui contient un fichier nommé <code>project.pad</code> est un projet. Ce fichier est
-            son <Term id="manifest">manifeste</Term> : le nom du projet, sa version, et ce que tous les fichiers peuvent
-            utiliser.
-        </p>
-        <Example id="book/19-modules-and-projects/project"/>
-        <p>
-            <code>startup</code> donne le fichier de départ : <code>frog run</code> suffit, sans nom de
-            fichier. <code>include std</code> donne à chaque fichier la bibliothèque standard. Enlevez cette ligne,
-            et <code>print</code> lui-même devient inconnu. Un programme sans aucun <code>project.pad</code> a quand même la
-            bibliothèque standard.
-        </p>
-        <Code text={"frog new race"}/>
-        <p>
-            <code>frog new</code> écrit le dossier, son <code>project.pad</code>, un premier <code>main.flet</code>, et quatre
-            fichiers pour les <Xref page="tools/for-ai-agents">agents IA</Xref>.
-        </p>
-        <Warning>
-            Dans un dossier qui a déjà un <code>project.pad</code>, <code>frog new</code> en met un neuf à la place, sans rien
-            demander. Vos réglages sont perdus. <code>main.flet</code>, lui, est gardé. <code>frog init</code> refuse un tel dossier.
-        </Warning>
-
-        <h2>Quand le projet grandit</h2>
-        <p>
-            Beaucoup de projets mettent leurs modules dans un dossier et leurs tests dans un autre. <code>sources</code> dit d’où
-            partent les chemins des modules.
-        </p>
-        <Code text={"race/\n  project.pad\n  src/\n    main.flet\n    track.flet\n  tests/\n    track_test.flet"}/>
-        <Code text={"project race {\n    version = \"0.1.0\"\n    include std\n    sources = \"src\"\n    startup = \"src/main.flet\"\n}"}/>
-        <p>
-            Le test écrit <code>import track.winner;</code>, comme le programme, bien qu’il soit dans un autre dossier. Tout ce
-            qu’un manifeste peut dire est dans <Xref page="tools/manifest/project-pad">project.pad</Xref> : par exemple ce que le
-            projet a le droit d’atteindre, comme les fichiers ou le
-            réseau (<Xref page="book/26-capabilities">chapitre 26</Xref>). Et le code écrit par quelqu’un d’autre est un projet,
-            lui aussi : le <Xref page="book/21-frog-and-frogpkg">chapitre 21</Xref> le fait entrer dans le vôtre.
-        </p>
-
-        <Recap>
-            <ul>
-                <li>Chaque fichier est un module. Son nom est son chemin, avec des points, depuis le dossier du programme.</li>
-                <li><code>export</code> laisse sortir un nom, <code>import</code> le fait entrer. Le reste ne sort pas.</li>
-                <li><code>include north as north</code> garde les noms d’un module derrière le sien.</li>
-                <li>Un module peut garder des variables, et seules ses fonctions y touchent.</li>
-                <li><code>project.pad</code> fait d’un dossier un projet, que <code>frog run</code> démarre.</li>
-            </ul>
-        </Recap>
-        <Exercise id="book/19-modules-and-projects/try-swimmers">
-            La mare compte les grenouilles qui sautent à l’eau, et ne le dit à personne. Dans <code>pond.flet</code>, écrivez une
-            fonction <code>swimmers</code> qui donne leur nombre, laissez-la sortir, et importez-la dans <code>main.flet</code>.
-        </Exercise>
+        <p>Le module garde <code>last</code> entre les appels. Exposez des fonctions, des types ou une constante littérale. Une variable modifiable ne s’exporte pas (<Diag code="FLET1305"/>). Gardez les actions comme <code>print</code> au niveau du fichier d’entrée (<Diag code="FLET1307"/>).</p>
+        <h2 id="make-it-a-project">Choisir le point de départ</h2>
+        <Example id="book/19-modules-and-projects/workspace"/>
+        <p><code>frog run</code> utilise <code>startup</code> dans le manifeste <code>project.pad</code> le plus proche. Un fichier seul reçoit la bibliothèque standard automatiquement. Dans un projet, gardez <code>include std</code>. Créez vos projets dans un dossier neuf pour préserver tout manifeste existant.</p>
+        <h2 id="when-the-project-grows">Séparer sources et tests</h2>
+        <p>Placez les deux fichiers sous <code>src</code> et les tests sous <code>tests</code>. Indiquez la racine des modules. Dans un test, <code>import numbers.twice;</code> reste valable.</p>
+        <Code text={"project sample {\n    include std\n    sources = \"src\"\n    startup = \"src/main.flet\"\n}"}/>
+        <h2 id="practice">Exercice · Lire le compteur</h2>
+        <Exercise id="book/19-modules-and-projects/practice">Exposez <code>total()</code> dans <code>counter.flet</code> puis importez-la dans <code>main.flet</code>.</Exercise>
+        <p>Pour vérifier votre réponse, l’éditeur lance un second essai avec ce code ajouté à la fin. La console montre seulement le premier essai.</p>
+        <Code text={"print(total());"}/>
+        <p>Dernière ligne attendue pour ce test</p>
+        <Code text={"3"}/>
+        <details><summary>Indice</summary><p>Renvoyez <code>count</code> et regroupez les deux noms entre accolades.</p></details>
+        <details><summary>Correction</summary><Example id="book/19-modules-and-projects/solution"/></details>
+        <details><summary>Pages liées</summary><ul>
+        <li><Xref page="reference/names/modules">Modules, import et include</Xref></li>
+        <li><Xref page="tools/for-ai-agents">Pour les agents IA : une commande, aucun réglage</Xref></li>
+        <li><Xref page="tools/manifest/project-pad">project.pad</Xref></li>
+        <li><Xref page="book/26-capabilities">Capacités et permissions</Xref></li>
+        <li><Xref page="book/21-frog-and-frogpkg">Paquets et frogpkg</Xref></li>
+        </ul></details>
     </Page>;
 }

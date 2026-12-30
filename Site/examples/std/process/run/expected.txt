@@ -1,3 +1,2 @@
-a frog and a fly
 echo ended with 0
 a command that fails: 1

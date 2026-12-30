@@ -1,5 +1,5 @@
-const flies = 7;
+const total = 7;
 
-print(flies / 2);
-print(flies % 2);
-print(flies / 2.0);
+print(total / 2);
+print(total % 2);
+print(total / 2.0);

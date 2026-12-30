@@ -1,4 +1,4 @@
 at 1 0
-frog says hop
+message ready
 at 1 2
 bye

@@ -1,4 +1,4 @@
-// from: 216c12ae
+// from: 81abfa63
 // covers: examples.frogpackages.lib.text examples.frogpackages.lib.json examples.frogpackages.sample examples.frogpackages.weather-report
 include std.dom;
 import site.{Page, Example, Code, Note, Warning, Term, Xref, Diag};
@@ -11,14 +11,7 @@ export fun App(): Node {
             un <Term id="registry">registre</Term> local avec <code>frog registry serve</code>, puis l’utilise depuis deux
             applications.
         </p>
-        <Note>
-            <code>frog publish</code>, <code>search</code> et <code>registry</code> ne sont pas encore dans <code>frog</code>,
-            et <code>frog add</code> et <code>frog update</code> ne prennent que des paquets d’autres langages.
-            Aujourd’hui, dans <code>frog</code>, la commande <code>frog install</code> prend des paquets dans des dossiers,
-            et <code>frog doc</code> écrit le paquet de documentation.
-            Vous pouvez suivre la page jusqu’à <code>frog doc</code> à l’étape 3,
-            avec <code>{"text { path = \"../text\" }"}</code> sous <code>dependencies</code>.
-        </Note>
+        <Note>Commencez par écrire la bibliothèque et ses tests. Préparez sa publication avec <code>frog publish --dry-run</code>. Pour travailler hors ligne, utilisez un dossier comme registre.</Note>
         <ul>
             <li><code>text</code> (<code>0.1.0</code>) : une bibliothèque sans dépendance, qui exporte <code>bracket</code> et <code>repeat</code>.</li>
             <li><code>json</code> (<code>1.0.0</code>) : une bibliothèque qui dépend de <code>text ^0.1.0</code>, avec un
@@ -135,7 +128,7 @@ export fun App(): Node {
             Les projets existants continuent d’utiliser <code>text 0.1.0</code>, inscrit dans <code>frog.lock</code>, tant
             que vous ne lancez pas <code>frog update</code> :
         </p>
-        <Code text={"cd ../text\n# passez à version = \"0.1.1\" dans project.pad\nfrog publish\nPublished text 0.1.1\n\ncd ../weather\nfrog update --allow-new\nUpdated\n  ~ text 0.1.0 → 0.1.1\n  2 packages in 209 ms · 1 downloaded (1.9 KiB)"}/>
+        <Code text={"cd ../text\n# bump version = \"0.1.1\" in project.pad\nfrog publish\nPublished text 0.1.1\n\ncd ../weather\nfrog update --allow-new\nUpdated\n  ~ text 0.1.0 → 0.1.1\n  2 packages in 209 ms · 1 downloaded (1.9 KiB)"}/>
 
         <h2>Aller plus loin</h2>
         <ul>

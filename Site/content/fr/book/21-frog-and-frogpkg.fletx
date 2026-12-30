@@ -1,159 +1,44 @@
-// from: 8dc148b2
+// from: e08066d0
 include std.dom;
-import site.{Page, Lead, Example, Code, Margin, Note, Recap, Exercise, Diag, Xref, Term};
+import site.{Page, Example, Code, Exercise, Xref, Diag};
 
 export fun App(): Node {
     return <Page needs={["book/19-modules-and-projects"]}>
-        <Lead>
-            Lily prépare un voyage de nuit. Elle n’a pas de sac, Moss en a un bon : elle le lui emprunte. Les programmes empruntent
-            aussi. Quand quelqu’un a déjà écrit ce qu’il vous faut, vous le dites dans votre projet, et frog l’apporte.
-        </Lead>
-
-        <h2>Emprunter un projet dans un dossier</h2>
-        <p>
-            Le sac de Moss est un projet comme le vôtre : un <code>project.pad</code> avec un nom et une version, et un module
-            qui exporte ce que les autres peuvent utiliser. Un projet dont d’autres se servent est
-            un <Term id="package">paquet</Term>. Lily l’inscrit sous <code>dependencies</code>, avec le dossier où il se trouve.
-        </p>
+        <h2 id="borrow-a-project-from-a-folder">Utiliser un paquet local</h2>
+        <p>Modifiez le texte de <code>bag/bag.flet</code> et relancez.</p>
         <Example id="book/21-frog-and-frogpkg/bag"/>
-        <p>
-            Le nom a deux parties, le propriétaire et le paquet : <code>moss.bag</code>. Ensuite, un <code>import</code> s’écrit
-            comme pour un module à vous. Changez le texte dans <code>bag/bag.flet</code> et lancez : frog lit le dossier là où il
-            est, et le voyage voit tout de suite le changement.
-        </p>
-        <p>
-            Ici, le sac est dans le dossier du voyage, pour tenir dans un seul exemple. Quand les deux projets sont côte à côte,
-            on écrit <code>{"path = \"../bag\""}</code>.
-        </p>
-
-        <h2>frog.lock garde la liste</h2>
-        <p>
-            Il y a dans cet exemple un fichier que personne n’a tapé, <code>frog.lock</code>. frog l’écrit la première fois que
-            vous lancez le projet, ou quand vous le demandez :
-        </p>
-        <Code text={"frog install\nInstalled\n  + moss.bag 0.2.0\n  1 package"}/>
-        <p>
-            Ce <Term id="lock-file">fichier de verrouillage</Term> contient la version exacte de chaque paquet, et de ceux que
-            ces paquets empruntent à leur tour. Gardez-le avec vos sources, dans Git par exemple. Tous ceux qui travaillent sur
-            le projet ont alors les mêmes versions que vous. Pour un dossier, il ne peut garantir que la version : ce qu’il y a
-            dans le dossier peut encore changer.
-        </p>
-
-        <h2>Vous utilisez ce que vous avez inscrit</h2>
-        <p>
-            La lampe de Moss a besoin d’une pile, qui est à Mint. Lily a emprunté la lampe, et elle voudrait maintenant regarder
-            aussi la pile.
-        </p>
+        <p>Un paquet est un projet réutilisable. <code>sample.bag</code> donne le propriétaire et le nom. Le manifeste déclare son dossier dans <code>dependencies</code>. Pour deux dossiers voisins, utilisez <code>path = "../bag"</code>. Depuis le dossier de <code>main.flet</code>, lancez les commandes suivantes.</p>
+        <Code text={"frog install\nfrog list\nfrog run"}/>
+        <h2 id="frog-lock-keeps-the-list">Conserver les versions</h2>
+        <p><code>frog.lock</code> enregistre les versions exactes, y compris les dépendances indirectes. Gardez-le avec les sources. Un dossier local peut encore changer sans changer de version. <code>frog install --frozen</code> refuse de réécrire le verrou.</p>
+        <h2 id="you-may-use-what-you-named">Déclarer un accès direct</h2>
         <Example id="book/21-frog-and-frogpkg/battery"/>
-        <p>
-            La pile est bien là, puisque la lampe en a besoin. Mais c’est Moss qui l’a demandée. S’il change sa lampe pour une
-            autre sans pile, le programme de Lily casse, et rien dans son projet ne dit pourquoi. frog veut donc qu’elle
-            l’inscrive. Dans le <code>project.pad</code> du voyage, celui qui est à côté de <code>main.flet</code>, ajoutez la
-            pile :
-        </p>
-        <Code text={"dependencies {\n    moss.lamp { path = \"lamp\" }\n    lily.battery { path = \"battery\" }\n}"}/>
-        <p>
-            Le message parle de <code>frog add</code>, qui écrira cette ligne pour vous. Pour un paquet Froglet, elle n’est pas encore
-            dans <code>frog</code> : aujourd’hui <code>frog add</code> prend des paquets de Rust, Python, Java, C# et C
-            (<Xref page="ffi/foreign-files">les autres langages</Xref>). <code>frog list</code> y est, et montre qui emprunte quoi :
-        </p>
-        <Code text={"frog list\nmint.trip 0.1.0\n└── moss.lamp 1.0.0\n    └── lily.battery 0.3.0\n1 direct dependency, 1 indirect"}/>
-
-        <h2>Emprunter à un inconnu</h2>
-        <p>
-            Presque tout ce que vous empruntez vient de gens dont vous n’avez pas les dossiers. Ils le publient dans
-            un <Term id="registry">registre</Term>, un endroit où l’on garde des paquets. Celui de Froglet
-            est <Xref page="tools/frogpkg/overview">frogpkg</Xref>. Il n’est pas encore ouvert, et une équipe peut avoir le sien.
-        </p>
-        <Note>
-            Pas encore dans <code>frog</code>, pour les paquets Froglet : les commandes d’ici à la fin du chapitre. En
-            attendant, <code>frog install</code> refuse un projet qui emprunte à un registre, et n’y change rien.
-        </Note>
-        <Code text={"frog add json"}/>
-        <p>
-            Cette commande trouve le paquet <code>json</code>, l’inscrit dans votre <code>project.pad</code>, le
-            télécharge avec ce qu’il lui faut, et note tout dans <code>frog.lock</code>, avec une somme de contrôle pour
-            chaque paquet. Si, la fois suivante, un seul octet d’un paquet a changé, frog le refuse.
-        </p>
-        <Code text={"dependencies { json = \"^1.0.0\" }"}/>
-        <p>
-            À la place d’un dossier, il y a une version. <code>^1.0.0</code> veut dire 1.0.0 ou une version plus récente, mais
-            jamais 2.0.0 : un nouveau premier numéro annonce que quelque chose a changé pour ceux qui utilisent le paquet. Les
-            autres façons de l’écrire sont
-            dans <Xref page="tools/manifest/dependencies">Dépendances et plages de versions</Xref>. Certains noms,
-            comme <code>json</code>, n’ont pas de propriétaire.
-        </p>
-        <Note>
-            <strong>Est-ce que cela lance du code ?</strong> Un paquet n’a pas de script qui se lance à l’installation. Il reste
-            une porte : un paquet écrit en Rust peut être compilé sur votre machine, quand vous l’ajoutez par son nom, et son
-            script de compilation est du code de ce paquet (<Xref page="tools/packages/native">paquets natifs</Xref>).
-        </Note>
-
-        <h2>Une nouvelle version attend un jour</h2>
-        <p>
-            Supposons que <code>json</code> vienne de sortir, et que vous le demandiez sans dire de version.
-        </p>
-        <Code text={"frog add json\nerror: Failed\n  Every version of 'json' was published less than 24 hours ago (the newest, 1.0.0, 0 seconds ago).\n  frog waits before using a new version, so that one published from a hijacked account can be caught and yanked first.\n  → Name it to take it now: frog add json@1.0.0 (or pass --allow-new)."}/>
-        <p>
-            Quelqu’un a pu voler le compte de l’auteur et publier un piège sous un nom connu. Un jour laisse le temps de s’en
-            apercevoir. Si vous connaissez la version, parce qu’elle est de vous, donnez son numéro. Un registre rangé dans un
-            dossier de votre disque ne fait pas attendre.
-        </p>
-
-        <h2>C’est vous qui décidez d’avancer</h2>
-        <p>
-            Un <code>text</code> plus récent sort. Rien ne bouge dans votre projet, puisque <code>frog.lock</code> garde
-            l’ancien. Pour avancer, tapez <code>frog update</code>, pour un paquet ou pour tous.
-        </p>
-        <Code text={"frog update text@0.1.1\nUpdated\n  ~ text 0.1.0 → 0.1.1\n  2 packages in 399 ms · 1 downloaded (1.9 KiB)"}/>
-        <p>
-            Lancez ensuite vos tests, regardez ce qui a changé dans <code>frog.lock</code>, et gardez-le. Quand la
-            nouvelle version demande plus que l’ancienne, le réseau par exemple, <code>frog update</code> s’arrête et
-            vous pose d’abord la question (<Xref page="book/26-capabilities">chapitre 26</Xref>). Sur un serveur qui
-            construit le projet, <code>frog install --frozen</code> prend ce que dit <code>frog.lock</code>, et échoue
-            s’il fallait le modifier.
-        </p>
-
-        <h2>Prêter à votre tour</h2>
-        <p>
-            Votre projet peut aller dans un registre lui aussi, dès qu’il a un nom, une version et une licence. Demandez d’abord
-            ce qui partirait :
-        </p>
-        <Code text={"frog publish --dry-run\nReady to publish text 0.2.0 (dry run)\n  6 files · 1.9 KiB · sha256:b915e9b80bf6…\n  no runnable example\n    README.md\n    docs/api.json\n    docs/frogdoc.json\n    docs/index.md\n    project.pad\n    text.flet\n  warning: No LICENSE file: license = \"MIT\" is required, the full text is recommended."}/>
-        <p>
-            Lisez cette liste. Un fichier avec un mot de passe y serait aussi, et ce qui est publié peut être
-            copié. <code>frog publish</code>, sans <code>--dry-run</code>, envoie le tout. À partir de là, cette version ne change
-            plus jamais : des gens comptent dessus. Pour réparer une erreur, publiez la suivante.
-        </p>
-        <p>
-            On peut retirer une version qui a une erreur grave : cela s’appelle <Term id="yank">yank</Term>. Les
-            nouveaux projets ne la reçoivent plus, et ceux qui l’ont déjà dans leur <code>frog.lock</code> la reçoivent
-            encore.
-        </p>
-        <Code text={"frog yank json@1.0.0\nYanked json 1.0.0\n  Ranges no longer pick it. Projects whose frog.lock holds it still install it: tell them to update."}/>
-        <p>
-            <Xref page="notes/build-library">Construire et publier une bibliothèque</Xref> fait tout le chemin, du premier fichier à la dernière
-            commande. Les options sont dans <Xref page="tools/frog/packages">frog add, remove, install, update</Xref> et
-            dans <Xref page="tools/frog/publish">frog publish</Xref>.
-        </p>
-        <Margin kind="js">
-            <code>project.pad</code> est votre <code>package.json</code>, <code>frog.lock</code> votre fichier de verrouillage,
-            et <code>^1.0.0</code> a le même sens. Une chose est plus stricte : un paquet qui n’est venu qu’avec un autre ne peut
-            pas être importé.
-        </Margin>
-
-        <Recap>
-            <ul>
-                <li>Un paquet est un projet dont d’autres se servent. On l’inscrit sous <code>dependencies</code>, avec un dossier ou une version.</li>
-                <li>Vous pouvez importer les paquets que vous avez inscrits, et seulement ceux-là.</li>
-                <li><code>frog.lock</code> garde les versions exactes. Gardez-le avec vos sources.</li>
-                <li>Un paquet venu d’un registre ne bouge pas tant que vous ne tapez pas <code>frog update</code>.</li>
-                <li>Une version publiée ne change jamais. On peut la retirer.</li>
-            </ul>
-        </Recap>
-        <Exercise id="book/21-frog-and-frogpkg/try-lamp">
-            Moss prête aussi sa lampe. Elle est déjà dans le <code>project.pad</code> du voyage, et personne ne s’en sert.
-            Cherchez ce qu’elle exporte, importez-le dans <code>main.flet</code>, et affichez ce qu’il donne.
-        </Exercise>
+        <p><Diag code="FLET1734"/> désigne le second import. La lampe dépend de la batterie. Pour accéder directement à la batterie, ajoutez <code>{"tools.battery { path = \"battery\" }"}</code> dans les dépendances du projet principal. Relancez <code>frog install</code> puis <code>frog run</code>.</p>
+        <h2 id="borrow-from-a-stranger">Reconnaître un registre</h2>
+        <p>Consultez <code>frog help publish</code> et <code>frog help registry</code>. La version autonome testée limite la publication aux bibliothèques pures et aux registres dans un dossier local. Son serveur de registre écoute en lecture seule sur la machine locale. Les autres cas décrits ici demandent un client et un registre compatibles.</p>
+        <p><code>frog add json</code> demande un paquet publié. Une contrainte <code>^1.0.0</code> accepte les versions compatibles à partir de 1.0.0 avant 2.0.0. Le verrou garde la somme de contrôle des archives. Un paquet natif Rust peut exécuter un script de construction.</p>
+        <h2 id="a-new-version-waits-a-day">Comprendre le délai de publication</h2>
+        <p>Une distribution qui applique le délai de 24 heures écarte les versions toutes récentes lors d’une sélection automatique. Un numéro précis comme <code>json@1.0.0</code> ou <code>--allow-new</code> lève cette protection. Les registres en dossier local n’ont pas ce délai.</p>
+        <h2 id="you-say-when-to-move">Mettre à jour volontairement</h2>
+        <p><code>frog update</code> actualise les versions autorisées. Ciblez un paquet si nécessaire, comparez le verrou, relisez les permissions et lancez les tests avant de conserver le changement.</p>
+        <h2 id="lend-your-own">Préparer une publication</h2>
+        <p>Vérifiez le nom, la version et la licence. Avec un client compatible, <code>frog publish --dry-run</code> liste les fichiers sans les envoyer. Excluez les secrets. Sans cette option, la publication envoie une version immuable. Une correction demande une nouvelle version. <code>frog yank</code> retire une version des nouvelles résolutions, les verrous existants la gardent.</p>
+        <h2 id="practice">Exercice · Utiliser un second paquet</h2>
+        <Exercise id="book/21-frog-and-frogpkg/practice">Importez <code>shine</code> depuis le paquet déjà déclaré et affichez sa réponse.</Exercise>
+        <p>Pour vérifier votre réponse, l’éditeur lance un second essai avec ce code ajouté à la fin. La console montre seulement le premier essai.</p>
+        <Code text={"print(shine());"}/>
+        <p>Dernière ligne attendue pour ce test</p>
+        <Code text={"the lamp shines"}/>
+        <details><summary>Indice</summary><p>Ouvrez <code>lamp/lamp.flet</code>. Ajoutez <code>import sample.lamp.shine;</code> au début du fichier principal.</p></details>
+        <details><summary>Correction</summary><Example id="book/21-frog-and-frogpkg/solution"/></details>
+        <details><summary>Pages liées</summary><ul>
+        <li><Xref page="tools/frogpkg/overview">frogpkg</Xref></li>
+        <li><Xref page="tools/manifest/dependencies">Dépendances et plages de versions</Xref></li>
+        <li><Xref page="tools/packages/native">Paquets avec des bibliothèques natives</Xref></li>
+        <li><Xref page="book/26-capabilities">Capacités et permissions</Xref></li>
+        <li><Xref page="notes/build-library">Construire et publier une bibliothèque</Xref></li>
+        <li><Xref page="tools/frog/packages">frog add, remove, install, update, list, search</Xref></li>
+        <li><Xref page="tools/frog/publish">frog publish et frog yank</Xref></li>
+        </ul></details>
     </Page>;
 }

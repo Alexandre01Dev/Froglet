@@ -1,12 +1,12 @@
-fun half(flies: Int): Result<Int, String> {
-    if (flies % 2 != 0) {
-        return Err("${flies} is odd");
+fun half(total: Int): Result<Int, String> {
+    if (total % 2 != 0) {
+        return Err("${total} is odd");
     }
-    return Ok(flies / 2);
+    return Ok(total / 2);
 }
 
-fun lunch(flies: Int): Int {
-    return half(flies)? + 1;
+fun nextHalf(total: Int): Int {
+    return half(total)? + 1;
 }
 
-print(lunch(12));
+print(nextHalf(12));

@@ -1,4 +1,4 @@
-// from: 1e561981
+// from: 4583fe12
 // covers: canon.overview canon.sys
 include std.dom;
 import site.{Page, Example, Code, Note, Xref, Diag};
@@ -24,8 +24,9 @@ export fun App(): Node {
         </p>
         <Code text={"pond/\n    project.pad\n    main.flet\n    canon/\n        text.flet           // import canon.text.{split};\n        math.flet           // import canon.math.{gcd};\n        math/\n            bigint.flet     // import canon.math.bigint.{BigInt};"}/>
         <p>
-            Les fichiers sont dans les sources de Froglet, sous <code>Packages/canon</code>. Froglet ne s’installe pas encore. Il
-            sera publié sur GitHub. En attendant, les exemples qui tournent dans ces pages ont les paquets dans leurs onglets.
+            Les fichiers sont dans les sources de Froglet, sous <code>Packages/canon</code>. Ouvrez par
+            exemple <code>Packages/canon/math</code>. Copiez <code>math.flet</code> et le dossier <code>math</code> dans
+            le dossier <code>canon</code> de votre projet. Sur le site, ouvrez les onglets de l’exemple pour voir ses fichiers.
         </p>
         <p>
             Certains paquets en demandent d’autres : <code>canon.cli</code> veut <code>canon.text</code> à côté de lui. S’il en
@@ -43,8 +44,7 @@ export fun App(): Node {
             d’aucun autre paquet. Les détails sont dans la page de <Xref page="tools/frog/packages">frog install</Xref>.
         </p>
         <Note>
-            Pas encore dans <code>frog</code> : <code>frog add canon.text</code>, une seule commande pour apporter un paquet avec
-            ceux dont il a besoin.
+            Si votre registre propose <code>canon.text</code>, examinez sa fiche avec <code>frog info canon.text</code>, puis lancez <code>frog add canon.text</code> dans votre projet.
         </Note>
 
         <h2>Les paquets</h2>
@@ -91,6 +91,20 @@ export fun App(): Node {
             fichier, <code>canon/sys.flet</code>, et ajoutez la ligne <code>native frogsys</code> à <code>project.pad</code>.
             Sans cette ligne, le programme est refusé (<Diag code="FLET1851"/>).
         </p>
+        <h3>Compiler frogsys sur un Mac Apple Silicon</h3>
+        <p>
+            Installez Clang, Rust et Cargo. Dans les sources de Froglet, ouvrez <code>Packages/canon/sys/frogsys</code>.
+            Cette commande utilise les dépendances déjà présentes dans le cache de Cargo. Si une dépendance manque,
+            retirez <code>--offline</code> pour autoriser le téléchargement.
+        </p>
+        <Code text={"cargo build --offline --locked --jobs 2"}/>
+        <p>
+            Copiez <code>target/debug/libfrogsys.dylib</code> à côté de <code>project.pad</code>.
+            Dans le bloc <code>project</code>, ajoutez la déclaration suivante ou remplacez celle de frogsys.
+        </p>
+        <Code text={"native frogsys { osx-arm64 = \"libfrogsys.dylib\" }"}/>
+        <p>Revenez dans votre projet et lancez le fichier qui importe les modules copiés.</p>
+        <Code text={"frog run --native --dev main.flet"}/>
         <h3>Dans une page web</h3>
         <p>
             Un navigateur ne peut pas charger une telle bibliothèque. Un <Xref page="web/index">écran</Xref> tourne jusqu’à

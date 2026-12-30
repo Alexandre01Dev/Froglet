@@ -1,9 +1,9 @@
-Map<String, Int> flies = {Lily: 12, Mint: 4};
-print(flies["Lily"]);
+Map<String, Int> counts = {Alex: 12, Robin: 4};
+print(counts["Alex"]);
 
-flies["Moss"] = 1;
-flies["Mint"] += 3;
-print(flies);
+counts["Sam"] = 1;
+counts["Robin"] += 3;
+print(counts);
 
-flies.remove("Moss");
-print(flies.length, "frogs have eaten");
+counts.remove("Sam");
+print(counts.length, "entries");

@@ -1,1 +1,1 @@
-{ "id": "notes/http/vote-api", "run": false, "reason": "the module is not in frog yet" }
+{ "id": "notes/http/vote-api", "run": false, "reason": "Run this example with the native Froglet CLI outside the browser." }

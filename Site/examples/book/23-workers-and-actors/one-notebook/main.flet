@@ -6,9 +6,9 @@ fun look(corner: Int): Int {
 }
 
 fun evening() {
-    const lily = Worker.spawn(look, 1);
-    const mint = Worker.spawn(look, 2);
-    print(await lily.join() + await mint.join());
+    const first = Worker.spawn(look, 1);
+    const monitor = Worker.spawn(look, 2);
+    print(await first.join() + await monitor.join());
 }
 
 evening().detach();

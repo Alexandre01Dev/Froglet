@@ -1,128 +1,50 @@
-// from: 44e87e6f
+// from: 41358034
 include std.dom;
-import site.{Page, Lead, Example, Margin, Recap, Exercise, Diag, Xref};
+import site.{Page, Example, Code, Exercise, Xref, Diag};
 
 export fun App(): Node {
     return <Page needs={["book/05-deciding-and-repeating"]}>
-        <Lead>
-            Pour la course à travers la mare, chaque grenouille a une fiche, avec son nom, sa couleur et la longueur de ses
-            sauts. Personne n’irait écrire les trois sur des feuilles séparées. Un record est une fiche comme celle-là : ce qui
-            va ensemble devient une seule valeur.
-        </Lead>
-
-        <h2>Écrire la fiche</h2>
-        <p>
-            On écrit <code>record</code>, un nom, puis les champs entre accolades, chacun avec son type. Pour remplir une fiche,
-            on se sert du nom du record comme d’une fonction, et on donne à chaque champ sa valeur.
-        </p>
+        <h2 id="write-the-card">Regrouper deux coordonnées</h2>
+        <p>Affichez <code>b.y</code>.</p>
         <Example id="book/06-records/card"/>
-        <p>
-            Un point lit un champ : <code>mint.jump</code>. Les champs se donnent dans l’ordre qu’on veut, toujours avec leur
-            nom, et il n’en manque aucun. <code>Frog("Lily", "green", 5)</code> est refusé, et une fiche sans couleur
-            aussi (<Diag code="FLET1276"/>).
-        </p>
-
-        <h2>Une fiche ne change pas</h2>
-        <p>
-            Mint a grandi, et elle saute maintenant quatre mètres. On a envie de corriger sa fiche, et c’est une erreur.
-        </p>
+        <p>Un <code>record</code> regroupe des valeurs dans des champs nommés. Le point lit un champ. Donnez tous les champs par leur nom, dans l’ordre de votre choix. Essayez d’en oublier un.</p>
+        <p><Diag code="FLET1276"/> indique le champ manquant. Écrivez son nom avant le deux-points.</p>
+        <h2 id="a-card-does-not-change">Comprendre le refus d’écriture</h2>
         <Example id="book/06-records/no-change"/>
-        <p>
-            Mettez <code>{"mint = mint with { jump: 4 };"}</code> à la place de cette ligne. Cela fait une nouvelle fiche, que la
-            variable <code>mint</code> prend. En échange, vous pouvez donner une fiche à n’importe quelle fonction, et être sûr
-            de retrouver les mêmes champs ensuite.
-        </p>
-
-        <h2>La copier avec un changement</h2>
-        <p>
-            Après <code>with</code>, « avec », on n’écrit que les champs qui changent. Les autres sont copiés.
-        </p>
+        <p>Ligne 3, <Diag code="FLET1274"/> protège le champ. <code>var</code> permet de remplacer le point entier. Essayez <code>{"a = a with { x: 4 };"}</code>.</p>
+        <h2 id="copy-it-with-a-change">Copier avec une modification</h2>
         <Example id="book/06-records/with"/>
-        <p>
-            La première fiche est toujours là, comme avant. Changez aussi la couleur, après une virgule. Un champ que le record
-            n’a pas est refusé (<Diag code="FLET1271"/>).
-        </p>
-
-        <h2>Même contenu, même fiche</h2>
-        <p>
-            Deux records sont égaux quand ils viennent du même <code>record</code> et que tous leurs champs sont égaux. Peu
-            importe qui les a remplis.
-        </p>
+        <p><code>with</code> reprend les champs de <code>a</code> et remplace seulement <code>x</code> dans la copie. Ajoutez <code>, y: 5</code>. Un champ inconnu est refusé.</p>
+        <p>Essayez <code>{"a with { z: 4 }"}</code>. <Diag code="FLET1271"/> désigne le champ inconnu.</p>
+        <h2 id="same-facts-same-card">Comparer les champs</h2>
         <Example id="book/06-records/same-card"/>
-        <p>
-            Un <code>Map</code>, un dictionnaire, garde une valeur sous une clé. Entre les chevrons, il y a le type de
-            la clé, puis celui de la valeur. Ce qu’on a rangé avec une fiche se retrouve avec l’autre, puisqu’elles sont
-            égales. Donnez un autre saut à <code>yours</code> : la première ligne dit <code>false</code>, et le
-            dictionnaire ne trouve plus rien (<Diag code="FLET2502"/>).
-        </p>
-        <Margin kind="js">
-            En JavaScript, deux objets au même contenu sont différents. Deux records sont égaux, et <code>with</code> fait ce que
-            fait <code>{"{ ...mint, jump: 4 }"}</code>.
-        </Margin>
-
-        <h2>Répondre par deux valeurs</h2>
-        <p>
-            Une fonction rend une seule valeur. Quand vous en voulez deux, par exemple le nom du vainqueur et son avance,
-            mettez-les dans un record.
-        </p>
+        <p>Deux points aux champs égaux sont égaux. Un dictionnaire <code>Map</code> retrouve une valeur par sa clé. Ici la clé est un point et la valeur un texte. Stocker avec <code>a</code> suffit pour lire avec <code>b</code>.</p>
+        <p>Mettez <code>x: 3</code> dans <code>b</code>. Les points deviennent différents. La clé manque alors dans le dictionnaire (<Diag code="FLET2502"/>).</p>
+        <h2 id="answer-with-two-values">Renvoyer deux résultats</h2>
         <Example id="book/06-records/race"/>
-        <p>
-            Donnez à Mint un saut de <code>7</code> et relancez.
-        </p>
-
-        <h2>Ouvrir un record</h2>
-        <p>
-            Dans un <code>match</code>, on peut regarder les champs. Un champ écrit avec une valeur doit lui être égal. Un champ
-            écrit avec son seul nom sort du record, et vous pouvez vous en servir à droite de la flèche.
-        </p>
+        <p><code>split</code> réunit quotient et reste dans une seule réponse. Remplacez 7 par 8 et vérifiez le reste.</p>
+        <h2 id="taking-a-record-apart">Extraire des champs avec match</h2>
         <Example id="book/06-records/apart"/>
-        <p>
-            La dernière ligne prend tous les endroits qui restent : pas besoin de <code>_</code>. Un champ que vous n’écrivez pas
-            n’est pas regardé : <code>{"Spot { right: 0 }"}</code> convient, aussi loin devant que soit la grenouille. La page
-            sur les <Xref page="reference/patterns">motifs</Xref> montre les autres formes.
-        </p>
-
-        <h2>Une liste sur une fiche peut encore s’allonger</h2>
-        <p>
-            La fiche elle-même ne change pas. Une liste écrite dessus, si. Un
-            champ <code>{"List<String>"}</code> contient une liste de textes.
-        </p>
+        <p>Un motif décrit les champs à vérifier. <code>right: 0</code> impose zéro, <code>ahead</code> seul donne un nom à la valeur. Les champs omis sont ignorés. Le dernier motif couvre tous les autres points.</p>
+        <h2 id="a-list-on-a-card-can-still-grow">Observer une liste partagée</h2>
         <Example id="book/06-records/shared-list"/>
-        <p>
-            Seule la jumelle a appris le grand écart, et la fiche de Mint le dit aussi. <code>with</code> a copié la fiche, et les
-            deux fiches mènent à la même liste. Pour la même raison, deux fiches qui ont chacune leur liste ne sont pas égales,
-            même quand les listes disent la même chose. Pour une fiche où rien ne peut changer, prenez
-            une <Xref page="reference/types/persistent"><code>PersistentList</code></Xref>.
-        </p>
-
-        <h2>Ce qu’un record laisse de côté</h2>
-        <p>
-            Un record a des champs et rien d’autre : pas de valeurs par défaut, pas de fonctions à lui. Ce que vous voulez faire
-            d’une fiche va dans une fonction qui la prend, comme <code>race</code>.
-        </p>
-        <p>
-            Dans le doute, commencez par un record. Quand une petite valeur doit changer tout le temps, comme une place à
-            l’écran, il y a le <Xref page="book/07-structs">struct</Xref>. Quand plusieurs parties du programme doivent voir
-            changer la même chose, il y a la <Xref page="book/08-classes">classe</Xref>. Un record peut aussi laisser le type
-            d’un champ ouvert, à préciser plus tard : voyez les <Xref page="reference/items/records">records</Xref> dans la
-            référence.
-        </p>
-        <Margin kind="python">
-            Un record est une dataclass <code>frozen</code>, sans méthodes. <code>with</code> correspond
-            à <code>replace</code>.
-        </Margin>
-
-        <Recap>
-            <ul>
-                <li>Un <code>record</code> garde ensemble ce qui va ensemble. Chaque champ se donne par son nom.</li>
-                <li>Ses champs ne changent jamais. <code>with</code> fait une copie avec d’autres valeurs.</li>
-                <li>Deux records sont égaux quand tous leurs champs le sont.</li>
-                <li>Une liste dans un record est partagée avec ses copies, et elle peut changer.</li>
-            </ul>
-        </Recap>
-        <Exercise id="book/06-records/try-train">
-            L’entraînement paie. Faites que <code>train</code> rende la fiche de la même grenouille, avec un saut plus long d’un
-            mètre.
-        </Exercise>
+        <p><code>{"List<Int>"}</code> contient des entiers. <code>add</code> ajoute 3 à la liste commune. Le champ reste lié à la même liste. Deux listes distinctes de même contenu ne suffisent pas à rendre deux records égaux.</p>
+        <h2 id="what-a-record-leaves-out">Choisir un record</h2>
+        <p>Pour des données fixes, commencez par un record. Il n’a ni méthode ni champ par défaut. Écrivez les opérations dans des fonctions séparées. Le chapitre 20 montre comment laisser le type d’un champ ouvert. Pour une valeur modifiable, passez aux structures.</p>
+        <h2 id="practice">Exercice · Décaler un point</h2>
+        <Exercise id="book/06-records/practice">Renvoyez un point décalé de 1 sur l’axe horizontal.</Exercise>
+        <p>Pour vérifier votre réponse, l’éditeur lance un second essai avec ce code ajouté à la fin. La console montre seulement le premier essai.</p>
+        <Code text={"print(shift(Point(x: 1, y: 2)));"}/>
+        <p>Dernière ligne attendue pour ce test</p>
+        <Code text={"Point(2, 2)"}/>
+        <details><summary>Indice</summary><p>Utilisez <code>with</code> et calculez <code>p.x + 1</code>.</p></details>
+        <details><summary>Correction</summary><Example id="book/06-records/solution"/></details>
+        <details><summary>Pages liées</summary><ul>
+        <li><Xref page="reference/patterns">Motifs</Xref></li>
+        <li><Xref page="reference/types/persistent">Collections persistantes</Xref></li>
+        <li><Xref page="book/07-structs">Structs : de petites valeurs qui se copient</Xref></li>
+        <li><Xref page="book/08-classes">Classes et objets</Xref></li>
+        <li><Xref page="reference/items/records">Records</Xref></li>
+        </ul></details>
     </Page>;
 }

@@ -1,4 +1,4 @@
-// from: 57847765
+// from: 883bef8d
 // covers: toolchain-cli.add toolchain-cli.install toolchain-cli.install-native-flags toolchain-cli.list
 // covers: toolchain-cli.remove toolchain-cli.search toolchain-cli.update toolchain-cli.frog-packages
 // covers: toolchain-cli.package-commands packages.frog-add-partial toolchain-cli.packages.today
@@ -15,16 +15,15 @@ export fun App(): Node {
             page <Xref page="tools/packages/overview">Paquets</Xref> explique le modèle
             ; <Xref page="book/21-frog-and-frogpkg">le chapitre</Xref> le montre pas à pas.
         </p>
-        <Note>
-            Cette page parle des paquets écrits en Froglet. <code>frog install</code> les prend dans des dossiers de votre
-            machine. Les commandes <code>add</code>, <code>remove</code>, <code>update</code> et <code>search</code>, ainsi
-            que les paquets d’un registre ou de Git, ne sont pas encore dans <code>frog</code>. Pour un paquet Rust, Python,
-            Java ou .NET, lisez <Xref page="ffi/foreign-files#packages-of-other-languages">Les paquets des autres
-            langages</Xref>.
-        </Note>
+        <Note>Le CLI natif installe des paquets Froglet depuis un dossier ou un registre. Commencez par un dossier pour travailler hors ligne. Une source Git exige un client compatible. Pour Rust, Python, Java ou .NET, consultez <Xref page="ffi/foreign-files#packages-of-other-languages">les paquets d’autres langages</Xref>.</Note>
 
         <h2>Syntaxe</h2>
-        <Code text={"frog install [--frozen] [--allow-capability <c>]…   (alias i)\nfrog list                                          (alias ls)\n\nfrog add <package>[@range]…                        prévue\nfrog remove <package>…                             prévue (alias rm)\nfrog update [package[@version]…]                   prévue (alias up)\nfrog search <text>                                 prévue"}/>
+        <Code text={"frog install [--frozen] [--allow-capability <c>]…   (alias i)\nfrog list                                          (alias ls)\n\nfrog add <package>[@range]…\nfrog remove <package>… (alias rm)\nfrog update [package[@version]…] (alias up)\nfrog search <text>"}/>
+
+        <h2>Essayer un paquet du registre</h2>
+        <p>Choisissez un registre de test contenant <code>demo.math</code> en version <code>1.0.0</code>. Lancez ces commandes dans un nouveau projet doté d’un fichier <code>project.pad</code>.</p>
+        <Code text={"frog search demo.math\nfrog info demo.math --json\nfrog add demo.math@1.0.0\nfrog install --frozen\nfrog list"}/>
+        <p>Vérifiez que <code>frog list</code> affiche <code>demo.math</code> en version <code>1.0.0</code>. Si le paquet manque, vérifiez le registre choisi. La recherche d’un paquet absent avec <code>frog info</code> renvoie le code 1. Retirez la dépendance avec <code>frog remove demo.math</code>.</p>
 
         <h2>frog install</h2>
         <p>
@@ -81,14 +80,13 @@ export fun App(): Node {
             l’avertissement <code>frog.lock is out of date: run frog install.</code>
         </p>
 
-        <h2>Les commandes à venir</h2>
+        <h2>Modifier les dépendances</h2>
         <p>
             Chacune modifie <code>project.pad</code>, garde ses commentaires, puis installe. Si l’installation échoue, le
             manifeste est remis tel qu’il était.
         </p>
         <ul>
-            <li><code>frog add json</code> prend la version la plus récente et écrit sa plage, <code>^1.4.0</code>. Elle
-                accorde les permissions que déclare le paquet, et les affiche.</li>
+            <li><code>frog add json</code> prend la version la plus récente et écrit sa plage, <code>^1.4.0</code>. Vérifiez les permissions avant de les accorder.</li>
             <li><code>frog remove json</code> retire un paquet, avec ce dont plus rien n’a besoin.</li>
             <li><code>frog update</code> fait passer tous les paquets, ou ceux que vous nommez, à la version la plus récente
                 que permettent les plages.</li>

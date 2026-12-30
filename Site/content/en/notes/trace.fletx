@@ -10,11 +10,7 @@ export fun App(): Node {
             which keeps the last 30 seconds of every thread and writes a report on a slow frame, a crash, or when
             asked.
         </p>
-        <p>
-            <code>frog diagnose main.flet</code> records them with the Tracy profiler, in a build made for
-            that. In any other native program they record nothing, and you can leave them in: <code>measure</code> runs its
-            body, and <code>report</code> answers false, as it does in a page, which has no black box.
-        </p>
+        <p>Use <Xref page="perf/profiling">frog diagnose main.flet</Xref> to measure native function calls. Tracy is optional. These automatic measurements are separate from the markers you write with <code>std.trace</code>. Without a recorder, <code>measure</code> still runs its body and <code>report</code> returns false.</p>
 
         <h2>Nested phases</h2>
         <Example id="notes/trace/phases"/>

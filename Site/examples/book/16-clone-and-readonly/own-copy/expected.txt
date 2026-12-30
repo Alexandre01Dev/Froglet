@@ -1,2 +1,2 @@
-longest: 31
-in order of arrival: [12, 31, 4]
+largest: 31
+original order: [12, 31, 4]

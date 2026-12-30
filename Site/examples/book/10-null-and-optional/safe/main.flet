@@ -1,0 +1,4 @@
+String? word = null;
+print(word?.length ?? 0);
+word = "Test";
+print(word?.length ?? 0);

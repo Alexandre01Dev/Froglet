@@ -1,3 +1,4 @@
 include std.csv as csv;
 
-print(csv.parse("id,name\n1,Lily").length);
+const rows = csv.parse("id,name\n1,Ada");
+print(csv.stringify(rows));

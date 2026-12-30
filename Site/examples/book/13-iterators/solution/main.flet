@@ -1,0 +1,6 @@
+fun points(values: List<Int>): Int {
+    return values.filter(n -> n > 30).map(n -> n - 30).sum();
+}
+
+print(points([12, 31, 40, 28]));
+print(points([35, 8, 31, 40]));

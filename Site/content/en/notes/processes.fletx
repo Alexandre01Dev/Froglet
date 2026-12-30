@@ -38,10 +38,10 @@ export fun App(): Node {
         <h2>Run steps and stop at the first failure</h2>
         <Example id="notes/processes/steps"/>
         <p>
-            Each step is a record, so the list reads as the build's plan. A step fails when it exits with a code
-            other than 0, and nothing after it runs. What it prints goes to the terminal: the
-            line <code>OK main.flet</code> comes from <code>frog check</code>. For a program that is not installed, <code>run</code> returns 127 on macOS and
-            Linux, and throws <Diag code="FLET3005"/> on Windows: the function handles both.
+            Start in a clean Git repository. The first step checks for changes. The second runs <code>frog check</code>.
+            The last step deliberately calls a missing tool. On macOS with the native CLI, the call raises <Diag code="FLET3005"/>.
+            The handler prints the name of the tool and returns false. If a tool starts and returns a nonzero exit
+            code, the function prints that number and stops too.
         </p>
 
         <h2>Check a tool's version</h2>

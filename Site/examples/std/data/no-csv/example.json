@@ -1,1 +1,6 @@
-{ "id": "std/data/no-csv" }
+{
+  "id": "std/data/no-csv",
+  "tiers": [
+    "native"
+  ]
+}

@@ -1,9 +1,9 @@
 const degrees = 12;
 
 if (degrees < 5) {
-    print("Moss sleeps on");
+    print("cold");
 } else if (degrees < 15) {
-    print("Mint takes a scarf");
+    print("cool");
 } else {
-    print("everybody in the water");
+    print("warm");
 }

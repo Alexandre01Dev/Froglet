@@ -1,4 +1,4 @@
-// from: 5ffeca45
+// from: 7f9f2566
 include std.dom;
 import site.{Page, Example, Code, Note, Diag, Xref};
 
@@ -57,9 +57,7 @@ export fun App(): Node {
             et nomme la ligne.
         </p>
         <Note>
-            Pas encore
-            dans <code>frog</code> : <code>frog add</code>, <code>frog update</code> et <code>frog search</code> pour les
-            paquets Froglet.
+            Le CLI natif peut ajouter, mettre à jour et rechercher un paquet par son nom. Vérifiez chaque restriction sur un projet de test avant de vous y fier.
         </Note>
         <p>
             Ces commandes lisent la ligne, elles aussi. <code>frog add</code> refuse un nom interdit avant de rien

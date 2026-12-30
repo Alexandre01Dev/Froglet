@@ -1,4 +1,4 @@
-// from: 720642f7
+// from: 139007c7
 include std.dom;
 import site.{Page, Example, Code, Xref, Diag, Term};
 
@@ -56,12 +56,13 @@ export fun App(): Node {
 
         <h2>Ce qu’un programme natif n’a pas</h2>
         <p>
-            <code>std.dom</code> et <code>std.webgl</code> sont réservés aux pages. Un programme qui s’en sert est construit quand même, avec un avertissement qui donne le nom et la
-            ligne (<Diag code="FLETC1502"/>). Il tourne, et s’arrête s’il arrive à cette ligne :
+            Les modules <code>std.dom</code> et <code>std.webgl</code> ciblent le navigateur. Si le compilateur signale
+            une fonction indisponible sur votre cible avec <Diag code="FLETC1502"/>, repérez la ligne indiquée.
+            Remplacez cet appel ou traitez l’erreur avec <code>try</code>.
         </p>
-        <Code text={"FLET3001 A native program has no std.webgl.Float32Array."}/>
         <p>
-            Servez-vous d’autre chose à cet endroit, ou attrapez l’échec avec <code>try</code>.
+            Le serveur <Xref page="std/http">std.http</Xref> fonctionne en natif sur macOS. Pour écouter sur le
+            port 8080 en local, ajoutez <code>capability net "127.0.0.1:8080"</code> dans le bloc du projet.
         </p>
         <p>
             Sur macOS et Linux, un programme peut appeler des bibliothèques écrites en C avec <code>extern</code>.
@@ -69,10 +70,7 @@ export fun App(): Node {
         </p>
 
         <h2>Ce qui peut vous surprendre</h2>
-        <p>
-            Cette fonction promet un Int, et peut finir sans <code>return</code>. <code>frog check</code> l’accepte.
-            Le programme s’arrête quand il arrive à cette fin, avec <Diag code="FLET2006"/>.
-        </p>
+        <p>La fonction promet un <code>Int</code>. Le premier appel affiche <code>3</code>. Au second appel, la fonction atteint la fin sans renvoyer de valeur. Le programme s’arrête avec <code>FLET2006</code>.</p>
         <Example id="backends/native/no-return"/>
         <p>Ajoutez <code>return 1;</code> comme dernière ligne de <code>depth</code>.</p>
         <table>

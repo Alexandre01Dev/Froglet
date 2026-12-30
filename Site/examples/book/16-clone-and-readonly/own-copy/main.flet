@@ -1,8 +1,8 @@
-fun longest(clone jumps: List<Int>): Int {
-    jumps.sort();
-    return jumps[-1];
+fun largest(clone values: List<Int>): Int {
+    values.sort();
+    return values[-1];
 }
 
-const jumps = [12, 31, 4];
-print("longest:", longest(jumps));
-print("in order of arrival:", jumps);
+const values = [12, 31, 4];
+print("largest:", largest(values));
+print("original order:", values);

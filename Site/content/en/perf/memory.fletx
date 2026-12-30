@@ -13,12 +13,9 @@ export fun App(): Node {
             times, and look at what it holds after each round.
         </p>
         <Example id="perf/memory/grows"/>
-        <p>
-            Three times the same day, and more memory each time: something still holds what the day before left. Here it
-            is <code>visits</code>, a list that only grows. Add this first line to <code>visit</code>, and the three
-            days give the same number:
-        </p>
-        <Code text={"if (visits.length == 1000) { visits.clear(); }"}/>
+        <p>The list keeps the previous days’ entries. Its length goes from 3 to 6 to 9. To keep three entries at the end of each day, add this line at the start of <code>visit</code>.</p>
+        <Code text={"if (visits.length == 3) { visits.clear(); }"}/>
+        <p>To inspect memory in a native build, add <code>include std.memory as memory;</code>. After each day, call <code>memory.collect();</code> and <code>print(memory.bytes());</code>. Byte counts vary. The VM can report zero even as the list grows.</p>
         <p>
             In your own program, look for the lists and maps that live as long as the program, and give each of them a
             limit. <Xref page="notes/caching">Bounded caches</Xref> has some ready to copy.

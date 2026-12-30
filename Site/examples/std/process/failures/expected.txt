@@ -1,2 +1,2 @@
-FLET3005 Process exited with non-zero status.
-a program that does not exist: 127
+Nonzero exit: FLET3005
+Cannot start: FLET3005

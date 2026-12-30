@@ -1,0 +1,4 @@
+project sample.lamp {
+    version = "1.0.0"
+    include std
+}

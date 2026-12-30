@@ -1,24 +1,19 @@
 // covers:
 include std.dom;
-import site.{Page, Code, Note, Xref};
+import site.{Page, Example, Code, Xref, Diag};
 
 export fun App(): Node {
-    return <Page needs={["book/appendix-c-tiers"]}>
-        <p>
-            Froglet's tools, in one place. Most of them are one program, <code>frog</code>; the editors talk to the
-            same compiler through a language server and a debug adapter. <code>frog help &lt;command&gt;</code> prints
-            each command's full help.
-        </p>
-
-        <h2>frog</h2>
+    return <Page>
+        <h2 id="frog">Try a command</h2>
+        <p>Run this example and fix the capital letter on line 2. In a terminal, <code>frog explain <Diag code="FLET1204"/></code> explains that error. Use <code>frog help run</code> for your installation’s options.</p>
+        <Example id="book/01-hello/wrong-name"/>
         <table>
             <thead><tr><th>Command</th><th>What it does</th><th>Page</th></tr></thead>
             <tbody>
                 <tr><td><code>frog new</code>, <code>frog init</code></td><td>a project in a new folder, or in the folder where you are</td><td><Xref page="tools/frog/new">new</Xref></td></tr>
                 <tr><td><code>frog migrate</code></td><td>moves a project to another edition of the language</td><td><Xref page="tools/frog/migrate">migrate</Xref></td></tr>
                 <tr><td><code>frog run</code></td><td>makes a native program of a file or a project, and starts it</td><td><Xref page="tools/frog/run">run</Xref></td></tr>
-                <tr><td><code>frog check</code></td><td>repairs what it is sure of, then compiles without running and shows every problem</td><td><Xref page="tools/frog/check">check</Xref></td></tr>
-                <tr><td><code>frog fix</code></td><td>applies the sure repairs to a file that is refused</td><td><Xref page="tools/frog/check">check</Xref></td></tr>
+                <tr><td><code>frog check</code></td><td>checks without running and may apply fixes</td><td><Xref page="tools/frog/check">check</Xref></td></tr>
                 <tr><td><code>frog test</code></td><td>runs the <code>*_test.flet</code> files</td><td><Xref page="tools/frog/test">test</Xref></td></tr>
                 <tr><td><code>frog explain</code></td><td>what a diagnostic code means, with an example and its fix</td><td><Xref page="tools/frog/explain">explain</Xref></td></tr>
                 <tr><td><code>frog build</code></td><td>a native program, to give to somebody</td><td><Xref page="tools/frog/build">build</Xref></td></tr>
@@ -28,61 +23,61 @@ export fun App(): Node {
                 <tr><td><code>frog debug</code></td><td>the debug adapter an editor starts</td><td><Xref page="tools/frog/debug">debug</Xref></td></tr>
                 <tr><td><code>frog trace</code></td><td>the engine's newest black box report</td><td><Xref page="tools/frog/trace">trace</Xref></td></tr>
                 <tr><td><code>frog install</code>, <code>frog list</code></td><td>the packages that a project takes from folders, and <code>frog.lock</code></td><td><Xref page="tools/frog/packages">packages</Xref></td></tr>
-                <tr><td><code>frog search</code>, <code>add</code>, <code>remove</code>, <code>update</code></td><td>packages of Rust, Python, Java, C# and C</td><td><Xref page="ffi/foreign-files">other languages</Xref></td></tr>
-                <tr><td><code>frog example</code>, <code>doc</code>, <code>brief</code></td><td>examples, the members of a type or a package, the rules to read before writing</td><td><Xref page="tools/for-ai-agents">for AI agents</Xref></td></tr>
                 <tr><td><code>frog mcp</code>, <code>frog ai skills</code></td><td>Froglet's tools for an AI agent, over MCP</td><td><Xref page="tools/frog/mcp">mcp</Xref></td></tr>
                 <tr><td><code>frog doctor</code></td><td>says whether everything is there to build a program</td><td><Xref page="tools/frog/setup">doctor</Xref></td></tr>
             </tbody>
         </table>
-        <p>Every diagnostic code has an explanation:</p>
-        <Code text={"frog explain FLET1216\nFLET1216  Names and types · reported while compiling\n\n  An argument, or a parameter's default value, does not have the type the\n  parameter declares.\n\n  How to fix\n    Pass a value of the parameter's type.\n\n  Fails\n    1 | fun add(a: Int, b: Int): Int {\n    2 |     return a + b;\n    3 | }\n    4 | print(add(1, \"two\"));\n\n  Works\n    ..."}/>
-        <p>
-            Exit codes are the same for every command that compiles: 0 when it worked, 1 when it did not compile,
-            2 when the program failed while running (<Xref page="tools/frog/exit-codes">exit codes</Xref>). The
-            environment variables frog reads, such as <code>FROGLET_CC</code> and <code>FROG_NO_CACHE</code>, are
-            in <Xref page="tools/frog/env">environment</Xref>.
-        </p>
-        <Note>
-            <code>frog fmt</code> answers that it is not available yet: Froglet has no formatter, and when the
-            language server gets one, <code>frog fmt</code> will use the same rules
-            (<Xref page="tools/frog/fmt">fmt</Xref>).
-        </Note>
-        <h3>Not in frog yet</h3>
-        <ul>
-            <li><code>frog add</code>, <code>remove</code> and <code>update</code> for the Froglet packages of a registry (<Xref page="tools/frog/packages">packages</Xref>).</li>
-            <li><code>frog publish</code>, <code>yank</code> and <code>key</code>, to publish a library
-                (<Xref page="tools/frog/publish">publish</Xref>), and <code>frog registry serve</code>, a registry on your
-                own machine (<Xref page="tools/frog/registry">registry</Xref>).</li>
-            <li><code>frog bind</code>, which writes Froglet declarations from the header of a C library
-                (<Xref page="tools/frog/bind">bind</Xref>), and <code>frog tool</code>, which runs the commands that packages
-                provide (<Xref page="tools/frog/tool">tool</Xref>).</li>
-            <li><code>frog setup</code> and <code>frog update --self</code>, to install the editor parts and a newer frog
-                (<Xref page="tools/frog/setup">setup</Xref>).</li>
-        </ul>
-
-        <h2>Editors</h2>
-        <ul>
-            <li><strong>VS Code.</strong> The Froglet extension gives highlighting, snippets, the language server, a run
-                command, and debugging: F5 on a <code>.flet</code> file starts a session with no
-                configuration, with breakpoints (conditions, hit counts, log points), stepping and variables
-                (<Xref page="tools/editors/vscode">VS Code</Xref>).</li>
-            <li><strong>JetBrains IDEs.</strong> A plug-in that runs the language server; no debugger yet
-                (<Xref page="tools/editors/jetbrains">JetBrains</Xref>).</li>
-            <li><strong>Neovim</strong> and any editor with a language-server client
-                (<Xref page="tools/editors/neovim">Neovim</Xref>, <Xref page="tools/editors/lsp">the language server</Xref>).</li>
-            <li><strong>The debugger</strong> is <code>frog debug</code>, a Debug Adapter Protocol server over standard
-                input and output, so any DAP client can use it. The debugging
-                guide, with every option of a launch configuration, is <Xref page="tools/editors/debugger">the
-                debugger</Xref>.</li>
-        </ul>
-
-        <h2>Other tools</h2>
-        <ul>
-            <li><Xref page="tools/frog-docs">frog-docs</Xref> builds the documentation sites of libraries, in Froglet,
-                C, Rust and C#.</li>
-            <li><Xref page="tools/installers">The installers</Xref> will put frog and its parts on a machine. They are not
-                published yet.</li>
-        </ul>
-        <p>The tools part starts at <Xref page="tools/index">Tools</Xref>.</p>
+        <p>Use <code>frog check --dry-run main.flet</code> to get diagnostics without changing files. Then try <code>frog explain <Diag code="FLET1216"/></code>. Line 4 passes a string instead of the second integer.</p>
+        <Code text={"FLET1216  Names and types · reported while compiling\n\n  An argument, or a parameter's default value, does not have the type the\n  parameter declares.\n\n  How to fix\n    Pass a value of the parameter's type.\n\n  Fails\n    1 | fun add(a: Int, b: Int): Int {\n    2 |     return a + b;\n    3 | }\n    4 | print(add(1, \"two\"));\n\n  Works\n    1 | fun add(a: Int, b: Int): Int {\n    2 |     return a + b;\n    3 | }\n    4 | print(add(1, 2));"}/>
+        <p>The usual exit status is 0 for success, 1 for compilation failure and 2 for a program error. Check the environment variables <code>FROGLET_CC</code> and <code>FROG_NO_CACHE</code> too.</p>
+        <h3 id="not-in-frog-yet">Check your distribution</h3>
+        <p>Compare <code>frog help</code> with the guide. The native CLI handles local packages and offers <code>frog update</code>. Check registry commands with <code>frog help registry</code>. In this build <code>frog fmt</code> is reserved and <code>frog help setup</code> lists registry setup as the only available option.</p>
+        <p>For dependencies look for <code>frog add</code>, <code>frog remove</code>, <code>frog update</code> and <code>frog search</code>. For a registry check <code>frog publish</code>, <code>frog yank</code>, <code>frog key</code> and <code>frog registry serve</code>.</p>
+        <p>Depending on the release, <code>frog bind</code> reads C headers, <code>frog tool</code> runs a package tool, <code>frog setup</code> installs editor support and <code>frog update --self</code> updates the compiler.</p>
+        <h2 id="editors">Choose an editor</h2>
+        <p>In VS Code with the Froglet extension, open a <code>.flet</code> file and press F5. Add a breakpoint, condition, hit count or log point. Step through the lines and inspect variables. The extension also provides highlighting, snippets and a run command.</p>
+        <p>The language server provides completion, docs, signatures and navigation for VS Code, JetBrains and LSP clients such as Neovim. Debugging also requires a DAP client. <code>frog debug</code> exchanges messages on standard input and output. The JetBrains plug-in described here provides language support only.</p>
+        <h2 id="other-tools">Use companion tools</h2>
+        <p><code>frog-docs</code> builds documentation for Froglet, C, Rust and C# libraries. Check installer availability for your system.</p>
+        <h2 id="host">Read a project hosted in .NET</h2>
+        <p>A host is the program that loads your code. It passes an <code>IFletModule</code> to <code>FletHostBuilder.AddModule</code>. Only declared functions, types, properties, methods and events are visible. A <code>.fleti</code> file publishes signatures, docs and native policies. Roslyn can generate adapters from attributes without scanning assemblies at run time.</p>
+        <p>For <code>include "app.moss" as styles</code>, the host must register an <code>IFletSourceModuleProvider</code>. It converts an external format such as MOSS or <code>.kv</code> to typed constants. MOSS remains a separate style format. An <code>IFletGeneratedModuleProvider</code> builds a virtual module such as routes from declared inputs and their fingerprint.</p>
+        <p>Team rules use <code>IFletAnalyzer</code>. Each analyzer gets an isolated copy of the syntax, known types and binding state. Analyzers run in a stable order and suggest fixes without changing the program.</p>
+        <Code text={"@allow(FLET2801, reason: \"Generated adapter, deliberately broad.\")"}/>
+        <p>Place this annotation before the affected declaration if your analyzer reports this code. Give a nonempty reason. An unused exception produces <code>FLET2720</code>. Compiler errors remain visible.</p>
+        <p>In the engine, <code>{"blackbox { enabled = true, hitch = 50 }"}</code> sets a 50 ms threshold (1 to 600000). An invalid setting gives a warning and is ignored. Recording is on by default and keeps 30 seconds per thread. A slow frame, crash or Ctrl+Alt+F12 produces a report. Open it with <code>frog trace</code>.</p>
+        <p>The budget counts instructions. The OS, .NET and drivers can delay a frame. Analysis follows known calls and relies on guarantees declared by C# authors. Measure in the host and allocate memory before frequent callbacks.</p>
+        <details><summary>Related pages</summary><ul>
+        <li><Xref page="tools/frog/new">frog new and frog init</Xref></li>
+        <li><Xref page="tools/frog/migrate">frog migrate</Xref></li>
+        <li><Xref page="tools/frog/run">frog run</Xref></li>
+        <li><Xref page="tools/frog/check">frog check</Xref></li>
+        <li><Xref page="tools/frog/test">frog test</Xref></li>
+        <li><Xref page="tools/frog/explain">frog explain</Xref></li>
+        <li><Xref page="tools/frog/build">frog build</Xref></li>
+        <li><Xref page="tools/frog/build-lib">frog build --lib</Xref></li>
+        <li><Xref page="tools/frog/build-web">frog build --target web</Xref></li>
+        <li><Xref page="tools/frog/lower">frog lower</Xref></li>
+        <li><Xref page="tools/frog/debug">frog debug</Xref></li>
+        <li><Xref page="tools/frog/trace">frog trace</Xref></li>
+        <li><Xref page="tools/frog/packages">frog add, remove, install, update, list, search</Xref></li>
+        <li><Xref page="tools/frog/mcp">frog mcp and the AI mode</Xref></li>
+        <li><Xref page="tools/frog/setup">frog doctor, setup and update</Xref></li>
+        <li><Xref page="tools/frog/exit-codes">Exit codes</Xref></li>
+        <li><Xref page="tools/frog/env">Environment variables</Xref></li>
+        <li><Xref page="tools/frog/fmt">frog fmt</Xref></li>
+        <li><Xref page="tools/frog/publish">frog publish and frog yank</Xref></li>
+        <li><Xref page="tools/frog/registry">frog registry</Xref></li>
+        <li><Xref page="tools/frog/bind">frog bind</Xref></li>
+        <li><Xref page="tools/frog/tool">frog tool install and frog x</Xref></li>
+        <li><Xref page="tools/editors/vscode">VS Code</Xref></li>
+        <li><Xref page="tools/editors/jetbrains">JetBrains IDEs</Xref></li>
+        <li><Xref page="tools/editors/neovim">Neovim</Xref></li>
+        <li><Xref page="tools/editors/lsp">The language server</Xref></li>
+        <li><Xref page="tools/editors/debugger">The debugger</Xref></li>
+        <li><Xref page="tools/frog-docs">frog-docs and doc packages</Xref></li>
+        <li><Xref page="tools/installers">Installing frog</Xref></li>
+        <li><Xref page="tools/index">The toolchain</Xref></li>
+        </ul></details>
     </Page>;
 }

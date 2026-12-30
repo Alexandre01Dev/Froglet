@@ -4,6 +4,6 @@ fun trade(ref one: Int, ref other: Int) {
     other = kept;
 }
 
-const flies = [12, 31, 4];
-trade(ref flies[0], ref flies[2]);
-print(flies);
+const counts = [12, 31, 4];
+trade(ref counts[0], ref counts[2]);
+print(counts);

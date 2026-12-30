@@ -1,5 +1,5 @@
-abstract class Shape {
-    abstract fun area(): Float
+abstract class Line {
+    abstract fun text(): String;
+    fun show() { print(this.text()); }
 }
-
-const s = Shape()
+const line = Line();

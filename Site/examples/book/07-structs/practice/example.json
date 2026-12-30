@@ -1,0 +1,7 @@
+{
+    "id": "book/07-structs/practice",
+    "exercise": {
+        "add": "var p = Spot(4, 1); const before = p; p.home(); print(before, p);",
+        "prints": "Spot(4, 1) Spot(0, 0)"
+    }
+}

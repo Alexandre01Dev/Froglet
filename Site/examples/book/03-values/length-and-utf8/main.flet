@@ -1,7 +1,6 @@
-var word = "héllo"
-print(len(word), word.utf8Length)        // UTF-16 code units; bytes in UTF-8
-var frog = "🐸"
-print(len(frog), frog.utf8Length)        // one emoji: 2 code units, 4 bytes
-
-List<UInt8> bytes = toUtf8("é!")
-print(bytes, fromUtf8(bytes))
+const word = "A£";
+print(len(word), word.utf8Length);
+const sign = "😀";
+print(len(sign), sign.utf8Length);
+List<UInt8> bytes = toUtf8("£!");
+print(bytes, fromUtf8(bytes));

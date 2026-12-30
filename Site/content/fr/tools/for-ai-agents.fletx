@@ -1,4 +1,4 @@
-// from: 6a1a6f23
+// from: 0b250923
 // covers: installers.zero-config
 include std.dom;
 import site.{Page, Code, Xref};
@@ -6,7 +6,7 @@ import site.{Page, Code, Xref};
 export fun App(): Node {
     return <Page>
         <p>
-            La première version installable de Froglet sera disponible sur GitHub.
+            Lancez <code>frog --version</code> puis <code>frog doctor --toolchain</code> pour vérifier le compilateur avant de créer un projet.
         </p>
         <p>
             Cette page s’adresse à un agent de code IA : Claude Code, Codex, Cursor ou un autre. Elle dit comment un projet

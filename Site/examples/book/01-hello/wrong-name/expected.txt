@@ -1,7 +1,7 @@
 error FLET1204: Undefined function 'Print'.
   --> main.flet:2:1
   |
-2 | Print("Lily jumps", 3, "times.");
+2 | Print("Hello");
   | ^^^^^
 
 error: Compilation failed: 1 error(s)

@@ -1,0 +1,6 @@
+record Entry { name: String, amount: Int }
+fun total(entries: List<Entry>): Map<String, Int> {
+    Map<String, Int> sums = {};
+    return sums;
+}
+print(total([Entry(name: "A", amount: 3)]));

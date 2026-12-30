@@ -103,7 +103,7 @@
   ]
 }</code></pre>
         <p><code>program</code> is a <code>.flet</code> file, a <code>project.pad</code>, or a project folder. A project runs like <code>frog run</code> does: the module initializer of its startup file, then the startup function or event the manifest names. <code>maxInstructions</code> sets an instruction budget per execution; by default there is none, because <strong>Pause</strong> stops a runaway loop. <strong>Run Without Debugging</strong> (<kbd>Ctrl</kbd>+<kbd>F5</kbd>) runs the same program with no debugger attached.</p>
-        <p>The adapter is the Froglet CLI's <code>debug</code> command. The extension finds it through the <code>froglet.debug.adapterPath</code> setting, then the <code>FROGLET_DAP</code> variable, then <code>froglet</code> on the <code>PATH</code>, then a build of this repository (<code>dotnet build Tools/FrogletCli</code>).</p>
+        <p>The extension starts <code>frog debug</code>. To select a specific build, set <code>froglet.debug.adapterPath</code> to the executable path, without the <code>debug</code> argument. The extension also checks <code>FROGLET_DAP</code>, then <code>frog</code> and <code>froglet</code> on the <code>PATH</code>. In a trusted workspace it can also use a local repository build.</p>
       </section>
 
       <section class="chapter" id="breakpoints" data-chapter>
@@ -165,13 +165,13 @@
       <section class="chapter" id="editors" data-chapter>
         <p class="chapter-index">07 / Other editors</p>
         <h2>Any Debug Adapter Protocol client</h2>
-        <p>The adapter is <code>froglet debug</code> (or <code>dotnet Tools/FrogletCli/bin/Debug/net10.0/FrogletCli.dll debug</code>), speaking DAP on standard input and output. With <a href="https://github.com/mfussenegger/nvim-dap">nvim-dap</a>, for example (not verified on this branch):</p>
+        <p>The editor starts <code>frog debug</code> and exchanges DAP messages over standard input and output. With <a href="https://github.com/mfussenegger/nvim-dap">nvim-dap</a>, for example (not verified on this branch):</p>
         <pre><code class="language-lua">local dap = require("dap")
-dap.adapters.froglet = { type = "executable", command = "froglet", args = { "debug" } }
+dap.adapters.froglet = { type = "executable", command = "frog", args = { "debug" } }
 dap.configurations.froglet = {
   { type = "froglet", request = "launch", name = "Debug Froglet file", program = "${file}" },
 }</code></pre>
-        <p>The JetBrains plugin ships no debug run configuration: it reaches the language server through the platform's LSP API, which has no DAP client. LSP4IJ has one; a user who installs it can point its generic “Debug Adapter Protocol” run configuration at <code>froglet debug</code>. <code>Editors/PARITY.md</code> records the decision and what would change it.</p>
+        <p>The JetBrains plugin ships no debug run configuration: it reaches the language server through the platform's LSP API, which has no DAP client. LSP4IJ has one; a user who installs it can point its generic “Debug Adapter Protocol” run configuration at <code>frog</code> with the argument <code>debug</code>. <code>Editors/PARITY.md</code> records the decision and what would change it.</p>
       </section>
 
       <section class="chapter" id="how" data-chapter>

@@ -1,4 +1,4 @@
-Lily says 50.
-Lily says 25.
-Lily says 42.
-Found in 3 tries!
+Try 1: 50
+Try 2: 25
+Try 3: 42
+Found! Attempts: 3

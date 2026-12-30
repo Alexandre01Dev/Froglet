@@ -2,8 +2,8 @@ fun middle<T>(things: List<T>): T {
     return things[things.length / 2];
 }
 
-const frogs = ["Lily", "Mint", "Moss"];
-const jumps = [210, 180, 40];
+const names = ["Alex", "Robin", "Sam"];
+const numbers = [210, 180, 40];
 
-print(middle(frogs).toUpper());
-print(middle(jumps) + 5);
+print(middle(names).toUpper());
+print(middle(numbers) + 5);

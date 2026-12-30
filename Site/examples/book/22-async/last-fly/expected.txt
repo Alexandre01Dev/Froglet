@@ -1,4 +1,4 @@
-Lily sees a fly
-Mint sees a fly
-Lily eats, 0 left
-Mint eats, -1 left
+B checked
+C checked
+B used one, 0 left
+C used one, -1 left

@@ -1,0 +1,4 @@
+const first = 1.5;
+const second = 2.25;
+print("Total: ${first + second}");
+// Read the total.

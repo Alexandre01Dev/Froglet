@@ -1,4 +1,4 @@
-// from: 9b4c886e
+// from: edfee261
 include std.dom;
 import site.{Page, Example, Code, Note, Diag, Xref};
 
@@ -51,8 +51,7 @@ export fun App(): Node {
         </p>
 
         <Note>
-            Pas encore dans <code>frog</code> : les paquets qui viennent de Git ou d’un <Xref page="tools/frogpkg/overview">registre</Xref>,
-            avec leurs versions au choix et leurs signatures.
+            Le CLI natif accepte les dossiers et les paquets d’un registre. Essayez <code>frog info demo.math</code> avec un registre de test. Les exemples fondés sur Git exigent un client compatible.
         </Note>
 
         <h2>Où regarder</h2>

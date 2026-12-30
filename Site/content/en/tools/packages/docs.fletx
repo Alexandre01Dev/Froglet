@@ -15,9 +15,7 @@ export fun App(): Node {
             (<Xref page="tools/frogpkg/using">frogpkg's pages</Xref>).
         </p>
         <Note>
-            <code>frog publish</code> is not in <code>frog</code> yet. <code>frog doc</code> is: it writes the documentation
-            package of a library to <code>.frog/doc</code> (<code>--output</code> chooses another folder), so you can read
-            what would be published.
+            From the library folder, run <code>frog doc --json</code> to see the exported API. Use <code>frog publish --dry-run</code> to inspect the package before sharing it. This native build publishes pure Froglet libraries to folder registries.
         </Note>
 
         <h2>What an author writes</h2>

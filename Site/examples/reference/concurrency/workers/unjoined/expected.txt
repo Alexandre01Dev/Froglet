@@ -1,2 +1,3 @@
 the top-level code ends
-FLET2041: Worker #1 (risky) failed and nothing joined it: LOST: nobody joins this worker
+error FLET2041: Worker #1 (risky) failed and nothing joined it: LOST: nobody joins this worker
+error: Runtime error

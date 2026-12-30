@@ -1,8 +1,8 @@
-List<Int> jumps = [12, 31, 40, 28];
+List<Int> values = [12, 31, 40, 28];
 
-const found = jumps.map(jump -> {
-    print("measuring", jump);
-    jump * 10
+const found = values.map(value -> {
+    print("measuring", value);
+    value * 10
 }).find(size -> size > 300);
 
 print("found", found ?? 0);

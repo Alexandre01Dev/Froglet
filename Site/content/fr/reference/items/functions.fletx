@@ -1,4 +1,4 @@
-// from: 0351b4a7
+// from: a3794ea4
 // covers: lang.functions.declarations lang.functions.disjoint-overloads lang.functions.local-functions
 // covers: language.disjoint-overloads language.grammar.function-decl
 include std.dom;
@@ -86,7 +86,7 @@ export fun App(): Node {
         <Warning>
             Le compilateur ne vérifie pas que tous les chemins d’une fonction qui a un type de résultat rendent une
             valeur. Un chemin qui arrive à la fin donne <code>null</code>, et quand le type n’accepte pas null, le
-            programme s’arrête à cet endroit (<Diag code="FLET2006"/>).
+            programme s’arrête à cet endroit (<Diag code="FLET2006"/>). Essayez <code>sign(0)</code>. Ajoutez ensuite <code>return 0</code> après la seconde condition.
         </Warning>
         <Example id="reference/items/functions/missing-return"/>
 

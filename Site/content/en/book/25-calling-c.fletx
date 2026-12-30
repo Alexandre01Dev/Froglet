@@ -1,165 +1,59 @@
 // covers:
 include std.dom;
-import site.{Page, Lead, Example, Code, Margin, Warning, Recap, Try, Diag, Xref, Term};
+import site.{Page, Example, Code, Xref, Diag};
 
 export fun App(): Node {
     return <Page needs={["book/19-modules-and-projects"]}>
-        <Lead>
-            In the next pond they speak another language, and they have been there for fifty years. They know how to
-            compress a picture, keep a database and work out a cosine. That pond is C. You do not have to do its work
-            again: say what you want to ask, and call.
-        </Lead>
-        <Warning>
-            A web page has no C library, so it cannot run these programs. The outputs shown are those of <code>frog
-            run</code>, on a Mac.
-        </Warning>
-
-        <h2>Ask the next pond</h2>
-        <p>
-            An <Term id="extern">extern</Term> line gives the name of a library, then a function of that library,
-            written as a Froglet function without a body. After that you call it like any other. The
-            library <code>m</code> has the mathematics, and <code>c</code> has the rest of what every system comes with.
-        </p>
+        <h2 id="ask-the-next-pond">Call a math function</h2>
+        <p>Save both files together locally. Run <code>frog doctor</code> and <code>frog run main.flet</code>. The browser cannot load C libraries.</p>
         <Example id="book/25-calling-c/libm"/>
-        <p>
-            You choose the names of the parameters, and you can give one a default value: <code>pow(12.0)</code> is 12
-            times 12. You can also rename the function. C calls it <code>sqrt</code>, and here it is <code>root</code>.
-        </p>
-        <p>
-            The types are what matters. C's documentation says <code>double cos(double x)</code>, and
-            a <code>double</code> is a <code>Float</code>. An <code>int64_t</code> is an <code>Int</code>,
-            an <code>int32_t</code> is an <code>Int32</code>, and a text goes over as a copy. The whole table is
-            in <Xref page="ffi/types">types across the boundary</Xref>.
-        </p>
-        <Margin kind="cpp">
-            <code>extern</code> reads no header. You declare the functions you need, one by one. To have frog read the
-            header for you, <Xref page="ffi/foreign-files">import it</Xref>: <code>{"import c \"math.h\" as math"}</code>. The
-            command <Xref page="ffi/bind">frog bind</Xref>, which will write the declarations of a large library in a file, is not
-            in <code>frog</code> yet.
-        </Margin>
-
-        <h2>Say who may come in</h2>
-        <p>
-            Froglet checks your program. It cannot check what a C library does once it is called. So your project has to
-            name each library that it lets in, and this one forgot.
-        </p>
+        <p><code>extern</code> declares a function without a body. <code>m</code> supplies math functions and <code>c</code> the C library. <code>pow(12.0)</code> uses the default exponent. <code>as</code> connects <code>root</code> to <code>sqrt</code>. The last line calls the function through a variable.</p>
+        <h2 id="translate-a-signature">Translate a signature</h2>
+        <p>Check the C header. <code>double</code> maps to <code>Float</code>, <code>int64_t</code> to <code>Int</code> and <code>int32_t</code> to <code>Int32</code>. Text is copied. <code>extern</code> does not read the header automatically. A wrong signature can crash the process without a Froglet diagnostic.</p>
+        <h2 id="say-who-may-come-in">Authorize a library</h2>
         <Example id="book/25-calling-c/not-authorized"/>
-        <p>
-            Open <code>project.pad</code>, and add the line <code>native m</code> after <code>include std</code>. The
-            error goes away. The page then says that it has no C library: the cube root has to wait for your own
-            machine.
-        </p>
-        <p>
-            Every system has <code>c</code> and <code>m</code>. Another library, tally for example, takes a line of its
-            own, <code>native tally</code>. frog finds it when it is installed in the system. If it is not, put its file
-            beside your program: <code>libtally.dylib</code> on a Mac, <code>libtally.so</code> on
-            Linux, <code>tally.dll</code> on Windows.
-        </p>
-        <p>
-            A package that calls C must say so too, as the <Xref page="book/26-capabilities">next chapter</Xref> shows.
-        </p>
-
-        <h2>A name that nobody knows</h2>
-        <p>
-            The library has no function called <code>sqaure</code>. frog looks for a function at the first call, so the
-            program starts, and stops when it gets there.
-        </p>
+        <p><Diag code="FLET1851"/> points to the declaration. Add <code>native m</code> after <code>include std</code> in <code>project.pad</code> and retry. For <code>native tally</code> install the library or place <code>libtally.dylib</code>, <code>libtally.so</code> or <code>tally.dll</code> beside the program for your system. Packages must declare access too.</p>
+        <p>Run <code>frog run main.flet</code> again in the manifest folder to get <code>3</code>. In the browser, <Diag code="FLET3301"/> can replace the first diagnostic after authorization.</p>
+        <h2 id="a-name-that-nobody-knows">Distinguish a symbol from its library</h2>
         <Example id="book/25-calling-c/missing-symbol"/>
-        <p>
-            When it is the library that is missing, the code is <Diag code="FLET3102"/>, and the message says where frog
-            looked.
-        </p>
-        <Warning>
-            A wrong type is much worse than a wrong name, because nothing can see it. If you declare
-            an <code>Int</code> where C expects a <code>double</code>, the result makes no sense, or the whole program
-            dies without a Froglet error. Copy each declaration from the documentation of the library, and read it
-            twice.
-        </Warning>
-
-        <h2>Several values at once</h2>
-        <p>
-            Share 17 flies among 5 frogs: each gets 3, and 2 are left. C has a function that gives both numbers
-            together, in what it calls a struct. On this side, that is a <Xref page="book/06-records">record</Xref> with
-            the same fields in the same order.
-        </p>
+        <p><Diag code="FLET3103"/> appears on the first call to the missing symbol <code>sqaure</code>. For a square use <code>pow</code> from the first example. If the library itself is missing, <Diag code="FLET3102"/> lists the search locations.</p>
+        <h2 id="several-values-at-once">Receive multiple values</h2>
         <Example id="book/25-calling-c/records"/>
-        <p>
-            When you need several functions of one library, put them between braces, as here. The fields of such a
-            record are numbers or <code>Bool</code>. One that holds a text cannot cross.
-        </p>
-
-        <h2>Give back what you borrowed</h2>
-        <p>
-            Froglet frees memory for you, and C does not. When a C function lends you a piece of memory, another one
-            takes it back, and you have to call it once: never twice, and never too early. A <code>handle</code> line
-            says which one, and Froglet then calls it for you.
-        </p>
+        <p><code>div</code> returns quotient and remainder. Match the order and width of the C fields in the record. Use numeric or <code>Bool</code> fields. A string cannot cross inside this record. Braces group declarations.</p>
+        <h2 id="give-back-what-you-borrowed">Release a resource once</h2>
+        <p>A <code>handle</code> associates a resource with its release function.</p>
         <Example id="ffi/handles/managed-block"/>
-        <p>
-            At the end of the <code>using</code> block, <code>free</code> is called. The second block is given back
-            with <code>dispose()</code>, and the second <code>dispose()</code> does nothing. Using that block afterwards
-            is an error of Froglet, <Diag code="FLET3107"/>, before C ever sees it. In these
-            declarations, <code>UInt64</code> is C’s <code>size_t</code>, and <code>Pointer</code> an address that
-            Froglet keeps without looking at what is behind it.
-        </p>
-        <p>
-            For a text that the library made for you, write the name of its function after the
-            declaration: <code>{"fun strdup(text: String): String free \"free\""}</code>. Froglet copies the text, then
-            gives the memory back. <Xref page="ffi/ownership">Ownership</Xref> says who frees what in every case.
-        </p>
-
-        <h2>Every system has its own names</h2>
-        <p>
-            Each running program has a number. To ask for it, Windows has one function, and macOS and Linux have
-            another. <code>@platform</code> keeps the declaration that fits the machine.
-        </p>
+        <p><code>using</code> calls <code>free</code> on exit. A second <code>dispose()</code> does nothing. Later use triggers <Diag code="FLET3107"/>. On this 64-bit machine <code>UInt64</code> represents <code>size_t</code> and <code>Pointer</code> holds an address. For C-allocated text <code>fun strdup(text: String): String free "free"</code> releases it after copying.</p>
+        <h2 id="every-system-has-its-own-names">Select a platform symbol</h2>
         <Example id="book/25-calling-c/per-platform"/>
-        <p>
-            The rest of the program calls <code>processId()</code> and does not care where it is. The two declarations
-            must take and return the same types (<Diag code="FLET4125"/>). <Xref page="notes/several-platforms">Writing
-            for several platforms</Xref> has more of these.
-        </p>
-
-        <h2>Let C call you</h2>
-        <p>
-            It works the other way round too. A program written in C can use the functions that a Froglet module
-            exports. Here is the module, then the command, which needs a C compiler on your machine, such as clang.
-        </p>
-        <Code text={"export fun score(hits: Int, misses: Int): Int {\n    return hits * 10 - misses * 3;\n}"}/>
+        <p><code>@platform</code> selects the active declaration. Other code calls <code>processId</code>. Keep the same types in both signatures (<Diag code="FLET4125"/>).</p>
+        <h2 id="let-c-call-you">Call Froglet from C</h2>
+        <p>Save this function in <code>scoring.flet</code>. With Clang installed build the library and open the generated header.</p>
+        <Code text={"export fun score(hits: Int, misses: Int): Int { return hits * 10 - misses * 3; }"}/>
         <Code text={"frog build --lib scoring.flet"}/>
-        <p>
-            It writes a library, and <code>scoring.h</code>, the file that tells a C program how to call it:
-        </p>
-        <Code text={"#include \"scoring.h\"\n\nscoring_runtime *runtime = NULL;\nif (scoring_runtime_create(&runtime) != SCORING_OK) { /* read scoring_error_message(runtime) */ }\nint64_t points = 0;\nif (scoring_score(runtime, 7, 2, &points) == SCORING_OK)\n    printf(\"%lld\\n\", (long long)points);              /* 64 */\nscoring_runtime_destroy(runtime);"}/>
-        <p>
-            Each function takes <code>runtime</code> first, answers whether it went well, and writes its result in the
-            last place. When Froglet has an error, C gets it as an answer that it can test. Python, Rust, Go and Swift
-            can call the same library: <Xref page="ffi/c-library">Building a C library from Froglet</Xref> shows how.
-        </p>
-
-        <h2>What cannot cross yet</h2>
-        <p>
-            Some C functions want a function of yours, to call it back: <code>qsort</code> asks which of two values
-            comes first. An <code>extern</code> line cannot say that yet. A <Xref page="ffi/foreign-files">header that you
-            import</Xref> can. Functions that take any number of arguments, like <code>printf</code>, cannot be called
-            either way. The other gaps are listed in <Xref page="ffi/index">the part on other
-            languages</Xref>.
-        </p>
-
-        <Recap>
-            <ul>
-                <li>An <code>extern</code> line names a C library and one of its functions, in Froglet types.</li>
-                <li>The project lets each library in with a <code>native</code> line.</li>
-                <li>Froglet sees a wrong name. It does not see a wrong type, so copy the declaration with care.</li>
-                <li>What C lends must be given back once. A <code>handle</code> does it for you.</li>
-                <li><code>frog build --lib</code> makes a C library out of a Froglet module.</li>
-            </ul>
-            <Try>
-                Lily jumps 3 meters along and 4 meters up. The
-                library <code>m</code> has <code>double hypot(double x, double y)</code>, which gives the length of the
-                straight line. Write its declaration, and the <code>project.pad</code> that lets it in,
-                until <code>frog check</code> has nothing to say.
-            </Try>
-        </Recap>
+        <p>Next to <code>scoring.flet</code>, create <code>main.c</code>. This code uses the names in <code>build/scoring.h</code>.</p>
+        <Code text={"#include \"scoring.h\"\n#include <stdio.h>\nint main(void) {\n    scoring_runtime *runtime = NULL;\n    if (scoring_runtime_create(&runtime) != SCORING_OK) return 1;\n    int64_t points = 0;\n    scoring_status status = scoring_score(runtime, 7, 2, &points);\n    if (status == SCORING_OK) printf(\"%lld\", (long long)points);\n    scoring_runtime_destroy(runtime);\n    return status == SCORING_OK ? 0 : 1;\n}"}/>
+        <p>On macOS or Linux, compile in the same folder and run the program.</p>
+        <Code text={"cc -Ibuild main.c -Lbuild -lscoring -Wl,-rpath,\"\$PWD/build\" -o demo\n./demo"}/>
+        <p><code>scoring.h</code> describes context creation and destruction. Pass the context first. Check the returned status before reading the output written through the last pointer. With 7 and 2 you get 64. Python, Rust, Go and Swift can use the same C interface.</p>
+        <h2 id="what-cannot-cross-yet">Identify limits</h2>
+        <p>For this direct binding avoid variadic functions such as <code>printf</code> and callbacks into Froglet such as a <code>qsort</code> comparator. Check whether your distribution supplies <code>frog bind</code> before automating header import.</p>
+        <h2 id="practice">Exercise · Measure a diagonal</h2>
+        <p>Replace <code>cos</code> with <code>hypot</code> for the diagonal of sides 3 and 4. Run <code>frog check main.flet</code> then <code>frog run main.flet</code> locally.</p>
+        <Example id="book/25-calling-c/practice"/>
+        <p>Expected output</p>
+        <Code text={"5"}/>
+        <details><summary>Hint</summary><p>The C declaration is <code>double hypot(double x, double y)</code>. Keep <code>native m</code>.</p></details>
+        <details><summary>Solution</summary><Example id="book/25-calling-c/solution"/></details>
+        <details><summary>Related pages</summary><ul>
+        <li><Xref page="ffi/types">Type mapping across the boundary</Xref></li>
+        <li><Xref page="ffi/bind">Generating bindings with frog bind</Xref></li>
+        <li><Xref page="book/26-capabilities">Capabilities and permissions</Xref></li>
+        <li><Xref page="book/06-records">Records and their fields</Xref></li>
+        <li><Xref page="ffi/ownership">Ownership across the boundary</Xref></li>
+        <li><Xref page="notes/several-platforms">Writing for several platforms</Xref></li>
+        <li><Xref page="ffi/c-library">Building a C library from Froglet</Xref></li>
+        <li><Xref page="ffi/index">FFI and embedding</Xref></li>
+        </ul></details>
     </Page>;
 }

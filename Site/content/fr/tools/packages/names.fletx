@@ -1,4 +1,4 @@
-// from: 7f213b37
+// from: 7b595357
 // covers: packages.owner-names registry.frogpkg.owner-names registry.verified-domain
 include std.dom;
 import site.{Page, Example, Note, Xref, Diag};
@@ -13,17 +13,16 @@ export fun App(): Node {
         <ul>
             <li>deux parties, jamais plus : le propriétaire, puis le paquet ;</li>
             <li>chaque partie est faite de lettres minuscules, de chiffres et de <code>_</code>, commence par une lettre et n’est pas un mot-clé de Froglet ;</li>
-            <li>32 caractères au plus pour le propriétaire, 64 pour le nom entier.</li>
+            <li>32 caractères au plus pour le propriétaire, 64 pour le nom du paquet après le point.</li>
         </ul>
         <p>
-            Il n’y a pas de trait d’union, parce que le nom est aussi la façon d’importer le paquet : <code>ada.weather</code> s’importe par <code>import ada.weather.{"{…}"}</code>. Ses fichiers gardent le nom court. Le paquet <code>ada.weather</code> livre <code>weather.flet</code>, et son fichier <code>weather/today.flet</code> est <code>import ada.weather.today.{"{…}"}</code>. Tout autre nom donne <Diag code="FLET1513"/> dans le manifeste et <Diag code="FLET1516"/> dans les dépendances d’un autre projet :
+            Reprenez le nom du paquet dans les imports. <code>ada.weather</code> s’importe par <code>import ada.weather.{"{…}"}</code>. Ses fichiers gardent le nom court. Le paquet <code>ada.weather</code> livre <code>weather.flet</code>, et son fichier <code>weather/today.flet</code> est <code>import ada.weather.today.{"{…}"}</code>. Tout autre nom donne <Diag code="FLET1513"/> dans le manifeste et <Diag code="FLET1516"/> dans les dépendances d’un autre projet :
         </p>
         <Example id="tools/packages/names/invalid"/>
+        <p>Le nom d’un profileur natif peut se terminer par <code>-profiler</code>. Par exemple, installez <code>canon.tracy-profiler</code> et utilisez <code>canon.tracy_profiler</code> pour importer son module. Vous pouvez <Xref page="perf/profiling">mesurer un programme</Xref> sans cet import.</p>
 
         <h2>Qui peut publier sous un nom</h2>
-        <Note>
-            La publication et les registres ne sont pas encore dans <code>frog</code>.
-        </Note>
+        <Note>Avant de publier, vérifiez le nom du paquet et le registre choisi avec <code>frog publish --dry-run</code>.</Note>
         <p>
             Le propriétaire est un compte ou une organisation du registre. Seul ce compte, ou les membres de cette organisation, publient sous son nom. <code>std</code> et <code>froglet</code> appartiennent au langage : personne ne peut les prendre. Un nouveau propriétaire dont le nom pourrait être pris pour celui d’un autre est refusé (<Xref page="tools/frogpkg/rules">les règles du registre</Xref>).
         </p>

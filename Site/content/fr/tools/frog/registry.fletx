@@ -1,4 +1,4 @@
-// from: d7a97037
+// from: 53b8c247
 // covers: packages.registry-selection toolchain-cli.registry-selection toolchain-cli.registry-token
 include std.dom;
 import site.{Page, Code, Note, Warning, Xref};
@@ -11,9 +11,7 @@ export fun App(): Node {
             tourner <code>frog registry serve</code>. Cette page dit quel registre une commande utilise, et décrit la
             commande <code>frog registry</code>, qui en sert un et gère ses jetons.
         </p>
-        <Note>
-            Pas encore dans <code>frog</code>, comme les commandes qui utilisent un registre.
-        </Note>
+        <Note>Pour un essai local, utilisez un dossier comme registre. Le serveur de <code>frog registry serve</code> accepte les lectures sur l’interface locale. Les écritures HTTP et les fonctions de serveur privé décrites plus bas demandent un serveur qui les prend en charge.</Note>
 
         <h2>Syntaxe</h2>
         <Code text={"frog registry serve [--root <folder>] [--port 4873] [--host localhost]\n                    [--token <token>] [--read-token <token>]\nfrog registry token add <owner> [--scope publish|read|read,publish] [--packages a,acme.*] [--root <folder>]\nfrog registry token list [--root <folder>]\nfrog registry token remove <owner> [--root <folder>]\nfrog registry move <old> <owner.name> [--root <folder>]"}/>

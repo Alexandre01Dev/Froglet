@@ -9,9 +9,10 @@ export fun App(): Node {
             the <code>curl</code> program through <Xref page="std/process">std.process</Xref>, and reads the answer
             with <Xref page="std/json">std.json</Xref>. curl ships with Windows 10 and later, macOS and most Linux
             systems. Each program below is a project whose <code>project.pad</code> requests the
-            capability <code>process</code>, without which <code>include std.process</code> is <Diag code="FLET4202"/>. They
-            were run one after the other, against a server on port 8090 that answers as the notes server
-            of <Xref page="notes/http-server">Serve HTTP</Xref> does.
+            capability <code>process</code>, without which <code>include std.process</code> is <Diag code="FLET4202"/>. Start a
+            fresh <Xref page="notes/http-server">notes server</Xref> on port 8090. Send the first two POST requests from that
+            page to create notes 1 and 2. Leave both notes in place. Run each client below once, in order, from a
+            second terminal. The clients add note 3, then delete note 1.
         </p>
 
         <h2>GET JSON into records</h2>
@@ -44,8 +45,9 @@ export fun App(): Node {
         <h2>Try again after a pause</h2>
         <Example id="notes/http-client/retry"/>
         <p>
-            Each failure is <Diag code="FLET3005"/>, with the same message whatever went wrong. To know
-            more, <code>process.run</code> returns curl's exit code: 7 when nothing listens, 22
+            Each failed call to <code>process.output</code> raises <Diag code="FLET3005"/>. The native CLI includes
+            curl's exit code in the message. To use the number directly, call <code>process.run</code>. It returns
+            curl's exit code: 7 when nothing listens, 22
             for an HTTP error with <code>-f</code>, 28 for a time-out. <code>sleep</code> returns a Future, so the
             function that waits is async and is awaited, and the program's top-level code runs it
             with <code>detach</code> (<Xref page="std/clock">clock and timers</Xref>). The pause doubles after each

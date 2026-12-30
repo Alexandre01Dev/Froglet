@@ -3,13 +3,13 @@ include std.fs as fs;
 import seek.{read, search, show};
 
 const words = cli.args();
-const word = if (words.length > 0) words[0] else "frog";
+const word = if (words.length > 0) words[0] else "blue";
 const flags = if (words.length > 1) words[1] else "";
 
 match (read(flags)) {
     Ok(options) => {
-        const diary = fs.readText("texts/diary.txt");
-        for (hit in search(diary, word, options)) { print(show(hit, options)); }
+        const text = fs.readText("texts/diary.txt");
+        for (hit in search(text, word, options)) { print(show(hit, options)); }
     }
     Err(why) => cli.eprint("seek: ${why}"),
 }

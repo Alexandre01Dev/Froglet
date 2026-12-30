@@ -1,5 +1,4 @@
-record Frog { name: String, jump: Int }
-
-var mint = Frog(name: "Mint", jump: 3);
-mint.jump = 4;
-print(mint);
+record Point { x: Int, y: Int }
+var a = Point(x: 1, y: 2);
+a.x = 4;
+print(a);

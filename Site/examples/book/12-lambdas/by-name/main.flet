@@ -1,7 +1,7 @@
-class Frog {
-    var jumps: Int = 0;
-    fun jump() {
-        this.jumps += 1;
+class Item {
+    var values: Int = 0;
+    fun value() {
+        this.values += 1;
     }
 }
 
@@ -11,6 +11,6 @@ fun threeTimes(action: fun(): Void) {
     }
 }
 
-const lily = Frog();
-threeTimes(lily.jump);
-print(lily.jumps);
+const a = Item();
+threeTimes(a.value);
+print(a.values);

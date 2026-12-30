@@ -1,2 +1,2 @@
-print("Good morning, pond!");
-Print("Lily jumps", 3, "times.");
+print("First");
+Print("Hello");

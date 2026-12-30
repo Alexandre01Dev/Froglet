@@ -1,4 +1,4 @@
-// from: 13618a87
+// from: b293faf6
 // covers:
 include std.dom;
 import site.{Page, Example, Diag, Note, Xref};
@@ -11,9 +11,7 @@ export fun App(): Node {
             avec <Xref page="std/json">std.json</Xref>. curl est livré avec Windows 10 et ses successeurs, macOS et la
             plupart des systèmes Linux. Chaque programme ci-dessous est un projet dont le <code>project.pad</code> demande
             la permission <code>process</code>, sans laquelle <code>include std.process</code> donne le
-            message <Diag code="FLET4202"/>. Ils ont été lancés l’un après l’autre, face à un serveur sur le port 8090 qui
-            répond comme le serveur de notes de <Xref page="notes/http-server">Répondre en HTTP</Xref>.
-        </p>
+            message <Diag code="FLET4202"/>. Lancez un nouveau <Xref page="notes/http-server">serveur de notes</Xref> sur le port 8090. Envoyez les deux premières requêtes POST pour créer les notes 1 et 2. Gardez-les. Dans un second terminal, exécutez chaque client une fois, dans l’ordre. Les clients ajoutent la note 3 puis suppriment la note 1.</p>
 
         <h2>Recevoir du JSON dans des records</h2>
         <Example id="notes/http-client/get"/>
@@ -45,8 +43,7 @@ export fun App(): Node {
         <h2>Réessayer après une pause</h2>
         <Example id="notes/http-client/retry"/>
         <p>
-            Chaque échec donne <Diag code="FLET3005"/>, avec le même message quoi qu’il se soit passé. Pour en savoir
-            plus, <code>process.run</code> rend le code de sortie de curl : 7 quand rien n’écoute, 22 pour une erreur HTTP
+            En cas d’échec, <code>process.output</code> lève <Diag code="FLET3005"/>. Le CLI natif inclut le code de sortie de curl dans le message. Pour obtenir le nombre directement, utilisez <code>process.run</code>. Il renvoie 7 quand rien n’écoute, 22 pour une erreur HTTP
             avec <code>-f</code>, 28 pour un délai dépassé. <code>sleep</code> rend un Future : la fonction qui attend est
             donc async et s’attend avec await, et le code du haut du programme la lance
             avec <code>detach</code> (<Xref page="std/clock">horloges et minuteries</Xref>). La pause double après chaque

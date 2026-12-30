@@ -1,0 +1,7 @@
+{
+    "id": "book/15-ref/practice",
+    "exercise": {
+        "add": "var full = 10; var empty = 0; give(ref full, ref empty, 7); print(full, empty);",
+        "prints": "3 7"
+    }
+}

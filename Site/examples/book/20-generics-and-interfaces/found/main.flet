@@ -1,12 +1,9 @@
-record Found<T> { thing: T, place: String }
-
-const hat = Found(thing: "straw hat", place: "the bridge");
-const coins = Found(thing: 12, place: "the old boat");
-
-fun label<T>(found: Found<T>): String {
-    return "${found.thing}, near ${found.place}";
+record Found<T> { value: T, index: Int }
+const word = Found(value: "test", index: 0);
+const number = Found(value: 12, index: 1);
+fun label<T>(item: Found<T>): String {
+    return "${item.index}: ${item.value}";
 }
-
-print(label(hat));
-print(label(coins));
-print(coins.thing + 1);
+print(label(word));
+print(label(number));
+print(number.value + 1);

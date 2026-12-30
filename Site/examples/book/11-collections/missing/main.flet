@@ -1,9 +1,9 @@
-Map<String, Int> flies = {Lily: 12, Mint: 4};
+Map<String, Int> counts = {Alex: 12, Robin: 4};
 
-print(flies.get("Moss", 0));
-print(flies.containsKey("Moss"));
+print(counts.get("Sam", 0));
+print(counts.containsKey("Sam"));
 
-Int? eaten = flies.get("Moss");
-if (eaten == null) {
-    print("Moss is still asleep");
+Int? amount = counts.get("Sam");
+if (amount == null) {
+    print("No entry");
 }

@@ -1,4 +1,4 @@
-// The rule of the jar. The page itself is in main.fletx.
-export fun without(jar: List<String>, eaten: String): List<String> {
-    return jar.filter(fly -> fly != eaten).toList();
+// Remove an item. The page itself is in main.fletx.
+export fun without(items: List<String>, removed: String): List<String> {
+    return items.filter(item -> item != removed).toList();
 }

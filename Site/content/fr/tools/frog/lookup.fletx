@@ -1,9 +1,10 @@
-// from: bc7d7b99
+// from: 3010a0e3
 include std.dom;
 import site.{Page, Code, Note, Xref, Diag};
 
 export fun App(): Node {
     return <Page needs={["tools/frog/overview"]}>
+        <Note>Pour lire les règles de Froglet, lancez <code>frog brief</code>. Pour trouver un exemple, essayez <code>frog example print</code>. Pour gérer les instructions fournies par les paquets du projet, utilisez <code>frog ai</code> avec une action comme <code>list</code>.</Note>
         <p>
             Vous avez en tête le mot d’un autre langage et vous cherchez celui de Froglet. Ou bien vous connaissez le type, mais
             la méthode vous échappe. Demandez dans le terminal. La réponse vient de fichiers de votre disque, donc sans
@@ -47,11 +48,13 @@ export fun App(): Node {
         </p>
 
         <h2>D’où viennent les réponses</h2>
-        <p>
-            Les trois commandes lisent un dossier fourni avec frog, <code>~/.frog/ai</code>, ou celui que désigne la
-            variable <code>FROG_AI_HOME</code>. Une nouvelle version de frog le remplace : n’y gardez rien à vous. S’il manque,
-            elles le nomment et s’arrêtent.
-        </p>
+        <p>Le catalogue est livré dans le dossier <code>ai</code>. Conservez les dossiers <code>bin</code>, <code>ai</code> et <code>runtime</code> ensemble. Les recherches fonctionnent hors ligne.</p>
+        <ol>
+            <li>Si vous avez défini <code>FROG_AI_HOME</code>, Froglet utilise ce dossier. Si le chemin est erroné, corrigez-le ou supprimez la variable.</li>
+            <li>Sinon, Froglet cherche le dossier <code>ai</code> dans <code>FROG_HOME</code>, qui vaut normalement <code>~/.frog</code>.</li>
+            <li>Si le dossier est absent, le CLI cherche le catalogue fourni à côté de <code>bin</code> dans sa distribution.</li>
+        </ol>
+        <p>Le binaire seul ne contient pas les textes. Si vous l’avez copié séparément, indiquez le dossier complet dans <code>FROG_AI_HOME</code>. Une mise à jour peut en remplacer le contenu.</p>
         <Note>
             <code>frog doc --json</code>, dans le dossier d’une bibliothèque, affiche ce qu’elle montre aux autres.
             Voir <Xref page="tools/packages/docs">documenter un paquet</Xref>.

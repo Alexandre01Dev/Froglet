@@ -1,4 +1,4 @@
-// from: aeff069b
+// from: 1b401663
 // covers: manifest.dependencies manifest.dependency packages.resolver packages.version-ranges
 include std.dom;
 import site.{Page, Example, Code, Note, Term, Xref, Diag};
@@ -8,12 +8,10 @@ export fun App(): Node {
         <p>
             Un projet liste les paquets qu’il utilise dans le bloc <code>dependencies</code> de son manifeste, chacun avec les versions qu’il accepte. frog choisit une version de chaque paquet pour que toutes les exigences du graphe entier soient respectées, puis écrit le résultat dans <code>frog.lock</code>. Cette page donne les règles du bloc, la syntaxe des <Term id="range">plages</Term> de versions et la façon dont le choix se fait.
         </p>
-        <Note>
-            <code>frog install</code> prend les paquets dans des dossiers. Pour un paquet écrit en Froglet, les plages de versions, les registres et les sources Git ne sont pas encore dans <code>frog</code> : il les lit, et refuse de les installer. Pour un paquet Rust, Python, Java ou .NET, lisez <Xref page="ffi/foreign-files#packages-of-other-languages">Paquets d’autres langages</Xref>.
-        </Note>
+        <Note>Une dépendance peut désigner un dossier ou une version du registre. Lancez <code>frog install</code> pour la résoudre, puis <code>frog install --frozen</code> pour vérifier le verrou obtenu. Les exemples qui emploient Git demandent un client compatible.</Note>
 
         <h2>Le bloc</h2>
-        <Code text={"project weather {\n    include std\n    dependencies {\n        pond { path = \"../pond\" }                               // un dossier de votre machine\n        ada.json   = \"^1.2.0\"                                   // une plage de versions\n        ada.text   = \">=0.3.0 <0.5.0\"\n        colors     = \"git+https://example.org/frogs/colors@v1.2.0\"   // une source Git\n    }\n}"}/>
+        <Code text={"project weather {\n    include std\n    dependencies {\n        pond { path = \"../pond\" }                               // a folder on your machine\n        ada.json   = \"^1.2.0\"                                   // a version range\n        ada.text   = \">=0.3.0 <0.5.0\"\n        colors     = \"git+https://example.org/frogs/colors@v1.2.0\"   // a Git source\n    }\n}"}/>
         <ul>
             <li>Une entrée par paquet : le nom du paquet, puis son dossier, ou une chaîne qui est soit une plage de versions, soit une source Git à un tag ou à un commit complet.</li>
             <li>Le nom suit les règles des <Xref page="tools/packages/names">noms de paquets</Xref> : le propriétaire, un point, le paquet. Un seul mot, comme <code>json</code>, est un nom sans propriétaire.</li>

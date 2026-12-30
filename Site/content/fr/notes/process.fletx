@@ -1,4 +1,4 @@
-// from: ddcee429
+// from: 145f67b6
 // covers:
 include std.dom;
 import site.{Page, Example, Diag, Xref};
@@ -26,15 +26,12 @@ export fun App(): Node {
         <Example id="notes/process/exit-code"/>
         <p>
             La fonction <code>run</code> rend le code de sortie, quel qu’il soit. La fonction <code>output</code> attend une
-            réussite, et lève <Diag code="FLET3005"/> pour tout autre code.
+            réussite, et lève <Diag code="FLET3005"/> pour tout autre code. Cet exemple utilise <code>sh</code> sous macOS et Linux. Sous Windows, le diagnostic peut citer <code>cmd</code>.
         </p>
 
         <h2>L’erreur standard</h2>
         <Example id="notes/process/standard-error"/>
-        <p>
-            La fonction <code>output</code> ne rend que la sortie standard. Ce que le programme écrit sur son erreur
-            standard est perdu, sauf si un shell l’envoie au même endroit, avec <code>{"2>&1"}</code>.
-        </p>
+        <p><code>output</code> renvoie la sortie standard. Un shell peut regrouper les deux flux avec <code>{"2>&1"}</code>. En cas d’échec, le diagnostic peut inclure la sortie d’erreur du programme.</p>
 
         <h2>Des arguments, pas une ligne de commande</h2>
         <Example id="notes/process/arguments-verbatim"/>

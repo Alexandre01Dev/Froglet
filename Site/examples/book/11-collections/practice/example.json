@@ -1,0 +1,7 @@
+{
+    "id": "book/11-collections/practice",
+    "exercise": {
+        "add": "print(total([Entry(name: \"A\", amount: 1), Entry(name: \"B\", amount: 2), Entry(name: \"A\", amount: 6)]));",
+        "prints": "{A: 7, B: 2}"
+    }
+}

@@ -1,5 +1,5 @@
-const jumps = [12, 31, 4];
+const items = [12, 31, 4];
 
-print("first jump:", jumps[0]);
-print("eighth jump:", jumps[7]);
+print("first item:", items[0]);
+print("eighth item:", items[7]);
 print("the end");

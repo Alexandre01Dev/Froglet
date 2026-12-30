@@ -1,0 +1,7 @@
+{
+    "id": "book/26-capabilities/practice",
+    "exercise": {
+        "add": "print(\"microphone:\", permissions.status(\"microphone\"));",
+        "prints": "microphone: granted"
+    }
+}

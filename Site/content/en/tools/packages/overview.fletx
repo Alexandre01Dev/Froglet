@@ -11,9 +11,7 @@ export fun App(): Node {
             page describes the whole cycle; the pages after it take each part in turn.
         </p>
         <Note>
-            <code>frog install</code> takes packages from folders on your machine. Registries, Git sources, <code>frog
-            add</code> and <code>frog publish</code> are not in <code>frog</code> yet for a package written in Froglet. For one of
-            Rust, Python, Java or .NET, read <Xref page="ffi/foreign-files#packages-of-other-languages">Packages of other languages</Xref>.
+            For a local library, give its path in <code>project.pad</code>. For a package available in your registry, use <code>frog add</code> with its name. The native CLI can publish pure Froglet libraries to a folder registry. The Git examples require Git support in the client.
         </Note>
 
         <h2>The cycle</h2>

@@ -10,12 +10,7 @@ export fun App(): Node {
             and consumes it from two applications.
         </p>
         <Note>
-            <code>frog publish</code>, <code>search</code> and <code>registry</code> are not in <code>frog</code> yet,
-            and <code>frog add</code> and <code>frog update</code> take only packages of other languages.
-            In <code>frog</code> today, <code>frog install</code> takes packages from folders,
-            and <code>frog doc</code> writes the documentation package.
-            You can follow the page as far as <code>frog doc</code> in step 3,
-            with <code>{"text { path = \"../text\" }"}</code> under <code>dependencies</code>.
+            Use the first two steps to learn how the modules fit together. The server walkthrough uses legacy package names and an HTTP registry that accepts writes. The native CLI serves reads only. For a local publication with a qualified name, follow <Xref page="notes/publish">the library dry run</Xref>, then <Xref page="notes/private-package">the folder registry steps</Xref>.
         </Note>
         <ul>
             <li><code>text</code> (<code>0.1.0</code>): a leaf library exporting <code>bracket</code> and <code>repeat</code>.</li>

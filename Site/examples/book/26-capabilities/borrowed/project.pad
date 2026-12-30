@@ -1,6 +1,6 @@
-project lily.diary {
+project local.notes {
     version = "0.1.0"
     include std
-    capability fs "diary"
-    dependencies { moss.clock { path = "clock" } }
+    capability fs "notes"
+    dependencies { sample.clock { path = "clock" } }
 }

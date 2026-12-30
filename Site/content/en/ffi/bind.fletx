@@ -5,7 +5,7 @@ import site.{Page, Code, Note, Warning, Xref};
 export fun App(): Node {
     return <Page needs={["ffi/extern-blocks", "ffi/handles", "ffi/ownership"]}>
         <Note>
-            Not in <code>frog</code> yet.
+            Use <code>frog bind</code> with a C header. Check that the generated declarations match the library installed on your machine.
         </Note>
         <p>
             Writing an <code>extern</code> block by hand for a large C or C++ header is tedious and error-prone. <code>frog bind</code> reads C or C++ headers offline through <code>clang</code> and generates a reviewed

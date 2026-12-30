@@ -1,6 +1,6 @@
 // The examples of the site: examples/<page>/<name>/, a program and what it prints. They are read here, and --check runs
 // them. Until `frog examples check` is on main, --check is a stopgap, not a second runner, and goes away with it.
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -61,18 +61,23 @@ export function exampleBlock(example, answer, address) {
 /** The same for code that is shown and not run: <Code text={"…"}/>. */
 export const codeBlock = (text) => ({ id: "", files: [{ name: `code.${languageOf(text)}`, text }], expected: "", stdin: "", way: "", reason: "", wrong: [], ends: "", check: "", answer: "" });
 
+export const needsVm = (meta) => meta.tiers?.[0] === "vm" || meta.budget != null || Boolean(meta.expectCodes?.includes("FLET5001"));
+
 const trimmed = (text) => text.replace(/\r\n?/g, "\n").split("\n").map((line) => line.trimEnd()).join("\n").trimEnd();
 
 /**
  * Runs an example with frog and gives what differs from what its folder says, [] when all is as it says. The code runner's
  * limits: 10 million instructions of the virtual machine unless the example sets its budget, and a minute. The frog
- * written in Froglet runs a native program, which has no such budget: an endless one would outlive the frog stopped for
- * it, hence the minute of processor. It runs in a copy: a program that writes a file leaves nothing in Site/.
+ * written in Froglet normally runs native code. A VM-only example or a budget requires its explicit VM mode.
+ * Use a private copy so a program that writes a file leaves nothing in Site/.
  */
 export async function runExample(frog, selfHosted, example) {
     const { meta } = example;
     const tier = (meta.tiers ?? ["vm"])[0];
-    const flags = selfHosted ? [] : tier === "il" ? ["--il"] : tier === "native" ? ["--native"] : ["--max-instructions", String(meta.budget ?? 10_000_000)];
+    const budget = ["--max-instructions", String(meta.budget ?? 10_000_000)];
+    const flags = selfHosted
+        ? (needsVm(meta) ? ["--vm", ...budget] : [])
+        : tier === "il" ? ["--il"] : tier === "native" ? ["--native"] : budget;
     const minute = process.platform === "win32" ? [] : ["sh", "-c", 'ulimit -t 60; exec "$@"', "sh"];
     const [command, ...words] = [...minute, frog, "run", ...flags, "main.flet"];
     // The copy is in the same project as the original: examples/project.pad, unless the example has its own.
@@ -81,6 +86,10 @@ export async function runExample(frog, selfHosted, example) {
     const project = path.join(example.folder, ...example.id.split("/").map(() => ".."), "project.pad");
     fs.cpSync(example.folder, cwd, { recursive: true });
     if (fs.existsSync(project)) fs.copyFileSync(project, path.join(place, "project.pad"));
+    // A warning may only appear during a check. Verify it separately and still run the program.
+    const warnings = meta.expectWarnings?.length
+        ? spawnSync(frog, ["check", "--warnings", "--no-fix", "main.flet"], { cwd, encoding: "utf8", timeout: 60_000 })
+        : null;
     const run = await new Promise((done) => {
         const child = spawn(command, words, { cwd, timeout: 60_000 });
         const said = { stdout: "", stderr: "" };
@@ -94,6 +103,12 @@ export async function runExample(frog, selfHosted, example) {
     const name = `example ${example.id}`;
     if (run.error) return [`${name}: ${run.error.message}`];
     const problems = [];
+    if (warnings) {
+        if (warnings.status !== 0) problems.push(`${name}: warning check failed: ${warnings.error?.message ?? warnings.stderr}`);
+        for (const code of meta.expectWarnings) {
+            if (!(warnings.stdout + warnings.stderr).includes(code)) problems.push(`${name}: check --warnings did not report ${code}`);
+        }
+    }
     const exit = meta.expectExit ?? 0;
     if (run.status !== exit) problems.push(`${name}: ${run.signal ? `stopped by ${run.signal}` : `exit ${run.status}`}, expected ${exit}\n${run.stdout}${run.stderr}`);
     for (const code of meta.expectCodes ?? []) {

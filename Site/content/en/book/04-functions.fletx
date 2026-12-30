@@ -1,137 +1,55 @@
 // covers: docs-tooling.guide.functions-children-strings
 include std.dom;
-import site.{Page, Lead, Example, Margin, Recap, Exercise, Diag, Xref, Term};
+import site.{Page, Example, Code, Exercise, Xref, Margin, Diag};
 
 export fun App(): Node {
     return <Page needs={["book/03-values"]}>
-        <Lead>
-            When Lily says “the short way”, every frog of the pond knows which three jumps she means. Nobody explains them
-            again. A function does this in a program: it gives a name to a few lines, and then the name is enough.
-        </Lead>
-
-        <h2>Give a name to a few lines</h2>
-        <p>
-            Write <code>fun</code>, a name, a pair of parentheses, and the lines between braces. To run them, write the name
-            with its parentheses. That is a call.
-        </p>
+        <h2 id="give-a-name-to-a-few-lines">Call a function</h2>
+        <p>Delete the second <code>pair();</code> call.</p>
         <Example id="book/04-functions/short-way"/>
-        <p>
-            Take away the two calls, and the program prints <code>a little rest</code> alone. The lines of a function wait until
-            somebody calls it. A call may also stand higher in the file than the function.
-        </p>
-
-        <h2>Tell it what to work with</h2>
-        <p>
-            Lily jumps far and Moss does not. What changes from one call to the next goes between the parentheses, with its
-            type.
-        </p>
+        <p>Defining a function with <code>fun</code> sets up its instructions. Calling it runs them. A file-level function can even be called before its definition.</p>
+        <h2 id="tell-it-what-to-work-with">Pass arguments</h2>
         <Example id="book/04-functions/jump"/>
-        <p>
-            <code>name</code> and <code>meters</code> are the <Term id="parameter">parameters</Term> of the function. The
-            values of the call, its <Term id="argument">arguments</Term>, fill them in the order they are written.
-            Write <code>jump(1, "Moss")</code> and the program is refused before it starts, because <code>1</code> is not
-            a <code>String</code> (<Diag code="FLET1216"/>). You may leave a type out, as for a variable. The parameter then
-            takes any value.
-        </p>
-
-        <h2>Get an answer back</h2>
-        <p>
-            Each frog eats three flies a day. How many do three frogs eat in a week? A function can work it out and give you
-            the answer. Write a colon and the type of the answer after the parentheses, and the answer itself
-            after <code>return</code>.
-        </p>
+        <p><code>label</code> and <code>number</code> are parameters, the names used inside the function. Arguments are the values supplied by the caller. Swap them in the first call. Their types no longer fit.</p>
+        <p>Try <code>show(1, "Next");</code>. <Diag code="FLET1216"/> identifies the parameter expecting text. Swap the arguments.</p>
+        <h2 id="get-an-answer-back">Return the result</h2>
         <Example id="book/04-functions/flies"/>
-        <p>
-            The call stands for its answer: you can keep it in a constant, print it or add ten to it. <code>return</code> also
-            ends the function, so a line written after it does not run. An answer of another type is
-            refused (<Diag code="FLET1217"/>).
-        </p>
-
-        <h2>When the answer gets lost</h2>
-        <p>
-            This function shows its answer on the screen and forgets to give it back, on purpose.
-        </p>
+        <p><code>: Int</code> after the parentheses promises a whole number. <code>return</code> supplies it and ends the call immediately. Store the result or use it in another calculation.</p>
+        <p>With <code>return "three";</code> the return type is wrong (<Diag code="FLET1217"/>). After <code>return</code>, later statements on the same path do not run.</p>
+        <h2 id="when-the-answer-gets-lost">Printing and returning</h2>
         <Example id="book/04-functions/lost-answer"/>
-        <p>
-            You can read <code>63</code>, and then the program stops (<Diag code="FLET2006"/>). <code>flies</code> promises
-            an <code>Int</code> and gives back <code>null</code>, which means “no value”. Write <code>return frogs * days * 3;</code> in
-            place of the <code>print</code> inside the function, and the program prints <code>73</code>. A function that says
-            nothing about its answer may end without <code>return</code>: it then gives <code>null</code>.
-        </p>
-        <Margin kind="careful">
-            With the <code>if</code> of the next chapter, a function can end in several places. Give each of them
-            its <code>return</code>. <code>frog check</code> does not tell you about one that you forgot. The program stops when it gets there,
-            with <Diag code="FLET2006"/>.
-        </Margin>
-
-        <h2>Values that a call can leave out</h2>
-        <p>
-            Most frogs jump two meters, once. Write such a usual value after the type of the parameter, and a call may leave
-            it out.
-        </p>
+        <p><code>print</code> displays 63. Without <code>return</code> the call gives <code>null</code>, a missing value. The return check fails before addition. Replace the first <code>print</code> statement with <code>return rows * columns * 3;</code> to get 73. Check every possible path.</p>
+        <h2 id="values-that-a-call-can-leave-out">Supply a default</h2>
         <Example id="book/04-functions/left-out"/>
-        <p>
-            Moss keeps the usual two meters and says only how many times. An argument with its name can come in any order, but
-            after those that have none. The usual value is called the default. It must be a plain value, such as a number or
-            a text: a call is refused there (<Diag code="FLET1295"/>). The parameters that have a default come last
-            (<Diag code="FLET1296"/>).
-        </p>
-        <Margin kind="python">
-            The same as in Python, with a colon: <code>times: 3</code>. A list as a default is a new list at each call. There
-            is no <code>*args</code> and no <code>**kwargs</code>.
-        </Margin>
-
-        <h2>What is inside stays inside</h2>
-        <p>
-            A function sees the variables at the top of the file, and can change them. What it declares itself is its own.
-        </p>
+        <p>Optional parameters come last. A simple default saves repeating an argument. Calls cannot be defaults. A list default is fresh on every call.</p>
+        <p>Named arguments follow positional ones. Each runs once in written order. Methods and constructors accept names too. Stick to positions for native functions, collections, events and <code>Error</code>.</p>
+        <Margin kind="python">Python uses <code>offset=1</code>. Froglet uses <code>offset: 1</code> and has no <code>*args</code> or <code>**kwargs</code> here.</Margin>
+        <p>A call in a default value gives <Diag code="FLET1295"/>. A required parameter after an optional parameter gives <Diag code="FLET1296"/>.</p>
+        <h2 id="what-is-inside-stays-inside">Track state across calls</h2>
         <Example id="book/04-functions/inside"/>
-        <p>
-            <code>eaten</code> keeps its number from one call to the next. <code>flies</code> and <code>full</code> are made
-            anew each time. Add <code>print(full);</code> at the end, and frog says that it does not know this
-            name (<Diag code="FLET1202"/>). To use such a value outside, return it.
-        </p>
-
-        <h2>Hand over a function</h2>
-        <p>
-            Without its parentheses, the name of a function is a value like any other. You can give it to another function,
-            which calls it when it wants.
-        </p>
+        <p><code>total</code> lives outside the function. Each call gets its own <code>n</code> and <code>next</code>.</p>
+        <p>Append <code>print(next);</code> to the file. <Diag code="FLET1202"/> tells you the local name has gone out of scope. Move that line inside the function.</p>
+        <h2 id="hand-over-a-function">Pass a function</h2>
         <Example id="book/04-functions/hand-over"/>
-        <p>
-            <code>fun(Int): Int</code> is the type of a function that takes an <code>Int</code> and answers with one. On the
-            last line, the arrow writes a small function on the spot, without a name. Change <code>10</code> to another
-            number. The chapter on <Xref page="book/12-lambdas">lambdas</Xref> has more of them.
-        </p>
-
-        <h2>Notes for the next reader</h2>
-        <p>
-            frog skips what follows <code>//</code> up to the end of the line, and all that stands
-            between <code>/*</code> and <code>*/</code>. These are <Term id="comment">comments</Term>, for people.
-        </p>
+        <p><code>fun(Int): Int</code> describes an operation from an integer to an integer. <code>step(step(n))</code> applies it twice. The arrow creates an unnamed function. Change 10 to 1.</p>
+        <h2 id="notes-for-the-next-reader">Document a function</h2>
         <Example id="book/04-functions/comments"/>
-        <p>
-            Three slashes just above a function describe it. Your editor can show that text where the function is used,
-            and <code>frog doc</code> puts it in the <Xref page="tools/packages/docs">documentation of a library</Xref>. A
-            comment that starts with <code>/*</code> stops at the first <code>*/</code>, so you cannot put one inside another
-            (<Xref page="reference/lexical/comments">Comments</Xref>).
-        </p>
-        <p>
-            The reference tells the rest: several <Xref page="reference/items/functions">functions with the same name</Xref>,
-            and a <Xref page="reference/expressions/calls">block of children</Xref> after a call.
-        </p>
-
-        <Recap>
-            <ul>
-                <li><code>fun</code> gives a name to a few lines. The name with its parentheses runs them.</li>
-                <li>Parameters bring values in, and <code>return</code> brings one out.</li>
-                <li>A function that promises an answer must <code>return</code> one. Without a type and without <code>return</code>, a call gives <code>null</code>.</li>
-                <li>A parameter with a default can be left out, and an argument can carry its name.</li>
-            </ul>
-        </Recap>
-        <Exercise id="book/04-functions/try-each">
-            Some frogs are hungrier than others. Give <code>flies</code> a third parameter, <code>each</code>, for the flies
-            that a frog eats in a day. It is <code>3</code> when the call leaves it out.
-        </Exercise>
+        <p><code>///</code> documents the next declaration. <code>//</code> ends with the line. <code>/*</code> opens a comment that <code>*/</code> closes, even several lines later.</p>
+        <p>For a package, <code>frog doc</code> uses documentation comments on its public API.</p>
+        <h2 id="practice">Exercise · Keep existing calls working</h2>
+        <Exercise id="book/04-functions/practice">Add an <code>each</code> parameter that defaults to 3. Use it in the product.</Exercise>
+        <p>The editor checks your answer in a second run with this code appended. The console shows only the first run.</p>
+        <Code text={"print(total(2, 5, each: 4));"}/>
+        <p>Expected last line of the test</p>
+        <Code text={"40"}/>
+        <details><summary>Hint</summary><p>Put <code>each: Int = 3</code> last.</p></details>
+        <details><summary>Solution</summary><Example id="book/04-functions/solution"/></details>
+        <details><summary>Related pages</summary><ul>
+        <li><Xref page="book/12-lambdas">Lambdas: s -> s * 2</Xref></li>
+        <li><Xref page="tools/packages/docs">Documenting a package</Xref></li>
+        <li><Xref page="reference/lexical/comments">Comments</Xref></li>
+        <li><Xref page="reference/items/functions">Functions</Xref></li>
+        <li><Xref page="reference/expressions/calls">Calls, named and default arguments</Xref></li>
+        </ul></details>
     </Page>;
 }

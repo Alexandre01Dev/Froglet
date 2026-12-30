@@ -1,9 +1,7 @@
-record Fly { kind: String, size: Int }
-
-print("frog" == "fr" + "og");
-print(Fly(kind: "gnat", size: 2) == Fly(kind: "gnat", size: 2));
-
-const pond = ["Lily", "Mint"];
-const same = pond;
-print(pond == same);
-print(pond == ["Lily", "Mint"]);
+record Size { width: Int }
+print("word" == "wo" + "rd");
+print(Size(width: 2) == Size(width: 2));
+const names = ["Alex", "Robin"];
+const same = names;
+print(names == same);
+print(names == ["Alex", "Robin"]);

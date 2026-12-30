@@ -1,4 +1,4 @@
-// from: 9f2ed846
+// from: b3f380ea
 // covers:
 include std.dom;
 import site.{Page, Code, Note, Warning, Xref};
@@ -10,19 +10,19 @@ export fun App(): Node {
             par un registre que vous servez vous-même, par un dépôt Git privé ou, tant que vous l’écrivez, depuis le dossier
             à côté de votre projet.
         </p>
-        <Note>
-            Pas encore dans <code>frog</code>, sauf le dossier à côté de votre
-            projet : <code>{"mylib { path = \"../mylib\" }"}</code> sous <code>dependencies</code>,
-            puis <code>frog install</code>.
-        </Note>
+        <Note>Partez de la bibliothèque <code>demo.units</code> de la page <Xref page="notes/publish">Publier un paquet</Xref>. Pour un essai privé, utilisez un dossier voisin comme dépendance ou désignez un dossier comme registre avec <code>--registry</code>. Les fonctions de serveur dépendent du logiciel qui héberge le registre.</Note>
 
         <h2>Partager des paquets par un registre en dossier</h2>
         <p>
-            Un registre en dossier ne demande aucun serveur et marche hors ligne ou sur un disque réseau partagé. Faites
+            Choisissez un dossier vide et remplacez le chemin de l’exemple par son chemin absolu. Un registre en dossier ne demande aucun serveur et marche hors ligne ou sur un disque réseau partagé. Faites
             pointer <code>FROG_REGISTRY</code> (ou <code>--registry</code>, ou la
             ligne <code>registry</code> de <code>project.pad</code>) vers le dossier :
         </p>
-        <Code text={"export FROG_REGISTRY=\"/path/to/team-registry\"\n\n# Dans le dossier de la bibliothèque\nfrog publish\n\n# Dans un projet qui l'utilise\nfrog add units\nfrog install"}/>
+        <Code text={"export FROG_REGISTRY=\"/path/to/team-registry\"\n\n# In the library folder\nfrog publish --dry-run\nfrog publish\n\n# In a consuming project\nfrog add demo.units\nfrog install"}/>
+        <p>Dans le projet qui utilise la bibliothèque, enregistrez ce programme dans <code>main.flet</code>.</p>
+        <Code text={"import demo.units.{greet};\nprint(greet(\"Ada\"));"}/>
+        <Code text={"frog run --native main.flet\nfrog run --vm --max-instructions 1000000 main.flet"}/>
+        <p>Les deux commandes affichent <code>Hello, Ada!</code>. Un registre en dossier suffit pour cet exercice. Pour enregistrer une clé auprès d’un serveur ou retirer une version, utilisez un registre HTTP compatible.</p>
         <p>
             Les versions ne changent jamais (<code>packages/&lt;name&gt;/&lt;version&gt;.zip</code> à côté
             de <code>index.json</code>). Les signatures, quand il y en a, sont vérifiées et enregistrées. Aucun délai de 24
@@ -35,13 +35,13 @@ export fun App(): Node {
             avec <code>frog registry serve</code> et créez un jeton de publication par propriétaire
             dans <code>tokens.json</code> :
         </p>
-        <Code text={"# Créer un jeton de publication (montré une seule fois ; seul son SHA-256 est gardé)\nfrog registry token add core-team --root /srv/frog-registry\n\n# Servir le dossier sur localhost, derrière un proxy inverse TLS\nfrog registry serve --root /srv/frog-registry --port 4873"}/>
+        <Code text={"# Create a publish token (shown once; only its SHA-256 is stored)\nfrog registry token add core-team --root /srv/frog-registry\n\n# Serve the folder on localhost behind a TLS reverse proxy\nfrog registry serve --root /srv/frog-registry --port 4873"}/>
         <p>
             Les personnes qui publient pointent vers l’adresse de votre registre et donnent leur jeton
             avec <code>FROG_TOKEN</code> ou <code>--token</code>. Pour des essais rapides en local (comme
             dans <code>Examples/FrogPackages/run-sample.sh</code>), un seul jeton partagé suffit aussi :
         </p>
-        <Code text={"frog registry serve --root /tmp/reg --port 4873 --token \"<shared-token>\" --plain\nexport FROG_REGISTRY=\"http://localhost:4873\"\nexport FROG_TOKEN=\"<shared-token>\"\nfrog publish\nfrog add units --allow-new"}/>
+        <Code text={"frog registry serve --root /tmp/reg --port 4873 --token \"<shared-token>\" --plain\nexport FROG_REGISTRY=\"http://localhost:4873\"\nexport FROG_TOKEN=\"<shared-token>\"\nfrog publish\nfrog add demo.units --allow-new"}/>
         <p>
             <code>--allow-new</code> est nécessaire pour installer depuis un registre HTTP une version publiée depuis moins
             de 24 heures.
@@ -57,7 +57,7 @@ export fun App(): Node {
             Donnez à chaque lecteur un jeton dont la portée est <code>read</code>. Dès que <code>tokens.json</code> en
             contient un, toute requête demande un jeton :
         </p>
-        <Code text={"# Sur le serveur : ci peut lire les paquets d'acme et rien d'autre\nfrog registry token add ci --root /srv/frog-registry --scope read --packages 'acme.*'\nfrog registry serve --root /srv/frog-registry --port 4873\n\n# Sur chaque machine qui lit : collez le jeton, il ne s'affiche pas\nfrog login <your registry's address>"}/>
+        <Code text={"# On the server: ci may read acme's packages and nothing else\nfrog registry token add ci --root /srv/frog-registry --scope read --packages 'acme.*'\nfrog registry serve --root /srv/frog-registry --port 4873\n\n# On each machine that reads: paste the token, it is not shown\nfrog login <your registry's address>"}/>
         <p>
             Les premières lignes qu’affiche le serveur doivent contenir <code>Reading</code> et <code>token required</code>.
             Demandez ensuite quelque chose sans jeton, et attendez-vous à un 401 :

@@ -1,0 +1,7 @@
+{
+    "id": "book/19-modules-and-projects/practice",
+    "exercise": {
+        "add": "print(total());",
+        "prints": "3"
+    }
+}

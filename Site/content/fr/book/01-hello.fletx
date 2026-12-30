@@ -1,138 +1,45 @@
-// from: 8ec33c94
+// from: 5c249d4b
 include std.dom;
-import site.{Page, Lead, Example, Code, Margin, Note, Recap, Exercise, Diag, Xref, Term};
+import site.{Page, Example, Code, Exercise, Xref, Diag};
 
 export fun App(): Node {
     return <Page needs={["book/introduction"]}>
-        <Lead>
-            La mare se réveille, et Lily dit bonjour. En Froglet, une ligne suffit. Vous pouvez l’écrire ici, dans cette page,
-            et voir ce qu’elle fait.
-        </Lead>
-
-        <h2>Dire quelque chose</h2>
-        <p>
-            <code>print</code> affiche ce que vous mettez entre ses parenthèses. Les guillemets marquent le début et la fin du
-            texte, et ne s’affichent pas.
-        </p>
+        <h2 id="say-something">Essayer print</h2>
+        <p>Cliquez sur « Lancer ». Sous le code, la console affiche la réponse du programme. Elle montre déjà le résultat attendu avant le premier essai.</p>
         <Example id="book/01-hello/hello"/>
-        <p>
-            Mettez votre prénom à la place de <code>pond</code>, « la mare » en anglais : le programme affiche autre chose.
-        </p>
-        <Note>
-            La première version installable de Froglet sera disponible sur GitHub. En attendant, les
-            programmes de ce cours tournent dans la page. Changez-les autant que vous voulez : le bouton « Remettre »
-            ramène le programme de départ.
-        </Note>
-
-        <h2>Une ligne après l’autre</h2>
-        <p>
-            Un programme va de sa première ligne à la dernière. Échangez deux lignes, et la matinée se passe dans un autre
-            ordre.
-        </p>
+        <p>La fonction <code>print</code> affiche le texte entre guillemets, puis passe à la ligne. Remplacez <code>"Hello"</code> par <code>"Test"</code> et relancez. Le bouton « Remettre » apparaît après la modification. Il restaure le code de départ.</p>
+        <h2 id="one-line-after-the-other">Lire les lignes dans l’ordre</h2>
         <Example id="book/01-hello/morning"/>
-        <p>
-            On peut donner plusieurs choses à <code>print</code>, séparées par des virgules. Il les affiche en
-            laissant un espace entre elles. Un nombre s’écrit sans guillemets, et Froglet peut alors calculer avec : <code>*</code> multiplie, et
-            Mint mange 42 mouches. Mettez maintenant des guillemets autour de <code>6 * 7</code> : c’est devenu un texte, qui
-            s’affiche comme vous l’avez écrit.
-        </p>
-        <p>
-            La ligne qui commence par <code>//</code> est une note pour les humains, et le programme la saute. Le
-            point-virgule termine une instruction. On peut l’oublier en fin de ligne ; ce cours l’écrit presque
-            toujours.
-        </p>
-
-        <h2>Une lettre de travers</h2>
-        <p>
-            Ce programme contient une erreur, exprès.
-        </p>
+        <p>Inversez les deux lignes qui commencent par <code>print</code>. La virgule sépare deux valeurs. À l’écran, un espace les sépare.</p>
+        <p><code>//</code> introduit un commentaire que Froglet ignore. Le point-virgule termine une instruction. En fin de ligne, vous pouvez souvent l’omettre.</p>
+        <h2 id="text-or-calculation">Distinguer texte et calcul</h2>
+        <Example id="book/01-hello/calculate"/>
+        <p>Les guillemets gardent le texte tel quel. Sans eux, <code>*</code> multiplie deux nombres. Essayez <code>+</code> à la place de <code>*</code> sur les deux lignes.</p>
+        <h2 id="one-wrong-letter">Corriger une majuscule</h2>
+        <p>Lancez cet exemple et repérez <Diag code="FLET1204"/> à la ligne 2.</p>
         <Example id="book/01-hello/wrong-name"/>
-        <p>
-            Froglet connaît <code>print</code>. Il ne connaît pas <code>Print</code> : pour lui, une majuscule et une minuscule
-            sont deux lettres différentes. Écrivez un petit <code>p</code> à la deuxième ligne, et le programme marche.
-        </p>
-        <p>
-            Rien ne s’est affiché, même pas le bonjour de la première ligne. frog lit d’abord tout le programme, et ne le
-            lance que s’il n’y trouve aucune erreur. Son message dit ce qui ne va pas, et à quelle ligne. Le
-            code, <Diag code="FLET1204"/>, mène à une explication plus longue. S’il y a plusieurs messages, commencez par le
-            premier : les autres viennent souvent de la même erreur.
-        </p>
-        <Margin kind="python">
-            Python dirait bonjour, puis s’arrêterait à la deuxième ligne.
-        </Margin>
-
-        <h2>Sur votre ordinateur</h2>
-        <p>
-            Là, un programme est un fichier. Écrivez-le dans un éditeur de texte et enregistrez-le sous le
-            nom <code>main.flet</code>. Ouvrez ensuite un <Term id="terminal">terminal</Term>, la fenêtre où l’on tape des
-            commandes au lieu de cliquer : il s’appelle Terminal dans le menu Démarrer de Windows, et sur un Mac il est dans
-            Applications, puis Utilitaires. Allez dans le dossier de votre fichier
-            avec <code>cd</code> : <code>cd pond</code> entre dans le dossier <code>pond</code>. Puis tapez :
-        </p>
-        <Code text={"frog run main.flet"}/>
-        <p>
-            <code>frog</code> est l’outil de Froglet, et le mot qui le suit dit ce que vous voulez faire.
-        </p>
-        <table>
-            <thead><tr><th>Vous tapez</th><th>Ce que cela fait</th></tr></thead>
-            <tbody>
-                <tr><td><code>frog run main.flet</code></td><td>lance le programme</td></tr>
-                <tr><td><code>frog check main.flet</code></td><td>cherche les erreurs sans lancer le programme, et en répare certaines</td></tr>
-                <tr><td><code>frog doctor</code></td><td>dit si frog a tout ce qu’il lui faut sur votre ordinateur</td></tr>
-                <tr><td><code>frog help</code></td><td>donne la liste des commandes</td></tr>
-            </tbody>
-        </table>
-        <p>
-            <code>frog check</code> écrit ses réparations dans votre fichier, et montre chaque ligne avant et après. Pour les
-            voir sans toucher au fichier, tapez <code>frog check --dry-run main.flet</code>.
-        </p>
-        <p>
-            Avant de lancer un programme, frog le traduit pour votre machine : on dit qu’il le compile. Sous Windows,
-            avec un processeur Intel ou AMD, il n’a besoin de rien d’autre. Ailleurs, il lui faut clang, un compilateur
-            C, et <code>frog doctor</code> vérifie qu’il est là.
-        </p>
-
-        <h2>Un dossier pour un projet</h2>
-        <p>
-            Pour un petit programme, un fichier suffit. Un plus grand a son propre dossier, un projet,
-            et <code>frog new</code> le prépare pour vous.
-        </p>
+        <p>Froglet distingue les majuscules des minuscules. Remplacez <code>Print</code> par <code>print</code> et relancez. Même la première ligne attendait la correction. Froglet vérifie tout le fichier avant de démarrer. En cas de messages multiples, commencez par le premier.</p>
+        <p>Vous pouvez continuer dans la page. Pour choisir entre le navigateur et une installation locale, consultez <Xref page="book/appendix-c-tiers">le tableau de compatibilité</Xref>. Sur téléphone, passez directement à <a href="#practice">l’exercice</a>.</p>
+        <h2 id="on-your-own-computer">Lancer un fichier sur votre ordinateur</h2>
+        <p>Avec <code>frog</code> installé, enregistrez le premier exemple dans <code>main.flet</code>. Ouvrez un terminal, la fenêtre où vous tapez des commandes. Sous Windows, cherchez Terminal dans Démarrer. Sur Mac, ouvrez Terminal dans les utilitaires. Utilisez <code>cd</code> suivi du nom du dossier pour y entrer.</p>
+        <Code text={"frog doctor\nfrog doctor --toolchain\nfrog run main.flet"}/>
+        <p><code>doctor</code> vérifie l’installation. Avec le CLI natif, <code>--toolchain</code> vérifie le compilateur, dont Clang sur Mac et Linux. Une ancienne version peut refuser cette option. Si seule l’extension VS Code manque, vous pouvez poursuivre dans le terminal. Compiler, c’est traduire le programme pour l’exécuter. <code>frog help</code> liste les commandes. <code>frog check main.flet</code> peut corriger le fichier. Utilisez <code>frog check --dry-run main.flet</code> pour voir les changements sans les écrire.</p>
+        <h2 id="a-folder-for-a-project">Créer un projet</h2>
+        <p>Choisissez un nom de dossier neuf. <code>frog new</code> risque de remplacer un manifeste existant.</p>
         <Code text={"frog new hello\ncd hello\nfrog run"}/>
-        <p>
-            Dans un projet, <code>frog run</code> trouve le programme sans qu’on lui donne son nom. <code>frog new</code> a
-            écrit ces deux fichiers.
-        </p>
+        <p>Avec le modèle par défaut, le terminal affiche <code>Hello, world!</code>. Ouvrez <code>main.flet</code>. La fonction <code>greet</code> vient de <code>greeting.flet</code>. Lancez <code>frog test</code> pour vérifier son résultat. Un test doit réussir. Essayez ensuite cet autre programme dans l’éditeur de la page.</p>
         <Example id="book/01-hello/new-project"/>
-        <p>
-            <code>project.pad</code> dit comment s’appelle le projet et ce qu’il utilise. Gardez sa
-            ligne <code>include std</code> : c’est de là que vient <code>print</code>. La dernière ligne fait refuser par frog
-            une réponse qui peut être une erreur et que rien ne lit (<Xref page="book/17-errors">chapitre 17</Xref>). Dans <code>main.flet</code>, le bonjour
-            est à l’intérieur d’une <Term id="function">fonction</Term>, et la dernière ligne l’appelle. Sans elle, rien ne
-            s’affiche. Les fonctions ont leur <Xref page="book/04-functions">chapitre</Xref> ; pour l’instant, vous pouvez
-            remplacer tout <code>main.flet</code> par vos propres lignes.
-        </p>
-        <Margin kind="careful">
-            Ne tapez <code>frog new</code> que pour un dossier qui n’est pas encore un projet. S’il y trouve
-            un <code>project.pad</code>, il le remplace sans demander.
-        </Margin>
-        <p>
-            <code>frog new</code> écrit aussi quatre fichiers pour ceux qui travaillent avec un agent
-            IA : <Xref page="tools/for-ai-agents">à quoi ils servent</Xref>. Votre éditeur peut montrer les erreurs pendant
-            que vous tapez : voyez <Xref page="tools/editors/overview">Éditeurs</Xref>.
-        </p>
-
-        <Recap>
-            <ul>
-                <li><code>print</code> affiche des textes, entre guillemets, et des nombres.</li>
-                <li>Un programme va de sa première ligne à la dernière.</li>
-                <li>frog le lit d’abord en entier. S’il y trouve une erreur, aucune ligne ne s’exécute.</li>
-                <li>Sur votre ordinateur, <code>frog run main.flet</code> lance un fichier.</li>
-            </ul>
-        </Recap>
-        <Exercise id="book/01-hello/try-night">
-            Moss est réveillé deux heures par jour. Ajoutez une dernière ligne qui
-            affiche <code>Moss sleeps 22 hours.</code>, « Moss dort 22 heures », et laissez Froglet
-            calculer <code>24 - 2</code>.
-        </Exercise>
+        <p>Un projet rassemble plusieurs fichiers. <code>project.pad</code> le décrit. Gardez <code>include std</code> pour disposer de <code>print</code>. Ici, <code>main</code> regroupe des instructions. Enlevez l’appel final <code>main();</code> et rien ne s’affiche. Les fichiers d’aide aux éditeurs et aux agents dépendent de la distribution.</p>
+        <h2 id="practice">Exercice · Soustraire</h2>
+        <Exercise id="book/01-hello/practice">Affichez le résultat de la soustraction après <code>Answer</code>.</Exercise>
+        <p>Dernière ligne attendue</p>
+        <Code text={"Answer 22"}/>
+        <details><summary>Indice</summary><p>Gardez les guillemets autour du premier mot seulement.</p></details>
+        <details><summary>Correction</summary><Example id="book/01-hello/solution"/></details>
+        <details><summary>Pages liées</summary><ul>
+        <li><Xref page="book/04-functions">Fonctions</Xref></li>
+        <li><Xref page="tools/for-ai-agents">Pour les agents IA : une commande, aucun réglage</Xref></li>
+        <li><Xref page="tools/editors/overview">Éditeurs</Xref></li>
+        </ul></details>
     </Page>;
 }

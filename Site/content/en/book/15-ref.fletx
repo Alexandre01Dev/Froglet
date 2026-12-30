@@ -1,108 +1,39 @@
 // covers:
 include std.dom;
-import site.{Page, Lead, Example, Margin, Recap, Exercise, Diag, Xref, Term};
+import site.{Page, Example, Code, Exercise, Xref, Diag};
 
 export fun App(): Node {
     return <Page needs={["book/14-shared-or-copied"]}>
-        <Lead>
-            Tell Mint your score, and she can add ten to it in her head. The scoreboard still shows the old number. To change
-            the board, she needs the chalk. A function is told your numbers in the same way, and <code>ref</code> hands it
-            the chalk.
-        </Lead>
-
-        <h2>Lend a variable</h2>
-        <p>
-            Write <code>ref</code> before the parameter, and <code>ref</code> again before the variable that you lend. What the
-            function does to <code>points</code> now happens to <code>score</code>.
-        </p>
+        <h2 id="lend-a-variable">Change the caller’s variable</h2>
+        <p>Remove both occurrences of <code>ref</code> and run again.</p>
         <Example id="book/15-ref/bonus"/>
-        <p>
-            Take away the two <code>ref</code>, and it prints 5. The function then adds ten to a number of its own, which is
-            gone when it ends.
-        </p>
-
-        <h2>Why it is written twice</h2>
-        <p>
-            Somebody who reads the last lines of a program does not always look up what each function does.
-            With <code>ref</code> in the call, they see that <code>score</code> may change there. Here it was forgotten.
-        </p>
+        <p>With <code>ref</code> the function uses the storage location of <code>score</code>. Without it only a copy increases.</p>
+        <h2 id="why-it-is-written-twice">Mark the call site</h2>
         <Example id="book/15-ref/forgotten"/>
-        <p>
-            Write <code>addBonus(ref score)</code> and the program runs. You can only lend something that can change. A <code>const</code> number
-            is refused, and so is a plain <code>5</code> (<Diag code="FLET1231"/>). The type must also be exactly the same: a
-            variable written <code>var score: Int</code> cannot be lent to a function that wants
-            a <code>Float</code> (<Diag code="FLET1230"/>).
-        </p>
-        <Margin kind="csharp">
-            This is the <code>ref</code> of C#, with no <code>out</code> beside it. A function that has several values to give
-            back returns a record.
-        </Margin>
-
-        <h2>Lend the whole list</h2>
-        <p>
-            A <Xref page="book/07-structs">struct</Xref> is copied like a number: to change yours, a function borrows it
-            with <code>ref</code>. A list is <Xref page="book/14-shared-or-copied">shared</Xref> already, and a function
-            can add a fly to it without the word. It needs the word to put another list in the place of yours.
-        </p>
+        <p><Diag code="FLET1233"/> points to the call. Write <code>addBonus(ref score);</code>. The target must be writable. A literal or a constant is refused (<Diag code="FLET1231"/>). Types must match exactly, even for <code>Int</code> and <code>Float</code> (<Diag code="FLET1230"/>).</p>
+        <h2 id="lend-the-whole-list">Replace an entire list</h2>
         <Example id="book/15-ref/whole-list"/>
-        <p>
-            Take both <code>ref</code> away: <code>swap</code> now moves only its own name tag, and the last line still
-            shows <code>[fly, gnat]</code>. It is the same for a map, and for an object made from a class.
-        </p>
-
-        <h2>Lend one place in a list</h2>
-        <p>
-            You can lend one item of a list, one entry of a map or one field of an object. Lily and Moss trade their flies here,
-            and Mint, in the middle, keeps hers.
-        </p>
+        <p><code>refill</code> appends to the shared list. <code>swap</code> changes which list the variable refers to. Only the second operation needs <code>ref</code>.</p>
+        <h2 id="lend-one-place-in-a-list">Swap two items</h2>
         <Example id="book/15-ref/trade"/>
-        <p>
-            Change the <code>2</code> to a <code>1</code>, and Lily trades with Mint. Change it to a <code>0</code>, and frog
-            refuses: one call cannot borrow the same place twice (<Diag code="FLET1232"/>). It also
-            refuses <code>ref flies[i]</code> with <code>ref flies[j]</code>, because <code>i</code> and <code>j</code> could
-            be the same number.
-        </p>
-
-        <h2>A short name for a long path</h2>
-        <p>
-            Inside a function, <code>ref var</code> gives a second name to a place. What you do to the name happens to the
-            place. Such a name is called an <Term id="alias">alias</Term>.
-        </p>
+        <p>Try index 0 twice. One call cannot borrow the same place twice (<Diag code="FLET1232"/>). Variable indices might coincide. Distinct constants are safe. A field or map entry works too. Keep the container out of the same call.</p>
+        <h2 id="a-short-name-for-a-long-path">Name a storage location</h2>
         <Example id="book/15-ref/short-name"/>
-        <p>
-            With <code>var</code> alone, <code>flies</code> would be a copy, and the first frog would keep its 4 flies. An alias
-            lives inside a function, never at the top of a file (<Diag code="FLET1228"/>).
-        </p>
-        <Margin kind="careful">
-            When you add to a list, its items may move in memory. An alias into that list cannot be used
-            afterwards (<Diag code="FLET1241"/>). Finish with the alias first, or declare it again.
-        </Margin>
-
-        <h2>The loan ends with the call</h2>
-        <p>
-            A function cannot keep what you lent it. It cannot return the <code>ref</code>, or put it in a field or a
-            list (<Diag code="FLET1211"/>). A small function written inside cannot use it either, since it might run
-            later (<Diag code="FLET1287"/>). What it can always do is copy the value: <code>const now = points</code>.
-        </p>
-        <p>
-            The page on <Xref page="reference/memory/safety">reference safety</Xref> has every case, with the message of each.
-        </p>
-        <Margin kind="rust">
-            There is no lifetime to write, because a <code>ref</code> never leaves the call. What the call does not show, such as
-            the same list reached through a global, is checked while the program runs.
-        </Margin>
-
-        <Recap>
-            <ul>
-                <li>A function gets a copy of a number or a struct. With <code>ref</code>, it gets yours.</li>
-                <li><code>ref</code> is written at the parameter and in the call.</li>
-                <li>A list, a map or an object is shared already.</li>
-                <li>A <code>ref</code> is given back when the call ends. Nobody keeps it.</li>
-            </ul>
-        </Recap>
-        <Exercise id="book/15-ref/try-share">
-            Lily has 12 flies and gives four of them to Mint, who has 3. The program still prints <code>12 3</code>. Repair it, so
-            that it prints <code>8 7</code>.
-        </Exercise>
+        <p>Inside a function <code>ref var</code> creates an alias, another name for the same location. Remove <code>ref</code> and compare. Finish using the alias before resizing or replacing the list (<Diag code="FLET1241"/>). File-level aliases are forbidden (<Diag code="FLET1228"/>).</p>
+        <h2 id="the-loan-ends-with-the-call">Respect the borrow’s lifetime</h2>
+        <p>The loan ends with the call. Do not return or store the reference (<Diag code="FLET1211"/>) or capture it in a closure (<Diag code="FLET1287"/>). Copy the value if needed. Some indirect accesses through globals are checked at run time.</p>
+        <h2 id="practice">Exercise · Transfer an amount</h2>
+        <Exercise id="book/15-ref/practice">Transfer the amount between the two caller variables.</Exercise>
+        <p>The editor checks your answer in a second run with this code appended. The console shows only the first run.</p>
+        <Code text={"var full = 10; var empty = 0; give(ref full, ref empty, 7); print(full, empty);"}/>
+        <p>Expected last line of the test</p>
+        <Code text={"3 7"}/>
+        <details><summary>Hint</summary><p>Mark the first two parameters and the first two arguments.</p></details>
+        <details><summary>Solution</summary><Example id="book/15-ref/solution"/></details>
+        <details><summary>Related pages</summary><ul>
+        <li><Xref page="book/07-structs">Structs: small values that copy</Xref></li>
+        <li><Xref page="book/14-shared-or-copied">Shared or copied?</Xref></li>
+        <li><Xref page="reference/memory/safety">Reference safety</Xref></li>
+        </ul></details>
     </Page>;
 }

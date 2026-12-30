@@ -2,7 +2,7 @@ class TooFar extends Error {
     var missing: Int = 0;
     init(missing: Int) {
         this.code = "TOO_FAR";
-        this.message = "the leaf is too far";
+        this.message = "distance too large";
         this.missing = missing;
     }
 }
@@ -10,7 +10,7 @@ class TooFar extends Error {
 try {
     throw TooFar(15);
 } catch (error: TooFar) {
-    print("splash,", error.missing, "cm short");
+    print("short by", error.missing, "cm");
 } catch (error) {
     print("something else:", error.message);
 }

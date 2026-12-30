@@ -6,22 +6,22 @@ benchmarks	all	Benchmarks
 enterprise	all	Enterprise	
 search	all	Search	
 404	all	Page not found	
-book/index	intermediate	The Froglet Book	Before you start
-book/foreword	intermediate	Foreword	Before you start
-book/introduction	intermediate	Introduction: who Froglet is for	Before you start
-book/01-hello	beginner	Saying hello	First hops
-book/02-guessing-game	beginner	A guessing game	First hops
-book/03-values	beginner	Values, var and const	First hops
-book/04-functions	beginner	Functions	First hops
-book/05-deciding-and-repeating	beginner	Deciding and repeating	First hops
-book/06-records	intermediate	Records: values that never change	Shapes of data
+book/index	beginner	The Froglet Book	Before you start
+book/foreword	beginner	Foreword	Before you start
+book/introduction	beginner	Introduction: who Froglet is for	Before you start
+book/01-hello	beginner	Print a message	First programs
+book/02-guessing-game	beginner	Compare and search	First programs
+book/03-values	beginner	Values, var and const	First programs
+book/04-functions	beginner	Functions	First programs
+book/05-deciding-and-repeating	beginner	Deciding and repeating	First programs
+book/06-records	intermediate	Records and their fields	Shapes of data
 book/07-structs	intermediate	Structs: small values that copy	Shapes of data
 book/08-classes	intermediate	Classes and objects	Shapes of data
 book/09-enums-and-match	intermediate	Enums and match: one value among several cases	Shapes of data
 book/10-null-and-optional	intermediate	Null: when there is nothing there	Shapes of data
 book/11-collections	intermediate	Lists, maps and sets	Many things at once
 book/12-lambdas	intermediate	Lambdas: s -> s * 2	Many things at once
-book/13-iterators	intermediate	Chains: describing a loop instead of writing it	Many things at once
+book/13-iterators	intermediate	Iterator chains	Many things at once
 book/14-shared-or-copied	intermediate	Shared or copied?	Sharing and changing
 book/15-ref	intermediate	ref: changing in place	Sharing and changing
 book/16-clone-and-readonly	intermediate	clone, deepClone and readonly	Sharing and changing
@@ -29,13 +29,13 @@ book/17-errors	intermediate	Errors, Result and ?	When things go wrong
 book/18-testing	intermediate	Testing	When things go wrong
 book/19-modules-and-projects	intermediate	Modules and projects	Bigger programs
 book/20-generics-and-interfaces	intermediate	Generics and interfaces	Bigger programs
-book/21-frog-and-frogpkg	intermediate	Borrowing code: frog and frogpkg	Bigger programs
+book/21-frog-and-frogpkg	intermediate	Packages and frogpkg	Bigger programs
 book/22-async	advanced	async and await	At the same time
 book/23-workers-and-actors	advanced	Workers and actors	At the same time
-book/24-web-and-compute	intermediate	Froglet in a web page	Out of the pond
-book/25-calling-c	advanced	Calling C	Out of the pond
-book/26-capabilities	intermediate	Capabilities: handing out the keys	Out of the pond
-book/27-final-project	intermediate	Final project: a command-line tool	Out of the pond
+book/24-web-and-compute	intermediate	Froglet in a web page	Practical applications
+book/25-calling-c	advanced	Calling C	Practical applications
+book/26-capabilities	intermediate	Capabilities and permissions	Practical applications
+book/27-final-project	intermediate	Search a text file	Practical applications
 book/appendix-a-keywords	reference	Appendix A: keywords	Appendices
 book/appendix-b-operators	reference	Appendix B: operators and symbols	Appendices
 book/appendix-c-tiers	reference	Appendix C: what frog can build	Appendices

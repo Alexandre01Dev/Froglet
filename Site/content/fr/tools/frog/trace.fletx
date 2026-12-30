@@ -1,4 +1,4 @@
-// from: 43caf948
+// from: e708413b
 // covers: toolchain-cli.trace tracing.frog-trace tracing.frog-trace-cli
 include std.dom;
 import site.{Page, Code, Note, Xref};
@@ -64,10 +64,6 @@ export fun App(): Node {
                 <tr><td>64</td><td>plus d’une application</td></tr>
             </tbody>
         </table>
-        <Note>
-            <code>frog diagnose</code> n’a rien à voir avec ces rapports : c’est un autre nom
-            de <Xref page="tools/frog/setup">frog doctor</Xref>, qui vérifie ce qu’il faut à <code>frog</code> pour
-            construire un programme.
-        </Note>
+        <Note>Consultez les rapports existants avec <code>frog trace --list</code>. Mesurez un programme natif avec <Xref page="perf/profiling">frog diagnose main.flet</Xref>. Vérifiez le compilateur avec <code>frog doctor --toolchain</code>.</Note>
     </Page>;
 }

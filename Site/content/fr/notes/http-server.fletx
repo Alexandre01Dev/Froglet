@@ -1,10 +1,11 @@
-// from: 425f08b0
+// from: 21037d56
 // covers:
 include std.dom;
 import site.{Page, Example, Code, Diag, Note, Xref};
 
 export fun App(): Node {
     return <Page needs={["notes/http"]}>
+        <Note>Dans le dossier de l’exemple, lancez <code>frog run --native --dev main.flet</code>. Accordez la permission <code>net</code> pour l’adresse locale du serveur dans <code>project.pad</code>. Gardez ce terminal ouvert et lancez curl dans un autre. Arrêtez le serveur avec Ctrl+C.</Note>
         <p>
             Voici des recettes pour un serveur écrit avec le module <code>http</code>, qu’on fait entrer
             avec <code>include http;</code>. Ses membres, les requêtes qu’il refuse de lui-même et ses limites sont

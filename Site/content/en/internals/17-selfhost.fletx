@@ -8,6 +8,7 @@ export fun App(): Node {
             A compiler is a program that reads programs, so it can read its own files. The program below opens the file it is
             written in and counts its words.
         </p>
+        <p>In a project, <code>capability fs-read "main.flet"</code> in <code>project.pad</code> lets the program read this file. Open the program folder and run <code>frog run --native main.flet</code>.</p>
         <Example id="internals/17-selfhost/own-text"/>
         <p>
             Add a line and run it again: the number grows. frog does the same with its own files. It is written in Froglet, it

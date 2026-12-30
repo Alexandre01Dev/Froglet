@@ -52,13 +52,19 @@ export fun App(): Node {
         <Code text={"include std.trace as trace;\n\ntrace.measure(\"search\", fun() { found = pond.search(); });"}/>
         <p>In a native program, the same line runs your function and measures nothing.</p>
 
+        <h2>Measure a native program</h2>
+        <p>With Clang installed, open <code>Examples/Froglet/profiling</code> in a terminal. You can also save this code as <code>main.flet</code> in an empty folder.</p>
+        <Code text={"fun sumTo(n: Int): Int {\n    if (n <= 1) { return n; }\n    return n + sumTo(n - 1);\n}\n\nprint(sumTo(4));"}/>
+        <Code text={"frog diagnose main.flet --output build/profile"}/>
+        <p>The program prints <code>10</code>. In <code>build/profile/profile.json</code>, look for <code>sumTo</code>. Its <code>calls</code> count is 4, once for each value from 4 down to 1. Try 5. Choose a new output folder or omit <code>--output</code> for automatic numbering.</p>
+        <p><code>selfNs</code> measures time inside the function, in nanoseconds. <code>totalNs</code> also counts the functions it calls. Recursive calls overlap. The profiler measures the main thread and adds work to the program. Use <code>frog bench</code> on a separate release build to compare speeds.</p>
         <h2>With Tracy</h2>
-        <Note>Not in <code>frog</code> yet.</Note>
-        <p>
-            Tracy is a free profiler made for games. It draws what the program did, frame after
-            frame. <code>frog diagnose pond.flet</code> will run the program and record every function for it, with the
-            memory that each one took. Keep such a build for yourself.
-        </p>
+        <p>The built-in report needs no package. To record two additional views of the same run, start at the root of a kit with the native libraries for your machine. If you have only the sources, follow each package’s <code>README.md</code> first. Tracy requires its matching 0.14.1 tools.</p>
+        <Note>Only install trusted packages. The <code>ffi</code> permission lets native code run with your account’s permissions. Captures can contain machine information.</Note>
+        <Code text={"frog profiler install ./Packages/canon/timeline-profiler --allow-capability ffi\nfrog profiler install ./Packages/canon/tracy-profiler --allow-capability ffi\nfrog profiler list\ncd Examples/Froglet/profiling\nfrog diagnose main.flet --profiler timeline --profiler tracy --output build/both"}/>
+        <p>Open <code>build/both/tracy/capture.tracy</code> with Tracy and <code>build/both/timeline/timeline.json</code> with a Chrome trace viewer. Use <code>--profiler canon.tracy-profiler</code> alone for Tracy. The built-in report is always available as <code>profile.json</code>.</p>
+        <p>To remove the two registrations from your profile, run these commands.</p>
+        <Code text={"frog profiler remove tracy\nfrog profiler remove timeline"}/>
 
         <p>Next: <Xref page="perf/native">Fast native code</Xref>, once you know which lines to change.</p>
     </Page>;

@@ -1,8 +1,7 @@
-fun jump(name: String, meters: Int = 2, times: Int = 1): String {
-    return "${name}: ${meters * times} m";
+fun scale(n: Int, factor: Int = 2, offset: Int = 0): Int {
+    return n * factor + offset;
 }
-
-print(jump("Mint"));
-print(jump("Lily", 5));
-print(jump("Moss", times: 3));
-print(jump(times: 2, meters: 4, name: "Lily"));
+print(scale(3));
+print(scale(3, 4));
+print(scale(3, offset: 1));
+print(scale(offset: 1, factor: 4, n: 3));

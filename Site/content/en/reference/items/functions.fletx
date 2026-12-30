@@ -75,11 +75,7 @@ export fun App(): Node {
                 A <code>Void</code> function returns no value.</li>
         </ul>
         <Example id="reference/items/functions/return-void"/>
-        <Warning>
-            The compiler does not check that every path of a function with a result type returns. A path that
-            reaches the end gives <code>null</code>, and when the type is not nullable the program stops there
-            (<Diag code="FLET2006"/>).
-        </Warning>
+        <Warning>A function can compile even if one path reaches the end without returning a value. Here <code>sign(0)</code> produces <code>null</code>. The native runtime reports <Diag code="FLET2006"/> because the function promises an <code>Int</code>. Add <code>return 0</code> after the second condition.</Warning>
         <Example id="reference/items/functions/missing-return"/>
 
         <h2>Generic functions</h2>

@@ -1,5 +1,5 @@
 import tickets.{take, taken};
 
-print(take("Lily"));
-print(take("Moss"));
-print(taken(), "tickets for the race");
+print(take("Alex"));
+print(take("Sam"));
+print(taken(), "calls");

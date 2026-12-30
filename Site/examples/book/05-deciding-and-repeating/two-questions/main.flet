@@ -1,12 +1,4 @@
-const raining = false;
-const hungry = true;
-const flies = 4;
-
-if (hungry && !raining) {
-    print("Mint goes out");
-}
-if (raining || flies == 0) {
-    print("nobody hunts");
-} else {
-    print("flies left:", flies);
-}
+const ready = true;
+const paused = false;
+if (ready && !paused) { print("start"); }
+if (paused || !ready) { print("wait"); }

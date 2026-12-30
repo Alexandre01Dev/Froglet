@@ -1,10 +1,11 @@
-// from: e7128b17
+// from: b4dd8108
 // covers:
 include std.dom;
 import site.{Page, Example, Code, Note, Xref};
 
 export fun App(): Node {
     return <Page needs={["book/23-workers-and-actors", "book/26-capabilities"]}>
+        <Note>Commencez par les trois modules ci-dessous. Gardez-les à côté du nouveau fichier <code>main.flet</code>. Dans le bloc <code>project</code> de <code>project.pad</code>, ajoutez <code>capability net "127.0.0.1:8080"</code>. Sans cette permission, le CLI natif signale <code>FLET4202</code>.</Note>
         <p>
             Cette page construit un petit serveur web. Il répond en HTTP à une question, combien il y a de nombres premiers en
             dessous d’un nombre, et répartit chaque compte sur quatre workers : une requête utilise donc quatre cœurs. En
@@ -77,7 +78,7 @@ export fun App(): Node {
         <p>
             Un serveur a besoin de la permission <code>net</code> (<Xref page="book/26-capabilities">chapitre 26</Xref>).
             L’application déclare les adresses qu’elle peut utiliser, et <code>listen</code> les vérifie. Avec la
-            ligne <code>capability net "localhost:8080"</code> dans le bloc du projet, écouter ailleurs échoue
+            ligne <code>capability net "127.0.0.1:8080"</code> dans le bloc du projet, écouter ailleurs échoue
             avec <code>FLET3006</code>, dont le message nomme la ligne à ajouter. Un projet sans une telle ligne ne se compile
             pas (<code>FLET4202</code>). Un paquet qui sert en HTTP déclare <code>capabilities net</code>, et le projet qui
             l’utilise l’accorde.

@@ -1,4 +1,4 @@
-// from: 405eb100
+// from: 7ceee54f
 // covers: packages.frog-lock-and-install packages.installer packages.integrity-cache packages.lockfile
 // covers: packages.per-project-install
 include std.dom;
@@ -9,9 +9,7 @@ export fun App(): Node {
         <p>
             <code>frog.lock</code> est le <Term id="lock-file">fichier de verrouillage</Term> : la version exacte de chaque paquet qu’utilise un projet, avec le SHA-256 de son archive. frog l’écrit à côté de <code>project.pad</code>, et on le commite avec le projet : toutes les machines installent ainsi les mêmes octets. Cette page donne son format, ce que fait une installation, où les paquets sont décompressés et mis en cache, et ce que le compilateur vérifie avant de compiler.
         </p>
-        <Note>
-            <code>frog install</code> prend les paquets dans des dossiers de votre machine. Ce que cette page dit des archives, des registres, de Git et des bibliothèques natives des paquets n’est pas encore dans <code>frog</code>.
-        </Note>
+        <Note>Lancez <code>frog install</code> pour créer <code>frog.lock</code>. Utilisez <code>frog install --frozen</code> pour vérifier que le projet respecte cette sélection sans actualiser le verrou.</Note>
         <Example id="tools/packages/lock/installed"/>
 
         <h2>Le format</h2>
@@ -72,7 +70,7 @@ export fun App(): Node {
         </p>
 
         <h2>Les dossiers</h2>
-        <Code text={"my-project/\n  project.pad\n  frog.lock              commité\n  .frog/                 pas commité\n    state.json           ce qui est décompressé, par intégrité\n    packages/\n      words/             l’archive de words, décompressée\n        project.pad\n        words.flet       import words.{…}\n    native/              bibliothèques natives construites ou téléchargées, et index.json\n~/.frog/                 FROG_HOME\n  cache/\n    <sha256>.zip         les archives, partagées par tous les projets\n    native-files/<sha256>\n    native-builds/<stamp>/\n  registry/              le registre dossier par défaut"}/>
+        <Code text={"my-project/\n  project.pad\n  frog.lock              committed\n  .frog/                 not committed\n    state.json           what is unpacked, by integrity\n    packages/\n      words/             the words archive, unpacked\n        project.pad\n        words.flet       import words.{…}\n    native/              native libraries built or downloaded, and index.json\n~/.frog/                 FROG_HOME\n  cache/\n    <sha256>.zip         archives, shared by every project\n    native-files/<sha256>\n    native-builds/<stamp>/\n  registry/              the default folder registry"}/>
         <p>
             Les paquets sont installés projet par projet, jamais pour toute la machine : deux projets peuvent utiliser deux versions d’un même paquet. Seul le cache des archives est partagé.
         </p>

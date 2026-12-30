@@ -1,7 +1,7 @@
-Moss jumps in
-Lily jumps in
-Mint jumps in
-Lily is there
-Mint is there
-Moss is there
-all there: [Moss, Lily, Mint]
+A start
+B start
+C start
+B end
+C end
+A end
+results: [A, B, C]

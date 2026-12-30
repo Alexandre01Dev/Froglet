@@ -1,0 +1,4 @@
+project capture {
+    include std
+    capability camera "Scan a page."
+}

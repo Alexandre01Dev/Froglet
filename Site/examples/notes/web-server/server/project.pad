@@ -1,4 +1,4 @@
 project primes_server {
     include std
-    capability net "localhost:8080"
+    capability net "127.0.0.1:8080"
 }

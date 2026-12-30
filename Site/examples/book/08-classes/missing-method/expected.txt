@@ -1,0 +1,8 @@
+error FLET1426: Class 'Label' must implement abstract method 'text'.
+  --> main.flet:2:7
+  |
+2 | class Label : Named {
+  |       ^^^^^
+
+error: Compilation failed: 1 error(s)
+help: Froglet's rules in one page: frog brief

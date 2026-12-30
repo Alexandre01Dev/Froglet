@@ -1,22 +1,22 @@
 import std.sync.{Channel};
 
-const basket = Channel(capacity: 2);
+const queue = Channel(capacity: 2);
 
-fun fish() {
+fun sendNumbers() {
     for (number in 1..5) {
-        await basket.send("fish ${number}");
-        print("Lily brings fish", number);
+        await queue.send("item ${number}");
+        print("sent", number);
     }
-    basket.close();
+    queue.close();
 }
 
-fun cook() {
-    for await (fish in basket) {
+fun receiveNumbers() {
+    for await (value in queue) {
         await sleep(500ms);
-        print("    Moss cooks", fish);
+        print("   received", value);
     }
-    print("the kitchen closes");
+    print("closed");
 }
 
-fish().detach();
-cook().detach();
+sendNumbers().detach();
+receiveNumbers().detach();

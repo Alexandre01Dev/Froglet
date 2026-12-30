@@ -1,8 +1,8 @@
 error FLET1962: await is only valid inside a function, which then becomes async; top-level code and field initializers cannot await. Wrap the code in a function and call it.
-  --> main.flet:6:13
+  --> main.flet:6:14
   |
-6 | const tea = await makeTea();
-  |             ^^^^^
+6 | const data = await load();
+  |              ^^^^^
 
 error: Compilation failed: 1 error(s)
 help: Froglet's rules in one page: frog brief

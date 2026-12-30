@@ -1,0 +1,7 @@
+{
+    "id": "book/24-web-and-compute/practice",
+    "exercise": {
+        "add": "print(label(3), label(1));",
+        "prints": "3 items 1 item"
+    }
+}

@@ -1,10 +1,10 @@
 {
   "formatVersion": 2,
   "requires": {
-    "moss.bag": "path:bag"
+    "sample.bag": "path:bag"
   },
   "packages": {
-    "moss.bag": {
+    "sample.bag": {
       "version": "0.2.0",
       "dependencies": {},
       "path": "bag"

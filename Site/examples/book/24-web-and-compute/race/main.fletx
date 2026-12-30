@@ -1,14 +1,14 @@
 include std.dom;
 import main.{result};
 
-fun Jump(name: String, cm: Int): Node {
+fun Row(name: String, cm: Int): Node {
     return <li><strong>{name}</strong> {result(cm)}</li>;
 }
 
 export fun App(): Node {
     return <ul>
-        <Jump name="Lily" cm={215}/>
-        <Jump name="Mint" cm={180}/>
-        <Jump name="Moss" cm={0}/>
+        <Row name="A" cm={215}/>
+        <Row name="B" cm={180}/>
+        <Row name="C" cm={0}/>
     </ul>;
 }

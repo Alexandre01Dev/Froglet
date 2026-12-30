@@ -10,6 +10,6 @@ fun lines(text: String): List<String> {
     return found;
 }
 
-const diary = lines("Rain all day.\nA frog sang.\nMoss slept.");
-print(diary.length, "lines");
-print(diary[1]);
+const text = lines("Rain all day.\nA blue line.\nClouds.");
+print(text.length, "lines");
+print(text[1]);

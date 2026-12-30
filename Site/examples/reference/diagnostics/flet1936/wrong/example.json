@@ -1,5 +1,7 @@
 {
   "id": "reference/diagnostics/flet1936/wrong",
-  "run": false,
-  "reason": "frog check reports it in this folder: running main.flet does not read the screen."
+  "expectCodes": [
+    "FLET1936"
+  ],
+  "expectExit": 1
 }

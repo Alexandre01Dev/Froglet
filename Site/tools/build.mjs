@@ -33,7 +33,7 @@ import { fileURLToPath } from "node:url";
 import { Cache, Made, hash, writeFile } from "./cache.mjs";
 import { draw } from "./draw.mjs";
 import { escapeAttribute, escapeText, parse, serialize } from "./document.mjs";
-import { codeBlock, exampleBlock, readExample, runExample } from "./examples.mjs";
+import { needsVm, codeBlock, exampleBlock, readExample, runExample } from "./examples.mjs";
 import { extract } from "./extract.mjs";
 import { finish } from "./finish.mjs";
 import { Locales, fromLine, pageHash } from "./locales.mjs";
@@ -93,11 +93,13 @@ const version = spawnSync(frog, ["--version"], { encoding: "utf8" });
 if (version.status !== 0) stop(`${frog} does not answer --version: name a frog with --frog.\n${version.error?.message ?? version.stderr}`);
 /** The number beside the name, in the top bar: what this frog says of itself, so it is never out of date. */
 settings.version = /\d+\.\d+\.\d+/.exec(version.stdout)?.[0] ?? stop(`${frog} --version gives no number: ${version.stdout.trim()}`);
-// The frog written in Froglet runs an example as a native program, its only engine: --check needs what frog doctor asks for.
+// Native examples require the toolchain. A development CLI can run them without an installed editor or registry.
 const selfHosted = version.stdout.includes("selfhost");
 if (check && selfHosted) {
-    const doctor = spawnSync(frog, ["doctor"], { encoding: "utf8" });
-    if (!doctor.stdout.includes("Status: OK")) stop(`--check runs the examples, which this frog cannot do here:\n${doctor.stdout}${doctor.stderr}`);
+    let doctor = spawnSync(frog, ["doctor", "--toolchain"], { encoding: "utf8" });
+    // Older self-hosted CLIs only have the toolchain check under the unqualified command.
+    if (doctor.status === 64) doctor = spawnSync(frog, ["doctor"], { encoding: "utf8" });
+    if (doctor.status !== 0 || !doctor.stdout?.includes("Status: OK")) stop(`--check runs the examples, which this frog cannot do here:\n${doctor.stdout}${doctor.stderr}`);
 }
 const frogFile = [frog, ...(process.env.PATH ?? "").split(path.delimiter).map((folder) => path.join(folder, frog))].find((file) => fs.existsSync(file));
 const frogHash = hash(frogFile ? fs.readFileSync(frogFile) : version.stdout);
@@ -315,8 +317,12 @@ async function each(list, work) {
     const queue = [...list];
     await Promise.all(Array.from({ length: Math.max(1, jobs) }, async () => { for (let one = queue.shift(); one; one = queue.shift()) await work(one); }));
 }
-await each(wanted, (id) => text(source, id));
-const toTranslate = languages.filter((language) => language !== source).flatMap((language) => wanted.filter((id) => sites.get(language).translated.has(id)).map((id) => [language, id]));
+// Even a standalone build of the contents needs the translated chapter headings.
+const toDraw = wanted.includes("book/index")
+    ? [...new Set([...wanted, ...english.course.flatMap((part) => part.chapters.map(({ id }) => id)).filter((id) => english.written(id))])]
+    : wanted;
+await each(toDraw, (id) => text(source, id));
+const toTranslate = languages.filter((language) => language !== source).flatMap((language) => toDraw.filter((id) => sites.get(language).translated.has(id)).map((id) => [language, id]));
 await each(toTranslate, ([language, id]) => text(language, id));
 /** A translation says from which English text it was made: pages whose English has changed since, by language. */
 const outdated = new Map();
@@ -506,6 +512,10 @@ async function writePage(language, id, at = `${language}/${id}.html`, root = "")
     there++;
     const mine = { ...blocks.get("install"), ...blocks.get(nameOf(pages.wordless.has(id) ? source : lang, id)) };
     const facts = { ...drawn.facts, outdated: lang === language && (outdated.get(language)?.includes(id) ?? false) };
+    if (id === "book/index") {
+        facts.lessons = Object.fromEntries(pages.course.flatMap((part) => part.chapters.map(({ id }) =>
+            [id, drawnFor(pages, id)?.facts.headings ?? []])));
+    }
     const exists = translatedIn(id);
     const title = pages.title(id, lang);
     const description = describe(lang, id);
@@ -529,7 +539,7 @@ async function writePage(language, id, at = `${language}/${id}.html`, root = "")
         ...Object.fromEntries(Object.entries(names).map(([key, place]) => [key, way(place)])),
     };
     const programs = facts.live.map((one) => screens.get(one));
-    const key = hash(finishTools, frame.key, siteKeys.get(language), template, fill, drawn.key, mine, programs.map((program) => program.script), JSON.stringify(pages.pageData(id, facts, exists)), root);
+    const key = hash(finishTools, frame.key, siteKeys.get(language), template, fill, drawn.key, facts.lessons ?? "", mine, programs.map((program) => program.script), JSON.stringify(pages.pageData(id, facts, exists)), root);
     let done = fresh ? null : made.same(at, file, key);
     if (!done) {
         const live = (one) => { const program = screens.get(one); return program.why ? null : { html: program.html, script: way(program.script) }; };
@@ -562,10 +572,10 @@ async function writePage(language, id, at = `${language}/${id}.html`, root = "")
     unchecked += done.blind;
     if (language === lang || language === source) for (const target of done.planned) planned.set(target, [...(planned.get(target) ?? []), nameOf(lang, id)]);
     if (own && !root) {
-        const markdownKey = hash(finishTools, drawn.key, facts.examples.map((one) => example(one).files), facts.examples.map((one) => example(one).expected), title, settings.address, siteKeys.get(language));
+        const markdownKey = hash(finishTools, drawn.key, facts.lessons ?? "", facts.examples.map((one) => example(one).files), facts.examples.map((one) => example(one).expected), title, settings.address, siteKeys.get(language));
         const place = at.replace(/\.html$/, ".md");
         if (fresh || !made.same(place, path.join(out, place), markdownKey)) {
-            if (writeFile(path.join(out, place), markdown(id, drawn, { pages, example, address: addressOf(settings, language, id) }))) written++;
+            if (writeFile(path.join(out, place), markdown(id, { html: drawn.html, facts }, { pages, example, address: addressOf(settings, language, id) }))) written++;
             made.keep(place, path.join(out, place), markdownKey, {});
         }
     }
@@ -612,19 +622,20 @@ for (const language of languages) refuse(`locales/${language}.json`, wrongWords(
 
 // ---- 6. The examples
 
-const unbounded = [];
+const unsupportedTiers = [];
 /** The examples that do not do what their folder says, by page: the page is written, and the build fails all the same. */
 const untrue = new Map();
 let ran = 0;
 if (check) {
+    const canRunVm = !selfHosted || spawnSync(frog, ["help", "run"], { encoding: "utf8" }).stdout?.includes("--vm");
     for (const { page, example: one } of new Map(shown.map((item) => [item.example.id, item])).values()) {
         if (one.meta.run === false) continue;
-        // The examples about the instruction budget: a native program has none.
-        if (selfHosted && one.meta.expectCodes?.includes("FLET5001")) {
-            unbounded.push(one.id);
+        // Older self-hosted CLIs cannot enforce a VM instruction budget. Never start these programs natively.
+        if (selfHosted && (one.meta.tiers?.[0] === "il" || (!canRunVm && needsVm(one.meta)))) {
+            unsupportedTiers.push(one.id);
             continue;
         }
-        const key = hash(frogHash, one.meta, one.files, one.expected);
+        const key = hash("explicit-vm", frogHash, one.meta, one.files, one.expected);
         if (!fresh && cache.read("checks", one.id, key)) continue;
         const found = await runExample(frog, selfHosted, one);
         ran++;
@@ -645,7 +656,7 @@ if (planned.size > 0) {
     for (const [target, from] of [...planned].sort(([a], [b]) => a.localeCompare(b))) say(`  ${target}  from ${some(from)}`);
 }
 if (unchecked > 0) say(`\nNot checked: ${count(unchecked, "link")} to a section of a page that was never drawn here. A build of the whole site checks them all.`);
-if (unbounded.length > 0) say(`\nNot run, a native program has no instruction budget: ${unbounded.join(", ")}`);
+if (unsupportedTiers.length > 0) say(`\nNot run, this CLI lacks the required execution mode: ${unsupportedTiers.join(", ")}`);
 if (listed.length > 0) {
     say(`\nPhrases that the site may not use (data/jamais.json), ${listed.length}. They do not stop this build: --phrases refuse does.`);
     for (const { name, line, words, instead } of listed) say(`  ${name}, line ${line}: "${words}". Say: ${instead}`);

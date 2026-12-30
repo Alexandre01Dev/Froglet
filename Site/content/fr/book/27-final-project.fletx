@@ -1,137 +1,50 @@
-// from: 981dc09d
+// from: 1e960ae9
 include std.dom;
-import site.{Page, Lead, Example, Code, Margin, Warning, Recap, Exercise, Diag, Xref};
+import site.{Page, Example, Code, Exercise, Xref, Diag};
 
 export fun App(): Node {
     return <Page needs={["book/17-errors", "book/18-testing", "book/19-modules-and-projects"]}>
-        <Lead>
-            Lily a tenu un journal toute l’année, et elle voudrait savoir quels jours une grenouille a chanté. Tout
-            relire prendrait la soirée. Dans ce chapitre, vous écrivez l’outil qui le fait pour elle. Il
-            s’appelle <code>seek</code>, « chercher » : vous lui donnez un mot, et il affiche les lignes qui le
-            contiennent.
-        </Lead>
-
-        <h2>Couper le texte en lignes</h2>
-        <p>
-            Un fichier est un seul long texte. À la fin de chaque ligne, il y a un caractère qu’on ne voit pas, et qui
-            s’écrit <code>{"\"\\n\""}</code> dans un programme. Le premier morceau de l’outil le cherche, prend ce qui
-            est avant, et recommence avec le reste.
-        </p>
+        <h2 id="cut-the-text-into-lines">Découper le texte en lignes</h2>
+        <p>Ajoutez <code>print(text[2]);</code>. Vérifiez que la dernière ligne est conservée.</p>
         <Example id="book/27-final-project/cut"/>
-        <p>
-            <code>substring(0, end)</code> prend <code>end</code> caractères depuis le début,
-            et <code>substring(end + 1)</code> prend tout ce qui suit le saut de ligne. Ce qui reste à la fin est la
-            dernière ligne. Affichez aussi <code>diary[2]</code>, et vérifiez que rien n’est perdu.
-        </p>
-        <Margin kind="new">
-            Écrivez un petit morceau, lancez-le, puis écrivez le suivant. Si quelque chose casse, c’est dans les
-            quelques lignes que vous venez d’ajouter.
-        </Margin>
-
-        <h2>Trouver les bonnes</h2>
-        <p>
-            Maintenant, <code>search</code> parcourt les lignes et garde celles qui contiennent le mot, chacune avec son
-            numéro. Elle a son propre fichier, <code>seek.flet</code>, avec <code>lines</code>.
-        </p>
+        <p><code>"\n"</code> représente un saut de ligne. <code>indexOf</code> le localise, <code>substring(0, end)</code> lit ce qui précède et <code>substring(end + 1)</code> garde la suite. Après le dernier saut, on ajoute le reste, même vide.</p>
+        <h2 id="find-the-right-ones">Retrouver les lignes correspondantes</h2>
         <Example id="book/27-final-project/first-find"/>
-        <p>
-            La ligne 4 parle aussi de grenouilles, et elle n’y est pas : <code>"Frogs"</code> commence par une
-            majuscule, et <code>"frog"</code> non. Parfois c’est ce qu’on veut, parfois pas. La personne qui se sert de
-            l’outil doit donc pouvoir le dire.
-        </p>
-
-        <h2>Laisser le choix</h2>
-        <p>
-            Beaucoup d’outils ont des options courtes, après un tiret. Le nôtre en a deux : <code>-i</code> ne fait pas
-            la différence entre majuscules et minuscules, et <code>-n</code> montre les numéros des
-            lignes. <code>-in</code> demande les deux.
-        </p>
+        <p><code>search</code> dans <code>seek.flet</code> conserve le texte et son numéro à partir de 1. <code>"blue"</code> trouve la ligne 2. Essayez <code>"Blue"</code> pour obtenir la quatrième. La recherche distingue les majuscules.</p>
+        <h2 id="let-people-choose">Lire les options</h2>
         <Example id="book/27-final-project/flags"/>
-        <p>
-            N’importe qui peut taper <code>-x</code> par erreur. Ce n’est pas une raison pour arrêter le
-            programme : <code>read</code> rend donc un <Xref page="book/17-errors">Result</Xref>, avec les options ou
-            avec une phrase qui dit ce qui ne va pas. Ajoutez un appel avec <code>"-nope"</code>, et regardez de quelle
-            lettre elle se plaint.
-        </p>
-
-        <h2>Les mots après la commande</h2>
-        <p>
-            Dans un terminal, ce que vous écrivez après <code>--</code> est pour le
-            programme. <code>cli.args()</code> le donne sous forme de liste de textes. Ce programme prend le premier.
-        </p>
-        <Code text={"frog run main.flet -- frog\nlooking for frog"}/>
-        <p>
-            Cela marche pour celui qui l’a écrit, et qui n’oublie jamais le mot. Voici le même programme, lancé sans
-            rien.
-        </p>
+        <p><code>-i</code> ignore la casse, <code>-n</code> ajoute les numéros et <code>-in</code> combine les deux. <code>read</code> renvoie un <code>Result</code>. Ajoutez <code>"-nope"</code> dans la liste. La première lettre inconnue est <code>o</code>.</p>
+        <h2 id="the-words-after-the-command">Gérer une commande sans argument</h2>
         <Example id="book/27-final-project/no-word"/>
-        <p>
-            La liste est vide : elle n’a pas de premier élément. Regardez sa longueur avant d’en prendre un. À la place
-            de la ligne <code>const word</code>, écrivez :
-        </p>
-        <Code text={"const word = if (cli.args().length > 0) cli.args()[0] else \"frog\";"}/>
-
-        <h2>L’outil entier</h2>
-        <p>
-            Tous les morceaux sont là. <code>seek.flet</code> contient les fonctions que vous connaissez, avec les
-            options en plus. <code>main.flet</code> prend les mots, lit le journal dans son fichier, et affiche.
-        </p>
+        <p>Les mots qui suivent <code>--</code> alimentent <code>cli.args()</code>. Sans argument, l’indice 0 provoque <Diag code="FLET2501"/>. Remplacez la déclaration par la ligne suivante.</p>
+        <Code text={"const word = if (cli.args().length > 0) cli.args()[0] else \"blue\";"}/>
+        <h2 id="the-whole-tool">Chercher dans un fichier</h2>
         <Example id="book/27-final-project/whole"/>
-        <p>
-            Sur cette page, personne ne tape de mot : il cherche donc <code>frog</code>. Dans un terminal, dans le
-            dossier du projet :
-        </p>
-        <Code text={"frog run main.flet -- frog -in\n2: A frog sang.\n4: Frogs everywhere!\n\nfrog run main.flet -- frog -x\nseek: I do not know x"}/>
-        <p>
-            <code>cli.eprint</code> affiche à part du reste, sur ce qu’on appelle l’erreur standard. Ainsi, on ne prend
-            pas un message pour une ligne du journal. Si un autre programme doit savoir que quelque chose s’est mal
-            passé, lancez plutôt une erreur : le programme se termine alors avec le code 2.
-        </p>
-        <Warning>
-            Sans la ligne <code>capability fs-read "texts"</code>, le programme ne compile pas
-            (<Diag code="FLET4202"/>). Avec elle, il lit les fichiers du dossier <code>texts</code>, et aucun autre :
-            tout autre chemin l’arrête, avec <Diag code="FLET3006"/>. Le <Xref page="book/26-capabilities">chapitre
-            26</Xref> parle de ces lignes.
-        </Warning>
-
-        <h2>Le tester sans fichier</h2>
-        <p>
-            Regardez encore <code>seek.flet</code>. Rien n’y parle d’un fichier ni d’un terminal : il prend des textes
-            et rend des textes. Les tests, dans <code>seek_test.flet</code>, appellent donc ses fonctions avec deux
-            lignes courtes.
-        </p>
-        <Code text={"frog test\nok    seek_test.flet › testCase (6 ms)\nok    seek_test.flet › testNumbers (1 ms)\nok    seek_test.flet › testUnknownFlag (69 ms)\n3 tests passed\n  1 file · 558 ms"}/>
-        <p>
-            Faites de même dans vos programmes. Les fichiers, le réseau et les mots que quelqu’un tape vont dans un seul
-            petit endroit. Le reste va dans des fonctions qui ne prennent que des valeurs.
-        </p>
-
-        <h2>À vous d’en écrire un</h2>
-        <p>
-            Vous voilà au bout du cours. Le mieux, pour continuer, est d’écrire quelque chose qui vous servirait : un
-            quiz dont les questions sont une liste de records, les dépenses du mois additionnées dans un dictionnaire,
-            une page qui compte les jours jusqu’aux vacances. Prenez-en un petit, et finissez-le.
-        </p>
-        <p>
-            <Xref page="notes/build-cli-tool">Un outil en ligne de commande</Xref> pousse ce projet plus loin,
-            et <Xref page="notes/build-library">Construire et publier une bibliothèque</Xref> montre comment prêter
-            votre code. Un éditeur qui connaît Froglet souligne les erreurs pendant que vous tapez :
-            voyez <Xref page="tools/editors/overview">Éditeurs</Xref>. Pour une règle, cherchez
-            dans <Xref page="reference/index">la référence</Xref>, et pour un mot, dans
-            le <Xref page="glossary">glossaire</Xref>.
-        </p>
-
-        <Recap>
-            <ul>
-                <li>Construisez un programme morceau par morceau, et lancez chacun avant d’écrire le suivant.</li>
-                <li><code>cli.args()</code> donne les mots tapés après <code>--</code>. La liste peut être vide.</li>
-                <li>Une erreur de la personne qui se sert de l’outil est un <code>Err</code>, avec une phrase qui l’aide.</li>
-                <li>Une fonction qui ne prend que des valeurs est facile à tester. N’y mettez ni fichiers, ni lecture de ce qu’on tape.</li>
-            </ul>
-        </Recap>
-        <Exercise id="book/27-final-project/try-count">
-            Lily veut maintenant savoir combien il y a de lignes, sans les lire. Quand <code>count</code> est vrai,
-            faites rendre à <code>report</code> une liste d’un seul texte : le nombre de lignes trouvées.
-        </Exercise>
+        <p>Gardez tous les fichiers ensemble, y compris <code>texts/diary.txt</code>. <code>main.flet</code> lit les options et le fichier. <code>seek.flet</code> recherche les lignes. Le manifeste autorise la lecture dans <code>texts</code> uniquement. Omettre <code>fs-read</code> provoque <Diag code="FLET4202"/>. Sortir du dossier peut déclencher <Diag code="FLET3006"/>.</p>
+        <Code text={"frog run main.flet -- blue -in"}/>
+        <p>Résultat dans le terminal</p>
+        <Code text={"2: A blue line.\n4: Blue sky."}/>
+        <p>Essayez <code>frog run main.flet -- blue -x</code>. <code>cli.eprint</code> sépare <code>seek: I do not know x</code> des lignes trouvées. Pour signaler aussi un échec au programme appelant, lancez une erreur non interceptée. Le code de sortie sera 2.</p>
+        <h2 id="test-it-without-a-file">Tester sans ouvrir de fichier</h2>
+        <p>Lancez <code>frog test</code> à côté de <code>seek_test.flet</code>. Trois tests vérifient la casse, les numéros et une option inconnue. Changez une attente, repérez l’échec puis rétablissez-la. Ces fonctions reçoivent du texte et restent indépendantes du terminal.</p>
+        <h2 id="now-one-of-yours">Ajouter une option</h2>
+        <p>Commencez par la fonction de l’exercice. Une fois son résultat vérifié, ajoutez un champ à <code>Options</code>, acceptez <code>-c</code> dans <code>read</code> et passez le champ à <code>report</code>. Testez aussi une recherche sans résultat avant de modifier le fichier principal.</p>
+        <h2 id="practice">Exercice · Compter les résultats</h2>
+        <Exercise id="book/27-final-project/practice">Quand <code>count</code> vaut vrai, renvoyez une liste contenant le nombre de lignes sous forme de texte. Sinon, gardez les lignes.</Exercise>
+        <p>Pour vérifier votre réponse, l’éditeur lance un second essai avec ce code ajouté à la fin. La console montre seulement le premier essai.</p>
+        <Code text={"print(report([\"A blue line.\", \"Blue sky.\"], true).join(\", \"));"}/>
+        <p>Dernière ligne attendue pour ce test</p>
+        <Code text={"2"}/>
+        <details><summary>Indice</summary><p>Convertissez <code>found.length</code> avec <code>str</code> et placez le résultat entre crochets.</p></details>
+        <details><summary>Correction</summary><Example id="book/27-final-project/solution"/></details>
+        <details><summary>Pages liées</summary><ul>
+        <li><Xref page="book/17-errors">Erreurs, Result et ?</Xref></li>
+        <li><Xref page="book/26-capabilities">Capacités et permissions</Xref></li>
+        <li><Xref page="notes/build-cli-tool">Un outil en ligne de commande, de bout en bout</Xref></li>
+        <li><Xref page="notes/build-library">Construire et publier une bibliothèque</Xref></li>
+        <li><Xref page="tools/editors/overview">Éditeurs</Xref></li>
+        <li><Xref page="reference/index">La référence de Froglet</Xref></li>
+        <li><Xref page="glossary">Glossaire</Xref></li>
+        </ul></details>
     </Page>;
 }

@@ -1,132 +1,45 @@
 // covers: docs-tooling.guide.getting-started
 include std.dom;
-import site.{Page, Lead, Example, Code, Margin, Note, Recap, Exercise, Diag, Xref, Term};
+import site.{Page, Example, Code, Exercise, Xref, Diag};
 
 export fun App(): Node {
     return <Page needs={["book/introduction"]}>
-        <Lead>
-            The pond wakes up, and Lily says hello. One line of Froglet is enough for that. You can write it here, in this
-            page, and see what it does.
-        </Lead>
-
-        <h2>Say something</h2>
-        <p>
-            <code>print</code> shows what you put between its parentheses. The quotes say where the text starts and where it
-            ends, and they are not shown.
-        </p>
+        <h2 id="say-something">Try print</h2>
+        <p>Click Run. The console under the code displays the program’s output. It shows the expected result even before your first run.</p>
         <Example id="book/01-hello/hello"/>
-        <p>
-            Put your name in the place of <code>pond</code>. What the program prints changes with it.
-        </p>
-        <Note>
-            The first installable release of Froglet will be on GitHub. Until then, the programs of this course
-            run in the page. Change them as you like: a button brings the first version back.
-        </Note>
-
-        <h2>One line after the other</h2>
-        <p>
-            A program runs from its first line to its last. Swap two lines, and the morning happens in another order.
-        </p>
+        <p>The <code>print</code> function displays the text between the quotes and starts a new line. Change <code>"Hello"</code> to <code>"Test"</code> and run it again. Reset appears after an edit and restores the original code.</p>
+        <h2 id="one-line-after-the-other">Follow the lines in order</h2>
         <Example id="book/01-hello/morning"/>
-        <p>
-            <code>print</code> takes several things, separated by commas, and leaves a space between them. A number has no
-            quotes, so Froglet can calculate with it: <code>*</code> multiplies, and Mint eats 42 flies. Now put quotes
-            around <code>6 * 7</code>. It is a text, and it is shown as you wrote it.
-        </p>
-        <p>
-            The line that starts with <code>//</code> is a note for people, and the program skips it. The semicolon ends
-            an instruction. You may leave it out at the end of a line; this course nearly always writes it.
-        </p>
-
-        <h2>One wrong letter</h2>
-        <p>
-            This program has a mistake, on purpose.
-        </p>
+        <p>Swap the two lines that start with <code>print</code>. The comma separates two values. In the output, a space separates them.</p>
+        <p><code>//</code> starts a comment. Froglet skips it. A semicolon ends an instruction. At the end of a line you can usually leave it out.</p>
+        <h2 id="text-or-calculation">Text or calculation</h2>
+        <Example id="book/01-hello/calculate"/>
+        <p>Quotes keep the text as written. Without them, <code>*</code> multiplies two numbers. Replace <code>*</code> with <code>+</code> on both lines.</p>
+        <h2 id="one-wrong-letter">Fix a capital letter</h2>
+        <p>Run this example and find <Diag code="FLET1204"/> on line 2.</p>
         <Example id="book/01-hello/wrong-name"/>
-        <p>
-            Froglet knows <code>print</code>. It does not know <code>Print</code>: a capital and a small letter are two
-            different letters. Write a small <code>p</code> on the second line, and the program runs.
-        </p>
-        <p>
-            Nothing was printed, not even the good morning. frog reads the whole program first, and starts it only when it
-            finds no mistake. Its message says what is wrong and on which line. The code, <Diag code="FLET1204"/>, leads to
-            a longer explanation. When there are several messages, start with the first one: the others often come from the
-            same mistake.
-        </p>
-        <Margin kind="python">
-            Python would say good morning, then stop at the second line.
-        </Margin>
-
-        <h2>On your own computer</h2>
-        <p>
-            There, a program is a file. Write it in a text editor and save it under the name <code>main.flet</code>. Then
-            open a <Term id="terminal">terminal</Term>, the window where you type commands instead of clicking: it is
-            called Terminal in the Start menu of Windows, and on a Mac it is in Applications, then Utilities. Go to the
-            folder of your file with <code>cd</code>: <code>cd pond</code> goes into the folder <code>pond</code>. Then type:
-        </p>
-        <Code text={"frog run main.flet"}/>
-        <p>
-            <code>frog</code> is the tool of Froglet, and the word after it says what you want.
-        </p>
-        <table>
-            <thead><tr><th>You type</th><th>What it does</th></tr></thead>
-            <tbody>
-                <tr><td><code>frog run main.flet</code></td><td>runs the program</td></tr>
-                <tr><td><code>frog check main.flet</code></td><td>looks for mistakes without running it, and repairs some of them</td></tr>
-                <tr><td><code>frog doctor</code></td><td>says whether frog has all it needs on your computer</td></tr>
-                <tr><td><code>frog help</code></td><td>lists every command</td></tr>
-            </tbody>
-        </table>
-        <p>
-            <code>frog check</code> writes its repairs in your file, and shows each line before and after. To see them and
-            keep the file as it is, type <code>frog check --dry-run main.flet</code>.
-        </p>
-        <p>
-            Before it runs a program, frog turns it into one that your machine understands: it compiles it. On Windows,
-            with an Intel or AMD processor, it needs nothing else for that. Elsewhere it needs clang, a C compiler,
-            and <code>frog doctor</code> looks for it.
-        </p>
-
-        <h2>A folder for a project</h2>
-        <p>
-            One file is enough for a small program. A larger one gets a folder of its own, a project,
-            and <code>frog new</code> makes it for you.
-        </p>
+        <p>Names are case-sensitive. Change <code>Print</code> to <code>print</code> and try again. Even the first line had to wait. Froglet checks the whole file before running it. If you see several messages, start with the first.</p>
+        <p>You can keep working on this page. To choose between browser and local runs, check the <Xref page="book/appendix-c-tiers">compatibility table</Xref>. On a phone, jump to <a href="#practice">the exercise</a>.</p>
+        <h2 id="on-your-own-computer">Run a file locally</h2>
+        <p>With <code>frog</code> installed, save the first example as <code>main.flet</code>. Open a terminal, a window where you type commands. Look for Terminal in Start on Windows or Utilities on a Mac. Type <code>cd</code> followed by the folder name to enter it.</p>
+        <Code text={"frog doctor\nfrog doctor --toolchain\nfrog run main.flet"}/>
+        <p><code>doctor</code> checks the installation. With the native CLI, <code>--toolchain</code> checks the compiler, including Clang on Mac and Linux. Older versions may reject this option. If only the VS Code extension is missing, you can continue in the terminal. Compiling means translating the program so it can run. <code>frog help</code> lists commands. <code>frog check main.flet</code> can edit the file. Preview changes with <code>frog check --dry-run main.flet</code>.</p>
+        <h2 id="a-folder-for-a-project">Create a project</h2>
+        <p>Choose a fresh folder name. <code>frog new</code> can overwrite an existing manifest.</p>
         <Code text={"frog new hello\ncd hello\nfrog run"}/>
-        <p>
-            Inside a project, <code>frog run</code> finds the program without its name. <code>frog new</code> has written
-            these two files.
-        </p>
+        <p>With the default template, the terminal prints <code>Hello, world!</code>. Open <code>main.flet</code>. It uses <code>greet</code> from <code>greeting.flet</code>. Run <code>frog test</code> to check it. One test should pass. Now try this different program in the editor on this page.</p>
         <Example id="book/01-hello/new-project"/>
-        <p>
-            <code>project.pad</code> says what the project is called and what it uses. Keep its line <code>include
-            std</code>: <code>print</code> comes from there. The last line makes frog refuse an answer that can be an error
-            and that nothing reads (<Xref page="book/17-errors">chapter 17</Xref>). In <code>main.flet</code>, the greeting is inside
-            a <Term id="function">function</Term>, and the last line calls it: without that line, nothing is printed. Functions have
-            their <Xref page="book/04-functions">chapter</Xref>; for now, you can replace all of <code>main.flet</code> with
-            your own lines.
-        </p>
-        <Margin kind="careful">
-            Type <code>frog new</code> only for a folder that is not a project yet. If it finds
-            a <code>project.pad</code>, it replaces it without asking.
-        </Margin>
-        <p>
-            <code>frog new</code> also writes four files for the people who work with an AI
-            agent: <Xref page="tools/for-ai-agents">what they are</Xref>. Your editor can show the mistakes while you type:
-            see <Xref page="tools/editors/overview">Editors</Xref>.
-        </p>
-
-        <Recap>
-            <ul>
-                <li><code>print</code> shows texts, between quotes, and numbers.</li>
-                <li>A program runs from its first line to its last.</li>
-                <li>frog reads all of it first. A mistake it finds there stops the program before the first line.</li>
-                <li>On your computer, <code>frog run main.flet</code> runs a file.</li>
-            </ul>
-        </Recap>
-        <Exercise id="book/01-hello/try-night">
-            Moss is awake two hours a day. Add a last line that prints <code>Moss sleeps 22 hours.</code>, and let Froglet
-            work out <code>24 - 2</code>.
-        </Exercise>
+        <p>A project groups files together. Its manifest, <code>project.pad</code>, describes it. Keep <code>include std</code> for <code>print</code>. Here <code>main</code> groups instructions. Remove the last call, <code>main();</code>, and nothing prints. Extra files for editors and agents vary by distribution.</p>
+        <h2 id="practice">Exercise · Subtract</h2>
+        <Exercise id="book/01-hello/practice">Print the difference after <code>Answer</code>.</Exercise>
+        <p>Expected last line</p>
+        <Code text={"Answer 22"}/>
+        <details><summary>Hint</summary><p>Keep quotes around the first word only.</p></details>
+        <details><summary>Solution</summary><Example id="book/01-hello/solution"/></details>
+        <details><summary>Related pages</summary><ul>
+        <li><Xref page="book/04-functions">Functions</Xref></li>
+        <li><Xref page="tools/for-ai-agents">For AI agents: one command, no setup</Xref></li>
+        <li><Xref page="tools/editors/overview">Editors</Xref></li>
+        </ul></details>
     </Page>;
 }

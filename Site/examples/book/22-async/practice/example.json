@@ -1,0 +1,7 @@
+{
+    "id": "book/22-async/practice",
+    "exercise": {
+        "add": "// Check the last start before the first wait.",
+        "prints": "C start"
+    }
+}

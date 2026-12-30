@@ -1,160 +1,60 @@
 // covers:
 include std.dom;
-import site.{Page, Lead, Example, Code, Margin, Note, Recap, Exercise, Diag, Xref, Term};
+import site.{Page, Example, Code, Exercise, Xref, Diag};
 
 export fun App(): Node {
     return <Page needs={["book/22-async"]}>
-        <Lead>
-            How many frogs live in the pond? One frog alone counts all day. Four of them take a corner each, count at the same
-            time, and in the evening somebody adds four numbers. Your computer has several cores, and a program can share out
-            its work in the same way.
-        </Lead>
-
-        <h2>A corner for each</h2>
-        <p>
-            How many of the numbers below 20,000 are prime? A prime number can be divided by 1 and by itself, and by nothing
-            else. Trying them all is long work, and it is easy to cut up. <code>Worker.spawn</code> starts a <Term id="worker">worker</Term>. You give it a
-            function and what that function needs, and your program goes on at once.
-        </p>
+        <h2 id="a-corner-for-each">Split a calculation</h2>
+        <p>Save <code>main.flet</code> locally and run <code>frog run main.flet</code>. Find the four calls to <code>Worker.spawn</code> made by the loop.</p>
         <Example id="book/23-workers-and-actors/sum"/>
-        <p>
-            Look at <code>main</code>. Each of the four workers gets a quarter of the numbers. <code>join()</code> is
-            a <Xref page="book/22-async">future</Xref>: you await the count of each worker, and add it to the others.
-        </p>
-        <p>
-            Each worker is a thread, which means that the system can run it on a core of its own. <code>cpuCount()</code> says how
-            many cores there are. Give <code>Worker.spawn</code> the name of a function written outside of any class or
-            function, or write a lambda in the call.
-        </p>
-        <Note>
-            A page cannot start threads. The programs of this chapter that need them are here to read, with what
-            they print. The others run.
-        </Note>
-
-        <h2>No common notebook</h2>
-        <p>
-            Lily and Mint each look at one corner, and want to add what they saw to the same number. frog refuses.
-        </p>
+        <p>A worker runs a function on its own thread. Each counts primes in one interval. <code>await w.join()</code> retrieves its total. Change four parts to two. The count stays 2262.</p>
+        <p><code>cpuCount()</code> reports available cores. Give <code>spawn</code> a file-level function or a lambda. The browser cannot start native threads.</p>
+        <h2 id="no-common-notebook">Isolate data</h2>
         <Example id="book/23-workers-and-actors/one-notebook"/>
-        <p>
-            Every worker has a memory of its own, and <code>seen</code> is in yours. So each one gives its number back, and you
-            add them: write <code>return corner * 10;</code> as the only line of <code>look</code>. A worker can read
-            a <code>const</code> of the file if nothing in it can change, such as a number or a text.
-        </p>
-        <Margin kind="cpp">
-            There is no lock in the language. Workers share no value that can change, so Froglet code has no data race to write.
-            C code that you call is outside this rule.
-        </Margin>
-
-        <h2>Give the list away</h2>
-        <p>
-            A number or a text never changes, so it goes to a worker just like that, and so does
-            a <Xref page="book/06-records">record</Xref> made of them. A list can change. Here the judge adds up the jumps, while somebody writes one more into the list.
-        </p>
+        <p><Diag code="FLET1983"/> identifies the shared variable <code>seen</code>. Replace the body of <code>look</code> with <code>return corner * 10;</code> and add the results in the parent. Immutable file constants remain readable. This isolation does not cover external C code.</p>
+        <p>After the fix, use the terminal to get <code>30</code>. <Diag code="FLET3301"/> on the page means the browser cannot launch this worker.</p>
+        <h2 id="give-the-list-away">Transfer a list</h2>
         <Example id="book/23-workers-and-actors/no-move"/>
-        <p>
-            Write <code>move jumps</code> in the call. That gives the list away, without copying it. Now frog refuses the next
-            line (<Diag code="FLET1988"/>), because the list is no longer yours. Add the jump before you give the list, or
-            give a copy: <code>const copy = jumps[:];</code>, and then <code>move copy</code>.
-        </p>
-        <p>
-            What a worker returns belongs to you. This list goes there, is changed, and comes back, and it is never copied.
-        </p>
+        <p>Numbers, strings and immutable records travel directly. For this list use <code>move values</code>. Move <code>add</code> before the transfer too, or <Diag code="FLET1988"/> flags use after transfer. You can transfer a copy made with <code>values[:]</code>.</p>
         <Example id="book/23-workers-and-actors/move"/>
-
-        <h2>When one of them fails</h2>
-        <p>
-            A worker can stop with an <Xref page="book/17-errors">error</Xref>. You hear of it at <code>join</code>, with the
-            same code and the same message.
-        </p>
+        <p>The list returned through <code>join</code> comes back to the caller without copying.</p>
+        <p>Run the fixed code locally. Expect a total of <code>525</code>. The page alone can give <Diag code="FLET3301"/>.</p>
+        <h2 id="when-one-of-them-fails">Receive a failure</h2>
         <Example id="book/23-workers-and-actors/worker-error"/>
-        <p>
-            If you never call <code>join</code>, the program still waits for the worker before it ends. And if the worker
-            failed, the program ends with an error too (<Diag code="FLET2041"/>).
-        </p>
-
-        <h2>One number after another</h2>
-        <p>
-            Sometimes you do not want to wait for the evening. A <code>WorkerChannel</code> is the basket of the last chapter,
-            between a worker and your program, or between two workers. Here the worker puts numbers in as it finds them, and
-            the program takes them out.
-        </p>
+        <p><code>join</code> forwards the code and message. Even without <code>join</code> the program waits for the worker and reports an unobserved failure (<Diag code="FLET2041"/>).</p>
+        <h2 id="one-number-after-another">Receive partial results</h2>
         <Example id="book/23-workers-and-actors/channel"/>
-        <p>
-            When four numbers are in it, <code>sendBlocking</code> waits for room. <code>close</code> says that no more will
-            come, and the <code>for await</code> ends when the last one is out.
-        </p>
-
-        <h2>A pool runs a loop on every core</h2>
-        <p>
-            For a loop you need not start the workers yourself. Write <code>pool</code> in front of it, and Froglet shares out
-            the turns among a group of workers, a <Term id="pool">pool</Term>.
-        </p>
-        <Code text={"pool for (frog in frogs) {\n    wash(frog);\n}\n\nconst squares = await pool for (n in numbers) { n * n };"}/>
-        <p>
-            The first loop waits until all the frogs are clean. The second one gives a list back, in the order
-            of <code>numbers</code>. Each turn runs in a worker, so it cannot add to a variable outside
-            (<Diag code="FLET1982"/>): ask for the values, and add them afterwards. With fewer than 256 turns, Froglet runs them
-            one after the other.
-        </p>
-
-        <h2>Moss keeps the jar</h2>
-        <p>
-            Lily brings flies, Mint eats some, and in the last chapter two frogs ate the same one. So Moss sits down beside the
-            jar, and nobody else touches it. You tell him what you want, and he does one thing after the other. He is
-            an <Term id="actor">actor</Term>.
-        </p>
+        <p><code>{"WorkerChannel<Int>"}</code> connects two threads. <code>sendBlocking</code> waits when all four slots are full. After <code>close</code> the loop drains the remaining numbers and finishes with 55.</p>
+        <h2 id="a-pool-runs-a-loop-on-every-core">Distribute a loop</h2>
+        <p><code>pool for</code> distributes iterations to workers. As a statement it waits for completion. As an expression it preserves input order. Try this fragment inside an asynchronous function.</p>
+        <Code text={"const numbers = [1, 2, 3];\nconst squares = await pool for (n in numbers) { n * n };\nprint(squares);"}/>
+        <p>The usual threshold is 256 iterations. Smaller loops stay sequential. Sum results after the loop (<Diag code="FLET1982"/>). The fragment prints <code>[1, 4, 9]</code>. Older reports of <Diag code="FLET2046"/> and <Diag code="FLET2040"/> concerned local captures. Capturing a local integer constant worked here. Prefer file constants across engine versions.</p>
+        <h2 id="moss-keeps-the-jar">Serialize updates</h2>
         <Example id="book/23-workers-and-actors/jar"/>
-        <p>
-            The <Xref page="book/09-enums-and-match">enum</Xref> lists what one may ask. <code>keep</code> gets the flies that
-            are there and one wish, and returns the flies that are there afterwards. Nobody else has this number. Even
-            if <code>keep</code> has to wait for something, Moss takes the next wish only when this one is done.
-        </p>
-        <p>
-            Send him the text <code>"fly"</code> in place of a wish, and frog refuses it before the program starts
-            (<Diag code="FLET1216"/>). All actors take turns on one thread. They keep things in order, and make nothing faster.
-        </p>
-
-        <h2>Ask him how many</h2>
-        <p>
-            To get an answer, put a <code>Reply</code> into the wish, like an envelope with your address on it. Moss puts the
-            number in, and it comes back to you.
-        </p>
+        <p>An actor owns private state. <code>keep</code> receives the state and a typed message and returns the next state. It handles one message at a time even across waits. Actors share one thread and order the work.</p>
+        <p>Replace <code>Change.Add(5)</code> with <code>"five"</code>. <Diag code="FLET1216"/> flags the message type. Restore the enum case.</p>
+        <h2 id="ask-him-how-many">Request a reply</h2>
         <Example id="book/23-workers-and-actors/ask"/>
-        <p>
-            <code>send</code> hands over a wish and goes on, unless 64 of them are already in line: then it waits for
-            room. <code>call</code> waits for the answer, five seconds at most, and then throws an error. For another limit,
-            add <code>timeout: 1s</code>.
-        </p>
-
-        <h2>He gets it wrong, and starts afresh</h2>
-        <p>
-            Somebody asks Moss for fifty flies, and he has six. His function throws an error. Without help, the program would
-            end there. But Mint is his <code>Supervisor</code>, and sets him going again.
-        </p>
+        <p><code>send</code> waits for space when the 64-message queue fills. <code>call</code> waits for an answer. <code>{"Reply<Int>"}</code> and <code>answer</code> connect it to the request. The default timeout is five seconds. Try <code>timeout: 1s</code>.</p>
+        <h2 id="he-gets-it-wrong-and-starts-afresh">Restart after failure</h2>
         <Example id="book/23-workers-and-actors/afresh"/>
-        <p>
-            The wish that failed is dropped, and those behind it stay in line. Moss starts from the first number, 10, so one fly
-            less makes 9. After more than three failures in five seconds, Mint gives up, and the program ends with the error.
-        </p>
-        <p>
-            To wait for many things, <code>await</code> is enough. To calculate on several cores, take workers or a pool. When
-            several want to change the same thing, give it to an actor. The reference has the rules
-            of <Xref page="reference/concurrency/workers">workers</Xref> and
-            of <Xref page="reference/concurrency/actors">actors</Xref>, and the Field Notes have programs that <Xref page="notes/concurrency">work in parallel</Xref>.
-        </p>
-
-        <Recap>
-            <ul>
-                <li>A worker runs a function on a thread of its own. <code>join</code> gives its result, or its error.</li>
-                <li>Workers share nothing that can change. A list is given away with <code>move</code>.</li>
-                <li><code>pool for</code> shares out the turns of a loop.</li>
-                <li>An actor keeps one thing, and handles one message after another.</li>
-                <li>A <code>Supervisor</code> starts an actor again when it fails.</li>
-            </ul>
-        </Recap>
-        <Exercise id="book/23-workers-and-actors/try-empty">
-            The day is over, and the jar is emptied into the pond. Add a wish <code>Empty</code>, after which no fly is left.
-        </Exercise>
+        <p>The supervisor restarts only the failing actor. It drops the failed message and keeps the queue. State starts again at 10. Subtracting 1 gives 9. More than three failures in five seconds propagate the error.</p>
+        <h2 id="practice">Exercise · Reset an actor</h2>
+        <Exercise id="book/23-workers-and-actors/practice">Add a <code>Reset</code> message to clear the counter.</Exercise>
+        <p>The editor checks your answer in a second run with this code appended. The console shows only the first run.</p>
+        <Code text={"keep(12, Change.Reset).detach();"}/>
+        <p>Expected last line of the test</p>
+        <Code text={"count: 0"}/>
+        <details><summary>Hint</summary><p>Extend <code>Change</code> and add a branch to the handler’s <code>match</code>.</p></details>
+        <details><summary>Solution</summary><Example id="book/23-workers-and-actors/solution"/></details>
+        <details><summary>Related pages</summary><ul>
+        <li><Xref page="book/22-async">async and await</Xref></li>
+        <li><Xref page="book/06-records">Records and their fields</Xref></li>
+        <li><Xref page="book/17-errors">Errors, Result and ?</Xref></li>
+        <li><Xref page="book/09-enums-and-match">Enums and match: one value among several cases</Xref></li>
+        <li><Xref page="reference/concurrency/workers">Workers</Xref></li>
+        <li><Xref page="reference/concurrency/actors">Actors and messages</Xref></li>
+        <li><Xref page="notes/concurrency">Do work in parallel</Xref></li>
+        </ul></details>
     </Page>;
 }

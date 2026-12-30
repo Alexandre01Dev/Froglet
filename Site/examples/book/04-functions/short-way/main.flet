@@ -1,9 +1,7 @@
-fun shortWay() {
-    print("the flat stone");
-    print("the old branch");
-    print("the big leaf");
+fun pair() {
+    print("A");
+    print("B");
 }
-
-shortWay();
-print("a little rest");
-shortWay();
+pair();
+print("-");
+pair();

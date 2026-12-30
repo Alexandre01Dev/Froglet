@@ -1,9 +1,9 @@
-Lily brings fish 1
-Lily brings fish 2
-Lily brings fish 3
-    Moss cooks fish 1
-Lily brings fish 4
-    Moss cooks fish 2
-    Moss cooks fish 3
-    Moss cooks fish 4
-the kitchen closes
+sent 1
+sent 2
+sent 3
+   received item 1
+sent 4
+   received item 2
+   received item 3
+   received item 4
+closed

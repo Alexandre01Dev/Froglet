@@ -1,0 +1,9 @@
+import numbers.{best};
+
+fun testThree() {
+    const found = best([180, 215, 190]);
+    print("best:", found);
+    assert(found == 215, "expected 215, got ${found}");
+}
+
+fun testEmpty() { assert(best([]) == 0); }

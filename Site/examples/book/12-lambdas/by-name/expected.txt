@@ -1,8 +1,8 @@
-error FLET1403: Class 'Frog' has no field 'jump'.
-   --> main.flet:15:17
+error FLET1403: Class 'Item' has no field 'value'.
+   --> main.flet:15:14
    |
-15 | threeTimes(lily.jump);
-   |                 ^^^^
+15 | threeTimes(a.value);
+   |              ^^^^^
 
 error: Compilation failed: 1 error(s)
 help: Froglet's rules in one page: frog brief

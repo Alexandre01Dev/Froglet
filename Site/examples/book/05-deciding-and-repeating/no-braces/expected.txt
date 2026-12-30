@@ -1,8 +1,8 @@
 error FLET1110: An if expression requires an 'else' branch.
-  --> main.flet:2:30
+  --> main.flet:2:33
   |
-2 | if (flies > 0) print("lunch");
-  |                              ^
+2 | if (count > 0) print("positive");
+  |                                 ^
 
 error: Compilation failed: 1 error(s)
 help: Froglet's rules in one page: frog brief

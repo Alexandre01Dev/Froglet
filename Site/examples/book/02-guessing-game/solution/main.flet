@@ -1,0 +1,14 @@
+const secret = 42;
+
+fun answer(guess: Int): String {
+    if (guess > 100) { return "out of range"; }
+    if (guess < secret) {
+        return "higher";
+    } else if (guess > secret) {
+        return "lower";
+    }
+    return "found";
+}
+
+print(answer(50));
+print(answer(150));

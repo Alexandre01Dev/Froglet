@@ -1,1 +1,1 @@
-{ "id": "notes/web-server/server", "run": false, "reason": "it listens to a port" }
+{ "id": "notes/web-server/server", "run": false, "reason": "Run this example with the native Froglet CLI outside the browser." }

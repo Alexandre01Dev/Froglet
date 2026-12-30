@@ -1,4 +1,4 @@
-// from: 5eec249b
+// from: b5d7d5d3
 // covers:
 include std.dom;
 import site.{Page, Code, Note, Xref};
@@ -10,10 +10,7 @@ export fun App(): Node {
             toucher à la bibliothèque. Le guide est la page <Xref page="ffi/bind">Générer des liaisons avec frog bind</Xref> ; cette
             page-ci décrit la commande.
         </p>
-        <Note>
-            Pas encore dans <code>frog</code>. En attendant, un bloc extern s’écrit à la main : voyez
-            les <Xref page="ffi/extern-blocks">blocs extern</Xref>.
-        </Note>
+        <Note>Partez d’un en-tête C et du nom de la bibliothèque. Vérifiez les fichiers générés dans <code>generated</code> avec <code>frog bind --check --out generated</code>. Vous pouvez aussi écrire un <Xref page="ffi/extern-blocks">bloc extern</Xref> à la main.</Note>
 
         <h2>Syntaxe</h2>
         <Code text={"frog bind <header…> --lang c|c++ --lib <name> --out <folder> [--package owner.name] [--prefix p_]\n          [--rules bind.rules] [-I dir]… [-D X=1]… [--clang path]\nfrog bind --out <folder>\nfrog bind --check --out <folder>"}/>
@@ -62,7 +59,7 @@ export fun App(): Node {
             par frog bind, chacune avec sa raison en commentaire. Pour changer une décision, copiez-la au-dessus du repère et
             modifiez-la. Pour SQLite :
         </p>
-        <Code text={"lang c\nlib sqlite3\nheader <sqlite3.h>\n# Les deux objets possédés qu'utilise la façade ; sqlite3 a trois fonctions de libération, donc frog bind demande.\nhandle sqlite3 Connection close sqlite3_close_v2\nhandle sqlite3_stmt Prepared close sqlite3_finalize\n# L'argument destructeur est SQLITE_TRANSIENT, une adresse sentinelle, jamais une fonction Froglet.\nparam sqlite3_bind_text arg5 Pointer\n# Des chaînes que SQLite alloue et que l'appelant libère.\nfree sqlite3_expanded_sql sqlite3_free\n\n# ─── frog bind's decisions (rewritten by every run; uncomment a line above the marker to change it) ───\n# handle sqlite3_blob Sqlite3Blob close sqlite3_blob_close  # default: the one function that takes a sqlite3_blob * and is named like a release\n# borrowed sqlite3_db_handle  # default: not named like an owner, so its sqlite3 * stays a Pointer (a handle would release it)\n# param sqlite3_db_status pCur ref Int32  # default: a int * is an out-parameter\n…"}/>
+        <Code text={"lang c\nlib sqlite3\nheader <sqlite3.h>\n# The two owned objects the facade uses; sqlite3 has three release-like functions, so frog bind asks.\nhandle sqlite3 Connection close sqlite3_close_v2\nhandle sqlite3_stmt Prepared close sqlite3_finalize\n# The destructor argument is SQLITE_TRANSIENT, a sentinel address, never a Froglet function.\nparam sqlite3_bind_text arg5 Pointer\n# Strings SQLite allocates and the caller frees.\nfree sqlite3_expanded_sql sqlite3_free\n\n# ─── frog bind's decisions (rewritten by every run; uncomment a line above the marker to change it) ───\n# handle sqlite3_blob Sqlite3Blob close sqlite3_blob_close  # default: the one function that takes a sqlite3_blob * and is named like a release\n# borrowed sqlite3_db_handle  # default: not named like an owner, so its sqlite3 * stays a Pointer (a handle would release it)\n# param sqlite3_db_status pCur ref Int32  # default: a int * is an out-parameter\n…"}/>
         <table>
             <thead><tr><th>Règle</th><th>Sens</th></tr></thead>
             <tbody>

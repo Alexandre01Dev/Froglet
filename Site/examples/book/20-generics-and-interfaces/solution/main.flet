@@ -1,0 +1,10 @@
+fun count<T>(items: List<T>, test: fun(T): Bool): Int {
+    var total = 0;
+    for (item in items) {
+        if (test(item)) { total += 1; }
+    }
+    return total;
+}
+
+print(count([210, 180, 40], item -> item > 100));
+print(count(["Alex", "Sam", "Jo", "Kate"], name -> name.length == 4));

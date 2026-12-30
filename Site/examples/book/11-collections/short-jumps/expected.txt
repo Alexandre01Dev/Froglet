@@ -1,6 +1,7 @@
+warning: cycle collection may be needed (unsupported operation at instruction 32 (CallNativeMethod indexOf)).
 error FLET2504: A collection cannot be modified while it is being iterated.
-  --> main.flet:3:14
+  --> main.flet:3:15
   |
-3 | for (jump in jumps) {
-  |              ^^^^^
+3 | for (value in values) {
+  |               ^^^^^^
 error: Runtime error

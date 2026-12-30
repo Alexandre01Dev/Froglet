@@ -1,8 +1,8 @@
-project lily.trip {
+project local.trip {
     version = "0.1.0"
     include std
     dependencies {
-        moss.bag { path = "bag" }
-        moss.lamp { path = "lamp" }
+        sample.bag { path = "bag" }
+        sample.lamp { path = "lamp" }
     }
 }

@@ -1,0 +1,9 @@
+fun report(found: List<String>, count: Bool): List<String> {
+    if (count) { return [str(found.length)]; }
+    return found;
+}
+
+for (line in report(["Rain all day.", "Clouds."], false)) {
+    print(line);
+}
+print(report(["A blue line.", "Blue sky."], true).join(", "));

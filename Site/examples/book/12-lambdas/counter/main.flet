@@ -6,8 +6,8 @@ fun makeCounter(): fun(): Int {
     };
 }
 
-const lily = makeCounter();
-const mint = makeCounter();
-lily();
-lily();
-print("Lily", lily(), "Mint", mint());
+const a = makeCounter();
+const b = makeCounter();
+a();
+a();
+print("Alex", a(), "Robin", b());

@@ -1,4 +1,4 @@
-// from: 2d7f82af
+// from: 69068895
 // covers: examples.frogpackages.run-frogpkg examples.frogpackages.walkthrough.publish examples.frogpackages.walkthrough.yank
 include std.dom;
 import site.{Page, Code, Note, Warning, Xref};
@@ -13,9 +13,7 @@ export fun App(): Node {
             dans <Xref page="tools/frogpkg/rules">noms, retraits et délai</Xref>, et les détails de la signature
             dans <Xref page="tools/frogpkg/signing">signatures et clés</Xref>.
         </p>
-        <Note>
-            Pas encore dans <code>frog</code>, sauf <code>frog new</code>, <code>frog test</code> et <code>frog doc</code>.
-        </Note>
+        <Note>Utilisez un nom de la forme <code>owner.name</code>. Commencez avec <code>frog publish --dry-run</code> puis un registre de test local. Vérifiez les droits et la destination avant une publication distante.</Note>
 
         <h2>Préparer une bibliothèque et faire un essai à blanc</h2>
         <p>
@@ -25,8 +23,10 @@ export fun App(): Node {
             dans <code>README.md</code> ou <code>docs/</code>, puis examinez la documentation produite et l’archive
             exacte avant d’envoyer quoi que ce soit :
         </p>
-        <Code text={"frog new units --template lib\ncd units\nfrog test\nfrog doc\nfrog doc --json\nfrog publish --dry-run"}/>
-        <Code text={"Ready to publish units 0.1.0 (dry run)\n  8 files · 3.1 KiB · sha256:...\n  no runnable example\n    README.md\n    docs/api.json\n    docs/frogdoc.json\n    docs/index.md\n    main.flet\n    project.pad\n    units.flet\n    units_test.flet"}/>
+        <Code text={"frog new demo.units --template lib\ncd units\nfrog test\nfrog doc\nfrog doc --json\nfrog publish --dry-run"}/>
+        <p>Le modèle crée le dossier <code>units</code>. Le manifeste conserve le nom complet <code>demo.units</code>. Un essai à blanc réussi renvoie le code 0 sans envoyer de fichier. Cherchez cette ligne dans la sortie.</p>
+        <Code text={"Documentation package of demo.units 0.1.0"}/>
+        <p>Un avertissement peut signaler l’absence d’exemple exécutable dans le README. Ajoutez-en un puis recommencez l’essai.</p>
         <p>
             <code>frog doc</code> écrit le paquet de documentation
             dans <code>.frog/doc</code> (et <code>--json</code> affiche <code>api.json</code>).
@@ -42,18 +42,18 @@ export fun App(): Node {
             l’adresse de votre registre avec un jeton qui porte la portée <code>keys</code>, puis publiez :
         </p>
         <Code text={"export FROG_REGISTRY=\"<your registry's address>\"\nexport FROG_TOKEN=\"<your token>\"\n\nfrog key generate\nfrog key register --label workstation\nfrog publish"}/>
-        <Code text={"Published units 0.1.0\n  to <your registry's address>\n  8 files · 3.1 KiB · sha256:...\n  signed by ed25519:<key-id>\n  To use it: frog add units"}/>
+        <Code text={"Published demo.units 0.1.0\n  to <your registry's address>\n  8 files · 3.1 KiB · sha256:...\n  signed by ed25519:<key-id>\n  To use it: frog add demo.units"}/>
         <p>
             Une fois la clé enregistrée, le registre refuse les publications non signées de ce compte :
         </p>
         <Code text={"frog publish --no-sign\nerror: Publishing refused\n  '<owner>' signs their packages: this publish carries no signature."}/>
         <p>
             Une version publiée ne change jamais. Publier de nouveau la même version sort avec le code 1
-            (<code>units 0.1.0 is already published: a published version never changes.</code>) :
+            (<code>demo.units 0.1.0 is already published: a published version never changes.</code>) :
             augmentez <code>version</code> dans <code>project.pad</code> pour livrer un correctif. Quand un paquet qui
             en dépend se construit avec une version HTTP fraîchement publiée, passez <code>--allow-new</code> pour
             ignorer le délai de 24 heures (<code>frog install --allow-new</code>), et vérifiez qu’on la trouve
-            avec <code>frog search units</code>.
+            avec <code>frog search demo.units</code>.
         </p>
         <Warning>
             Ne partagez jamais votre clé privée et n’enregistrez jamais un jeton de publication dans un commit. Les
@@ -68,14 +68,14 @@ export fun App(): Node {
             marcher. Pour que les nouveaux projets et les intervalles de versions ne choisissent plus une version défectueuse,
             retirez-la avec un jeton qui a la portée <code>yank</code> :
         </p>
-        <Code text={"frog yank units@0.1.0\nYanked units 0.1.0\n  Ranges no longer pick it. Projects whose frog.lock holds it still install it: tell them to update."}/>
+        <Code text={"frog yank demo.units@0.1.0\nYanked demo.units 0.1.0\n  Ranges no longer pick it. Projects whose frog.lock holds it still install it: tell them to update."}/>
         <ul>
-            <li>Un projet dont le <code>frog.lock</code> fixe déjà <code>units 0.1.0</code> s’installe et s’exécute toujours,
+            <li>Un projet dont le <code>frog.lock</code> fixe déjà <code>demo.units 0.1.0</code> s’installe et s’exécute toujours,
                 même après la suppression de <code>.frog/</code>.</li>
-            <li>Un projet neuf qui lance <code>frog add units --allow-new</code> quand aucune version non retirée n’existe
+            <li>Un projet neuf qui lance <code>frog add demo.units --allow-new</code> quand aucune version non retirée n’existe
                 sort avec le code 1 (<code>Every published version is yanked.</code>).</li>
-            <li>Si le retrait était une erreur, rétablissez la version avec <code>frog yank units@0.1.0 --undo</code> (qui
-                affiche <code>Restored units 0.1.0</code>).</li>
+            <li>Si le retrait était une erreur, rétablissez la version avec <code>frog yank demo.units@0.1.0 --undo</code> (qui
+                affiche <code>Restored demo.units 0.1.0</code>).</li>
         </ul>
 
         <h2>Essayer tout le cycle sur une instance frogpkg locale</h2>
@@ -90,7 +90,7 @@ export fun App(): Node {
             pointer <code>FROG_REGISTRY=http://localhost:8790</code> et <code>FROG_TOKEN</code> vers le serveur local.
             Enregistrez votre clé, publiez, puis examinez la page du paquet (qui
             montre <code>signature valid</code> et <code>new: 24 h cooldown</code>) et sa documentation mise en page
-            (<code>/docs/units/0.1.0/</code>, <code>/api/units</code>, <code>/search?q=...</code>, <code>/api.md</code> et <code>/llms.txt</code>).
+            (<code>/docs/demo.units/0.1.0/</code>, <code>/api/demo.units</code>, <code>/search?q=...</code>, <code>/api.md</code> et <code>/llms.txt</code>).
             Installez-le dans un projet qui l’utilise,
             vérifiez <code>"signer": "ed25519:..."</code> dans <code>frog.lock</code>, et
             essayez <code>frog yank</code>.

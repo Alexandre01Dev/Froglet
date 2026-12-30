@@ -1,4 +1,4 @@
-import lily.battery.charge;
+import tools.battery.charge;
 
 export fun shine(): String {
     return if (charge() > 0) "the lamp shines" else "dark";

@@ -1,0 +1,7 @@
+{
+    "id": "book/08-classes/practice",
+    "exercise": {
+        "add": "a.remove(); a.remove(); print(a.get());",
+        "prints": "0"
+    }
+}

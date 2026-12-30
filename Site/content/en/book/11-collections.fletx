@@ -1,160 +1,67 @@
 // covers: docs-tooling.guide.collections-objects-errors
 include std.dom;
-import site.{Page, Lead, Example, Margin, Recap, Exercise, Diag, Xref, Term};
+import site.{Page, Example, Code, Exercise, Xref, Diag};
 
 export fun App(): Node {
     return <Page needs={["book/10-null-and-optional"]}>
-        <Lead>
-            There is a contest at the pond. You want the frogs in the order they arrive. You want to find, by its name, how many
-            flies a frog has eaten. And you want to know who came, even if somebody walked in twice. A list, a map and a set
-            answer these three questions.
-        </Lead>
-
-        <h2>In the order they come</h2>
-        <p>
-            A <Term id="list">list</Term> is written between square brackets. <code>add</code> puts one more thing at the end, and
-            a number between brackets picks one.
-        </p>
+        <h2 id="in-the-order-they-come">Read the first and last items</h2>
+        <p>Add a name with <code>add</code>.</p>
         <Example id="book/11-collections/guests"/>
-        <p>
-            Counting starts at 0, so the first guest is <code>guests[0]</code>. From the end, you count
-            with <code>-1</code>, <code>-2</code> and so on. Ask for <code>guests[3]</code>: there are only three guests, and the
-            program stops there (<Diag code="FLET2501"/>).
-        </p>
-
-        <h2>A list of what?</h2>
-        <p>
-            A list knows what it holds. With the names already in it, Froglet sees that for itself. An empty list has nothing to
-            show, so you write the type before its name.
-        </p>
+        <p>The position, or index, starts at zero. <code>-1</code> selects the last item. An index equal to <code>length</code> goes past the end and triggers <Diag code="FLET2501"/>.</p>
+        <h2 id="a-list-of-what">Type an empty list</h2>
         <Example id="book/11-collections/empty"/>
-        <p>
-            Try <code>jumps.add("far");</code>. A text has no place in a list of whole numbers, and frog refuses it before the
-            program starts (<Diag code="FLET1226"/>). To know whether a list is empty, compare its <code>length</code> with 0.
-        </p>
-
-        <h2>One after the other</h2>
-        <p>
-            A <code>for</code> goes through a list from the first to the last. This one should throw out the jumps under 100
-            centimeters, and the program stops as soon as it removes one.
-        </p>
+        <p>In <code>{"List<Int>"}</code> angle brackets specify the item type. Try <code>values.add("far");</code>. A mutable list of integers cannot stand in for a list accepting anything. A nonempty list often supplies enough information to infer the type.</p>
+        <p>Try <code>values.add("far");</code>. <Diag code="FLET1226"/> tells you the list needs integers.</p>
+        <h2 id="one-after-the-other">Filter without changing the source</h2>
         <Example id="book/11-collections/short-jumps"/>
-        <p>
-            Take something out of a list, and all that follows moves up one place. The loop would lose count, so Froglet forbids
-            any change to a list while a <code>for</code> goes through it (<Diag code="FLET2504"/>). Put what you want to keep in
-            a new list.
-        </p>
+        <p>Find <code>removeAt</code>. Removing an item shifts later positions during the loop (<Diag code="FLET2504"/>). Append matching values to a separate list.</p>
         <Example id="book/11-collections/long-jumps"/>
-        <p>
-            There is a shorter way to write this, in the chapter on <Xref page="book/13-iterators">iterators</Xref>.
-        </p>
-
-        <h2>The two best</h2>
-        <p>
-            <code>sort()</code> alone puts numbers from the smallest to the largest. It puts texts in alphabetical
-            order, but the capitals come before the small letters, and the letters with an accent after them. For
-            anything else, give it a function that compares two elements. This one is written on the spot, without a
-            name. A negative answer puts <code>a</code> first, a positive one puts <code>b</code> first.
-        </p>
+        <p>Try a threshold of 200.</p>
+        <h2 id="the-two-best">Sort and take two items</h2>
         <Example id="book/11-collections/podium"/>
-        <p>
-            Write <code>a.length - b.length</code>, and the shortest jump wins. <code>contest[:2]</code> is a new list with the
-            first two. In the same way, <code>contest[1:]</code> leaves out the first one, and <code>contest[-2:]</code> has the
-            last two.
-        </p>
-        <Margin kind="python">
-            These are the slices you know, up to <code>[::-1]</code>, which turns a list around. The function given
-            to <code>sort</code> compares two elements, where Python's <code>key</code> looks at one.
-        </Margin>
-
-        <h2>Keep a copy</h2>
-        <p>
-            Mint wants to remember who was in the team at noon. <code>const atNoon = team;</code> would only give her a
-            second name for the same list, for a list is an object, like the frogs of
-            the <Xref page="book/08-classes">chapter on classes</Xref>. <code>team[:]</code> makes a copy of it.
-        </p>
+        <p><code>sort()</code> orders numbers from low to high and strings by ordinal value. Supply a function for objects. A negative result puts <code>a</code> first. A positive result puts <code>b</code> first. Reverse the subtraction.</p>
+        <p><code>[:2]</code> takes the first two, <code>[1:]</code> omits the first, <code>[-2:]</code> takes the last two and <code>[::-1]</code> reverses the order.</p>
+        <h2 id="keep-a-copy">Copy with a slice</h2>
         <Example id="book/11-collections/at-noon"/>
-        <p>
-            Moss came after noon, so he is not in the copy. Take <code>[:]</code> away, and he is on both
-            lines. <Xref page="book/14-shared-or-copied">Chapter 14</Xref> says everything that is shared and what is
-            copied.
-        </p>
-        <p>
-            A function that you give a list to can change it. If it should only read,
-            write <code>{"ReadList<String>"}</code> for its parameter, and frog refuses every change in there
-            (<Diag code="FLET1289"/>).
-        </p>
-
-        <h2>Find by name</h2>
-        <p>
-            To know what Lily has eaten, you do not want to go through everybody. A <Term id="map">map</Term> goes straight from a
-            key to its value, here from a name to a number of flies.
-        </p>
+        <p><code>[:]</code> creates a list containing all items. Remove the brackets and additions appear through both names.</p>
+        <p>To allow reads only, declare a <code>{"ReadList<Int>"}</code> parameter. A mutation attempt triggers <Diag code="FLET1289"/>.</p>
+        <h2 id="find-by-name">Map a key to a value</h2>
         <Example id="book/11-collections/flies"/>
-        <p>
-            <code>{"Map<String, Int>"}</code> gives the type of the keys, then the type of the values. The
-            line <code>flies["Moss"] = 1;</code> adds a key, or gives it a new value when it is already there. Between the
-            braces, <code>Lily</code> needs no quotes. A key can also be a number, a case of an enum or
-            a <Xref page="book/06-records">record</Xref>.
-        </p>
-
-        <h2>A name that is not there</h2>
-        <p>
-            Moss has not eaten, so he is not in the map. <code>flies["Moss"]</code> would stop the program
-            (<Diag code="FLET2502"/>). When you are not sure, ask with <code>get</code>.
-        </p>
+        <p><code>{"Map<String, Int>"}</code> pairs a name with an integer. Brackets read, add or replace an entry. <code>remove</code> deletes a key. Simple keys in a literal need no quotes. Other maps can use numbers, records or enum cases as keys.</p>
+        <h2 id="a-name-that-is-not-there">Look up a missing key</h2>
         <Example id="book/11-collections/missing"/>
-        <p>
-            With a second value, <code>get</code> answers that one for a missing key. Alone, it answers <code>null</code>, and
-            you know from the <Xref page="book/10-null-and-optional">previous chapter</Xref> what frog will ask of you.
-        </p>
-        <Margin kind="js">
-            There is no <code>undefined</code>. An index or a key that is missing stops the program.
-        </Margin>
-
-        <h2>Count the visits</h2>
-        <p>
-            How many times did each frog walk in? For each name in the list, take the count so far, or 0 the first time, and
-            add one.
-        </p>
+        <p><code>counts["Sam"]</code> would fail (<Diag code="FLET2502"/>). <code>get</code> returns <code>null</code> or your fallback. <code>containsKey</code> checks presence even when the value is zero.</p>
+        <h2 id="count-the-visits">Count occurrences</h2>
         <Example id="book/11-collections/visits"/>
-        <p>
-            A <code>for</code> with two names goes through a map, key and value. It follows the order in which the keys came in.
-            As with a list, nothing may change in the map during the loop, not even a value.
-        </p>
-
-        <h2>Each one once</h2>
-        <p>
-            For the guest book, it is enough to know who came. A <code>Set</code> holds each thing once, however many times
-            you add it.
-        </p>
+        <p>The first occurrence starts from zero. Each repeated name increases its total. One loop variable visits keys. Two give you the key and value in insertion order.</p>
+        <h2 id="each-one-once">Remove duplicates</h2>
         <Example id="book/11-collections/came"/>
-        <p>
-            <code>add</code> answers <code>false</code> the second time: Lily was already there. A set has no brackets or braces of
-            its own. It starts empty, with <code>{"Set<String>()"}</code>, and you add to it.
-        </p>
-
-        <h2>For rarer needs</h2>
-        <p>
-            Froglet has a few more collections. A <code>Deque</code> is open at both ends, and makes a good waiting line.
-            A <code>PriorityQueue</code> always gives the most urgent thing first. <code>SortedSet</code> and <code>SortedMap</code> keep
-            their keys in order. A <code>SlotMap</code> gives you a number for each thing you put in, and knows when that thing is
-            gone. A <code>PersistentList</code> or a <code>PersistentMap</code> never changes: each update makes a new one, and the
-            old one stays as it was. The page on <Xref page="std/collections">collections</Xref> shows them all, with a program
-            for each.
-        </p>
-
-        <Recap>
-            <ul>
-                <li>A list keeps things in order, and counts from 0.</li>
-                <li>A map finds a value by its key. <code>get</code> is for a key that may be missing.</li>
-                <li>A set holds each thing once.</li>
-                <li>Nothing may change in any of them while a <code>for</code> goes through it.</li>
-                <li>They are shared. <code>list[:]</code> makes a copy of a list.</li>
-            </ul>
-        </Recap>
-        <Exercise id="book/11-collections/try-total">
-            Lily had breakfast and dinner. Make <code>total</code> add up the flies of each frog, over all its meals.
-        </Exercise>
+        <p>A <code>Set</code> keeps each value once. Start with an empty set. Adding a duplicate returns <code>false</code>. Try <code>contains</code> with a name already present.</p>
+        <h2 id="for-rarer-needs">Choose a different collection</h2>
+        <p>Use <code>Deque</code> for both ends and <code>PriorityQueue</code> for priority order. <code>SortedSet</code> and <code>SortedMap</code> keep keys sorted. <code>SlotMap</code> detects stale handles. <code>PersistentList</code> and <code>PersistentMap</code> produce a new version on each update.</p>
+        <h2 id="count-the-bytes-in-a-string">Count the bytes in a string</h2>
+        <p><code>len</code> counts UTF-16 units. <code>utf8Length</code> counts bytes in UTF-8.</p>
+        <Example id="book/03-values/length-and-utf8"/>
+        <p>The pound sign takes two bytes. The emoji takes four. <code>toUtf8</code> produces a list of bytes. <code>fromUtf8</code> restores the text. Try <code>"A!"</code>.</p>
+        <h2 id="build-a-list-with-a-block">Build a list with a block</h2>
+        <p>A function with a <code>children</code> parameter can take a block after <code>()</code>. Try changing <code>false</code> to <code>true</code>.</p>
+        <Example id="book/04-functions/child-blocks"/>
+        <p>Expressions contribute their values. Declarations and false conditions without <code>else</code> add nothing. The block skips <code>null</code> and flattens lists.</p>
+        <h2 id="practice">Exercise · Total by name</h2>
+        <Exercise id="book/11-collections/practice">Sum the amounts for each name.</Exercise>
+        <p>The editor checks your answer in a second run with this code appended. The console shows only the first run.</p>
+        <Code text={"print(total([Entry(name: \"A\", amount: 1), Entry(name: \"B\", amount: 2), Entry(name: \"A\", amount: 6)]));"}/>
+        <p>Expected last line of the test</p>
+        <Code text={"{A: 7, B: 2}"}/>
+        <details><summary>Hint</summary><p>Loop over <code>entries</code> and add <code>entry.amount</code> to <code>sums.get(entry.name, 0)</code>.</p></details>
+        <details><summary>Solution</summary><Example id="book/11-collections/solution"/></details>
+        <details><summary>Related pages</summary><ul>
+        <li><Xref page="book/13-iterators">Iterator chains</Xref></li>
+        <li><Xref page="book/08-classes">Classes and objects</Xref></li>
+        <li><Xref page="book/14-shared-or-copied">Shared or copied?</Xref></li>
+        <li><Xref page="book/06-records">Records and their fields</Xref></li>
+        <li><Xref page="book/10-null-and-optional">Null: when there is nothing there</Xref></li>
+        <li><Xref page="std/collections">Collections</Xref></li>
+        </ul></details>
     </Page>;
 }
