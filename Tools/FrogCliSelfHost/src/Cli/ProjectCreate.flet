@@ -1,6 +1,5 @@
 // `frog new` and `frog init` with the options of the C# frog (Tools/FrogCli/Cli.New.cs, Cli.Wizard.cs, Cli.NewLanguage.cs,
-// FrogProjectCreator): what they write and say, without its wizard, its window and the editors it starts. A bare `frog new
-// <name>` or `frog init` is Commands.flet's.
+// FrogProjectCreator): what they write and say, without its wizard, its window and the editors it starts. The compact starter with agent files stays available in Commands.flet.
 import Cli.CliArgs.{CliArguments};
 import Cli.Json.{JsonValue, parseJson};
 import Cli.JsonTree.{jsonText, jsonNumber, jsonObject, jsonTexts, putJson, jsonIndented};
@@ -521,9 +520,10 @@ fun asksReference(args: CliArguments): Bool {
     return (template != null && isTemplateOfReference(template as String)) || args.positionals.length > 1;
 }
 
-/// `frog new` with an option of the C# frog; null for one without any.
+/// Use the project templates unless the caller asks for a self-hosted starter.
 export fun newProject(args: CliArguments): Int? {
-    if (!asksReference(args)) { return null; }
+    if (!asksReference(args) && (args.hasFlag("ui") || args.hasFlag("template") || args.getValue("template") != null ||
+        args.hasFlag("agent-files") || args.hasFlag("no-agent-files"))) { return null; }
     if (args.hasFlag("catalog")) { return sayRefused("this frog has no project window, so no catalog of it.", "frog new --template lists the starters."); }
     if (args.getValue("open") != null && args.hasFlag("no-open")) { return sayUsage("new", "--open and --no-open disagree: pick one."); }
     if (args.positionals.length > 1 && args.positionals[0] == "language") { return newLanguage(args); }
@@ -562,12 +562,12 @@ export fun newProject(args: CliArguments): Int? {
     return if (canHold(folder, requested)) createProject(args, described as NewProject, folder, requested) else sayKept();
 }
 
-/// `frog init` with a folder or a template; null for a bare `frog init`, unless the folder already is a project.
+/// Adopt existing sources or create the same starter as an explicit folder.
 export fun initProject(args: CliArguments): Int? {
     String? requested = args.firstPositional();
     Bool asked = requested != null || args.getValue("template") != null || args.hasFlag("lib");
     String folder = if (requested == null) currentDirectory() else getFullPath(requested as String);
-    if (!asked && FletProjectManifest.findIn(folder) == null) { return null; }
+    if (!asked && FletProjectManifest.findIn(folder) == null && (args.hasFlag("ui") || args.hasFlag("agent-files") || args.hasFlag("no-agent-files"))) { return null; }
     String? found = templateKind(args);
     if (found == null) { return sayUsage("init", Refused.message); }
     String kind = found as String;

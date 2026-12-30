@@ -8,6 +8,7 @@
 # Nothing leaves the machine; the temporary folder is removed at the end (KEEP=1 keeps the server and the folder).
 # Natively on Windows, run it from a shell where the MSVC tools are set up (vcvars64.bat).
 set -euo pipefail
+: "${FROG:?Set FROG to a CLI with publication support. See HANDOVER-native.md}"
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO="$(cd "$HERE/../.." && pwd)"
@@ -15,15 +16,8 @@ PORT="${PORT:-8791}"
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/canon-lines.XXXXXX")"
 BASE="http://127.0.0.1:$PORT"
 
-if [[ "${SKIP_BUILD:-0}" != "1" ]]; then
-    echo "Building frog and frogpkg…"
-    dotnet build "$REPO/Tools/FrogCli/FrogCli.csproj" -c Debug -p:SkipNativeEngineBuild=true -nologo -v q >/dev/null
-    # frogpkg's site is MOSS: building it needs a LilyFrame checkout (LILYFRAME_ROOT). FROGPKG_BIN names a frogpkg
-    # already built instead.
-    [[ -n "${FROGPKG_BIN:-}" ]] || dotnet build "$REPO/Froglet.Registry/Froglet.Registry.csproj" -c Debug -nologo -v q >/dev/null
-fi
-FROG="$REPO/Tools/FrogCli/bin/Debug/net10.0/frog"
-FROGPKG="${FROGPKG_BIN:-$REPO/Froglet.Registry/bin/Debug/net10.0/frogpkg}"
+
+FROGPKG="${FROGPKG_BIN:?Set FROGPKG_BIN to an explicitly restored registry server}"
 
 export FROG_HOME="$WORK/home" FROG_REGISTRY="$BASE"
 export FROGPKG_DB="sqlite:$WORK/registry/registry.db" FROGPKG_BLOBS="file:$WORK/registry/blobs"

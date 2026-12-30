@@ -15,7 +15,7 @@ M.minimum_version = "0.1.0"
 ---
 --- 1. `vim.g.froglet_lsp_path`, or the `cmd` passed to setup — the user said so explicitly.
 --- 2. `$FROGLET_LSP` — the user's environment.
---- 3. `froglet-lsp` on `$PATH` — an installed release, by its absolute path.
+--- 3. `frog`, then `froglet-lsp`, on `$PATH` — an installed release, by its absolute path.
 --- 4. A build inside the repository, found by walking up from the file. Development only, last so
 ---    that it can never silently shadow an installed server, and only when the user's own config
 ---    sets `vim.g.froglet_lsp_allow_repository_build = true`: a cloned folder can plant
@@ -34,9 +34,9 @@ function M.resolve(start_path)
     return M.command_for(from_env), "$FROGLET_LSP"
   end
 
-  local installed = M.find_on_path("froglet-lsp")
+  local installed = M.find_on_path("frog") or M.find_on_path("froglet-lsp")
   if installed then
-    return { installed, "--stdio" }, "$PATH"
+    return M.command_for(installed), "$PATH"
   end
 
   local built = M.find_repository_build(start_path)
@@ -59,6 +59,7 @@ function M.find_on_path(name)
   local windows = vim.fn.has("win32") == 1
   local separator = windows and ";" or ":"
   local suffixes = windows and { ".exe", ".cmd", "" } or { "" }
+  if windows and name == "frog" then suffixes = { ".exe" } end
   for directory in string.gmatch(vim.env.PATH or "", "[^" .. separator .. "]+") do
     local absolute = directory:sub(1, 1) == "/" or directory:match("^%a:[/\\]") ~= nil
     if absolute then
@@ -82,10 +83,7 @@ end
 
 --- Builds the command for a user-supplied path.
 ---
---- `dotnet build` does not produce a native launcher here, so the thing a user has in hand
---- after following the README is a `.dll`. Accepting both spellings costs one branch and
---- removes the most likely reason for "it says the server is not found" when it is right
---- there. A native `frog` runs as `frog lsp`: the server written in Froglet.
+--- The self-build writes frog-next. Older standalone servers also accept --stdio.
 --- @param path string
 --- @return string[]
 function M.command_for(path)
@@ -94,9 +92,9 @@ function M.command_for(path)
   end
 
   local name = (path:match("[^/\\]+$") or path):lower()
-  if name == "frog" or name == "frog.exe" then
+  if name == "frog" or name == "frog.exe" or name == "frog-next" or name == "frog-next.exe" then
     -- Windows starts only a file whose name ends in .exe: `frog` there means the `frog.exe` beside it.
-    if name == "frog" and vim.fn.has("win32") == 1 and vim.fn.filereadable(path .. ".exe") == 1 then
+    if name:sub(-4) ~= ".exe" and vim.fn.has("win32") == 1 and vim.fn.filereadable(path .. ".exe") == 1 then
       path = path .. ".exe"
     end
     return { path, "lsp", "--stdio" }

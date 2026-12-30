@@ -25,12 +25,13 @@ public final class FrogletRunFileAction extends AnAction {
         if (project == null || file == null || !file.isInLocalFileSystem()) return;
         Path entryFile = file.toNioPath();
         Path projectBase = project.getBasePath() == null ? null : Path.of(project.getBasePath());
-        FrogletRunDialog dialog = new FrogletRunDialog(project);
+        Path availableCore = FrogletRunnerCommand.findCoreProject(entryFile, projectBase);
+        FrogletRunDialog dialog = new FrogletRunDialog(project, availableCore != null);
         if (!dialog.showAndGet()) return;
         FrogletRunnerCommand.Options options = dialog.options();
         // The engine's Core runs the VM and IL modes where it is above the file; everything else, native C and the
         // web build included, goes through the Froglet CLI, as in VS Code and Neovim.
-        Path coreProject = options.mode().coreRuns() ? FrogletRunnerCommand.findCoreProject(entryFile, projectBase) : null;
+        Path coreProject = options.mode().coreRuns() ? availableCore : null;
         List<String> command;
         Path workDirectory;
         try {
@@ -41,8 +42,7 @@ public final class FrogletRunFileAction extends AnAction {
                 List<String> frog = FrogletRunnerCommand.findFrog(entryFile, projectBase);
                 if (frog == null) {
                     Messages.showErrorDialog(project,
-                        "No Froglet CLI was found: no build of Tools/FrogCli in this checkout, no frog on the PATH, " +
-                            "nothing in ~/.frog/bin. Build it with `dotnet build Tools/FrogCli -c Release` or install frog.",
+                        "No Froglet CLI was found. Install the native frog on PATH or in ~/.frog/bin.",
                         "Run Froglet File");
                     return;
                 }

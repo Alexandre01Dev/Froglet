@@ -1,0 +1,7 @@
+{
+  "default": { "format": "single", "name": "answer" },
+  "portable": { "format": "folder", "resources": ["assets"] },
+  "archive": { "format": "zip", "resources": ["assets"] },
+  "mac": { "format": "dmg", "entry": "showAnswer", "resources": ["assets"] },
+  "windows": { "format": "setup", "resources": ["assets"] }
+}

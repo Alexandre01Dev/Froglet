@@ -40,7 +40,7 @@ function M.attach(bufnr)
     if not warned_about_missing_server then
       warned_about_missing_server = true
       local message = "froglet-lsp was not found. Set vim.g.froglet_lsp_path, the FROGLET_LSP "
-        .. "environment variable, or put froglet-lsp on the PATH. See Editors/Neovim/README.md."
+        .. "environment variable, or put the native frog on the PATH. See Editors/Neovim/README.md."
       if refused then
         message = ("A language server built inside this folder (%s) was not started: a folder you "
           .. "cloned could plant one. If you trust it, set vim.g.froglet_lsp_allow_repository_build = "

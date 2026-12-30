@@ -1,0 +1,13 @@
+project demo.profile {
+    version = "1.0.0"
+    include std
+    dependencies {
+        tracy { path = "../../../Packages/tracy" }
+    }
+    native frog_tracy {
+        osx-arm64 = "native/libfrog_tracy.dylib"
+        osx-x64 = "native/libfrog_tracy.dylib"
+        linux-x64 = "native/libfrog_tracy.so"
+        linux-arm64 = "native/libfrog_tracy.so"
+    }
+}

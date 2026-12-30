@@ -35,9 +35,9 @@ mkdir -p "$dst/native" "$dst/llvm/bindings"
 rm -rf "$dst/mimalloc/include" "$dst/mimalloc/src"
 mkdir -p "$dst/mimalloc"
 rm -f "$dst"/native/*.c "$dst"/native/*.h "$dst"/llvm/*.c "$dst"/llvm/*.h "$dst"/llvm/*.rs "$dst"/llvm/bindings/*.template
-cp "$native/froglet-rt.c" "$native"/*.h "$dst/native/"
+cp "$native/froglet-rt.c" "$native"/*.h "$native/LICENSE" "$dst/native/"
 cp "$llvm/fletllvm-full-rt.c" "$llvm/fletllvm-froglet-rt.c" "$llvm/fletllvm-graph-world.c" \
-   "$llvm/fletllvm-inline.c" "$llvm/fletllvm-lib.c" "$llvm/fletobj.c" "$llvm"/*.h "$llvm"/*.rs "$dst/llvm/"
+   "$llvm/fletllvm-inline.c" "$llvm/fletllvm-lib.c" "$llvm/fletobj.c" "$llvm/fletllvm-jvm.java" "$llvm/LICENSE" "$llvm"/*.h "$llvm"/*.rs "$dst/llvm/"
 cp "$llvm"/bindings/*.template "$dst/llvm/bindings/"
 cp -R "$src/ThirdParty/mimalloc/include" "$src/ThirdParty/mimalloc/src" "$src/ThirdParty/mimalloc/LICENSE" "$dst/mimalloc/"
 if [ -n "$frog" ]; then

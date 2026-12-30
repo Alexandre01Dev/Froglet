@@ -4,19 +4,18 @@
 # Screenshots and report.json land in the output folder (first argument, default ./out).
 #
 # Prerequisites: VS Code installed (VSCODE overrides the binary), and the CLI built:
-#   dotnet build Tools/FrogletCli/FrogletCli.csproj
+#   export FROGLET_DAP=/absolute/path/to/frog-next  # optional when frog is on PATH
 set -eu
 
 here=$(cd "$(dirname "$0")" && pwd)
 extension=$(cd "$here/../.." && pwd)
-repository=$(cd "$extension/../.." && pwd)
 out=$(mkdir -p "${1:-$here/out}" && cd "${1:-$here/out}" && pwd)
 code=${VSCODE:-"/Applications/Visual Studio Code.app/Contents/MacOS/Code"}
 port=${FROGLET_E2E_CDP:-9333}
 
-adapter=${FROGLET_DAP:-"$repository/Tools/FrogletCli/bin/Debug/net10.0/FrogletCli.dll"}
+adapter=${FROGLET_DAP:-$(command -v frog || true)}
 if [ ! -f "$adapter" ]; then
-  echo "The debug adapter is not built: $adapter (dotnet build Tools/FrogletCli/FrogletCli.csproj)" >&2
+  echo "Set FROGLET_DAP to the native frog or frog-next executable." >&2
   exit 66
 fi
 

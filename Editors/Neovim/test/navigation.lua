@@ -4,15 +4,14 @@
 -- references from it reach the workspace, and a contract the project writes itself stays editable.
 --
 -- Run from the repository root, after building the server:
---   dotnet build Tools/FrogletLanguageServer/FrogletLanguageServer.csproj
+--   export FROGLET_LSP=/absolute/path/to/frog-next  # optional when frog is on PATH
 --   nvim --headless --clean -l Editors/Neovim/test/navigation.lua
 local repository = vim.fn.getcwd()
 vim.opt.runtimepath:prepend(repository .. '/Editors/Neovim')
 -- Detection is already on when -l runs; toggling it sources this plugin's ftdetect (.flet and .fleti).
 vim.cmd('filetype off')
 vim.cmd('filetype on')
-vim.env.FROGLET_LSP = vim.env.FROGLET_LSP
-  or (repository .. '/Tools/FrogletLanguageServer/bin/Debug/net10.0/FrogletLanguageServer.dll')
+local command = assert(require("froglet.server").resolve(repository), "Set FROGLET_LSP to your native frog.")
 
 local failures = 0
 local function check(condition, message)
@@ -39,7 +38,6 @@ vim.fn.mkdir(project .. '/interfaces', 'p')
 vim.fn.writefile({ 'module garden;', '', 'native fun bloom(): Int;' }, project .. '/interfaces/garden.fleti')
 vim.cmd('cd ' .. project)
 
-local command = require("froglet.server").command_for(vim.env.FROGLET_LSP)
 if vim.env.FROGLET_NAV_LOG then vim.list_extend(command, { "--log-level", "debug", "--log-file", vim.env.FROGLET_NAV_LOG }) end
 vim.lsp.config("froglet_lsp", { cmd = command })
 vim.lsp.enable('froglet_lsp')

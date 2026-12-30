@@ -35,7 +35,7 @@ function withFolder(prefix, body) {
   }
 }
 
-/** An installed extension carrying its server, as `npm run package` makes it. */
+/** An installed extension carrying its server, as older VSIX packages did. */
 function packagedExtension(root, version = "10.0.0") {
   const server = path.join(root, "server");
   fs.mkdirSync(server, { recursive: true });
@@ -83,6 +83,37 @@ test("the bundled server never hides an installed one or a trusted checkout's bu
     assert.equal(untrusted.origin, "copy bundled with the extension");
     assert.match(untrusted.ignored.join("\n"), /built inside this folder/u);
   })));
+});
+
+test("native frog wins on PATH and needs no .NET runtime, even in Restricted Mode", () => {
+  withFolder("froglet-bin-", (bin) => {
+    const frog = path.join(bin, launcher("frog"));
+    fs.writeFileSync(frog, "", { mode: 0o755 });
+    fs.writeFileSync(path.join(bin, launcher("froglet-lsp")), "");
+    for (const [environment, login] of [[{ PATH: bin }, ""], [{ PATH: "" }, bin]]) {
+      const resolved = resolveServer(bin, { workspace: "./fake" }, environment, login);
+      assert.equal(resolved.command, frog);
+      assert.deepEqual(resolved.args, ["lsp", "--stdio"]);
+      assert.equal(resolved.folderChosen, false);
+      assert.equal(launchProblem(bin, resolved, { dotnet: null }), null);
+    }
+    assert.deepEqual(commandFor(bin), { command: frog, args: ["lsp", "--stdio"] });
+    assert.equal(resolveServer(bin, "", { PATH: bin, FROGLET_LSP: "/pin/frog-next" }).command, "/pin/frog-next");
+  });
+});
+
+test("a folder or an unusable frog on PATH cannot hide the native executable", () => {
+  withFolder("froglet-bin-", (bin) => withFolder("froglet-other-", (other) => {
+    const frog = path.join(bin, launcher("frog"));
+    fs.writeFileSync(frog, "", { mode: 0o755 });
+    const first = path.join(other, launcher("frog"));
+    const env = { PATH: [other, bin].join(path.delimiter) };
+    fs.mkdirSync(first);
+    assert.equal(resolveServer(other, "", env).command, frog);
+    fs.rmdirSync(first);
+    fs.writeFileSync(windows ? path.join(other, "frog.cmd") : first, "", { mode: 0o644 });
+    assert.equal(resolveServer(other, "", env).command, frog);
+  }));
 });
 
 test("dotnet publish's launcher name, FrogletLanguageServer, is found on the PATH", () => {
@@ -198,7 +229,7 @@ test("a set path that is not there says so before starting", () => {
     assert.deepEqual(problem.actions, ["choosePath", "openSettings"]);
 
     const empty = launchProblem(folder, resolveServer(folder, folder, {}), {});
-    assert.match(empty.message, /the folder .* which holds no froglet-lsp, FrogletLanguageServer or FrogletLanguageServer\.dll/u);
+    assert.match(empty.message, /the folder .* which holds no frog, froglet-lsp, FrogletLanguageServer or FrogletLanguageServer\.dll/u);
   });
 });
 

@@ -1,0 +1,13 @@
+import demo.math.{multiply};
+include std.cli as cli;
+include std.platform as platform;
+include std.process as process;
+
+Int value = multiply(6, 7);
+print(value);
+
+fun showAnswer() {
+    if (platform.name() == "macos" && !cli.args().contains("--check")) {
+        process.run("/usr/bin/osascript", ["-e", "display dialog \"6 × 7 = ${value}\" buttons {\"OK\"} with title \"Quick Answer\""]);
+    }
+}

@@ -76,7 +76,8 @@ try() { # <folder> <name>: runs one folder and leaves its verdict in $work/<name
             '$ '*) (cd "$dir" && dir="$dir" bash -c "${line#??}" < /dev/null 2>&1) ;;
             *) (cd "$dir" && eval "\"$frog\" $line" < /dev/null 2>&1) ;;
         esac
-    done | sed -E "s|$dir|<dir>|g; s/^(OK .*) \([0-9]+ functions, [0-9]+ instructions\)\$/\1/" > "$work/$name.out"
+    done | sed -E "s|$dir|<dir>|g; s/^(OK .*) \([0-9]+ functions, [0-9]+ instructions\)\$/\1/" |
+        sed -E 's|^([[:space:]]+--> )([[:alnum:]_])|\1<dir>/\2|' > "$work/$name.out"
     if [ "${FOREIGN_ACCEPT:-}" = 1 ]; then cp "$work/$name.out" "$source/expected.txt"; fi
     if cmp -s "$work/$name.out" "$source/expected.txt"; then
         echo "ok   $name" > "$work/$name.verdict"
@@ -102,4 +103,5 @@ for name in ${names[@]+"${names[@]}"}; do
     case "$(head -c 4 "$work/$name.verdict")" in FAIL) failed=$((failed + 1)) ;; skip) skipped=$((skipped + 1)) ;; esac
 done
 echo "$((${#names[@]} - failed - skipped)) of ${#names[@]} passed, $skipped skipped"
-[ "$failed" = 0 ] && [ "${#names[@]}" -gt 0 ]
+[ "$skipped" -lt "${#names[@]}" ] || exit 77
+[ "$failed" = 0 ]

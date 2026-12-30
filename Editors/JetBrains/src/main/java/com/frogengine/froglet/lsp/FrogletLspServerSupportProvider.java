@@ -41,7 +41,7 @@ public final class FrogletLspServerSupportProvider implements LspServerSupportPr
             LOG.warn(
                 "froglet-lsp was not found; diagnostics and completion stay silent. "
                 + "Set the property " + FrogletLspServerLocator.PATH_SETTING
-                + ", the FROGLET_LSP variable, or put froglet-lsp on the PATH.");
+                + ", the FROGLET_LSP variable, or put the native frog on the PATH.");
             return;
         }
 

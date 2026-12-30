@@ -1,8 +1,9 @@
 // Lookups and starting projects for an AI agent: `frog example`, `frog doc`, `frog brief` and `frog new --template`.
-// They read the folder the installer lays out at ~/.frog/ai ($FROG_AI_HOME when set): the lookup pack (pack/), the
+// They read the local AI catalog (aiHome below): the lookup pack (pack/), the
 // text (text/) and the starters (starters/). Each answer is short by default: one entry, not the file it comes from.
 import Host.Files.{readAllBytes, readAllText, writeAllBytes, createFolder, listDir, environmentVariable, FileText};
-import Host.FileSystem.{fileExists, isDirectory, combine, lastIndexOf};
+import Host.FileSystem.{fileExists, isDirectory, combine, lastIndexOf, getDirectoryName, getFileName};
+import Cli.Said.{frogHome};
 import Host.Chars.{stringFromUtf8, codeUnitsOf};
 import Cli.ForeignDoc.{foreignPage, ForeignPage};
 import Cli.AgentFiles.{agentsText, writeIfAbsent, writeMcpEntry, writeClaudeEntry, writeAgentFiles};
@@ -31,14 +32,25 @@ fun envOrNull(name: String): String? {
     return null;
 }
 
-/// The AI folder: $FROG_AI_HOME, else ~/.frog/ai (%USERPROFILE%\.frog\ai on Windows).
+/// An explicit catalog wins, even when misspelled. Otherwise use the selected profile
+/// or the distribution's ai/ next to bin/. Never search the project for agent instructions.
 export fun aiHome(): String {
     String? given = envOrNull("FROG_AI_HOME");
-    if (given != null) {
-        return given;
+    if (given != null) { return given; }
+    String profile = combine(frogHome(), "ai");
+    if (isDirectory(profile)) { return profile; }
+    String? executable = envOrNull("FROGLET_PROGRAM");
+    if (executable != null) {
+        String? bin = getDirectoryName(executable);
+        if (bin != null && getFileName(bin) == "bin") {
+            String? prefix = getDirectoryName(bin);
+            if (prefix != null) {
+                String shipped = combine(prefix, "ai");
+                if (fileExists(combine(shipped, "text/froglet-rules.md"))) { return shipped; }
+            }
+        }
     }
-    String home = envOrNull("USERPROFILE") ?? envOrNull("HOME") ?? ".";
-    return combine(combine(home, ".frog"), "ai");
+    return profile;
 }
 
 fun exists(path: String): Bool {

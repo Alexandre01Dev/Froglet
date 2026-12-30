@@ -1,6 +1,6 @@
 #!/bin/sh
-# Installs `frog`, the command-line tool of Froglet, into ~/.frog/bin. The binary is standalone: it embeds the
-# .NET runtime, so nothing else needs to be installed. macOS and Linux; Windows has install.ps1 next to this file.
+# Installs `frog`, the command-line tool of Froglet, into ~/.frog/bin. The native archive includes fletvm and
+# the runtime sources. Install clang for native builds. macOS and Linux; Windows has install.ps1 next to this file.
 # The release's ai/ folder (the language's text, starters and examples for an AI agent) goes to ~/.frog/ai.
 #
 # PATH: ~/.frog/env adds ~/.frog/bin to PATH once. The installer sources it from ~/.profile (login shells, the
@@ -10,15 +10,13 @@
 #
 #   curl -fsSL <release>/install.sh | sh             # download the newest release, then ask about PATH
 #   curl -fsSL <release>/install.sh | sh -s -- --yes # and add it to PATH without asking
-#   sh install.sh --from frog-osx-arm64.tar.gz        # a downloaded archive or a binary
-#   sh install.sh --setup                             # then `frog setup --yes`: language server, VS Code extension…
-#   installer/frog/install.sh                    # in a checkout: the build of Tools/FrogCli/publish.sh, if any
+#   sh install.sh --from frog-osx-arm64.tar.gz        # a complete native archive
+#   installer/frog/install.sh                    # in a checkout: use a local native archive
 #
 # Options
 #   -y, --yes            add frog to PATH without asking
 #   --no-modify-path     never touch the shell's startup files (only print the line to add)
-#   --from <file|url>    install this binary or .tar.gz archive instead of downloading one
-#   --setup              run `frog setup --yes` afterwards, without asking
+#   --from <file|url>    install this native .tar.gz archive instead of downloading one
 #   --no-registry        do not write the package registry to ~/.frog/config
 #
 # Environment
@@ -30,7 +28,7 @@
 # The script is POSIX sh: no bash needed.
 set -eu
 
-# Keep these equal to FrogToolchain's constants (Froglet.Packages/FrogToolchain.cs).
+# Keep these equal to FrogToolchain's constants (aa94f6bcfba4).
 FORGE="https://forge.home.taillet.net"
 FORGE_REPOSITORY="alexandre/froglet"
 TAG_PREFIX="frog-v"
@@ -48,13 +46,12 @@ fail() {
 assume_yes=no
 modify_path=ask
 from=""
-run_setup=ask
 write_registry=yes
 while [ $# -gt 0 ]; do
     case "$1" in
         -y|--yes) assume_yes=yes ;;
         --no-modify-path) modify_path=no ;;
-        --setup) run_setup=yes ;;
+        --setup) fail "Use frog lsp for the built-in server. Legacy setup is available from aa94f6bcfba4." ;;
         --no-registry) write_registry=no ;;
         --from)
             [ $# -ge 2 ] || fail "--from needs a file or an address."
@@ -95,7 +92,7 @@ fi
 # The Linux builds link against glibc; Alpine and other musl systems need a build frog does not ship yet.
 if [ "$os" = linux ] && ldd --version 2>&1 | grep -qi musl; then
     fail "musl systems (Alpine…) are not supported yet." \
-        "Build frog on that machine: Tools/FrogCli/publish.sh linux-musl-$arch"
+        "Build frog on that machine: installer/release/build-release.sh linux-musl-$arch"
 fi
 RID="$os-$arch"
 ARCHIVE="frog-$RID.tar.gz"
@@ -162,8 +159,8 @@ case "$0" in
     */install.sh|install.sh) script_dir="$(cd "$(dirname "$0")" 2>/dev/null && pwd || echo "")" ;;
 esac
 if [ -z "$from" ]; then
-    if [ -n "$script_dir" ] && [ -f "$script_dir/../../artifacts/frog/$RID/frog" ]; then
-        from="$(cd "$script_dir/../.." && pwd)/artifacts/frog/$RID/frog"
+    if [ -n "$script_dir" ] && [ -f "$script_dir/../../artifacts/frog/$ARCHIVE" ]; then
+        from="$(cd "$script_dir/../.." && pwd)/artifacts/frog/$ARCHIVE"
         say "Using the local build: $from"
     fi
 fi
@@ -198,7 +195,7 @@ else
             from="$WORK/$name"
             ;;
         http://*) fail "refused: $from is not encrypted." "Use an https:// address." ;;
-        *) [ -f "$from" ] || fail "file not found: $from" "Build frog first: Tools/FrogCli/publish.sh" ;;
+        *) [ -f "$from" ] || fail "file not found: $from" "Build frog first: installer/release/build-release.sh" ;;
     esac
 fi
 
@@ -209,7 +206,7 @@ case "$from" in
         { tar -xzf "$from" -C "$WORK/unpacked" 2>/dev/null && [ -f "$WORK/unpacked/frog" ]; } ||
             fail "the archive $(basename "$from") holds no frog binary."
         ;;
-    *) cp "$from" "$WORK/unpacked/frog" ;;
+    *) fail "Use a native .tar.gz archive with its matching runtime." ;;
 esac
 # The agent's folder: the release's, else, run from a checkout, the one assembled from the checkout.
 ai_source=""
@@ -235,24 +232,33 @@ version="$("$WORK/unpacked/frog" --version 2>/dev/null)" ||
     fail "this binary does not start on this machine ($RID)." "Check that it was built for $RID."
 version="$(printf '%s\n' "$version" | head -n 1)" # the first line; the second names the native runtime
 case "$version" in
-    frog\ *) ;;
+    frog\ *"native Froglet"*) ;;
     *) fail "this binary is not frog (it answers '$version')." ;;
 esac
 
+case "$os" in osx) ext=dylib ;; *) ext=so ;; esac
+for part in "libfletvm_jit.$ext" "libfletvm_tier.$ext" fletvm runtime/native/froglet-rt.c runtime/llvm/fletllvm-full-rt.c runtime/llvm/fletllvm-froglet-rt.c runtime/llvm/fletllvm-allocator.h runtime/llvm/fletllvm-graph-world.c; do
+    [ -s "$WORK/unpacked/$part" ] || fail "Missing $part in native distribution."
+done
+# Keep existing installations intact. Use a fresh prefix for side-by-side upgrades.
 previous=""
-if [ -x "$BIN/frog" ]; then previous="$("$BIN/frog" --version 2>/dev/null | head -n 1 || true)"; fi
+for part in bin/frog bin/fletvm "bin/libfletvm_jit.$ext" "bin/libfletvm_tier.$ext" runtime ai; do
+    if [ -e "$FROG_HOME/$part" ] || [ -L "$FROG_HOME/$part" ]; then
+        fail "Existing $part. Choose a new FROG_HOME for this native installation."
+    fi
+done
 mkdir -p "$BIN"
-cp "$WORK/unpacked/frog" "$BIN/.frog.new"
-mv -f "$BIN/.frog.new" "$BIN/frog"
+cp -R "$WORK/unpacked/runtime" "$FROG_HOME/runtime"
+cp "$WORK/unpacked/libfletvm_jit.$ext" "$WORK/unpacked/libfletvm_tier.$ext" "$BIN/"
+cp "$WORK/unpacked/fletvm" "$BIN/fletvm"
+cp "$WORK/unpacked/frog" "$BIN/frog"
+chmod +x "$BIN/frog" "$BIN/fletvm"
 
 # The agent's folder replaces the one of an earlier install, whole: a file the new release dropped goes too.
 AI="$FROG_HOME/ai"
 ai_installed=no
 if [ -n "$ai_source" ]; then
-    rm -rf "$FROG_HOME/.ai.new"
-    cp -R "$ai_source" "$FROG_HOME/.ai.new"
-    rm -rf "$AI"
-    mv "$FROG_HOME/.ai.new" "$AI"
+    cp -R "$ai_source" "$AI"
     ai_installed=yes
 fi
 
@@ -428,22 +434,13 @@ if (cd "$WORK/check" && "$BIN/frog" new hello > "$WORK/check.log" 2>&1 && cd hel
     "$BIN/frog" run > "$WORK/check.out" 2>> "$WORK/check.log"); then
     say "Checked: a new project runs here ($(head -n 1 "$WORK/check.out"))."
 else
-    say "warning: a new project did not run here: $(grep -m1 . "$WORK/check.log" 2>/dev/null || true)"
+    say "The new project did not run. Diagnostics follow."
+    tail -n 12 "$WORK/check.log" >&2
     say "  frog doctor says what is missing."
+    exit 1
 fi
 
-# The language server, the VS Code extension and FrogLight: frog setup downloads them and asks for each.
-if [ "$run_setup" = ask ] && [ "$assume_yes" = no ] && (true < /dev/tty) 2>/dev/null; then
-    printf '\nInstall the language server and the VS Code extension now (frog setup)? [Y/n] ' > /dev/tty
-    read -r answer < /dev/tty || answer=n
-    case "$answer" in ""|[yYoO]*) run_setup=yes ;; esac
-fi
-if [ "$run_setup" = yes ]; then
-    say ""
-    "$BIN/frog" setup --yes || say "frog setup did not finish: frog doctor says what is missing."
-fi
-
-say ""
+say "Editors can use this executable with lsp, debug or mcp."
 say "Next:"
 say "  frog new hello            a project (frog new hello --ui: with a screen, ui/app.fletx and its style)"
 say "  cd hello"
@@ -451,7 +448,4 @@ say "  frog run                  run it; frog test runs its tests"
 say "  frog run --native         compile it with the C compiler, then run it"
 say "  frog build --target web   build it for a browser, into ../hello-web"
 say "  frog ai skills            give an AI agent the project's skill and .mcp.json"
-if [ "$run_setup" != yes ]; then
-    say "Not run: frog setup, which downloads the language server and the VS Code extension and asks first."
-fi
 say "frog doctor shows what is installed around frog."

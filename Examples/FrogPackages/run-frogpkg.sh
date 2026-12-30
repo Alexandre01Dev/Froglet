@@ -7,6 +7,7 @@
 #   5. alice yanks json 1.0.0: weather's lock still installs it, a new `frog add json` refuses it.
 # Nothing leaves the machine; the temporary folder is removed at the end (KEEP=1 keeps the server and the folder).
 set -euo pipefail
+: "${FROG:?Set FROG to a CLI with publication support. See HANDOVER-native.md}"
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO="$(cd "$HERE/../.." && pwd)"
@@ -14,11 +15,8 @@ PORT="${PORT:-8790}"
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/frogpkg-sample.XXXXXX")"
 BASE="http://127.0.0.1:$PORT"
 
-echo "Building frog and frogpkg…"
-dotnet build "$REPO/Tools/FrogCli/FrogCli.csproj" -c Debug -p:SkipNativeEngineBuild=true -nologo -v q >/dev/null
-dotnet build "$REPO/Froglet.Registry/Froglet.Registry.csproj" -c Debug -nologo -v q >/dev/null
-FROG="$REPO/Tools/FrogCli/bin/Debug/net10.0/frog"
-FROGPKG="$REPO/Froglet.Registry/bin/Debug/net10.0/frogpkg"
+
+FROGPKG="${FROGPKG_BIN:?Set FROGPKG_BIN to an explicitly restored registry server}"
 
 export FROG_HOME="$WORK/home" FROG_REGISTRY="$BASE"
 export FROGPKG_DB="sqlite:$WORK/registry/registry.db" FROGPKG_BLOBS="file:$WORK/registry/blobs"

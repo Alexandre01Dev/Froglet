@@ -1,3 +1,12 @@
+import Cli.BytecodeFile.{fileBytecode};
+import Cli.SystemFiles.{printSystemFiles};
+import Cli.VmCommand.{runVmBytes};
+import Cli.BindCommand.{runBind};
+import Cli.ExportCommand.{exportApplication};
+import Cli.Bindings.Python.{pythonOptionsError};
+import Cli.SetupCommand.{checkComponents, setupComponents, legacyDiagnosis};
+import Cli.Diagnose.{diagnose, manageProfiler};
+import Cli.RegistryAccount.{account, runKey, yankVersion};
 // Pure Froglet `frog` CLI command implementations.
 import Host.Files.{readAllText, readTextAlone, readAllBytes, writeAllText, writeAllBytes, createFolder, listDir, environmentVariable, FileText, withManifestInputs};
 import Host.FileSystem.{fileExists, isDirectory, getFullPath, getDirectoryName, getFileName, getFileNameWithoutExtension, getExtension, combine, currentDirectory};
@@ -91,7 +100,7 @@ import Extensions.PackageCode.{setPackageCodeRunner};
 import Diagnostics.Diagnostic.{Diagnostic};
 import Text.TextPosition.{TextPosition};
 import Diagnostics.ScreenChecks.{screenRepeatsKept};
-import Cli.Tools.{toolOutput};
+import Cli.Tools.{toolOutput, runTool};
 include std.cli as cli;
 include std.process as process;
 
@@ -105,7 +114,7 @@ fun frogVersion(): String {
 
 fun printHelp() {
     print(cliVersion());
-    print("AI agent: run frog brief before writing Froglet; frog new <name> writes the project's AGENTS.md.");
+    print("AI agent: run frog brief before writing Froglet; frog new <name> --agent-files writes the project's AGENTS.md.");
     print("");
     print("Usage: frog <command> [options] [file.flet] [-- program-args...]");
     print("");
@@ -117,11 +126,11 @@ fun printHelp() {
     print("  fix --hook                   Claude Code's PostToolUse hook: the edited file from the hook's JSON on stdin");
     print("  fix --skip|--only <category>  Turn categories of repairs off (repeatable); --list [--rules] prints them; --report <file>");
     print("  migrate [folder] [--to <ed>]  Move a project to the current edition with certain rewrites, or refuse (--check, --list)");
-    print("  dew <file.dew> [Name]        Print the GLSL a DEW shader becomes (--target, -o <folder>); --targets: where the file is right");
+    print("  dew <file.dew> [Name]        Inspect DEW shader files. Use --targets to check available backends");
     print("  check|fix --bytecode [file]  Check or repair for the bytecode backend (FletVm), which refuses s[i] on a String and untyped lambdas");
     print("  audit [folder] [--strict]    What the project trusts without checking (extern, capabilities, @allow, dependencies);");
     print("                               --update writes audit.lock, --strict fails on an item it does not list");
-    print("  build --native [file]        Compile to a standalone native executable");
+    print("  build [file]                 Compile to a standalone native executable by default");
     print("  bench <file> [--vs file]     Compare native programs on this machine; see frog help bench");
     print("  build --llvm [file]          Compile to a standalone native executable via FletLlvm");
     print("  build --bytecode [file]      Compile to a .fletbc bytecode file");
@@ -134,16 +143,19 @@ fun printHelp() {
     print("  embed <file|folder> [-o <d>] Make a page (.fletx) or a script (.flet) ready for an application of any language:");
     print("                               --release adds the native library, --types <languages> [--types-out <folder>] typed");
     print("                               bindings, --json one line of JSON for a program to read (Docs/froglet/embed.md)");
-    print("  run [file] [-- args...]      Compile and run natively (--native / --llvm)");
+    print("  run [file] [-- args...]      Run natively by default. Use --vm for the built-in Froglet VM");
     print("  test [path…] [--filter text]  Run the test… functions of the *_test.flet files, each in a process of its own;");
     print("                               --filter: the files or tests whose name has it; --max-seconds <n>: per test (120, 0: none)");
-    print("  new <name> [--ui]            Create a project folder (--ui: ui/app.fletx and ui/app.moss), with AGENTS.md,");
+    print("  new <name> [--kind app|lib]  Create a project. --agent-files or --ui selects the compact starter with AGENTS.md,");
     print("                               CLAUDE.md, .mcp.json and .claude/settings.json for agents (--no-agent-files: none)");
     print("  new <name> --template <s>    Create a project as a copy of a starter (--template alone lists them)");
     print("  example <word|id>            Examples for a word, or one example: its code and output");
     print("  doc <Type|package|T.member>  A type or package: its members (--all: the whole page); FLETnnnn too");
     print("  doc <physics.h> [word]       What a C, Rust... file offers to Froglet as a module, and what it cannot, with the reason;");
     print("                               rust:regex, python:numpy, java:java.util.UUID, csharp:System.Math: the same by a name");
+    print("  diagnose [file.flet]         Measure a native run, optionally with --profiler <name> (frog help diagnose)");
+    print("  profiler install|list|remove Manage optional profiler libraries (frog help profiler)");
+    print("  export [profile]             Package an application using export.json (frog help export)");
     print("  brief [--lines]              The rules to read before writing Froglet (--lines: lines for AGENTS.md)");
     print("  doc [folder] --json          The public API of a package as its sources declare it (api.json); api diff <old> [<new>]:");
     print("                               what changed between two of them, and whether the version number says as much");
@@ -152,18 +164,34 @@ fun printHelp() {
     print("  bundled [list|export]        The packages that ship with Froglet: nothing to install");
     print("  examples check [path…]       Run the runnable examples of folders and Markdown pages, compare what they print");
     print("  trace [app] [--list]         The engine's newest black box report");
-    print("  ai list|export|disable       The AI skills of the installed packages, and which are enabled");
+    print("  ai list|show|enable|disable|export   Manage AI skills from installed packages");
     print("  ai skills [folder] [--user]  Write a project's agent skill and its sheets (one per structure), AGENTS.md, CLAUDE.md,");
     print("                               .mcp.json, and the accepted skills and MCP servers of its packages and tools (--user: the skill in ~/.claude)");
-    print("  mcp                          Serve the MCP tools over stdio (frog_check, frog_fix, frog_explain, frog_example, frog_doc)");
+    print("  mcp                          Serve the MCP tools over stdio (checks, fixes, explanations, navigation, tests, snippets and docs)");
     print("  lsp [--verbose]              Serve the Language Server Protocol over stdio, for any editor (diagnostics of check --no-fix)");
     print("  debug                        Serve the Debug Adapter Protocol over stdio, for any editor: breakpoints, steps, variables");
     print("  lower <file> [--map]         The Froglet a file of another language becomes (tavern.dlg); --map: which text comes from which");
     print("  lower [file.flet]            Emit compiled module / bytecode disassembly dump");
     print("  translate <file> --to <target.fgram>   Write the same core operations in another language");
     print("  explain <code>               Explain a diagnostic code (e.g. FLET1101)");
-    print("  diagnose | doctor            Check native toolchain (runtime, clang, MSVC/vcvars)");
-    print("  search [language] <words>    Packages of rust, python, java, csharp or c, in crates.io, PyPI, Maven Central, NuGet, Homebrew");
+    print("  doctor [--toolchain|--ides]  Check the installation, native toolchain or editors");
+    print("  info|show <name> [--json]    Read a package card from the registry or bundled catalogue");
+    print("  search <words> [--json]      Search the Froglet registry (--kind bundled|libraries|extensions|packs)");
+    print("  add|remove <name>[@version]  Edit dependencies and install from the registry");
+    print("  tool|tools install|list|update|uninstall|which|exec  Manage commands in the native tool store");
+    print("  x [--list] <command> [args]  Run a package command with its arguments");
+    print("  key generate|show|register   Manage an Ed25519 signing key with OpenSSL");
+    print("  login|logout [URL]           Store or remove the registry token (pipe it to login on stdin)");
+    print("  yank <name>@<version>        Withdraw a registry version (--undo to restore)");
+    print("  extension|ext list|search|inspect|pack|install|enable|disable|remove  Manage local extensions");
+    print("  registry serve|move|token   Serve public packages on loopback or manage a folder registry");
+    print("  publish [--dry-run]          Prepare a pure library for a folder registry");
+    print("  setup --only registry        Configure the package registry");
+    print("  bind <header> --lib <name> --out <dir>   Generate C bindings (--check to compare)");
+    print("  tier <file.fletbc> [-o dir]  Plan or build a native tier for FletVm");
+    print("  java|python stubs <module>   Generate a .fleti interface");
+    print("  search --foreign <words>     Search all foreign package catalogues");
+    print("  search <language> <words>    Packages of rust, python, java, csharp or c, in crates.io, PyPI, Maven Central, NuGet, Homebrew");
     print("  add <language> <name>[@<version>]   Add a package to project.pad and frog.lock, with that language's own tool");
     print("                               (--features a,b; --offline; --allow-build <name>: its code may run while it is installed)");
     print("  remove <language> <name>     Take a package out, with what only it needed");
@@ -1262,6 +1290,16 @@ fun graphOptionProblem(args: CliArguments): String? {
     return null;
 }
 
+fun usesProfile(args: CliArguments): Bool {
+    return args.getValue("pgo-use") != null || args.getValue("pgo-generate") != null;
+}
+
+fun applyProfile(args: CliArguments, tc: ToolchainPaths) {
+    if (!usesProfile(args)) { return; }
+    tc.pgoInput = args.getValue("pgo-use");
+    tc.pgoOutput = args.getValue("pgo-generate");
+}
+
 fun cmdBuild(args: CliArguments): Int {
     if (!knowsTarget(args)) { return sayUsage("build", Refused.message); }
     if (graphOptions(args)) {
@@ -1340,7 +1378,8 @@ fun cmdBuild(args: CliArguments): Int {
     // Windows starts a program only by a name with an extension: -o <path> without one writes <path>.exe.
     var exeAdded = "";
     if (wantBytecode) {
-        cachedOut = getFullPath(args.getValue("output") ?? combine(defaultOutDir, "${baseName}.fletbc"));
+        String outDir = if (proj == null) defaultOutDir else combine(proj.rootDir, "build");
+        cachedOut = getFullPath(args.getValue("output") ?? combine(outDir, getFileNameWithoutExtension(target.entryPath) + ".fletbc"));
         cache = openBuildCache(toolchainCacheDir(), args, "bytecode", getFullPath(target.entryPath), "");
     } else if (wantNative && !wantWeb && !wantLib) {
         String ext = if (isWindowsHost()) ".exe" else "";
@@ -1353,11 +1392,11 @@ fun cmdBuild(args: CliArguments): Int {
             exeAdded = " (.exe added: Windows starts a program by its extension)";
         }
         ToolchainPaths early = toolchainFor(args, proj);
-        if (early.error == null) {
+        if (!args.measuring && args.exportFormat == "" && !usesProfile(args) && early.error == null) {
             cache = openBuildCache(early.cacheDir, args, "native", getFullPath(target.entryPath), nativeCacheKey(early, args.hasFlag("dev")));
         }
     }
-    if (cache.reuse(cachedOut)) {
+    if (!args.hasFlag("strip") && cache.reuse(cachedOut)) {
         endBuildObservation();
         String placed = if (wantBytecode) "" else placeLibraries(cache.index(), cachedOut);
         if (args.hasFlag("verbose")) {
@@ -1398,7 +1437,9 @@ fun cmdBuild(args: CliArguments): Int {
     if (keepBytecode) {
         // Raw supplies compact byte storage on the native host. A general list
         // can reserve a full tagged value per byte in every section of the file.
-        bcBytes = writeBytecode(mod, res.host, codec.toBytes("Raw", ""));
+        String root = if (proj == null) getDirectoryName(getFullPath(target.entryPath)) ?? currentDirectory() else proj.rootDir;
+        bcBytes = if (wantBytecode) fileBytecode(mod, res.host, codec.toBytes("Raw", ""), root, args.hasFlag("strip"))
+                  else writeBytecode(mod, res.host, codec.toBytes("Raw", ""));
     }
     if (args.hasFlag("verbose")) {
         print(if (keepBytecode) "  compiled in ${compiled - started}, bytecode written in ${now() - compiled}" else "  compiled in ${compiled - started}");
@@ -1425,7 +1466,7 @@ fun cmdBuild(args: CliArguments): Int {
                 cli.eprint("error: cannot write '${written}'.");
                 return 1;
             }
-        } else {
+        } else if (!args.hasFlag("strip")) {
             cache.store(fullOut);
         }
         if (!args.hasFlag("quiet")) {
@@ -1466,6 +1507,9 @@ fun cmdBuild(args: CliArguments): Int {
     }
 
     ToolchainPaths tc = toolchainFor(args, proj);
+    tc.exportFormat = args.exportFormat;
+    tc.measuring = args.measuring;
+    applyProfile(args, tc);
     if (tc.error != null) {
         cli.eprint("error: ${tc.error}");
         if (!wantLib && !args.hasFlag("native") && !args.hasFlag("llvm") && !args.hasFlag("ccmel")) {
@@ -1494,7 +1538,7 @@ fun cmdBuild(args: CliArguments): Int {
             return 1;
         }
         Map<String, String> asked = {};
-        for (option in ["java-package", "class"]) {
+        for (option in ["java-package", "class", "python-package", "wheel-version"]) {
             if (args.getValue(option) != null) { asked[option] = args.getValue(option) ?? ""; }
         }
         if (!buildCLibrary(tc, target.entryPath, res.host, args.getValue("name"), libraryName, outDir, wantStatic, wantShared, args.getValue("for") ?? "", version, asked, args.hasFlag("dev"), args.hasFlag("quiet"), place, args.getValue("gc") ?? "auto")) {
@@ -1524,6 +1568,8 @@ fun cmdBuild(args: CliArguments): Int {
             return 1;
         }
         Module native = made;
+        // Diagnostic builds use a single instrumented translation unit, including for large projects.
+        if (args.measuring) { chunks = native.functions.length + 1; }
         native.graphMode = args.getValue("gc") ?? "auto";
         native.inspectCycles = native.graphMode == "auto";
         if (args.hasFlag("verbose")) {
@@ -1538,11 +1584,12 @@ fun cmdBuild(args: CliArguments): Int {
             showGraphRefusal(native, mod);
             return 1;
         }
+        if (args.hasFlag("strip") && runTool("strip", [outPath]) != 0) { return sayRefused("Could not strip " + outPath); }
         cache.cycleNote = native.cycleNote;
-        if (!placesLibrary(mod)) {
+        if (!args.measuring && !args.hasFlag("strip") && !placesLibrary(mod)) {
             cache.store(outPath);
         }
-        String placed = placeLibraries(inputLogIndex(), outPath);
+        String placed = if (args.exportFormat != "") "" else placeLibraries(inputLogIndex(), outPath);
         if (!args.hasFlag("quiet")) {
             warnOfCycles(cache.cycleNote, args, proj);
             print("Built native executable: ${outPath}${exeAdded}${placed}");
@@ -1578,6 +1625,8 @@ fun packageProgram(args: CliArguments, proj: ProjectManifest?, program: String):
     CPlatform here = foreignMachine();
     String name = normalizeLibraryName(getFileNameWithoutExtension(program)) ?? "program";
     BindingTarget target = BindingTarget(name, here.system, if (here.processor == "aarch64") "arm64" else "x86_64", if (proj == null) "0.1.0" else proj.version, combine(tc.llvmRtDir, "bindings"));
+    if (args.getValue("python-package") != null) { target.asked["python-package"] = args.getValue("python-package") ?? ""; }
+    if (args.getValue("wheel-version") != null) { target.asked["wheel-version"] = args.getValue("wheel-version") ?? ""; }
     return if (writeProgramPackages(args.getValue("for") ?? "", program, name, if (proj == null) "" else proj.description, target, args.hasFlag("quiet"))) 0 else 1;
 }
 
@@ -1752,9 +1801,9 @@ fun cmdRun(args: CliArguments): Int {
     if (wanted < 0 || wanted > 65535) {
         return sayUsage("run", "--port needs a TCP port between 0 and 65535 (0 picks a free one).");
     }
-    if (args.getValue("max-instructions") != null) {
-        cli.eprint("note: --max-instructions bounds a virtual machine; a native program runs without a bound.");
-    }
+    Bool nativeRequested = args.hasFlag("native") || args.hasFlag("ccmel") || args.hasFlag("llvm");
+    Bool vmRequested = args.hasFlag("vm") || args.getValue("max-instructions") != null;
+    if (vmRequested && nativeRequested) { return sayUsage("run", "Choose one execution tier. Only the VM accepts --max-instructions."); }
     // Recorded from here on, for the build cache: what the last run built runs again when nothing it read has changed.
     beginBuildObservation();
     SiteProject? site = siteProjectOf(args);
@@ -1777,13 +1826,23 @@ fun cmdRun(args: CliArguments): Int {
     if (args.getValue("target") == "jvm") {
         return jvmProgram(args, target, true);
     }
+    if (vmRequested) {
+        args.flags["bytecode"] = true;
+        FrontendResult compiled = compileEntry(target.entryPath, args);
+        endBuildObservation();
+        if (compiled.module == null || compiled.errorCount > 0) { return 1; }
+        BytecodeModule program = compiled.module as BytecodeModule;
+        EntryFunction selected = EntryFunction(args, target.project, program);
+        if (selected.error != null) { return sayRefused(selected.error as String); }
+        return runVmBytes(args, writeBytecode(program, compiled.host), selected.name);
+    }
     String baseName = getFileNameWithoutExtension(target.entryPath);
     if (args.getValue("native-out") != null) { warnOfWholeFolders(args, target.entryPath); }
     String ext = if (isWindowsHost()) ".exe" else "";
     Bool dev = !args.hasFlag("release");
     BuildCache cache = BuildCache();
     ToolchainPaths early = toolchainFor(args, target.project);
-    if (early.error == null) {
+    if (!usesProfile(args) && early.error == null) {
         cache = openBuildCache(early.cacheDir, args, "run", getFullPath(target.entryPath), nativeCacheKey(early, dev));
         cache.artifactName = "${baseName}${ext}";
         if (cache.unchanged() != null) {
@@ -1804,6 +1863,7 @@ fun cmdRun(args: CliArguments): Int {
         return 1;
     }
     ToolchainPaths tc = toolchainFor(args, target.project);
+    applyProfile(args, tc);
     if (tc.error != null) {
         cli.eprint("error: ${tc.error}");
         return 1;
@@ -1883,6 +1943,7 @@ fun cmdNewOrInit(args: CliArguments, isNew: Bool): Int {
     String dir = if (isNew) getFullPath(given ?? "app") else currentDirectory();
     String name = FletPackageNaming.fromFolder(getFileName(dir));
     createFolder(dir);
+    if (fileExists(combine(dir, "project.pad")) || fileExists(combine(dir, "froglet.fletproj"))) { return sayRefused("A project already exists in " + dir); }
     String mainSrc = "fun main(): Int {\n    print(\"Hello from ${name}!\");\n    return 0;\n}\n\nmain();\n";
     if (!writeAllText(combine(dir, "project.pad"), newManifest(name, true))) {
         cli.eprint("error: could not write project.pad in ${dir}");
@@ -2068,6 +2129,7 @@ export fun runCli(rawArgs: List<String>): Int {
     if (rawArgs.length > 0 && rawArgs[0] == "debug") {
         return withManifestInputs(false, fun(): Int => runDebugSession(rawArgs[1:]));
     }
+    if (rawArgs.length > 0 && rawArgs[0] == "bind") { return runBind(rawArgs[1:]); }
     CliArguments args = parseCliArgs(rawArgs);
     if (args.error != null) {
         cli.eprint("frog: ${args.error}");
@@ -2083,10 +2145,14 @@ export fun runCli(rawArgs: List<String>): Int {
 fun dispatch(args: CliArguments): Int {
     // Documentation only inspects declarations, including when it checks a project.
     if (args.command == "doc") { setPackageCodeRunner(null); }
-    if (args.hasFlag("version") || args.command == "version") {
+    if ((args.hasFlag("version") && args.command == "") || args.command == "version") {
         print(cliVersion());
         return 0;
     }
+    String reset = args.getValue("page-reset") ?? environmentVariable("FROGLET_PAGE_RESET") ?? "sheet";
+    String classes = args.getValue("moss-classes") ?? environmentVariable("FROGLET_MOSS_CLASSES") ?? "atomic";
+    if (!["sheet", "scoped", "global"].contains(reset)) { return sayUsage(args.command, "--page-reset needs scoped, global or sheet."); }
+    if (!["", "atomic", "stable"].contains(classes)) { return sayUsage(args.command, "--moss-classes needs atomic or stable."); }
     if (args.hasFlag("help") || args.command.length == 0 || args.command == "help") {
         if (printHelpTopic(if (args.command == "help") canonicalCommand(args.firstPositional() ?? "") else args.command)) { return 0; }
         printHelp();
@@ -2100,6 +2166,47 @@ fun dispatch(args: CliArguments): Int {
         cli.eprint("frog: ${tokensProblem as String}");
         return 2;
     }
+    if (args.hasFlag("agent-files") && args.hasFlag("no-agent-files")) { return sayUsage(args.command, "Choose either --agent-files or --no-agent-files."); }
+    if (args.command == "export") {
+        return exportApplication(args, fun(words: List<String>, format: String): Int {
+            CliArguments nested = parseCliArgs(words);
+            if (nested.error != null) { return sayUsage("export", nested.error as String); }
+            nested.exportFormat = format;
+            nested.flags["no-cache"] = true;
+            return withManifestInputs(true, fun(): Int => dispatch(nested));
+        });
+    }
+    if (args.getValue("python-package") != null || args.getValue("wheel-version") != null) {
+        List<String> languages = splitOn(args.getValue("for") ?? "", ",");
+        if (args.command != "build" || (!args.hasFlag("python") && !languages.contains("python") && !languages.contains("all")) ||
+            args.hasFlag("bytecode") || args.hasFlag("java") || args.hasFlag("web") || args.getValue("target") != null || args.hasFlag("static") && !args.hasFlag("shared")) {
+            return sayUsage(args.command, "Python package settings require build --python or build --for python with a shared library or program.");
+        }
+        String? pythonError = pythonOptionsError(args.getValue("python-package"), args.getValue("wheel-version"));
+        if (pythonError != null) { return sayUsage("build", pythonError); }
+    }
+    if (usesProfile(args)) {
+        if ((args.command != "build" && args.command != "run") || args.hasFlag("vm") || args.hasFlag("compare") ||
+            args.hasFlag("lib") || args.hasFlag("bytecode") || args.hasFlag("python") || args.hasFlag("java") ||
+            args.getValue("max-instructions") != null || args.getValue("target") != null || args.getValue("for") != null ||
+            args.hasFlag("web") || args.hasFlag("print-native-files") || args.hasFlag("llvm") ||
+            args.getValue("pgo-use") != null && args.getValue("pgo-generate") != null) {
+            return sayUsage(args.command, "Choose one PGO option for a native executable.");
+        }
+        String path = args.getValue("pgo-use") ?? args.getValue("pgo-generate") ?? "";
+        if (path == "" || path.contains("\n") || path.contains("\r") || isDirectory(getFullPath(path))) {
+            return sayUsage(args.command, "A PGO option needs a file path.");
+        }
+        if (args.getValue("pgo-generate") != null && (!path.endsWith(".profraw") || path.contains("%"))) {
+            return sayUsage(args.command, "--pgo-generate needs a .profraw file without % substitutions.");
+        }
+        if (args.getValue("pgo-use") != null && !fileExists(getFullPath(path))) { return sayRefused("Profile file not found: " + path); }
+        args.flags["clang"] = true;
+        args.flags["no-cache"] = true;
+    }
+    if (args.command == "build" && args.hasFlag("print-native-files")) { return printSystemFiles(args); }
+    if (args.command == "install" && args.hasFlag("gui")) { return sayRefused("The project browser is not available in this build."); }
+    if (args.command == "build" && args.hasFlag("strip") && (args.hasFlag("llvm") || args.hasFlag("web") || args.getValue("for") != null)) { return sayUsage("build", "--strip needs bytecode or a native executable."); }
     // Contracts (DESIGN-CONTRACTS.md): checked unless --no-contracts; tests drawn from them; two engines compared.
     setContractChecks(!args.hasFlag("no-contracts"));
     if (args.command == "test" && args.getValue("target") == "jvm") {
@@ -2154,7 +2261,41 @@ fun dispatch(args: CliArguments): Int {
     if (args.command == "translate") { return runTranslate(args); }
     if (args.command == "explain") { return cmdExplain(args); }
     if (args.command == "doctor" && args.hasFlag("ides")) { return printEditors(); }
-    if (args.command == "diagnose" || args.command == "doctor") { return cmdDiagnose(args); }
+    if (args.command == "doctor") {
+        if (args.hasFlag("toolchain")) { return cmdDiagnose(args); }
+        Int components = checkComponents();
+        return if (cmdDiagnose(args) == 0) components else 1;
+    }
+    if (args.command == "profiler") { return manageProfiler(args); }
+    if (args.command == "diagnose") {
+        if (args.getValue("profiler") == null && !args.hasFlag("list") && environmentVariable("FROG_DIAGNOSE_TOOL") != null) {
+            return legacyDiagnosis(args);
+        }
+        return diagnose(args, fun(words: List<String>): Int {
+            CliArguments nested = parseCliArgs(words);
+            if (nested.error != null) { return sayUsage("diagnose", nested.error as String); }
+            nested.measuring = true;
+            return withManifestInputs(true, fun(): Int => dispatch(nested));
+        });
+    }
+    if (args.command == "setup") { return setupComponents(args); }
+    if (args.command == "key") { return runKey(args); }
+    if (args.command == "login" || args.command == "logout") { return account(args); }
+    if (args.command == "yank") { return yankVersion(args); }
+    if (args.command == "showcase") {
+        print("  (o.o)  the Froglet command-line tool");
+        print("Installed\n  + json 1.2.0\n  + text 0.3.1\n  2 packages in 0.4 s");
+        print("  (u.u)  Cannot resolve the dependencies");
+        var bank = "";
+        for (frame in 0..7) {
+            if (args.hasFlag("showcase-frames")) { print(bank + "(o.o)"); }
+            print(if (frame < 3) "Resolving dependencies  json" else "Downloading  text 0.3.1");
+            bank += "   ";
+        }
+        if (!args.hasFlag("showcase-frames")) { print("Done: the frog made it across"); }
+        return 0;
+    }
+    if (args.command == "update" && args.hasFlag("self")) { return sayRefused("Self-update is unavailable for a development build."); }
     if (args.command == "install") { return cmdInstallOrList(args, true); }
     if (args.command == "search") { return runSearch(args); }
     if (args.command == "add") { return runAdd(args); }

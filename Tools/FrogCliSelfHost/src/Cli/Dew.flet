@@ -87,8 +87,8 @@ fun signature(def: DewDef): String {
 export fun runDew(args: CliArguments): Int {
     String? path = args.firstPositional();
     if (path == null || !path.endsWith(dewExtension)) {
-        cli.eprint("error: name a ${dewExtension} file: frog dew world${dewExtension} World");
-        return 1;
+        cli.eprint("error: expected a .dew file. Try frog dew blur.dew --targets.");
+        return 64;
     }
     var target = DewTarget.Web;
     String? wanted = args.getValue("target");

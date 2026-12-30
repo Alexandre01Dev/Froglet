@@ -1,0 +1,219 @@
+// Keep trusted profilers in the user's store, outside the project. Never discover code by running it.
+import Cli.CliArgs.{CliArguments};
+import Cli.Tools.{runTool, toolOutput};
+import Cli.Said.{sayRefused, sayUsage, frogHome};
+import Cli.BuildCache.{copyFile};
+import Host.FileSystem.{getFullPath, getDirectoryName, combine, combineAll, fileExists, isDirectory};
+import Host.Files.{listDir, readTextAlone, createFolder, writeAllText};
+import Host.Numbers.{tryParseInt};
+import ProjectSystem.FletPackageNaming.{FletPackageNaming};
+import ProjectSystem.FletProjectManifestLoader.{FletProjectManifestLoader, FletProjectManifestResult};
+import ProjectSystem.FletProjectManifest.{FletProjectManifest, FletPackageMetadata};
+import ProjectSystem.FletVersions.{splitText, madeOf, asciiLetters, asciiDigits};
+include std.platform as platform;
+include std.process as process;
+
+fun store(): String { return combineAll([frogHome(), "profilers", "v1"]); }
+
+fun moduleFile(): String {
+    return if (platform.name() == "macos") "libprofiler.dylib" else "libprofiler.so";
+}
+
+fun aliasOf(name: String): String {
+    if (!name.endsWith("-profiler") || !FletPackageNaming.isQualified(name)) { return ""; }
+    String shortName = FletPackageNaming.shortName(name);
+    return shortName.substring(0, shortName.length - 9);
+}
+
+fun installed(): Map<String, String> {
+    Map<String, String> known = {};
+    for (alias in listDir(store()) ?? List<String>()) {
+        if (!FletPackageNaming.isSegment(alias)) { continue; }
+        String id = readTextAlone(combineAll([store(), alias, "package.id"])) ?? "";
+        if (aliasOf(id) == alias) { known[alias] = id; }
+    }
+    return known;
+}
+
+fun resolve(known: Map<String, String>, requested: String): String {
+    if (known.containsKey(requested)) { return requested; }
+    String shortName = aliasOf(requested);
+    return if (known.get(shortName) == requested) shortName else "";
+}
+
+fun showProfilers(): Int {
+    print("builtin  Native function timings and memory");
+    Map<String, String> known = installed();
+    for (name in known) { print("${name}  ${known[name]}"); }
+    return 0;
+}
+
+fun regular(path: String): Bool {
+    return runTool("test", ["-L", path]) == 1 && runTool("test", ["-f", path]) == 0;
+}
+
+fun installProfiler(path: String): Int {
+    String root = getFullPath(path);
+    FletProjectManifest? manifest = FletProjectManifestLoader.read(combine(root, "project.pad"), true).manifest;
+    if (manifest == null) { return sayRefused("Expected a profiler library with a valid project.pad."); }
+    String name = manifest.package.name ?? "";
+    String alias = aliasOf(name);
+    if (alias == "" || alias == "builtin" || manifest.package.capabilities.length != 1 || !manifest.package.capabilities.contains("ffi")) {
+        return sayRefused("Expected an owner.name-profiler library with only the ffi capability.");
+    }
+    String machine = toolOutput("uname", ["-m"]).trim();
+    String cpu = if (["arm64", "aarch64"].contains(machine)) "arm64" else if (machine == "x86_64") "x64" else "";
+    String os = if (platform.name() == "macos") "osx" else "linux";
+    if (cpu == "") { return sayRefused("Unsupported profiler architecture: " + machine); }
+    String source = combineAll([root, "native", os + "-" + cpu]);
+    List<String> files = listDir(source) ?? List<String>();
+    if (!files.contains(moduleFile())) { return sayRefused("Missing profiler library: " + combine(source, moduleFile())); }
+    for (file in files) {
+        if (file.startsWith(".") || file.endsWith(".copying") || file == "package.id" || file == "package.files" ||
+            !madeOf(file, asciiLetters() + asciiDigits() + "._-") || !regular(combine(source, file))) {
+            return sayRefused("Unexpected profiler file: " + file);
+        }
+    }
+    String dest = combine(store(), alias);
+    if (!createFolder(store()) || runTool("mkdir", [dest]) != 0) {
+        return sayRefused("Cannot install ${name}. Remove any existing profiler named ${alias} first.");
+    }
+    var ready = false;
+    try {
+        for (file in files) {
+            if (!copyFile(combine(source, file), combine(dest, file), false)) { return sayRefused("Cannot install " + file); }
+        }
+        ready = writeAllText(combine(dest, "package.files"), files.join("\n")) &&
+            writeAllText(combine(dest, "package.id"), name);
+        if (!ready) { return sayRefused("Cannot write the profiler receipt."); }
+    } finally {
+        if (!ready) { runTool("rm", ["-rf", dest]); }
+    }
+    print("Installed ${name}. Select it with frog diagnose --profiler ${alias}.");
+    return 0;
+}
+
+export fun manageProfiler(args: CliArguments): Int {
+    String action = args.firstPositional() ?? "list";
+    if (args.passthrough.length > 0) { return sayUsage("profiler", "Unexpected arguments."); }
+    for (key in args.flags) {
+        if (!["plain", "no-color"].contains(key)) { return sayUsage("profiler", "Unknown flag --" + key); }
+    }
+    for (key in args.values) {
+        if (action != "install" || key != "allow-capability") { return sayUsage("profiler", "Unexpected option --" + key); }
+    }
+    if (action == "list" && args.positionals.length <= 1) { return showProfilers(); }
+    if (args.positionals.length != 2) { return sayUsage("profiler", "Use install <folder>, list or remove <name>."); }
+    if (!["macos", "linux"].contains(platform.name())) { return sayRefused("External profilers require macOS or Linux."); }
+    String target = args.positionals[1];
+    if (action == "install") {
+        if (args.getValues("allow-capability").length != 1 || args.getValue("allow-capability") != "ffi") {
+            return sayRefused("A profiler runs native code with your rights. Review the library and pass --allow-capability ffi.");
+        }
+        return installProfiler(target);
+    }
+    if (action == "remove") {
+        String alias = resolve(installed(), target);
+        if (alias == "") { return sayRefused("Unknown profiler: " + target); }
+        String folder = combine(store(), alias);
+        String receipt = combine(folder, "package.files");
+        if (runTool("test", ["-L", folder]) != 1 || !regular(receipt)) { return sayRefused("Cannot remove " + alias); }
+        List<String> owned = splitText(readTextAlone(receipt) ?? "", "\n");
+        owned.add("package.id");
+        owned.add("package.files");
+        List<String> paths = [];
+        for (file in listDir(folder) ?? List<String>()) {
+            String path = combine(folder, file);
+            if (!owned.contains(file) || !regular(path)) {
+                return sayRefused("Move unexpected files out of " + folder + " before removing this profiler.");
+            }
+            paths.add(path);
+        }
+        if (paths.length == 0 || runTool("rm", paths) != 0 || runTool("rmdir", [folder]) != 0) {
+            return sayRefused("Cannot remove " + alias);
+        }
+        print("Removed " + alias);
+        return 0;
+    }
+    return sayUsage("profiler", "Use install, list or remove.");
+}
+
+fun elapsedMicros(start: Duration): Int {
+    Any elapsed = now() - start;
+    return Int((elapsed as Float) * 1000000.0);
+}
+
+fun fresh(folder: String): Bool {
+    if (fileExists(folder) || isDirectory(folder)) { return false; }
+    if (platform.name() == "windows") { return createFolder(folder); }
+    return createFolder(getDirectoryName(folder) ?? ".") && runTool("mkdir", [folder]) == 0;
+}
+
+/// Compile a diagnostic executable and run it once, with all selected providers in that process.
+export fun diagnose(args: CliArguments, build: fun(List<String>): Int): Int {
+    for (flag in args.flags) {
+        if (!["list", "plain", "no-color", "native"].contains(flag)) { return sayUsage("diagnose", "Unsupported flag --" + flag); }
+    }
+    for (key in args.values) {
+        if (!["output", "entry", "profiler", "seconds", "stack-depth", "slow-ms"].contains(key) ||
+            (key != "profiler" && args.getValues(key).length != 1)) { return sayUsage("diagnose", "Unexpected option --" + key); }
+    }
+    if (args.hasFlag("list")) {
+        if (args.positionals.length > 0 || args.passthrough.length > 0 || args.values.length > 0 || args.hasFlag("native")) {
+            return sayUsage("diagnose", "Use --list on its own.");
+        }
+        return showProfilers();
+    }
+    if (args.positionals.length > 1) { return sayUsage("diagnose", "Select one program. Put its arguments after --."); }
+    Int depth = tryParseInt(args.getValue("stack-depth") ?? "16") ?? -1;
+    Int seconds = tryParseInt(args.getValue("seconds") ?? "2") ?? -1;
+    Int threshold = tryParseInt(args.getValue("slow-ms") ?? "10") ?? -1;
+    if (depth < 0 || depth > 62) { return sayUsage("diagnose", "--stack-depth needs a number from 0 to 62."); }
+    if (seconds < 1 || seconds > 86400) { return sayUsage("diagnose", "--seconds needs a number from 1 to 86400."); }
+    if (threshold < 1 || threshold > 86400000) { return sayUsage("diagnose", "--slow-ms needs a number from 1 to 86400000."); }
+    Map<String, String> known = installed();
+    List<String> providers = [];
+    var builtin = false;
+    for (group in args.getValues("profiler")) {
+        for (requested in splitText(group, ",")) {
+            if (requested == "builtin") {
+                if (builtin) { return sayUsage("diagnose", "Duplicate profiler: builtin"); }
+                builtin = true;
+                continue;
+            }
+            String name = resolve(known, requested);
+            if (name == "") { return sayRefused("Unknown profiler: " + requested, "Use frog profiler list."); }
+            if (providers.contains(name)) { return sayUsage("diagnose", "Duplicate profiler: " + name); }
+            if (!regular(combineAll([store(), name, moduleFile()]))) { return sayRefused("Missing installed library: " + name); }
+            providers.add(name);
+        }
+    }
+    if (providers.length > 16) { return sayUsage("diagnose", "Select at most 16 external profilers."); }
+    String base = getFullPath(args.getValue("output") ?? "build/diagnostics");
+    var folder = base;
+    if (args.getValue("output") == null) {
+        var index = 1;
+        while (fileExists(folder) || isDirectory(folder)) { index += 1; folder = "${base}-${index}"; }
+    }
+    if (!fresh(folder)) { return sayRefused("Choose a new report directory with --output."); }
+    String binary = combine(folder, if (platform.name() == "windows") "frog-program.exe" else "frog-program");
+    List<String> words = ["build", "--native", "--dev", "--clang", "--no-cache", "--quiet", getFullPath(args.firstPositional() ?? "."), "-o", binary];
+    if (args.getValue("entry") != null) { words.add("--entry"); words.add(args.getValue("entry") ?? ""); }
+    var start = now();
+    Int status = build(words);
+    if (status != 0) { return status; }
+    Int compileUs = elapsedMicros(start);
+    List<String> params = ["--frog-diagnose-v1", folder, "${compileUs}", "${threshold}", "${seconds}", "${depth}", "${providers.length}"];
+    for (name in providers) {
+        if (!fresh(combine(folder, name))) { return sayRefused("Cannot create report folder for " + name); }
+        params.add(name);
+        params.add(combine(store(), name));
+    }
+    for (value in args.passthrough) { params.add(value); }
+    Int result = process.run(binary, params);
+    if (result != 0) { return result; }
+    String report = combine(folder, "profile.json");
+    if (!fileExists(report)) { return sayRefused("Missing profile.json after the program exited."); }
+    print("Saved " + report);
+    return 0;
+}

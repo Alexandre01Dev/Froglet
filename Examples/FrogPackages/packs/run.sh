@@ -10,6 +10,7 @@
 #   Examples/FrogPackages/packs/run.sh
 #   KEEP=1 Examples/FrogPackages/packs/run.sh     # keep the temporary folder to look at it
 set -euo pipefail
+: "${FROG:?Set FROG to a CLI with publication support. See HANDOVER-native.md}"
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO="$(cd "$HERE/../../.." && pwd)"
@@ -17,9 +18,7 @@ WORK="$(mktemp -d "${TMPDIR:-/tmp}/frog-packs.XXXXXX")"
 cleanup() { [[ "${KEEP:-0}" == "1" ]] && echo "Kept: $WORK" || rm -rf "$WORK"; }
 trap cleanup EXIT
 
-echo "Building frog…"
-dotnet build "$REPO/Tools/FrogCli/FrogCli.csproj" -c Debug -p:SkipNativeEngineBuild=true -nologo -v q >/dev/null
-FROG="$REPO/Tools/FrogCli/bin/Debug/net10.0/frog"
+
 [[ -x "$FROG" ]] || FROG="$FROG.exe"
 
 export FROG_HOME="$WORK/home"

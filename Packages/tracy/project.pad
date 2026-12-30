@@ -1,0 +1,9 @@
+project tracy {
+    version = "0.1.0"
+    froglet = "0.1"
+    description = "Optional local zones, messages and frames for Tracy 0.14.1"
+    license = "MIT OR Apache-2.0"
+    include std
+    capabilities ffi
+    native frog_tracy
+}

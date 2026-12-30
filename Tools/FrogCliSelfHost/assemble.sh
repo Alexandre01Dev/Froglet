@@ -109,7 +109,7 @@ done
 
 # 4. The bytecode machine `frog debug` runs a program on, under Vm/, its imports renamed: FletVm without its tiers and
 #    its C runtime (Host/Files.flet), which this frog's own sources cannot declare.
-for rel in $(cd "$root/Tools/FletVm" && find Bytecode Runtime Debugging -name '*.flet') Host/Floats.flet Host/Text.flet \
+for rel in $(cd "$root/Tools/FletVm" && find Bytecode Runtime Debugging -name '*.flet') Host/Floats.flet Host/Text.flet Host/TierEmitter.flet \
     StandardLibrary/StandardFletModule.flet StandardLibrary/JsonCalls.flet; do
     mkdir -p "$out/Vm/$(dirname "$rel")"
     sed -E 's/^import (Bytecode|Runtime|Debugging|Host|StandardLibrary)\./import Vm.\1./' "$root/Tools/FletVm/$rel" > "$out/Vm/$rel"

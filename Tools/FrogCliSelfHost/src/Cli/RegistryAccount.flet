@@ -1,0 +1,221 @@
+import Cli.CliArgs.{CliArguments};
+import Cli.Json.{JsonValue, parseJson, jsonQuote};
+import Cli.JsonTree.{jsonObject, jsonText, jsonNumber, putJson};
+import Cli.RegistryBrowse.{field, remoteRegistry, locationOf};
+import Cli.Said.{sayRefused, sayUsage, frogHome, variableOrNull};
+import Cli.Tools.{runTool, toolOutput};
+import Cli.Sha256.{sha256Hex};
+import Host.FileSystem.{combine, combineAll, getFullPath, getDirectoryName, fileExists};
+import Host.Files.{createFolder, readTextAlone, writeAllText, readAllBytes, writeAllBytes};
+import ProjectSystem.FletVersions.{hasControlCharacter, splitText, FletSemanticVersion, madeOf, asciiLetters, asciiDigits};
+import ProjectSystem.FletPackageNaming.{FletPackageNaming};
+include std.cli as cli;
+
+fun addressOf(location: String): String? {
+    if (!remoteRegistry(location) || hasControlCharacter(location) || location.contains(" ") || location.contains("@") ||
+        location.contains("#") || location.contains("?") || location.contains("\\") || location.contains("%") || location.contains("..")) { return null; }
+    Int start = location.indexOf("://") + 3;
+    String host = splitText(location.substring(start), "/")[0];
+    if (host == "" || !madeOf(host, asciiLetters() + asciiDigits() + ".-:[]")) { return null; }
+    var address = location.substring(0, start + host.length).toLower() + location.substring(start + host.length);
+    while (address.endsWith("/")) { address = address.substring(0, address.length - 1); }
+    return address;
+}
+
+fun privateFile(path: String): Bool {
+    return runTool("sh", ["-c", "test -f \"\$1\" && test ! -L \"\$1\" && test -z \"\$(find \"\$1\" -perm +077 -print)\"", "frog", path]) == 0;
+}
+
+fun credentials(): JsonValue? {
+    String path = combine(frogHome(), "credentials.json");
+    if (runTool("test", ["-L", path]) == 0) { return null; }
+    if (!fileExists(path)) { return jsonObject(); }
+    if (!privateFile(path)) { return null; }
+    JsonValue? raw = parseJson(readTextAlone(path) ?? "");
+    JsonValue? rows = raw?.get("registries");
+    if (rows == null || rows.kind != 5) { return null; }
+    for (name in rows.keys) {
+        if (addressOf(name) == null || !validToken(field(rows.get(name) ?? jsonObject(), "token"))) { return null; }
+    }
+    return rows;
+}
+
+fun validToken(token: String): Bool {
+    return token != "" && token.length <= 4096 && !token.contains(" ") && !hasControlCharacter(token);
+}
+
+export fun account(args: CliArguments): Int {
+    if (args.positionals.length > 1 || args.getValue("token") != null) { return sayUsage(args.command, "Give the registry address only. Read tokens from stdin."); }
+    String? address = addressOf(args.firstPositional() ?? locationOf(args));
+    if (address == null) { return sayRefused("Expected an HTTP registry address."); }
+    JsonValue? current = credentials();
+    if (current == null) { return sayRefused("Cannot use the credentials file. Check its format and permissions."); }
+    JsonValue rows = jsonObject();
+    for (key in current.keys) { if (key != address) { putJson(rows, key, current.get(key) as JsonValue); } }
+    if (args.command == "login") {
+        if (runTool("test", ["-t", "0"]) == 0) { return sayRefused("Pipe the token on stdin. Interactive input is not hidden on this host."); }
+        String token = (cli.readLine() ?? "").trim();
+        if (!validToken(token)) { return sayRefused("Invalid token."); }
+        JsonValue row = jsonObject();
+        putJson(row, "token", jsonText(token));
+        putJson(rows, address, row);
+    } else if (current.get(address) == null) {
+        print("No token was stored for ${address}.");
+        return 0;
+    }
+    JsonValue root = jsonObject();
+    putJson(root, "formatVersion", jsonNumber(1));
+    putJson(root, "registries", rows);
+    if (!createFolder(frogHome())) { return sayRefused("Cannot create the frog home folder."); }
+    String path = combine(frogHome(), "credentials.json");
+    String tmp = toolOutput("mktemp", [path + ".XXXXXXXX"]).trim();
+    if (!writeAllText(tmp, root.encode()) || !privateFile(tmp) || runTool("mv", ["-f", tmp, path]) != 0) {
+        runTool("rm", ["-f", tmp]);
+        return sayRefused("Could not save credentials.");
+    }
+    print((if (args.command == "login") "Stored the token for " else "Removed the token for ") + address);
+    return 0;
+}
+
+fun post(args: CliArguments, route: String, body: String, folder: String): Int {
+    if (folder == "") { return sayRefused("Cannot create private working folder."); }
+    String? address = addressOf(locationOf(args));
+    if (address == null) { return sayRefused("This operation requires an HTTP registry."); }
+    JsonValue? rows = credentials();
+    String? explicit = addressOf(args.getValue("registry") ?? variableOrNull("FROG_REGISTRY") ?? "");
+    String? supplied = if (explicit == address) args.getValue("token") ?? variableOrNull("FROG_TOKEN") else null;
+    if (args.getValue("token") != null && explicit != address) { return sayRefused("Specify the registry for this token."); }
+    String token = supplied ?? field(rows?.get(address) ?? jsonObject(), "token");
+    String host = splitText(address.substring(address.indexOf("://") + 3), "/")[0];
+    Bool loopback = false;
+    for (local in ["localhost", "127.0.0.1", "[::1]"]) {
+        if (host == local || (host.startsWith(local + ":") && madeOf(host.substring(local.length + 1), asciiDigits()))) { loopback = true; }
+    }
+    if (token != "" && !loopback && !address.startsWith("https://")) { return sayRefused("Sending credentials requires HTTPS."); }
+    String file = combine(folder, "headers");
+    List<String> options = ["-q", "--fail", "--silent", "--show-error", "--max-time", "20", "--request", "POST"];
+    options.add("--globoff");
+    if (loopback) { options.add("--noproxy"); options.add("*"); }
+    if (token != "") {
+        if (!validToken(token) || !writeAllText(file, "Authorization: Bearer " + token + "\n")) { return sayRefused("Invalid credentials."); }
+        options.add("-H");
+        options.add("@" + file);
+    }
+    options.add("-H");
+    options.add("Content-Type: application/json");
+    options.add("--data-raw");
+    options.add(body);
+    options.add("--");
+    options.add(address + route);
+    if (runTool("curl", options) != 0) { return sayRefused("Registry request failed."); }
+    return 0;
+}
+
+export fun yankVersion(args: CliArguments): Int {
+    List<String> parts = splitText(args.firstPositional() ?? "", "@");
+    if (args.positionals.length != 1 || parts.length != 2 || !FletPackageNaming.isValid(parts[0]) || FletSemanticVersion.full(parts[1]) == null) {
+        return sayUsage("yank", "expected 'frog yank <package>@<version>' with an exact version.");
+    }
+    String dir = toolOutput("mktemp", ["-d"]).trim();
+    String verb = if (args.hasFlag("undo")) "unyank" else "yank";
+    Int status = post(args, "/api/v2/packages/${parts[0]}/${parts[1]}/${verb}", "", dir);
+    runTool("rm", ["-rf", dir]);
+    return status;
+}
+
+export fun signingPath(args: CliArguments): String {
+    return getFullPath(args.getValue("key") ?? variableOrNull("FROG_SIGNING_KEY") ?? combineAll([frogHome(), "keys", "default.ed25519"]));
+}
+
+/// OpenSSL reads PKCS#8 and writes SubjectPublicKeyInfo. Frog's file holds the Ed25519 seed only.
+fun keyIn(args: CliArguments, folder: String, signature: JsonValue? = null): Int {
+    String path = signingPath(args);
+    String der = combine(folder, "key.der");
+    String raw = combine(folder, "raw");
+    String pub = combine(folder, "public");
+    String prefix = "frog-ed25519-private-v1 ";
+    String verb = if (signature != null) "sign" else args.firstPositional() ?? "";
+    if (verb == "generate") {
+        if (fileExists(path) || !createFolder(getDirectoryName(path) ?? ".")) { return sayRefused("Cannot create signing key. Existing keys are never replaced."); }
+        if (runTool("openssl", ["genpkey", "-algorithm", "Ed25519", "-outform", "DER", "-out", der]) != 0) { return sayRefused("OpenSSL with Ed25519 is required."); }
+        List<UInt8>? generated = readAllBytes(der);
+        if (generated == null || generated.length != 48 || !writeAllBytes(raw, generated[16:])) { return sayRefused("Invalid Ed25519 key."); }
+        String seed = toolOutput("openssl", ["base64", "-A", "-in", raw]).trim();
+        String staged = combine(folder, "private");
+        if (!writeAllText(staged, prefix + seed + "\n") || runTool("chmod", ["600", staged]) != 0 || runTool("ln", [staged, path]) != 0) { return sayRefused("Cannot create ${path}."); }
+    } else {
+        if (!privateFile(path)) { return sayRefused("No owner-only signing key at ${path}."); }
+        String text = (readTextAlone(path) ?? "").trim();
+        if (!text.startsWith(prefix) || text.length != prefix.length + 44 || !writeAllText(raw, text.substring(prefix.length))) { return sayRefused("Invalid signing key."); }
+        String decoded = combine(folder, "decoded");
+        if (runTool("openssl", ["base64", "-d", "-A", "-in", raw, "-out", decoded]) != 0) { return 1; }
+        List<UInt8>? seed = readAllBytes(decoded);
+        if (seed == null || seed.length != 32) { return sayRefused("Invalid signing key."); }
+        List<UInt8> pkcs = [48,46,2,1,0,48,5,6,3,43,101,112,4,34,4,32];
+        for (byte in seed) { pkcs.add(byte); }
+        if (!writeAllBytes(der, pkcs)) { return 1; }
+    }
+    if (runTool("openssl", ["pkey", "-in", der, "-inform", "DER", "-pubout", "-outform", "DER", "-out", pub]) != 0) { return 1; }
+    List<UInt8>? bytes = readAllBytes(pub);
+    if (bytes == null || bytes.length != 44 || !writeAllBytes(raw, bytes[12:])) { return 1; }
+    String publicKey = toolOutput("openssl", ["base64", "-A", "-in", raw]).trim();
+    String id = "ed25519:" + sha256Hex(bytes[12:]).substring(0, 40);
+    if (signature != null) {
+        putJson(signature, "algorithm", jsonText("ed25519"));
+        putJson(signature, "publicKey", jsonText(publicKey));
+        putJson(signature, "keyId", jsonText(id));
+        return 0;
+    }
+    if (verb == "register") {
+        String? label = args.getValue("label");
+        return post(args, "/api/v2/me/keys", "{\"publicKey\":${jsonQuote(publicKey)},\"label\":" + (if (label == null) "null" else jsonQuote(label)) + "}", folder);
+    }
+    if (verb == "generate") { print("Created a signing key at " + path); }
+    print(publicKey);
+    print(id);
+    return 0;
+}
+
+export fun runKey(args: CliArguments): Int {
+    if (args.positionals.length != 1 || !["generate", "show", "register"].contains(args.positionals[0])) { return sayUsage("key", "frog key generate | show | register [--label text]"); }
+    String folder = toolOutput("mktemp", ["-d"]).trim();
+    if (folder == "") { return sayRefused("Cannot create a private working folder."); }
+    var status = 1;
+    try { status = keyIn(args, folder); } catch (e: Error) { sayRefused("Unable to use the signing key with OpenSSL."); }
+    runTool("rm", ["-rf", folder]);
+    return status;
+}
+
+export fun signVersion(args: CliArguments, folder: String, row: JsonValue, name: String, version: String, digest: String): Bool {
+    JsonValue signature = jsonObject();
+    String message = combine(folder, "message");
+    String sig = combine(folder, "signature");
+    if (keyIn(args, folder, signature) != 0 || !writeAllText(message, "frogpkg-sig-v1\n${name}\n${version}\n${digest}\n")) { return false; }
+    if (runTool("openssl", ["pkeyutl", "-sign", "-rawin", "-inkey", combine(folder, "key.der"), "-keyform", "DER", "-in", message, "-out", sig]) != 0) { return false; }
+    String value = toolOutput("openssl", ["base64", "-A", "-in", sig]).trim();
+    if (value.length != 88) { return false; }
+    putJson(signature, "value", jsonText(value));
+    putJson(row, "signature", signature);
+    return true;
+}
+
+/// Check the exact same framing and public-key id as FrogSignatures.Verify.
+export fun verifyVersion(folder: String, signature: JsonValue, name: String, version: String, digest: String): Bool {
+    if (field(signature, "algorithm") != "ed25519") { return false; }
+    String key = combine(folder, "verify.der");
+    String sig = combine(folder, "verify.signature");
+    String message = combine(folder, "verify.message");
+    String encoded = combine(folder, "verify.txt");
+    if (field(signature, "publicKey").length != 44 || field(signature, "value").length != 88 ||
+        !writeAllText(encoded, field(signature, "publicKey")) || runTool("openssl", ["base64", "-d", "-A", "-in", encoded, "-out", key]) != 0) { return false; }
+    List<UInt8>? raw = readAllBytes(key);
+    if (raw == null || raw.length != 32 || "ed25519:" + sha256Hex(raw).substring(0, 40) != field(signature, "keyId")) { return false; }
+    List<UInt8> der = [48,42,48,5,6,3,43,101,112,3,33,0];
+    for (byte in raw) { der.add(byte); }
+    if (!writeAllBytes(key, der) || !writeAllText(encoded, field(signature, "value")) ||
+        runTool("openssl", ["base64", "-d", "-A", "-in", encoded, "-out", sig]) != 0 ||
+        !writeAllText(message, "frogpkg-sig-v1\n${name}\n${version}\n${digest}\n")) { return false; }
+    List<UInt8>? bytes = readAllBytes(sig);
+    return bytes != null && bytes.length == 64 &&
+        runTool("sh", ["-c", "exec openssl pkeyutl -verify -rawin -pubin -inkey \"\$1\" -keyform DER -in \"\$2\" -sigfile \"\$3\" >/dev/null", "frog", key, message, sig]) == 0;
+}

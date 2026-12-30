@@ -10,7 +10,7 @@
 #   Tools/FletSelfHost/tests/hints_fix.sh [<work folder>] [--frog <C# frog>]
 #   Tools/FletSelfHost/tests/hints_fix.sh --native <absolute path to frog> [<work folder>]
 #
-# By default the C# frog (dotnet build Tools/FrogCli -c Debug) hosts all fixes in one `run --il` and runs the repairs.
+# By default the C# frog (set CSFROG to the restored compiler) hosts all fixes in one `run --il` and runs the repairs.
 # --native uses the supplied frog for fix and web builds, and Node to run the repaired programs. No C# build is needed.
 # Exit 0 when every case passes.
 set -u
@@ -33,8 +33,8 @@ if [ -n "$native" ]; then
     [ -f "$native" ] && [ -x "$native" ] || { echo "no executable native frog at $native" >&2; exit 2; }
     command -v node >/dev/null || { echo "--native needs Node to run the web bundles" >&2; exit 2; }
 else
-    frog=${frog:-$root/Tools/FrogCli/bin/Debug/net10.0/frog}
-    [ -x "$frog" ] || { echo "no C# frog at $frog: dotnet build Tools/FrogCli -c Debug" >&2; exit 2; }
+    frog=${frog:-${CSFROG:-}}
+    [ -x "$frog" ] || { echo "no C# frog at $frog: set CSFROG to the restored compiler" >&2; exit 2; }
 fi
 [ -n "$work" ] || work=$(mktemp -d "${TMPDIR:-/tmp}/hints_fix.XXXXXX") || exit 1
 mkdir -p "$work/cases" "$work/home" || exit 1

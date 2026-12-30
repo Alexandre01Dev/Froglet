@@ -1,3 +1,4 @@
+import Cli.McpTools.{mcpExplanation, mcpNavigate, mcpRun};
 // `frog mcp`: the Froglet MCP server of the frog written in Froglet, over stdio (one JSON-RPC message per line).
 // Tools: frog_check (the diagnostics of a .flet or .fletx file, or of a folder), frog_fix (frog fix's certain repairs,
 // previewed, written with apply, and what is left), frog_explain (a code), and frog_example
@@ -206,7 +207,8 @@ fun toolsListJson(): String {
     String explain = "{\"name\":\"frog_explain\",\"title\":\"Explain a diagnostic code\",\"description\":\"The explanation of a Froglet diagnostic code such as FLET1101.\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"code\":{\"type\":\"string\",\"description\":\"The code, such as FLET1101.\"}},\"required\":[\"code\"]},\"annotations\":{\"readOnlyHint\":true}}";
     String example = "{\"name\":\"frog_example\",\"title\":\"Froglet examples for a word\",\"description\":\"The verified examples for a word or a need (split, json, sort, a word from another language): one example prints its code and exact output, several print one line each. An example id prints that example. Same text as frog example.\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"query\":{\"type\":\"string\",\"description\":\"A word, or an example id such as text-split.\"}},\"required\":[\"query\"]},\"annotations\":{\"readOnlyHint\":true}}";
     String doc = "{\"name\":\"frog_doc\",\"title\":\"Froglet type or package\",\"description\":\"The members of a type (List), a package (std.math or math) or one member (List.sort), or a diagnostic code's entry (FLET1217). A long page gives signatures only; all=true gives the page. Same text as frog doc.\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"name\":{\"type\":\"string\",\"description\":\"List, std.math, math, List.sort or FLET1217.\"},\"all\":{\"type\":\"boolean\",\"description\":\"The whole page. Default false.\"}},\"required\":[\"name\"]},\"annotations\":{\"readOnlyHint\":true}}";
-    return "{\"tools\":[${check},${fix},${explain},${example},${doc}]}";
+    String extra = "{\"name\":\"frog_definition\",\"description\":\"Froglet definition. Positions are 1-based. Execution uses a bounded VM without native code.\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"file\":{\"type\":\"string\"},\"line\":{\"type\":\"integer\"},\"column\":{\"type\":\"integer\"},\"source\":{\"type\":\"string\"}},\"required\":[\"file\",\"line\",\"column\"],\"additionalProperties\":false}},{\"name\":\"frog_references\",\"description\":\"Froglet references. Positions are 1-based. Execution uses a bounded VM without native code.\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"file\":{\"type\":\"string\"},\"line\":{\"type\":\"integer\"},\"column\":{\"type\":\"integer\"},\"source\":{\"type\":\"string\"},\"includeDeclaration\":{\"type\":\"boolean\"}},\"required\":[\"file\",\"line\",\"column\"],\"additionalProperties\":false}},{\"name\":\"frog_hover\",\"description\":\"Froglet hover. Positions are 1-based. Execution uses a bounded VM without native code.\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"file\":{\"type\":\"string\"},\"line\":{\"type\":\"integer\"},\"column\":{\"type\":\"integer\"},\"source\":{\"type\":\"string\"}},\"required\":[\"file\",\"line\",\"column\"],\"additionalProperties\":false}},{\"name\":\"frog_test\",\"description\":\"Froglet test. Positions are 1-based. Execution uses a bounded VM without native code.\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"path\":{\"type\":\"string\"},\"filter\":{\"type\":\"string\"},\"maxInstructions\":{\"type\":\"integer\"}},\"required\":[],\"additionalProperties\":false}},{\"name\":\"frog_verify_snippet\",\"description\":\"Froglet verify snippet. Positions are 1-based. Execution uses a bounded VM without native code.\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"source\":{\"type\":\"string\"},\"entry\":{\"type\":\"string\"},\"maxInstructions\":{\"type\":\"integer\"}},\"required\":[\"source\"],\"additionalProperties\":false}}";
+    return "{\"tools\":[${check},${fix},${explain},${example},${doc},${extra}]}";
 }
 
 fun textResult(text: String, isError: Bool): String {
@@ -214,7 +216,7 @@ fun textResult(text: String, isError: Bool): String {
     return "{\"content\":[{\"type\":\"text\",\"text\":${jsonQuote(text)}}],\"isError\":${flag}}";
 }
 
-fun callTool(params: JsonValue?, cwd: String): String {
+fun callTool(params: JsonValue?, cwd: String): String? {
     if (params == null) {
         return textResult("tools/call needs params.", true);
     }
@@ -222,6 +224,13 @@ fun callTool(params: JsonValue?, cwd: String): String {
     JsonValue? nameValue = p.get("name");
     String name = if (nameValue != null) (nameValue as JsonValue).text else "";
     JsonValue? args = p.get("arguments");
+    if (["frog_definition", "frog_hover", "frog_references", "frog_test", "frog_verify_snippet"].contains(name)) {
+        List<String> files = [];
+        if (name != "frog_verify_snippet") { collectSources(cwd, files, 500); }
+        JsonValue input = args ?? JsonValue();
+        String? result = if (name == "frog_test" || name == "frog_verify_snippet") mcpRun(name, input, cwd, files) else mcpNavigate(name, input, cwd, files);
+        return result ?? textResult("Invalid arguments for " + name, true);
+    }
     if (name == "frog_check") {
         var path = ".";
         if (args != null) {
@@ -245,6 +254,8 @@ fun callTool(params: JsonValue?, cwd: String): String {
                 code = (given as JsonValue).text;
             }
         }
+        String? explained = mcpExplanation(code);
+        if (explained != null) { return explained; }
         String? text = explainDiagnostic(code);
         if (text == null) {
             return textResult("No built-in explanation for '${code}'.", true);
@@ -286,7 +297,7 @@ fun callTool(params: JsonValue?, cwd: String): String {
         }
         return "{\"content\":[{\"type\":\"text\",\"text\":${jsonQuote(outcome.json)}}],\"structuredContent\":${outcome.json},\"isError\":false}";
     }
-    return textResult("Unknown tool '${name}'. Tools: frog_check, frog_fix, frog_explain, frog_example, frog_doc.", true);
+    return null;
 }
 
 fun reply(id: String, result: String) {
@@ -336,7 +347,14 @@ export fun handleMcpLine(line: String, cwd: String) {
         return;
     }
     if (method == "tools/call") {
-        reply(id, callTool(message.get("params"), cwd));
+        JsonValue? params = message.get("params");
+        String? result = callTool(params, cwd);
+        if (result == null) {
+            String name = params?.get("name")?.text ?? "";
+            replyError(id, -32602, "Unknown tool '${name}'. Tools: frog_check, frog_definition, frog_doc, frog_example, frog_explain, frog_fix, frog_hover, frog_references, frog_test, frog_verify_snippet.");
+            return;
+        }
+        reply(id, result);
         return;
     }
     replyError(id, -32601, "Method not found: ${method}");

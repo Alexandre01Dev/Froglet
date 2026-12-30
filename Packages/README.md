@@ -1,5 +1,7 @@
 # Paged collections: Froglet packages
 
+> Set FROG to a native compiler. The managed registry server and signing workflow remain recoverable at aa94f6bcfba4. See [native branch instructions](../HANDOVER-native.md) first.
+
 General-purpose packages for collections that live mostly on disk. Each is a `frog` package of its own, with a
 manifest, a README with a runnable example, and tests.
 

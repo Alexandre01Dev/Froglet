@@ -1,0 +1,253 @@
+import Cli.CliArgs.{CliArguments};
+import Cli.BundledPackages.{bundledPackages, BundledPackage};
+import Cli.Json.{JsonValue, parseJson};
+import Cli.JsonTree.{jsonText, jsonNumber, jsonBool, jsonList, jsonObject, jsonTexts, putJson, jsonIndented};
+import Cli.RegistryIndex.{registryLocation};
+import Cli.ProjectManifest.{findProjectRoot};
+import Cli.Said.{sayRefused, sayUsage, counted, frogRelease};
+import Cli.Tools.{toolOutput};
+import Host.Files.{listDir, readAllText, FileText};
+import Host.FileSystem.{currentDirectory, combine, combineAll};
+import Host.Ordinal.{orderByOrdinal, compareOrdinal};
+import Host.Numbers.{tryParseInt};
+import ProjectSystem.FletPackageNaming.{FletPackageNaming};
+import ProjectSystem.FletProjectManifestLoader.{FletProjectManifestLoader, FletProjectManifestResult};
+import ProjectSystem.FletProjectManifest.{FletProjectManifest, FletPackageMetadata, FletProjectDependency, FletProjectForbids};
+import ProjectSystem.FletVersions.{FletSemanticVersion, splitText, asciiDigits, madeOf};
+
+export fun field(row: JsonValue, key: String, fallback: String = ""): String {
+    JsonValue? value = row.get(key);
+    return if (value == null || value.kind == 0) fallback else value.text;
+}
+
+export fun fields(row: JsonValue, key: String): List<String> {
+    List<String> result = [];
+    for (item in (row.get(key) ?? jsonList()).items) {
+        result.add(if (item.kind == 3) item.text else field(item, "name"));
+    }
+    return result;
+}
+
+export fun locationOf(args: CliArguments): String {
+    return registryLocation(findProjectRoot(currentDirectory()) ?? currentDirectory(), args.getValue("registry"));
+}
+
+export fun remoteRegistry(location: String): Bool {
+    return location.toLower().startsWith("https://") || location.toLower().startsWith("http://");
+}
+
+export fun indexOfPackage(location: String, name: String): JsonValue? {
+    if (!FletPackageNaming.isValid(name)) { return null; }
+    var text = "";
+    if (remoteRegistry(location)) {
+        try {
+            text = toolOutput("curl", ["-q", "-fs", "--max-time", "15", "--max-filesize", "8388608", "--", "${location}/v1/packages/${name}"]);
+        } catch (e: Error) { return null; }
+    } else {
+        FileText? file = readAllText(combineAll([location, "packages", name, "index.json"]));
+        if (file == null) { return null; }
+        text = file.text;
+    }
+    JsonValue? index = parseJson(text.trim());
+    if (index == null || field(index, "name") != name || (index.get("versions") ?? jsonList()).kind != 4) { return null; }
+    return index;
+}
+
+export fun newer(a: FletSemanticVersion, b: FletSemanticVersion): Bool {
+    if (a.major != b.major) { return a.major > b.major; }
+    if (a.minor != b.minor) { return a.minor > b.minor; }
+    if (a.patch != b.patch) { return a.patch > b.patch; }
+    if (a.prerelease == null || b.prerelease == null) { return b.prerelease != null; }
+    List<String> left = splitText(a.prerelease ?? "", ".");
+    List<String> right = splitText(b.prerelease ?? "", ".");
+    for (i in 0..left.length) {
+        if (i >= right.length) { return true; }
+        if (left[i] == right[i]) { continue; }
+        Bool x = madeOf(left[i], asciiDigits());
+        Bool y = madeOf(right[i], asciiDigits());
+        if (x != y) { return y; }
+        if (x && left[i].length != right[i].length) { return left[i].length > right[i].length; }
+        return compareOrdinal(left[i], right[i]) > 0;
+    }
+    return false;
+}
+
+export fun versionsOf(index: JsonValue): List<JsonValue> {
+    List<JsonValue> sorted = [];
+    for (entry in (index.get("versions") ?? jsonList()).items) {
+        FletSemanticVersion? version = FletSemanticVersion.full(field(entry, "version"));
+        if (version == null) { continue; }
+        var i = sorted.length;
+        sorted.add(entry);
+        while (i > 0 && newer(version, FletSemanticVersion.full(field(sorted[i - 1], "version")) as FletSemanticVersion)) {
+            sorted[i] = sorted[i - 1];
+            i -= 1;
+        }
+        sorted[i] = entry;
+    }
+    return sorted;
+}
+
+/// Only HTTP releases are held back. An invalid timestamp is never treated as old.
+export fun cooling(row: JsonValue): Bool {
+    String stamp = field(row, "publishedAt");
+    if (stamp == "") { return false; }
+    if (stamp.length < 20 || (!stamp.endsWith("Z") && !stamp.endsWith("+00:00"))) { return true; }
+    String date = stamp.substring(0, 19);
+    if (!madeOf(date, asciiDigits() + "-:T") || date.substring(10, 1) != "T") { return true; }
+    try {
+        Int? now = tryParseInt(toolOutput("date", ["-u", "+%s"]).trim());
+        String value = toolOutput("sh", ["-c", "date -j -u -f %Y-%m-%dT%H:%M:%S \"\$1\" +%s 2>/dev/null || date -u -d \"\$1\" +%s", "frog", date]);
+        Int? at = tryParseInt(value.trim());
+        return now == null || at == null || now - at < 86400;
+    } catch (e: Error) { return true; }
+}
+
+export fun latestOf(index: JsonValue, forAdd: Bool = false, holdBack: Bool = false): JsonValue? {
+    for (v in versionsOf(index)) {
+        if (forAdd && field(v, "version").contains("-")) { continue; }
+        if (field(v, "yanked") != "true" && (!holdBack || !cooling(v))) { return v; }
+    }
+    return null;
+}
+
+fun kindOf(name: String, v: JsonValue): String {
+    String words = fields(v, "keywords").join(" ").toLower();
+    if (words.contains("extension") || fields(v, "keywords").contains("frogpkg") ||
+        name.contains("extension") || field(v, "description").toLower().contains("frog-extension")) { return "extension"; }
+    return if (field(v, "kind") == "pack") "pack" else "library";
+}
+
+fun baseCard(name: String, v: JsonValue): JsonValue {
+    JsonValue card = jsonObject();
+    putJson(card, "name", jsonText(name));
+    putJson(card, "kind", jsonText(kindOf(name, v)));
+    putJson(card, "description", jsonText(field(v, "description")));
+    for (key in ["keywords", "capabilities", "commands"]) { putJson(card, key, jsonTexts(fields(v, key))); }
+    return card;
+}
+
+fun optionalText(card: JsonValue, row: JsonValue, key: String) {
+    if (field(row, key) != "") { putJson(card, key, jsonText(field(row, key))); }
+}
+
+export fun registryInfo(args: CliArguments): Int {
+    String name = splitText(args.positionals[0], "@")[0];
+    String location = locationOf(args);
+    JsonValue? index = indexOfPackage(location, name);
+    if (index == null) { return sayRefused("The registry ${location} has no package '${name}'.", "frog search <text> lists what it has."); }
+    JsonValue? latest = latestOf(index);
+    if (latest == null) { return sayRefused("'${name}' has no version."); }
+    List<JsonValue> versions = versionsOf(index);
+    List<String> labels = [];
+    JsonValue history = jsonList();
+    for (v in versions) {
+        if (history.items.length == 20) { break; }
+        JsonValue row = jsonObject();
+        putJson(row, "version", jsonText(field(v, "version")));
+        putJson(row, "yanked", jsonBool(field(v, "yanked") == "true"));
+        optionalText(row, v, "publishedAt");
+        history.items.add(row);
+        if (labels.length < 8) { labels.add(field(v, "version")); }
+    }
+    JsonValue deps = latest.get("dependencies") ?? jsonObject();
+    List<String> requiresList = [];
+    for (key in orderByOrdinal(deps.keys, fun(k: String): String => k)) { requiresList.add(key + " " + field(deps, key)); }
+    if (args.hasFlag("json")) {
+        JsonValue card = baseCard(name, latest);
+        putJson(card, "version", jsonNumber(1));
+        putJson(card, "registry", jsonText(location));
+        putJson(card, "latest", jsonText(field(latest, "version")));
+        for (key in ["license", "publisher"]) { putJson(card, key, jsonText(field(latest, key))); }
+        optionalText(card, latest, "publishedAt");
+        optionalText(card, index, "movedTo");
+        putJson(card, "size", latest.get("size") ?? jsonNumber(0));
+        putJson(card, "platforms", jsonTexts(fields(latest, "nativePlatforms")));
+        putJson(card, "dependencies", deps);
+        putJson(card, "dependencyList", jsonTexts(requiresList));
+        putJson(card, "versions", history);
+        print(jsonIndented(card));
+    } else {
+        String kind = kindOf(name, latest);
+        print("${name} ${field(latest, "version")}  [${kind}]  ${field(latest, "description")}");
+        print("  license: ${field(latest, "license", "none")}   publisher: ${field(latest, "publisher", "unknown")}   size: ${(tryParseInt(field(latest, "size", "0")) ?? 0) / 1024} KiB");
+        if (requiresList.length > 0) { print("  dependencies: " + requiresList.join(", ")); }
+        List<String> caps = fields(latest, "capabilities");
+        if (caps.length > 0) { print("  capabilities: " + caps.join(", ")); }
+        print("  ${counted(versions.length, "version", "versions")}: ${labels.join(", ")}");
+        print(if (kind == "extension") "  Install it: frog install ${name}" else "  Add it to a project: frog add ${name}");
+    }
+    return 0;
+}
+
+export fun registrySearch(args: CliArguments): Int {
+    String location = locationOf(args);
+    String query = args.positionals.join(" ");
+    Bool json = args.hasFlag("json");
+    var kind = if (json || args.command == "extension") (args.getValue("kind") ?? "all").toLower() else "all";
+    if (kind == "libraries") { kind = "library"; }
+    if (kind == "extensions" || kind == "packs") { kind = kind.substring(0, kind.length - 1); }
+    if (!["all", "library", "extension", "bundled", "pack"].contains(kind)) { return sayUsage("search", "--kind is all, libraries, extensions, packs or bundled."); }
+    JsonValue results = jsonList();
+    if (["all", "bundled", "library"].contains(kind)) {
+        for (pkg in bundledPackages() ?? List<BundledPackage>()) {
+            if (!(pkg.name + " " + pkg.description + " " + pkg.keywords.join(" ") + " " + pkg.modules.join(" ")).toLower().contains(query.toLower())) { continue; }
+            JsonValue card = jsonObject();
+            putJson(card, "name", jsonText(pkg.name));
+            putJson(card, "version", jsonText(frogRelease()));
+            putJson(card, "kind", jsonText("bundled"));
+            putJson(card, "description", jsonText(pkg.description));
+            putJson(card, "license", jsonText(pkg.license));
+            putJson(card, "modules", jsonTexts(pkg.modules));
+            putJson(card, "capabilities", jsonTexts(pkg.capabilities));
+            putJson(card, "installed", jsonBool(true));
+            putJson(card, "inProject", jsonBool(false));
+            results.items.add(card);
+        }
+    }
+    String? root = findProjectRoot(currentDirectory());
+    FletProjectManifest? project = if (root == null) null else FletProjectManifestLoader.read(FletProjectManifest.pathIn(root), true).manifest;
+    List<String> used = [];
+    if (project != null) { for (dep in project.package.dependencies) { used.add(dep.name); } }
+    List<String> names = [];
+    if (kind != "bundled") {
+        if (remoteRegistry(location)) {
+            try {
+                String response = toolOutput("curl", ["-q", "-fs", "--max-time", "15", "-G", "--data-urlencode", "q=" + query, "--", location + "/v1/search"]);
+                JsonValue hits = parseJson(response.trim()) ?? jsonList();
+                for (hit in (hits.get("hits") ?? hits).items) { names.add(field(hit, "name")); }
+            } catch (e: Error) { return sayRefused("Could not search " + location); }
+        } else {
+            names = listDir(combine(location, "packages")) ?? List<String>();
+        }
+    }
+    for (name in orderByOrdinal(names, fun(n: String): String => n)) {
+        JsonValue? index = indexOfPackage(location, name);
+        if (index == null) { continue; }
+        JsonValue? v = latestOf(index);
+        if (v == null || (kind != "all" && kind != kindOf(name, v))) { continue; }
+        if (!(name + " " + field(v, "description") + " " + fields(v, "keywords").join(" ")).toLower().contains(query.toLower())) { continue; }
+        if (!json && !args.hasFlag("all") && project != null && project.forbids.refuses(name, fields(v, "capabilities")) != null) { continue; }
+        JsonValue card = baseCard(name, v);
+        putJson(card, "version", jsonText(field(v, "version")));
+        putJson(card, "versions", jsonNumber(versionsOf(index).length));
+        putJson(card, "installed", jsonBool(false));
+        putJson(card, "inProject", jsonBool(used.contains(name)));
+        results.items.add(card);
+    }
+    if (json) {
+        JsonValue report = jsonObject();
+        putJson(report, "version", jsonNumber(1));
+        putJson(report, "registry", jsonText(if (kind == "bundled") "" else location));
+        putJson(report, "query", jsonText(query));
+        putJson(report, "results", results);
+        print(jsonIndented(report));
+    } else {
+        for (row in results.items) {
+            print("  ${field(row, "name")}  ${field(row, "version")}  ${field(row, "description")}");
+            if (fields(row, "commands").length > 0) { print("    commands: " + fields(row, "commands").join(", ")); }
+        }
+        if (results.items.length == 0) { print("No package matches '${query}' in ${location}."); }
+    }
+    return 0;
+}

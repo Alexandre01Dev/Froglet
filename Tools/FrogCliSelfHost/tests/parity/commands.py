@@ -2,20 +2,21 @@
 """The commands and options of the C# frog and of the frog written in Froglet, read from their sources.
 
   commands.py            prints how many each one has, and what only one of them has
+  commands.py --check    checks dispatch, aliases, raw routes and representative options
   commands.py --write    writes Docs/design/frog-cli-parity.md, one line per command and per option
 
 C# frog, Tools/FrogCli: a command is an arm of the `command switch` of Cli.cs; its options are the ones the arm's method reads
 (`_args.Flag("x")`, `_args.Value("x")`, a name compared with a repeated option's), in it and in every method of Cli it calls,
 as long as CliArguments.cs declares them; `frog bind` reads its own command line, whose options are the `case "--x"` of its
-parser. New frog, Tools/FrogCliSelfHost/src/Cli: a command is a name `args.command` is compared with, or the first word of the
-raw arguments; its options are the ones read (`hasFlag("x")`, `getValue("x")`, `getValues("x")`) by the functions the command
+parser. New frog, Tools/FrogCliSelfHost/src/Cli: a command is a name `args.command` is compared with, including in dispatch, or the first word of the
+raw arguments to runCli; its options are the ones read (`hasFlag("x")`, `getValue("x")`, `getValues("x")`) by the functions the command
 line `args` is handed to; a command that reads the raw arguments has the "--x" its functions name.
 
 An option that every command reads (the C# frog's --plain, --page-reset…) is listed once, under "every command". This says
 which options a command reads, not that both frogs do the same with it: the Cli*.sh tests and parity.py compare that.
 commands.tsv beside this script holds the few notes written by hand: <command or command --option> <tab> <note>.
 """
-import os, re, sys
+import os, re, sys, subprocess
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.abspath(os.path.join(HERE, "../../../.."))
@@ -99,7 +100,15 @@ def closure(first, calls):
 
 
 def csharp():
-    texts = {n: bare(read(os.path.join(CSHARP, n)), True) for n in sorted(os.listdir(CSHARP)) if n.endswith(".cs")}
+    if os.path.isfile(os.path.join(CSHARP, "CliArguments.cs")):
+        texts = {n: bare(read(os.path.join(CSHARP, n)), True) for n in sorted(os.listdir(CSHARP)) if n.endswith(".cs")}
+    else:
+        def archived(*args):
+            return subprocess.check_output(["git", "-C", ROOT, *args], encoding="utf-8")
+        reference = read(os.path.join(ROOT, "Tools/FrogCliSelfHost/bootstrap/managed.rev")).strip()
+        names = archived("ls-tree", "--name-only", reference + ":Tools/FrogCli").splitlines()
+        texts = {n: bare(archived("show", reference + ":Tools/FrogCli/" + n), True)
+                 for n in names if n.endswith(".cs")}
     declared = set(re.findall(r'"([a-z][a-z-]*)"', body_at(texts["CliArguments.cs"], texts["CliArguments.cs"].index("ValueOptions"))))
     for table in ("RepeatableOptions", "FlagOptions"):
         declared |= set(re.findall(r'"([a-z][a-z-]*)"', body_at(texts["CliArguments.cs"], texts["CliArguments.cs"].index("HashSet<string> " + table))))
@@ -109,17 +118,32 @@ def csharp():
         for m in re.finditer(r"^    (?:private|internal|public)(?: static)?(?: async)? [\w<>?,.\[\]() ]+? (\w+)(?:<\w+>)?\(", text, re.M):
             methods.setdefault(m[1], "")
             methods[m[1]] += body_at(text, m.start())
+    # Include expression-bodied properties such as WantsTracy, WantsWizard and TargetsJvm.
+    properties = {}
+    for text in texts.values():
+        for m in re.finditer(r"^    private bool (\w+) => ([^;]+);", text, re.M):
+            if "_args." in m[2]: properties[m[1]] = m[2]
+    for name, body in list(methods.items()):
+        for prop, expression in properties.items():
+            if re.search(r"\b" + re.escape(prop) + r"\b", body):
+                methods[name] += "\n" + expression
     # RunAsync is another command line (frog config runs frog add): its options are not this command's.
     calls = {n: set(re.findall(r"(?<![\w.])(?<!new )(\w+)\(", b)) & set(methods) - {n, "RunAsync"} for n, b in methods.items()}
     reads = {n: set(re.findall(r'_args\.(?:Flag|Value)\("([a-z-]+)"\)', b)) | (set(re.findall(r'"([a-z-]+)"', b)) & declared if "_args.Repeated" in b else set())
              for n, b in methods.items()}
+    for name, body in methods.items():
+        reads[name] |= set(re.findall(r'\bListFlag\("([a-z-]+)"\)', body))
+        if "_args.Flag(option.Flag)" in body:
+            reads[name] |= set(re.findall(r'\("([a-z-]+)",\s*RunTier\.', body))
+        if "invoke" in reads[name] and "_args.Repeated" in body:
+            reads[name].add("arg")
     main = methods["RunAsync"]
     options, aliases = {}, {}
     for m in re.finditer(r'((?:"[a-z]+"(?: or )?)+) => (.*?)(?=,\n)', main[main.index("command switch"):], re.S):
         names = re.findall(r'"([a-z]+)"', m[1])
         aliases[names[0]] = names[1:]
         found = set(re.findall(r'_args\.Flag\("([a-z-]+)"\)', m[2]))
-        for method in re.findall(r"\b([A-Z]\w+)\(", m[2]):
+        for method in re.findall(r"\b([A-Z]\w*)\(", m[2]):
             for each in closure(method, calls): found |= reads.get(each, set())
         options[names[0]] = sorted(found & declared)
     options["bind"] = sorted(set(re.findall(r'"--([a-z-]+)"', texts["Cli.Bind.cs"][texts["Cli.Bind.cs"].index("class BindCommandLine"):])))
@@ -166,10 +190,11 @@ def froglet():
         every = re.findall(r"\b(\w+)\(", inside)
         raw[file, name] = {t for w in every for t in [target(file, w, names, imports)] if t in functions}
     options, first = {}, {}
-    for file, name in (("Commands.flet", "runCli"), ("Ported.flet", "runPorted")):
+    for file, name in (("Commands.flet", "runCli"), ("Commands.flet", "dispatch"), ("Ported.flet", "runPorted")):
         if (file, name) not in functions: continue
         body, names, imports = functions[file, name]
-        for line in body.split("\n"):
+        for line_match in re.finditer(r"^.+$", body, re.M):
+            line = line_match[0]
             said = re.findall(r'(?:args\.command|\bcommand) == "([a-z]+)"', line)
             for command in said:
                 options.setdefault(command, set())
@@ -179,16 +204,37 @@ def froglet():
                     if t in functions:
                         for each in closure(t, calls): options[command] |= reads[each]
                 if line.rstrip().endswith("{"):
-                    block = body_at(body, body.index(line))
+                    block = body_at(body, line_match.start())
+                    options[command] |= set(re.findall(r'args\.(?:hasFlag|getValues?)\("([a-z-]+)"\)', block))
                     for w in re.findall(r"\b(\w+)\([^()]*\bargs\b", block):
                         t = target(file, w, names, imports)
                         if t in functions:
                             for each in closure(t, calls): options[command] |= reads[each]
-        for m in re.finditer(r'rawArgs\[0\] == "([a-z]+)"\) \{\s*return (\w+)\(', body):
-            t = target(file, m[2], names, imports)
+        for m in re.finditer(r'rawArgs\[0\] == "([a-z]+)"\) \{', body):
+            block = body_at(body, m.end() - 1)
             options.setdefault(m[1], set())
-            if t in functions:
-                for each in closure(t, raw): options[m[1]] |= set(re.findall(r'"--([a-z-]+)"', functions[each][0]))
+            for w in re.findall(r"\b(\w+)\(rawArgs\b", block):
+                t = target(file, w, names, imports)
+                if t in functions:
+                    for each in closure(t, raw):
+                        options[m[1]] |= set(re.findall(r'"--([a-z-]+)"', functions[each][0]))
+    # RegistryInstall stores the arguments on the instance before fetching.
+    for command in ("install", "add", "remove", "update", "tool", "build", "check", "run", "migrate"):
+        if command in options:
+            options[command] |= reads.get(("RegistryInstall.flet", "RegistryInstall"), set())
+    # An installer stores its CliArguments on the registry resolver. A project with a tools
+    # block also hands them to installProjectTools before it writes the lock.
+    for command in ("install", "add", "remove", "update", "migrate"):
+        if command in options:
+            for each in closure(("ToolCommands.flet", "installProjectTools"), calls):
+                options[command] |= reads.get(each, set())
+    # fmt is deliberately routed to refuseCommand rather than to a formatter.
+    if 'name == "fmt"' in texts["CommandNames.flet"]:
+        options.setdefault("fmt", set())
+    for name in re.findall(r'\bcommand == "([a-z]+)"', texts["CliArgs.flet"]):
+        if name in options:
+            for test in re.findall(r'if \([^{}\n]*command == "' + name + r'"[^{}\n]*\)', texts["CliArgs.flet"]):
+                options[name] |= set(re.findall(r'(?:name|rest) == "([a-z-]+)"', test))
     options.setdefault("help", set())
     aliases = {}
     if "CommandNames.flet" in texts:
@@ -206,10 +252,11 @@ def rows():
         where = "both" if command in old and command in new else "only C#" if command in old else "only new"
         names = sorted(set(old_aliases.get(command, [])) | set(new_aliases.get(command, []) if command in new else []))
         lines.append((command, "", where))
-        if where == "both":
+        if names:
             for alias in names:
                 a, b = alias in old_aliases.get(command, []), alias in new_aliases.get(command, [])
                 lines.append((command, "= frog " + alias, "both" if a and b else "only C#" if a else "only new"))
+        if where == "both":
             for option in sorted((set(old[command]) | set(new[command])) - set(always) - {"help", "version"}):
                 a, b = option in old[command], option in new[command]
                 lines.append((command, "--" + option, "both" if a and b else "only C#" if a else "only new"))
@@ -234,6 +281,22 @@ def notes():
 def main():
     lines, refused = rows()
     read_now = {(c, o) for c, o, w in lines if w != "only C#"}
+    if "--check" in sys.argv[1:]:
+        routes = {c for c, opt, where in lines if not opt and where != "only C#"}
+        expected = {"lsp", "bind", "debug", "showcase", "fmt", "doctor", "install", "info", "x", "tool", "version"}
+        missing = expected - routes
+        # The one-letter C# method X() must be reachable from the switch too.
+        if ("x", "--list", "both") not in lines: missing.add("x --list (both)")
+        missing.update(c + " " + opt for c, opt, where in lines if (not opt or opt.startswith("=")) and where == "only C#")
+        for command, option in [("bind", "--prefix"), ("showcase", "--showcase-frames"), ("install", "--frozen"),
+                                ("tool", "--allow-native-tool"), ("tool", "--as"), ("tool", "--shim"), ("tool", "--prune"),
+                                ("diagnose", "--invoke"), ("doctor", "--ides"),
+                                ("registry", "--port"), ("info", "--registry"), ("migrate", "--no-install"),
+                                ("run", "--max-instructions"), ("build", "--strip"), ("build", "--print-native-files")]:
+            if (command, option) not in read_now: missing.add(command + " " + option)
+        if missing: raise SystemExit("Dispatch or option coverage lost: " + ", ".join(sorted(missing)))
+        print("Command routes, aliases and representative options found.")
+        return
     for command, option in unported():
         if (command, "--" + option) in read_now: print(f"CommandNames.flet, unportedOptions: frog {command} reads --{option} now")
     said = notes()
@@ -246,8 +309,8 @@ def main():
                "code of the command reads it. The notes come from `commands.tsv` beside the script.", "",
                "| | both | only C# | only new |", "|---|---|---|---|"]
         out += [f"| {k} | {v['both']} | {v['only C#']} | {v['only new']} |" for k, v in totals.items()]
-        out += ["", "The new frog's command line takes every option of the C# frog's (`CommandNames.flet`). Where a command of this frog does",
-                "nothing with one that changes what the C# frog's does, it refuses it (`unportedOptions`)."]
+        out += ["", "These are static reads. A parser accepting an option does not establish that its behavior matches.",
+                "Explicit refusals in `unportedOptions` follow.", "", *[f"- `frog {c} --{o}`" for c, o in unported()]]
         if refused: out += ["", "Options the C# frog reads on a command line and the new one refuses: " + ", ".join(f"`--{o}`" for o in refused) + "."]
         out += ["", "| Command | Option | Where | Note |", "|---|---|---|---|"]
         for command, option, where in lines:

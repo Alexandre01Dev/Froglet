@@ -1,0 +1,158 @@
+import Cli.CliArgs.{CliArguments};
+import Cli.Json.{JsonValue, parseJson};
+import Cli.JsonTree.{jsonObject, jsonList, jsonText, jsonTexts, jsonNumber, putJson};
+import Cli.RegistryBrowse.{field, fields, indexOfPackage, latestOf, versionsOf};
+import Cli.Said.{sayUsage, sayRefused, frogHome, variableOrNull};
+import Cli.Tools.{runTool, toolOutput};
+import Cli.Sha256.{sha256Hex};
+import Cli.ProjectState.{linksUnder};
+import Host.FileSystem.{getFullPath, getDirectoryName, combine, combineAll, fileExists};
+import Host.Files.{readAllBytes, readTextAlone, listDir, writeAllText, createFolder};
+import Host.Chars.{utf8Bytes};
+import Host.Numbers.{tryParseInt};
+import ProjectSystem.FletPackageNaming.{FletPackageNaming};
+import ProjectSystem.FletVersions.{FletSemanticVersion, madeOf, asciiDigits, splitText};
+include http;
+
+export fun replaceJson(row: JsonValue, key: String, value: JsonValue) {
+    for (i in 0..row.keys.length) {
+        if (row.keys[i] == key) { row.items[i] = value; return; }
+    }
+    putJson(row, key, value);
+}
+
+export fun saveIndex(path: String, index: JsonValue): Bool {
+    String? folder = getDirectoryName(path);
+    if (folder == null || !createFolder(folder)) { return false; }
+    String tmp = toolOutput("mktemp", [combine(folder, "frog.XXXXXXXX")]).trim();
+    if (tmp == "") { return false; }
+    if (writeAllText(tmp, index.encode() + "\n") && runTool("mv", ["-f", tmp, path]) == 0) { return true; }
+    runTool("rm", ["-f", tmp]);
+    return false;
+}
+
+fun tokenCommand(args: CliArguments, root: String): Int {
+    String path = combine(root, "tokens.json");
+    JsonValue? old = parseJson(readTextAlone(path) ?? "");
+    if (fileExists(path) && (old == null || field(old, "formatVersion") != "1" || old.get("tokens")?.kind != 4)) {
+        return sayRefused("Invalid registry token file.");
+    }
+    JsonValue store = old ?? jsonObject();
+    JsonValue tokens = store.get("tokens") ?? jsonList();
+    String verb = if (args.positionals.length > 1) args.positionals[1] else "";
+    if (verb == "list" && args.positionals.length == 2) {
+        for (row in tokens.items) { print(field(row, "owner") + "  " + (if (row.get("scopes") == null) "publish" else fields(row, "scopes").join(",")) + "  " + fields(row, "packages").join(",")); }
+        if (tokens.items.length == 0) { print("No tokens."); }
+        return 0;
+    }
+    if (args.positionals.length != 3 || !["add", "remove"].contains(verb)) { return sayUsage("registry", "frog registry token add|remove <owner> | list"); }
+    String owner = args.positionals[2];
+    String letters = "abcdefghijklmnopqrstuvwxyz";
+    if (owner == "" || owner.length > 64 || !letters.contains(owner.substring(0, 1)) || !madeOf(owner, letters + asciiDigits() + "_.-")) {
+        return sayUsage("registry", "Invalid token owner.");
+    }
+    var token = "";
+    if (verb == "remove") {
+        JsonValue kept = jsonList();
+        for (row in tokens.items) { if (field(row, "owner") != owner) { kept.items.add(row); } }
+        if (kept.items.length == tokens.items.length) { return sayRefused("No token for " + owner); }
+        tokens = kept;
+    } else {
+        JsonValue row = jsonObject();
+        List<String> scopes = splitText(args.getValue("scope") ?? "publish", ",");
+        for (scope in scopes) { if (!["publish", "read"].contains(scope)) { return sayUsage("registry", "Invalid token scope."); } }
+        putJson(row, "scopes", jsonTexts(scopes));
+        String? packages = args.getValue("packages");
+        if (packages != null) {
+            List<String> names = splitText(packages, ",");
+            if (names.length == 0 || names.length > 50) { return sayUsage("registry", "Expected 1 to 50 packages."); }
+            for (name in names) {
+                if (!FletPackageNaming.isValid(if (name.endsWith(".*")) name.substring(0, name.length - 1) + "example" else name)) { return sayUsage("registry", "Invalid package scope."); }
+            }
+            putJson(row, "packages", jsonTexts(names));
+        }
+        String random = toolOutput("openssl", ["rand", "-base64", "32"]).trim();
+        if (random.length != 44) { return sayRefused("Cannot generate a registry token."); }
+        token = "frog_" + random.substring(0, 43).replace("+", "-").replace("/", "_");
+        putJson(row, "owner", jsonText(owner));
+        putJson(row, "sha256", jsonText(sha256Hex(utf8Bytes(token))));
+        tokens.items.add(row);
+    }
+    replaceJson(store, "formatVersion", jsonNumber(1));
+    replaceJson(store, "tokens", tokens);
+    if (!saveIndex(path, store)) { return sayRefused("Unable to save tokens."); }
+    print(if (verb == "add") token else "Revoked tokens of " + owner);
+    return 0;
+}
+
+fun serve(args: CliArguments, root: String): Int {
+    Int port = tryParseInt(args.getValue("port") ?? "4873") ?? -1;
+    String host = args.getValue("host") ?? "localhost";
+    if (port < 0 || port > 65535) { return sayUsage("registry", "--port needs a number between 0 and 65535."); }
+    if (!["127.0.0.1", "localhost"].contains(host) || args.hasFlag("private") || args.getValue("read-token") != null ||
+        args.getValue("token") != null || variableOrNull("FROG_REGISTRY_TOKEN") != null || variableOrNull("FROG_REGISTRY_READ_TOKEN") != null ||
+        fileExists(combine(root, "tokens.json"))) { return sayRefused("Only a public read-only loopback registry is available."); }
+    String packages = combine(root, "packages");
+    if (!createFolder(packages)) { return sayRefused("Cannot create " + packages); }
+    Set<String>? links = linksUnder(packages, true);
+    if (links == null || links.length > 0) { return sayRefused("Registry storage must contain no links."); }
+    HttpServer server = HttpServer();
+    server.get("/", fun(req: HttpRequest, res: HttpResponse) { res.text("Froglet package registry"); });
+    server.get("/v1/packages/{name}", fun(req: HttpRequest, res: HttpResponse) {
+        JsonValue? row = indexOfPackage(root, str(req.params.get("name", "")));
+        if (row == null) { res.status(404).text("Unknown package"); return; }
+        res.bytes(utf8Bytes(row.encode()), "application/json");
+    });
+    server.get("/v1/packages/{name}/{file}", fun(req: HttpRequest, res: HttpResponse) {
+        String name = str(req.params.get("name", ""));
+        String file = str(req.params.get("file", ""));
+        JsonValue? index = indexOfPackage(root, name);
+        if (index != null) {
+            for (v in versionsOf(index)) {
+                if (field(v, "version") + ".zip" != file || FletSemanticVersion.full(field(v, "version")) == null) { continue; }
+                List<UInt8>? data = readAllBytes(combineAll([packages, name, file]));
+                if (data != null && "sha256:" + sha256Hex(data) == field(v, "integrity")) { res.bytes(data, "application/zip"); return; }
+            }
+        }
+        res.status(404).text("Unknown version");
+    });
+    server.get("/v1/search", fun(req: HttpRequest, res: HttpResponse) {
+        String q = str(req.query.get("q", "")).toLower();
+        JsonValue hits = jsonList();
+        for (name in listDir(packages) ?? List<String>()) {
+            JsonValue? index = indexOfPackage(root, name);
+            if (index == null) { continue; }
+            JsonValue? latest = latestOf(index);
+            if (latest == null || !(name + " " + field(latest, "description")).toLower().contains(q)) { continue; }
+            replaceJson(latest, "name", jsonText(name));
+            hits.items.add(latest);
+        }
+        res.bytes(utf8Bytes(hits.encode()), "application/json");
+    });
+    server.listen(port, "127.0.0.1");
+    print("Registry listening at " + server.url);
+    return 0;
+}
+
+export fun runRegistry(args: CliArguments): Int {
+    String root = getFullPath(args.getValue("root") ?? combine(frogHome(), "registry"));
+    String action = args.firstPositional() ?? "";
+    if (action == "token") { return tokenCommand(args, root); }
+    if (action == "serve" && args.positionals.length == 1) { return serve(args, root); }
+    if (action == "move" && args.positionals.length == 3) {
+        String name = args.positionals[1];
+        String target = args.positionals[2];
+        JsonValue? dest = indexOfPackage(root, target);
+        if (!FletPackageNaming.isValid(name) || !FletPackageNaming.isQualified(target) || name == target || dest == null || field(dest, "movedTo") != "") { return sayRefused("Invalid move target."); }
+        String path = combineAll([root, "packages", name, "index.json"]);
+        JsonValue? previous = indexOfPackage(root, name);
+        if (previous == null && fileExists(path)) { return sayRefused("Invalid existing package index."); }
+        JsonValue index = previous ?? jsonObject();
+        if (previous == null) { putJson(index, "name", jsonText(name)); putJson(index, "versions", jsonList()); }
+        replaceJson(index, "movedTo", jsonText(target));
+        if (!saveIndex(path, index)) { return sayRefused("Cannot save the package index."); }
+        print("Moved " + name + " to " + target);
+        return 0;
+    }
+    return sayUsage("registry", "frog registry serve | token add|list|remove | move <old> <owner.name>");
+}

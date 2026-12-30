@@ -15,10 +15,11 @@ fun pythonProgram(name: String, command: String, about: String, target: BindingT
     library.name = name;
     String file = if (target.system == "windows") command + ".exe" else command;
     BindingPackage made = BindingPackage();
-    made.add("${name}/__init__.py", [target.template("python-program", library, { "ABOUT": about, "COMMAND": command, "DISTRIBUTION": pythonText(command), "PACKAGE_VERSION": pythonText(target.version) })]);
+    String distribution = target.asked.get("python-package") ?? command;
+    made.add("${name}/__init__.py", [target.template("python-program", library, { "ABOUT": about, "COMMAND": command, "DISTRIBUTION": pythonText(distribution), "PACKAGE_VERSION": pythonText(target.version) })]);
     made.add("${name}/__main__.py", ["from ${name} import _main", "", "_main()"]);
     made.copy(file, "${name}/bin/${file}");
-    pythonWheel(made, library, target, command, about, ["__init__.py", "__main__.py"], file);
+    pythonWheel(made, library, target, distribution, about, ["__init__.py", "__main__.py"], file);
     made.tryIt = ["pip install {}"];
     return made;
 }
@@ -42,5 +43,6 @@ export fun writeProgramPackages(asked: String, program: String, name: String, ab
     if ((all || languages.contains("javascript")) && !writePackage(javascriptProgram(command, shown, target), folder, "javascript", "the program for npm", quiet)) {
         return false;
     }
-    return !(all || languages.contains("python")) || writePackage(pythonProgram(name, command, shown, target), folder, "python", "the program for pip", quiet);
+    target.version = target.asked.get("wheel-version") ?? target.version;
+    return !(all || languages.contains("python")) || writePackage(pythonProgram(target.asked.get("python-package") ?? name, command, shown, target), folder, "python", "the program for pip", quiet);
 }

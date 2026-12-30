@@ -19,8 +19,9 @@ import java.util.List;
 import javax.swing.event.DocumentEvent;
 
 final class FrogletRunDialog extends DialogWrapper {
+    private final boolean hasCore;
     private final ComboBox<String> mode = new ComboBox<>(new String[]{
-        "VM", "IL", "Native (C, release)", "Native (C, dev build, -O1)", "Web build"
+        "VM", "IL", "Native (CLI default)", "Native (dev build)", "Web build"
     });
     private final ComboBox<String> startupTarget = new ComboBox<>(new String[]{
         "Use manifest startup", "Root", "Function", "Event"
@@ -39,8 +40,10 @@ final class FrogletRunDialog extends DialogWrapper {
     private final JBTextField title = new JBTextField();
     private final JBLabel ilNotice = new JBLabel();
 
-    FrogletRunDialog(Project project) {
+    FrogletRunDialog(Project project, boolean hasCore) {
         super(project);
+        this.hasCore = hasCore;
+        if (!hasCore) mode.setSelectedIndex(FrogletRunnerCommand.Mode.NATIVE.ordinal());
         setTitle("Run Froglet File");
         arguments.setLineWrap(false);
         mode.addActionListener(event -> updateMode());
@@ -174,7 +177,10 @@ final class FrogletRunDialog extends DialogWrapper {
             ""
         );
         FrogletRunnerCommand.BackendStatus status = FrogletRunnerCommand.backendStatus(current);
-        ilNotice.setText("<html><b>Backend capability:</b> " + status.description() + "</html>");
+        String description = !hasCore && (vm || il)
+            ? "Legacy CLI only. Native frog ignores --vm, has no instruction limit and refuses --il."
+            : status.description();
+        ilNotice.setText("<html><b>Backend capability:</b> " + description + "</html>");
         ilNotice.setVisible(true);
     }
 }

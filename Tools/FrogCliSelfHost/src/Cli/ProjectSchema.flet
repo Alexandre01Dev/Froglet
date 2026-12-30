@@ -56,7 +56,6 @@ export fun licenseChoices(): List<String> {
 export fun targetChoices(): List<String> {
     return [
         "vm", "VM", "the bytecode virtual machine: starts at once, the debugger's target",
-        "il", "IL", "typed .NET IL: fast, for long-running programs",
         "native", "Native", "C compiled by the system's compiler: a program or a library with no runtime to install",
         "web", "Web", "JavaScript for browsers (frog build --target web)",
         "jvm", "JVM", "Java class files, called from Java (frog build --java --engine jvm, FROGLET_SPEC.md §15.4.16)"
@@ -139,7 +138,7 @@ export fun projectSettings(): List<ProjectSetting> {
             "Words frog search finds it by.",
             "list", "property", none, "^[a-z0-9-]{1,32}\$", null, ""),
         setting("targets", "build", "Targets",
-            "Where the code runs; the first is what frog run uses without --vm, --il or --native.",
+            "Deployment targets. By default frog run builds a native program. Use --vm for FletVm.",
             "choices", "statement", targetChoices(), null, "vm", ""),
         setting("platforms", "build", "Platforms",
             "The systems it ships on (FROGLET_SPEC.md §15.4.2); without it, the machine it is compiled on.",

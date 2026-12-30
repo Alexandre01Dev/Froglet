@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { readdir, readFile } from "node:fs/promises";
+import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -15,62 +15,13 @@ const metadataSchema = JSON.parse(await readFile(
   "utf8"
 ));
 validateJsonSchema(metadata, metadataSchema, metadataSchema, "$");
-const syntaxFacts = await readFile(path.join(repositoryRoot, "Froglet/Syntax/SyntaxFacts.cs"), "utf8");
-const syntaxKind = await readFile(path.join(repositoryRoot, "Froglet/Syntax/SyntaxKind.cs"), "utf8");
-const syntaxNodes = await readFile(path.join(repositoryRoot, "Froglet/Syntax/SyntaxNodes.cs"), "utf8");
-const standardLibrary = await readFile(
-  path.join(repositoryRoot, "Froglet/StandardLibrary/StandardFletModule.cs"),
-  "utf8"
-);
-// The rules and error codes of the standard-library globals (§13): Int, min, panic, assert and the rest.
-const standardFunctions = await readFile(
-  path.join(repositoryRoot, "Froglet/StandardLibrary/FletStandardFunctions.cs"),
-  "utf8"
-);
-const eventNames = await readFile(
-  path.join(repositoryRoot, "EngineContracts/CoreFletEventNames.cs.txt"),
-  "utf8"
-);
-const typeFacts = (await Promise.all(["FletTypeFacts.cs", "FletTypeFacts.Collections.cs"].map((fileName) =>
-  readFile(path.join(repositoryRoot, "Froglet/Runtime", fileName), "utf8")))).join("\n");
-const coreModule = await readFile(
-  path.join(repositoryRoot, "EngineContracts/CoreFletModule.cs.txt"),
-  "utf8"
-);
-const httpModule = await readFile(
-  path.join(repositoryRoot, "Froglet/StandardLibrary/Http/HttpFletModule.cs"),
-  "utf8"
-);
-// The fory and codec modules (Froglet.Fory), an optional host assembly beside the core.
-const foryModules = (await Promise.all(["ForyFletModule.cs", "Codecs/CodecFletModule.cs"].map((fileName) =>
-  readFile(path.join(repositoryRoot, "Froglet.Fory", fileName), "utf8")))).join("\n");
-// The compiler is one partial class across several files; its diagnostics live in all of them.
-const compilationDirectory = path.join(repositoryRoot, "Froglet/Compilation");
-const compiler = (await Promise.all((await readdir(compilationDirectory))
-  .filter((fileName) => /^BytecodeCompiler(\.[A-Za-z]+)?\.cs$/u.test(fileName))
-  .sort(byCodeUnit)
-  .map((fileName) => readFile(path.join(compilationDirectory, fileName), "utf8")))).join("\n");
-const nativeGenerator = await readFile(
-  path.join(repositoryRoot, "Froglet.Generators/FrogletNativeSourceGenerator.cs"),
-  "utf8"
-);
-const sdkTargets = await readFile(
-  path.join(repositoryRoot, "Froglet.Generators/buildTransitive/Froglet.Sdk.targets"),
-  "utf8"
-);
-const parser = await readFile(path.join(repositoryRoot, "Froglet/Parsing/Parser.cs"), "utf8");
-const sourceModuleGraph = await readFile(
-  path.join(repositoryRoot, "Froglet/Compilation/SourceModuleGraph.cs"),
-  "utf8"
-);
-const projectManifestLoader = await readFile(
-  path.join(repositoryRoot, "Froglet/ProjectSystem/FletProjectManifestLoader.cs"),
-  "utf8"
-);
-const virtualMachine = await readFile(
-  path.join(repositoryRoot, "Froglet/Runtime/FletVirtualMachine.cs"),
-  "utf8"
-);
+const readSource = (file) => readFile(path.join(repositoryRoot, file), "utf8");
+const syntaxFacts = await readSource("Tools/FletSelfHost/Syntax/SyntaxFacts.flet");
+const syntaxKind = await readSource("Tools/FletSelfHost/Syntax/SyntaxKind.flet");
+const syntaxNodes = await readSource("Tools/FletSelfHost/Syntax/SyntaxNodes.flet");
+const typeFacts = await readSource("Tools/FletSelfHost/Runtime/FletTypeFacts.flet");
+const host = (await readSource("Tools/Ccmel/host-surface.txt")).split(/\r?\n/u).map((line) => line.split("\t"));
+const catalog = await readSource("Tools/FrogCliSelfHost/src/Cli/ExplainCatalog.flet");
 const generatedJava = await readFile(
   path.join(
     repositoryRoot,
@@ -104,13 +55,13 @@ const coreInterface = await readFile(
 );
 
 const implementedKeywords = Object.values(metadata.keywords).flat().sort(byCodeUnit);
-const compilerKeywords = [...syntaxFacts.matchAll(/"([A-Za-z_][A-Za-z0-9_]*)"\s*=>\s*SyntaxKind\.\w+Keyword/gu)]
+const compilerKeywords = [...syntaxFacts.matchAll(/kinds\["([A-Za-z_][A-Za-z0-9_]*)"\]\s*=\s*SyntaxKind\.\w+Keyword/gu)]
   .map((match) => match[1])
   .sort(byCodeUnit);
 const declarativeExtensionKeywords = [metadata.extensionArchitecture.use.keyword];
 assert.ok(
   implementedKeywords.every((keyword) => compilerKeywords.includes(keyword) || declarativeExtensionKeywords.includes(keyword)),
-  "Shared keyword metadata advertises a keyword absent from SyntaxFacts.cs."
+  "Shared keyword metadata advertises a keyword absent from SyntaxFacts.flet."
 );
 assert.deepEqual(
   implementedKeywords.filter((keyword) => compilerKeywords.includes(keyword)).sort(byCodeUnit),
@@ -152,7 +103,7 @@ for (const token of ["PlusEqualsToken", "MinusEqualsToken", "StarEqualsToken", "
   assert.match(syntaxKind, new RegExp(`\\b${token}\\b`, "u"));
 }
 assert.match(syntaxNodes, /class ReferenceExpressionSyntax/u);
-assert.match(syntaxNodes, /public bool IsReference/u);
+assert.match(syntaxNodes, /fun isReference\(\): Bool/u);
 assert.equal(metadata.references.typeCompatibility, "invariant");
 assert.deepEqual(metadata.references.compoundAssignmentOperators, ["+=", "-=", "*=", "/=", "%="]);
 assert.equal(metadata.modules.sourceExtension, ".flet");
@@ -204,12 +155,12 @@ assert.match(syntaxKind, /\bExcludeDeclaration\b/u);
 assert.match(syntaxKind, /\bExportDeclaration\b/u);
 assert.match(syntaxNodes, /class ImportDeclarationSyntax/u);
 assert.match(syntaxNodes, /class ExportDeclarationSyntax/u);
-assert.match(syntaxNodes, /public string QualifiedName/u);
-assert.match(syntaxNodes, /public string ImportedName/u);
-assert.match(syntaxNodes, /public string ModuleQualifiedName/u);
-assert.match(syntaxNodes, /public IReadOnlyList<SyntaxToken> ImportedNames/u);
-assert.match(syntaxNodes, /public bool IsGrouped/u);
-assert.match(syntaxNodes, /public bool IsWildcard/u);
+assert.match(syntaxNodes, /fun qualifiedName\(\): String/u);
+assert.match(syntaxNodes, /fun importedName\(\): String/u);
+assert.match(syntaxNodes, /fun moduleQualifiedName\(\): String/u);
+assert.match(syntaxNodes, /var importedNames: List<SyntaxToken>/u);
+assert.match(syntaxNodes, /fun isGrouped\(\): Bool/u);
+assert.match(syntaxNodes, /fun isWildcard\(\): Bool/u);
 
 assert.equal(metadata.classes.entryModuleOnly, true);
 assert.equal(metadata.classes.importable, false);
@@ -264,19 +215,19 @@ assert.match(syntaxKind, /\bMemberAssignmentExpression\b/u);
 assert.match(syntaxKind, /\bConstructorDeclaration\b/u);
 assert.match(syntaxNodes, /class ClassDeclarationSyntax/u);
 assert.match(syntaxNodes, /class InterfaceDeclarationSyntax/u);
-assert.match(syntaxNodes, /public SyntaxToken\? AbstractKeyword/u);
-assert.match(syntaxNodes, /public SyntaxToken\? OverrideKeyword/u);
-assert.match(syntaxNodes, /public SyntaxToken\? ExtendsKeyword/u);
-assert.match(syntaxNodes, /public IReadOnlyList<TypeReferenceSyntax> InterfaceTypes/u);
-assert.match(syntaxNodes, /public IReadOnlyList<TypeReferenceSyntax> BaseInterfaces/u);
-assert.match(syntaxNodes, /SyntaxToken\? PrivateKeyword/u);
-assert.match(syntaxNodes, /SyntaxToken\? ReadonlyKeyword/u);
+assert.match(syntaxNodes, /var abstractKeyword: SyntaxToken\?/u);
+assert.match(syntaxNodes, /var overrideKeyword: SyntaxToken\?/u);
+assert.match(syntaxNodes, /var extendsKeyword: SyntaxToken\?/u);
+assert.match(syntaxNodes, /var interfaceTypes: List<TypeReferenceSyntax>/u);
+assert.match(syntaxNodes, /var baseInterfaces: List<TypeReferenceSyntax>/u);
+assert.match(syntaxNodes, /var privateKeyword: SyntaxToken\?/u);
+assert.match(syntaxNodes, /var readonlyKeyword: SyntaxToken\?/u);
 assert.match(syntaxNodes, /class MemberAssignmentExpressionSyntax/u);
 assert.match(syntaxNodes, /class ConstructorDeclarationSyntax/u);
-assert.match(syntaxNodes, /public SyntaxToken InitKeyword/u);
+assert.match(syntaxNodes, /var initKeyword: SyntaxToken/u);
 assert.match(syntaxNodes, /class VariableDeclarationSyntax/u);
-assert.match(syntaxNodes, /public SyntaxToken\? Keyword/u);
-assert.match(syntaxNodes, /public bool IsTypeFirst/u);
+assert.match(syntaxNodes, /var keyword: SyntaxToken\?/u);
+assert.match(syntaxNodes, /fun isTypeFirst\(\): Bool/u);
 for (const kind of [
   "ListExpression", "MapEntry", "MapExpression", "IndexExpression", "SliceExpression",
   "IndexAssignmentExpression"
@@ -292,11 +243,11 @@ assert.ok(metadata.operators.range.includes(".."));
 assert.match(syntaxKind, /\bRangeExpression\b/u);
 assert.match(syntaxNodes, /class ForStatementSyntax/u);
 assert.match(syntaxNodes, /class RangeExpressionSyntax/u);
-assert.match(syntaxNodes, /public SyntaxToken DotDotToken/u);
-assert.match(syntaxNodes, /public SyntaxToken\? StepToken/u);
-assert.match(syntaxNodes, /public ExpressionSyntax\? Step/u);
-assert.match(syntaxNodes, /public SyntaxToken Identifier/u);
-assert.match(syntaxNodes, /public ExpressionSyntax Collection/u);
+assert.match(syntaxNodes, /var dotDotToken: SyntaxToken/u);
+assert.match(syntaxNodes, /var stepToken: SyntaxToken\?/u);
+assert.match(syntaxNodes, /var step: ExpressionSyntax\?/u);
+assert.match(syntaxNodes, /var identifier: SyntaxToken/u);
+assert.match(syntaxNodes, /var collection: ExpressionSyntax/u);
 assert.match(syntaxKind, /\bBreakKeyword\b/u);
 assert.match(syntaxKind, /\bContinueKeyword\b/u);
 assert.match(syntaxKind, /\bBreakStatement\b/u);
@@ -304,7 +255,7 @@ assert.match(syntaxKind, /\bContinueStatement\b/u);
 assert.match(syntaxNodes, /class BreakStatementSyntax/u);
 assert.match(syntaxNodes, /class ContinueStatementSyntax/u);
 
-const runtimeBuiltInTypes = [...typeFacts.matchAll(/public const string \w+ = "([A-Za-z_][A-Za-z0-9_]*)";/gu)]
+const runtimeBuiltInTypes = [...typeFacts.matchAll(/static var \w+: String = "([A-Za-z_][A-Za-z0-9_]*)";/gu)]
   .map((match) => match[1])
   .sort(byCodeUnit);
 const editorBuiltInTypes = metadata.types
@@ -313,7 +264,7 @@ const editorBuiltInTypes = metadata.types
   .sort(byCodeUnit);
 assert.ok(
   editorBuiltInTypes.every((typeName) => runtimeBuiltInTypes.includes(typeName)),
-  "Built-in type metadata advertises a type absent from FletTypeFacts.cs."
+  "Built-in type metadata advertises a type absent from FletTypeFacts.flet."
 );
 assert.ok(editorBuiltInTypes.includes("List") && editorBuiltInTypes.includes("Map"),
   "Implemented List and Map types must be advertised by editors.");
@@ -323,49 +274,36 @@ const nativeNames = metadata.nativeSymbols
   .filter((symbol) => symbol.module === "std")
   .map((symbol) => symbol.name)
   .sort(byCodeUnit);
-const standardNativeNames = [...standardLibrary.matchAll(/module\.NativeFunction\(\s*"([A-Za-z_][A-Za-z0-9_]*)"/gu)]
-  .map((match) => match[1])
-  .sort(byCodeUnit);
-assert.deepEqual(nativeNames, standardNativeNames, "Native completion metadata drifted from the standard library.");
-
-const coreNativeNames = metadata.nativeSymbols
-  .filter((symbol) => symbol.module === "core")
-  .map((symbol) => symbol.name)
-  .sort(byCodeUnit);
-const registeredCoreNames = [...coreModule.matchAll(
-  /module\.NativeFunction\(\s*"([A-Za-z_][A-Za-z0-9_]*)"/gu
-)]
-  .map((match) => match[1])
-  .sort(byCodeUnit);
-assert.deepEqual(coreNativeNames, registeredCoreNames, "Core global completion metadata drifted from CoreFletModule.");
+// Index 9 holds the constructed type. Constructors do not appear among the free functions of std.fleti.
+const stdFunctions = host.filter((row) => row[0] === "function" && row[2] === "std" && row[9] === "\\N");
+assert.deepEqual(nativeNames, stdFunctions.map((row) => row[3]).sort(byCodeUnit),
+  "Native completion metadata drifted from CCMEL's host surface.");
 
 for (const symbol of metadata.nativeSymbols) {
-  const registrationSource = symbol.module === "std" ? standardLibrary : coreModule;
-  const registration = nativeRegistrationBlock(registrationSource, symbol.name);
-  const registrationArguments = splitCallArguments(registration);
-  assert.ok(registration.replace(/"\s*\+\s*"/gu, "").includes(`"${symbol.documentation}"`),
-    `${symbol.module}.${symbol.name} summary drifted from its native interface.`);
+  const name = `${symbol.module}.${symbol.name}`;
+  const source = symbol.module === "std" ? standardInterface : coreInterface;
+  const block = source.split(/\r?\n\r?\n/u).find((text) => text.includes(`native fun ${symbol.signature};`));
+  assert.ok(block, `Missing ${name} in ${symbol.module}.fleti.`);
+  const lines = block.split(/\r?\n/u);
+  const safety = symbol.realTimeSafe ? "safe" : "unsafe";
+  const allocation = symbol.mayAllocate ? "possible" : "none";
+  assert.ok(lines.includes(`/// Real-time: ${safety}. Allocation: ${allocation}.`), `Flag drift for ${name}.`);
   for (const parameter of symbol.parameters) {
-    assert.ok(registration.includes(`"${parameter.description}"`),
-      `${symbol.module}.${symbol.name} parameter '${parameter.name}' documentation drifted.`);
-    const runtimeType = runtimeTypeExpression(parameter.type);
-    const parameterConstructor = symbol.module === "std" ? "(?:FletNativeParameterInfo|Parameter)" : "Parameter";
-    assert.match(
-      registration,
-      new RegExp(`${parameterConstructor}\\(\\s*"${parameter.name}",\\s*${escapeRegExp(runtimeType)}`, "u"),
-      `${symbol.module}.${symbol.name} parameter '${parameter.name}' type drifted.`
-    );
+    assert.ok(lines.includes(`/// @param ${parameter.name} ${parameter.description}`),
+      `Parameter documentation drift for ${name}.${parameter.name}.`);
   }
-  const runtimeReturnType = runtimeTypeExpression(symbol.returnType);
-  assert.ok(registration.includes(runtimeReturnType), `${symbol.module}.${symbol.name} return type drifted.`);
-  if (symbol.module === "core") {
-    assert.equal(registrationArguments[4], String(symbol.realTimeSafe), `${symbol.name} real-time flag drifted.`);
-    assert.equal(registrationArguments[5], String(symbol.mayAllocate), `${symbol.name} allocation flag drifted.`);
-  } else {
-    assert.ok(registration.includes(`realTimeSafe: ${symbol.realTimeSafe}`));
-    assert.ok(registration.includes(`mayAllocate: ${symbol.mayAllocate}`));
+  // Core's editor summaries abbreviate the longer camera descriptions in core.fleti.
+  if (symbol.module === "std") {
+    assert.ok(lines.includes(`/// ${symbol.documentation}`), `Summary drift for ${name}.`);
+    const row = stdFunctions.find((entry) => entry[3] === symbol.name);
+    assert.deepEqual(row.slice(7, 9), [symbol.realTimeSafe, symbol.mayAllocate].map((flag) => flag ? "1" : "0"));
+    assert.deepEqual(row.slice(13, 15), [symbol.returnType, symbol.isVariadic ? "1" : "0"]);
+    assert.equal(Number(row[16]), symbol.parameters.length);
+    for (const [index, parameter] of symbol.parameters.entries()) {
+      assert.deepEqual(row.slice(17 + 4 * index, 20 + 4 * index),
+        [parameter.name, parameter.type, parameter.optional ? "1" : "0"], `Parameter drift for ${name}.`);
+    }
   }
-  assert.equal(registration.includes("isVariadic: true"), symbol.isVariadic);
   const formattedParameters = symbol.parameters.map((parameter, index) => {
     const optional = parameter.optional ? "?" : "";
     const variadic = symbol.isVariadic && index === symbol.parameters.length - 1 ? "..." : "";
@@ -396,13 +334,6 @@ assert.deepEqual(
   },
   "std.str editor metadata must preserve the standard library's callable contract."
 );
-const stringConversionRegistration = nativeRegistrationBlock(standardLibrary, "str");
-assert.match(stringConversionRegistration, /FletTypeFacts\.String/u);
-assert.match(stringConversionRegistration, /Parameter\("value", FletTypeFacts\.Any, "Value to convert\."\)/u);
-assert.match(stringConversionRegistration, /realTimeSafe: false/u);
-assert.match(stringConversionRegistration, /mayAllocate: true/u);
-assert.match(stringConversionRegistration, /FletNativeFunctionInterface/u);
-
 const nativeImportPaths = metadata.nativeSymbols.map((symbol) => `${symbol.module}.${symbol.name}`);
 assert.equal(new Set(nativeImportPaths).size, nativeImportPaths.length, "Native import paths must be unique.");
 assert.ok(nativeImportPaths.includes("std.print"));
@@ -601,40 +532,22 @@ assert.equal(generatedLanguage.typeMembers.find(
 assert.ok(generatedLanguage.typeMembers.filter((member) => member.kind === "property" &&
   !(member.type === "Sprite" && ["x", "y"].includes(member.name))).every((member) => !member.isWritable));
 
-const editorStringMembers = metadata.typeMembers
-  .filter((member) => member.type === "String")
-  .map((member) => member.name)
-  .sort(byCodeUnit);
-const registeredStringMembers = [...standardLibrary.matchAll(
-  /module\.Native(?:Property|Method)\(FletTypeFacts\.String,\s*"([A-Za-z_][A-Za-z0-9_]*)"/gu
-)].map((match) => match[1]).sort(byCodeUnit);
+const stdMembers = host.filter((row) => row[0] === "member" && row[4] === "std");
 assert.deepEqual(
-  editorStringMembers,
-  registeredStringMembers,
-  "String member metadata drifted from the standard library."
+  metadata.typeMembers.filter((member) => builtinTypes.has(member.type))
+    .map((member) => `${member.type}.${member.name}`).sort(byCodeUnit),
+  stdMembers.map((row) => `${row[2]}.${row[3]}`).sort(byCodeUnit),
+  "Standard member metadata drifted from CCMEL's host surface."
 );
 
 const editorSpriteMembers = metadata.typeMembers
   .filter((member) => member.type === "Sprite")
   .map((member) => member.name)
   .sort(byCodeUnit);
-const registeredSpriteMembers = [...coreModule.matchAll(
-  /module\.Native(?:Property|Method)\(SpriteTypeName,\s*"([A-Za-z_][A-Za-z0-9_]*)"/gu
-)].map((match) => match[1]).sort(byCodeUnit);
-assert.deepEqual(editorSpriteMembers, registeredSpriteMembers, "Sprite member metadata drifted from CoreFletModule.");
+assert.deepEqual(editorSpriteMembers.map((name) => `Sprite.${name}`),
+  [...interfaceDeclarations.get("core").members.keys()].filter((name) => name.startsWith("Sprite.")).sort(byCodeUnit),
+  "Sprite member metadata drifted from core.fleti.");
 
-for (const typeName of ["Error", "List", "Map", "Set", "Deque", "PriorityQueue", "PersistentList", "PersistentMap",
-  "SortedSet", "SortedMap", "SlotMap"]) {
-  const editorMembers = metadata.typeMembers
-    .filter((member) => member.type === typeName)
-    .map((member) => member.name)
-    .sort(byCodeUnit);
-  const registeredMembers = [...standardLibrary.matchAll(new RegExp(
-    `module\\.Native(?:Property|Method)\\(FletTypeFacts\\.${typeName},\\s*"([A-Za-z_][A-Za-z0-9_]*)"`,
-    "gu"
-  ))].map((match) => match[1]).sort(byCodeUnit);
-  assert.deepEqual(editorMembers, registeredMembers, `${typeName} member metadata drifted from the standard library.`);
-}
 assert.deepEqual(metadata.collections.genericTypes,
   ["List", "Map", "Set", "Deque", "PriorityQueue", "PersistentList", "PersistentMap", "SortedSet", "SortedMap",
     "SlotMap"]);
@@ -704,20 +617,15 @@ assert.equal(metadata.collections.literalMayAllocate, true);
 assert.equal(metadata.collections.mapIndexAssignmentRealTimeSafe, false);
 
 const editorEventNames = metadata.eventSymbols.map((symbol) => symbol.name).sort(byCodeUnit);
-const runtimeEventNames = [...eventNames.matchAll(/=\s*"([A-Za-z_][A-Za-z0-9_.]*)"/gu)]
-  .map((match) => match[1])
-  .sort(byCodeUnit);
+const runtimeEventNames = [...coreInterface.matchAll(/^native event ([\w.]+)\(/gmu)].map((match) => match[1]);
 assert.deepEqual(editorEventNames, [...runtimeEventNames, "runtime.error"].sort(byCodeUnit),
-  "Event completion metadata drifted from CoreFletEventNames.cs.");
+  "Event completion metadata drifted from core.fleti.");
 
-const diagnosticSources = parser + compiler + sourceModuleGraph + projectManifestLoader + virtualMachine +
-  standardLibrary + standardFunctions + coreModule + httpModule + foryModules + nativeGenerator + sdkTargets;
-const handoffDiagnostics = new Set(["FROGGEN106"]);
-for (const diagnostic of metadata.diagnostics) {
-  assert.ok(
-    diagnosticSources.includes(`"${diagnostic.code}"`) || handoffDiagnostics.has(diagnostic.code),
-    `${diagnostic.code} is absent from the runtime sources.`
-  );
+// The engine owns FLET3003 (legacy Sprite handles). FROGGEN101–114 describe the archived SDK.
+// The explicit compatibility list below checks these entries separately from frog explain.
+for (const { code } of metadata.diagnostics) {
+  if (code === "FLET3003" || /^FROGGEN1(?:0[1-9]|1[0-4])$/u.test(code)) continue;
+  assert.ok(catalog.includes(`"${code} `), `${code} is absent from frog explain.`);
 }
 
 for (let number = 1301; number <= 1310; number++) {
@@ -793,88 +701,6 @@ function validateJsonSchema(value, schema, rootSchema, location) {
   } else if (schema.type === "boolean") {
     assert.equal(typeof value, "boolean", `${location} must be a boolean.`);
   }
-}
-
-/**
- * The C# expression a native registration spells a Froglet type with: a FletTypeFacts constant, a List built
- * with MakeListType (std's range returns List<Int>), or a constant with a nullable suffix (std's typeOf takes Any?).
- */
-function runtimeTypeExpression(type) {
-  if (type === "Sprite") {
-    return "SpriteTypeName";
-  }
-  const list = /^List<(\w+)>$/u.exec(type);
-  if (list) {
-    return `FletTypeFacts.MakeListType(FletTypeFacts.${list[1]})`;
-  }
-  const future = /^Future<(\w+)>$/u.exec(type);
-  if (future) {
-    return `FletTypeFacts.MakeFutureType(FletTypeFacts.${future[1]})`;
-  }
-  if (type.endsWith("?")) {
-    return `FletTypeFacts.${type.slice(0, -1)} + "?"`;
-  }
-  return `FletTypeFacts.${type}`;
-}
-
-function escapeRegExp(text) {
-  return text.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&");
-}
-
-function nativeRegistrationBlock(source, name) {
-  const startPattern = new RegExp(`module\\.NativeFunction\\(\\s*"${name}"`, "u");
-  const match = startPattern.exec(source);
-  assert.ok(match, `Native registration '${name}' was not found.`);
-  const open = source.indexOf("(", match.index);
-  let depth = 0;
-  let string = false;
-  for (let index = open; index < source.length; index++) {
-    const character = source[index];
-    if (string) {
-      if (character === "\\") {
-        index++;
-      } else if (character === "\"") {
-        string = false;
-      }
-      continue;
-    }
-    if (character === "\"") {
-      string = true;
-    } else if (character === "(") {
-      depth++;
-    } else if (character === ")" && --depth === 0) {
-      return source.slice(open + 1, index);
-    }
-  }
-  assert.fail(`Native registration '${name}' is not closed.`);
-}
-
-function splitCallArguments(callBody) {
-  const argumentsList = [];
-  let start = 0;
-  let depth = 0;
-  let string = false;
-  for (let index = 0; index < callBody.length; index++) {
-    const character = callBody[index];
-    if (string) {
-      if (character === "\\") {
-        index++;
-      } else if (character === "\"") {
-        string = false;
-      }
-    } else if (character === "\"") {
-      string = true;
-    } else if (["(", "[", "{"].includes(character)) {
-      depth++;
-    } else if ([")", "]", "}"].includes(character)) {
-      depth--;
-    } else if (character === "," && depth === 0) {
-      argumentsList.push(callBody.slice(start, index).trim());
-      start = index + 1;
-    }
-  }
-  argumentsList.push(callBody.slice(start).trim());
-  return argumentsList;
 }
 
 function parseInterfaceDeclarations(source) {

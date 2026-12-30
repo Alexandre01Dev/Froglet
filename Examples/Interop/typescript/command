@@ -1,2 +1,2 @@
-run main.flet
-run app.ts
+run --gc-warning off main.flet
+run --gc-warning off app.ts

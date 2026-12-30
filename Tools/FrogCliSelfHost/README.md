@@ -1,5 +1,7 @@
 # FrogCliSelfHost: `frog` written in Froglet
 
+> Build with an explicit native FROG seed. Hosted comparisons require an explicit recovered CSFROG. See [native branch instructions](../../HANDOVER-native.md) first.
+
 `src/Cli/` is the command line (`main.flet`, `Commands.flet`); `assemble.sh` (or `assemble.ps1`) lays out the tree
 that compiles into `frog`: FletSelfHost's compiler, Ccmel's bytecode writer, FletLlvm's IR emitter under `Llvm/`, and
 `Cli/`. Tests: `tests/*.sh`.

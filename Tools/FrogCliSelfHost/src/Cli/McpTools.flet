@@ -1,0 +1,216 @@
+import Diagnostics.Diagnostic.{Diagnostic};
+import Cli.ExplainCatalog.{CodeExplanation, codeExplanations};
+import Cli.Json.{JsonValue, jsonQuote, parseJson};
+import Cli.JsonTree.{jsonObject, jsonList, jsonBool, jsonText, jsonNumber, jsonTextOrNull, putJson};
+import Cli.RegistryBrowse.{field};
+import Cli.LspNavigation.{LspWorkspace, ParsedFile, ProjectHit};
+import Cli.LspNames.{NameTarget, targetAt, hoverAnswer, definitionsAt, usesOf};
+import Cli.LspDocuments.{offsetIn};
+import Cli.PackageCodeProgram.{PackageProgram, compilePackageCode};
+import Host.FileSystem.{getFullPath, combine, isPathRooted, isDirectory};
+import Host.Files.{checkedChild};
+import Host.Numbers.{tryParseInt};
+import ProjectSystem.FletVersions.{splitText};
+import Text.TextPosition.{TextPosition};
+import Text.TextSpan.{TextSpan};
+import Text.SourceText.{SourceText};
+import Vm.Bytecode.BytecodeModule.{BytecodeModule};
+import Vm.Bytecode.FletFunction.{FletFunction};
+import Vm.Bytecode.Serialization.FletBytecodeReader.{readBytecode};
+import Vm.Runtime.FletVirtualMachine.{FletVirtualMachine, FletExecutionResult};
+import Vm.Runtime.Values.{FletRuntimeError};
+import Vm.StandardLibrary.StandardFletModule.{StandardFletModule, FletTextOutput};
+
+export fun structured(row: JsonValue): String {
+    String value = row.encode();
+    return "{\"content\":[{\"type\":\"text\",\"text\":${jsonQuote(value)}}],\"structuredContent\":${value},\"isError\":false}";
+}
+
+export fun mcpExplanation(code: String): String? {
+    for (entry in codeExplanations()) {
+        if (entry.code != code.toUpper() && entry.code != "FLET" + code) { continue; }
+        JsonValue row = jsonObject();
+        putJson(row, "code", jsonText(entry.code));
+        putJson(row, "known", jsonBool(true));
+        putJson(row, "cause", jsonText(entry.reason));
+        putJson(row, "help", jsonText(entry.help));
+        putJson(row, "failingExample", jsonTextOrNull(entry.failing));
+        putJson(row, "fixedExample", jsonTextOrNull(entry.fixed));
+        putJson(row, "specification", jsonList());
+        putJson(row, "source", jsonText("catalogue"));
+        return structured(row);
+    }
+    return null;
+}
+
+fun location(path: String, source: SourceText, span: TextSpan): JsonValue {
+    TextPosition start = source.getPosition(span.start);
+    TextPosition end = source.getPosition(span.end());
+    JsonValue row = jsonObject();
+    putJson(row, "file", jsonText(path));
+    putJson(row, "line", jsonNumber(start.line));
+    putJson(row, "column", jsonNumber(start.column));
+    putJson(row, "endLine", jsonNumber(end.line));
+    putJson(row, "endColumn", jsonNumber(end.column));
+    putJson(row, "lineText", jsonText(splitText(source.toString(), "\n")[start.line - 1]));
+    return row;
+}
+
+export fun mcpNavigate(name: String, args: JsonValue, cwd: String, files: List<String>): String? {
+    String given = field(args, "file");
+    Int line = tryParseInt(field(args, "line")) ?? 0;
+    Int column = tryParseInt(field(args, "column")) ?? 0;
+    if (given == "" || line < 1 || column < 1) { return null; }
+    String path = getFullPath(if (isPathRooted(given)) given else combine(cwd, given));
+    LspWorkspace workspace = LspWorkspace();
+    ParsedFile? file = if (args.get("source") == null) workspace.parseFile(path) else workspace.parseText(path, field(args, "source"));
+    if (file == null || line > file.source.lineCount()) { return null; }
+    Int offset = offsetIn(file.source, line - 1, column - 1);
+    NameTarget? target = targetAt(file, offset, workspace);
+    JsonValue row = jsonObject();
+    Bool refs = name == "frog_references";
+    if (target == null) { putJson(row, "found", jsonBool(false)); return structured(row); }
+    putJson(row, "symbol", jsonText(target.name));
+    if (name == "frog_hover") {
+        JsonValue hover = parseJson(hoverAnswer(file, offset, workspace) ?? "{}") ?? jsonObject();
+        String value = field(hover.get("contents") ?? jsonObject(), "value");
+        List<String> lines = splitText(value, "\n");
+        putJson(row, "found", jsonBool(value != ""));
+        putJson(row, "signature", jsonText(if (lines.length > 1 && lines[0].startsWith("```")) lines[1] else lines[0]));
+        putJson(row, "range", location(path, file.source, target.span));
+        return structured(row);
+    }
+    List<ProjectHit> defs = definitionsAt(file, offset, files, workspace);
+    List<ProjectHit> hits = if (refs) usesOf(file, target, files, workspace) else defs;
+    JsonValue results = jsonList();
+    for (hit in hits) {
+        var skip = false;
+        if (refs && field(args, "includeDeclaration") == "false") {
+            for (d in defs) { if (d.path == hit.path && d.span.start == hit.span.start) { skip = true; } }
+        }
+        if (skip) { continue; }
+        JsonValue item = location(hit.path, hit.source, hit.span);
+        if (!refs) { putJson(item, "origin", jsonText("local")); }
+        results.items.add(item);
+    }
+    if (refs) { putJson(row, "count", jsonNumber(results.items.length)); }
+    else {
+        putJson(row, "found", jsonBool(hits.length > 0));
+        putJson(row, "ambiguous", jsonBool(hits.length > 1));
+    }
+    putJson(row, if (refs) "references" else "definitions", results);
+    return structured(row);
+}
+
+class Captured : FletTextOutput {
+    var text: String = "";
+    var truncated: Bool = false;
+    fun write(text: String) {
+        Int left = 65536 - this.text.length;
+        if (text.length > left) { this.truncated = true; this.text += text.substring(0, left); }
+        else { this.text += text; }
+    }
+}
+
+fun runBudgeted(code: BytecodeModule, output: Captured, budget: Int, id: Int): FletExecutionResult {
+    StandardFletModule library = StandardFletModule();
+    library.output = output;
+    FletVirtualMachine machine = FletVirtualMachine(code, library);
+    machine.longestText = 262144;
+    machine.limit(0, 16777216);
+    FletExecutionResult started = machine.executeWithBudget(budget);
+    return if (!started.isSuccess || id < 0) started else machine.executeFunction(id);
+}
+
+export fun mcpRun(name: String, args: JsonValue, cwd: String, files: List<String>): String? {
+    Bool tests = name == "frog_test";
+    Int budget = tryParseInt(field(args, "maxInstructions", if (tests) "1000000000" else "10000000")) ?? 0;
+    if (budget < 1 || budget > 1000000000) { return null; }
+    JsonValue row = jsonObject();
+    if (!tests) {
+        String source = field(args, "source");
+        if (source.length == 0 || source.length > 262144) { return null; }
+        PackageProgram program = compilePackageCode("<snippet>", null, source);
+        BytecodeModule? code = if (program.problem == "") readBytecode(program.bytes) else null;
+        putJson(row, "compiled", jsonBool(code != null));
+        JsonValue issues = jsonList();
+        List<String> lines = splitText(source, "\n");
+        for (d in program.diagnostics) {
+            JsonValue issue = jsonObject();
+            TextPosition end = program.source.getPosition(d.span.end());
+            putJson(issue, "code", jsonText(d.code));
+            putJson(issue, "severity", jsonText(if (str(d.severity).endsWith("Error")) "error" else "warning"));
+            putJson(issue, "message", jsonText(d.message));
+            putJson(issue, "file", jsonText(d.filePath));
+            putJson(issue, "line", jsonNumber(d.position.line));
+            putJson(issue, "column", jsonNumber(d.position.column));
+            putJson(issue, "endLine", jsonNumber(end.line));
+            putJson(issue, "endColumn", jsonNumber(end.column));
+            if (d.position.line > 0 && d.position.line <= lines.length) { putJson(issue, "lineText", jsonText(lines[d.position.line - 1])); }
+            issues.items.add(issue);
+        }
+        putJson(row, "diagnostics", issues);
+        if (code == null) {
+            putJson(row, "ok", jsonBool(false));
+            putJson(row, "ran", jsonBool(false));
+            putJson(row, "output", jsonText(""));
+            putJson(row, "outputTruncated", jsonBool(false));
+            putJson(row, "budgetExceeded", jsonBool(false));
+            putJson(row, "summary", jsonText(program.problem));
+            return structured(row);
+        }
+        var id = -1;
+        if (args.get("entry") != null) {
+            for (i in 0..code.functions.length) { if (code.functions[i].name == field(args, "entry") && code.functions[i].parameters.length == 0) { id = i; } }
+            if (id < 0) { return null; }
+        }
+        Captured output = Captured();
+        FletExecutionResult result = runBudgeted(code, output, budget, id);
+        putJson(row, "ok", jsonBool(result.isSuccess));
+        putJson(row, "ran", jsonBool(true));
+        putJson(row, "output", jsonText(output.text));
+        putJson(row, "outputTruncated", jsonBool(output.truncated));
+        putJson(row, "budgetExceeded", jsonBool(result.error?.code == "FLET5001"));
+        putJson(row, "instructionBudget", jsonNumber(budget));
+        putJson(row, "instructionsExecuted", jsonNumber(result.executedInstructionCount));
+        putJson(row, "summary", jsonText(result.error?.message ?? "Compiled and ran without error."));
+        return structured(row);
+    }
+    JsonValue cases = jsonList();
+    JsonValue problems = jsonList();
+    var passed = 0;
+    var failed = 0;
+    var count = 0;
+    String filter = field(args, "filter").toLower();
+    String path = field(args, "path", ".");
+    String target = getFullPath(if (isPathRooted(path)) path else combine(cwd, path));
+    for (file in files) {
+        if (!file.endsWith("_test.flet") || (file != target && !file.startsWith(target + "/"))) { continue; }
+        if (checkedChild(cwd, file) != 1) { return null; }
+        count += 1;
+        PackageProgram program = compilePackageCode(file);
+        BytecodeModule? code = if (program.problem == "") readBytecode(program.bytes) else null;
+        if (code == null) { problems.items.add(jsonText(program.problem)); continue; }
+        for (i in 0..code.functions.length) {
+            FletFunction fn = code.functions[i];
+            if (!fn.name.startsWith("test") || fn.parameters.length > 0 || !fn.name.toLower().contains(filter)) { continue; }
+            FletExecutionResult result = runBudgeted(code, Captured(), budget, i);
+            if (result.isSuccess) { passed += 1; } else { failed += 1; }
+            JsonValue test = jsonObject();
+            putJson(test, "name", jsonText(fn.name));
+            putJson(test, "file", jsonText(file));
+            putJson(test, "passed", jsonBool(result.isSuccess));
+            if (!result.isSuccess) { putJson(test, "error", jsonText(result.error?.message ?? "failed")); }
+            cases.items.add(test);
+        }
+    }
+    putJson(row, "ok", jsonBool(failed == 0 && problems.items.length == 0 && count > 0));
+    putJson(row, "passed", jsonNumber(passed));
+    putJson(row, "failed", jsonNumber(failed));
+    putJson(row, "files", jsonNumber(count));
+    putJson(row, "tests", cases);
+    putJson(row, "compileErrors", problems);
+    putJson(row, "skipped", jsonList());
+    putJson(row, "summary", jsonText("${passed} passed, ${failed} failed (${count} test files)."));
+    return structured(row);
+}

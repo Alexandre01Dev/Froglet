@@ -1,0 +1,8 @@
+{
+    global:
+        frog_profiler_start_v1;
+        frog_profiler_enter_v1;
+        frog_profiler_leave_v1;
+        frog_profiler_stop_v1;
+    local: *;
+};

@@ -5229,7 +5229,7 @@ export class SourceModuleGraphBuilder {
         } else if (manifest != null) {
             ownName = manifest.package.name;
         }
-        if (ownName != null && segments.length >= 2 && ownName == segments[0] + "." + segments[1] && FletPackageNaming.isQualified(ownName)) {
+        if (ownName != null && segments.length >= 2 && FletPackageNaming.moduleName(ownName) == segments[0] + "." + segments[1] && FletPackageNaming.isQualified(ownName)) {
             String? ownPath = this.resolveModulePath(FletInstalledPackageSet.moduleBasePath(root, ownName, segments, 2) + ".flet", module, segments, reportSpan);
             return if (ownPath == null) null else LocateModuleResult(ownPath, owner);
         }

@@ -1,6 +1,7 @@
 test/**
 **/*.test.js
 scripts/**
+server/**
 .gitignore
 LICENSE-APACHE
 LICENSE-MIT

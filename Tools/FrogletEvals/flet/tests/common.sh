@@ -1,23 +1,21 @@
 # Shared settings of the test scripts. Each can be overridden from the environment:
-#   FROG            the frog that grades (--frog); default: the repository's C# frog when built, else frog on PATH
+#   FROG            the frog that grades (--frog); absolute path
 #   FROG_EVALS_HOST the frog that runs the harness itself; default: FROG
-#   CSHARP_EVALS    the C# harness to compare with (Froglet.Evals.dll); default: the repository's build
+#   CSHARP_EVALS    the C# harness to compare with (Froglet.Evals.dll); only for historical comparisons
 #   TEST_WORK       where the tests write; default: a new folder under ${TMPDIR:-/tmp}
 TESTS="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 FLET="$(dirname "$TESTS")"
 EVALS="$(dirname "$FLET")"
 REPO="$(cd "$EVALS/../.." && pwd -P)"
 SUITES="$EVALS/suites"
-if [ -z "${FROG:-}" ]; then
-    if [ -x "$REPO/Tools/FrogCli/bin/Debug/net10.0/frog" ]; then FROG="$REPO/Tools/FrogCli/bin/Debug/net10.0/frog"; else FROG=frog; fi
-fi
+FROG="${FROG:?Set the full path of a native frog}"
 export FROG_EVALS_HOST="${FROG_EVALS_HOST:-$FROG}"
-CSHARP_EVALS="${CSHARP_EVALS:-$EVALS/bin/Debug/net10.0/Froglet.Evals.dll}"
+CSHARP_EVALS="${CSHARP_EVALS:-}"
 if [ -z "${TEST_WORK:-}" ]; then TEST_WORK="$(mktemp -d "${TMPDIR:-/tmp}/frog-evals-tests.XXXXXX")"; fi
 mkdir -p "$TEST_WORK"
 
 flet_evals() { "$FLET/frog-evals" "$@"; }
-csharp_evals() { dotnet "$CSHARP_EVALS" "$@"; }
+csharp_evals() { dotnet "${CSHARP_EVALS:?Set CSHARP_EVALS to the historical harness for this comparison}" "$@"; }
 
 # A results.jsonl without the fields that hold times, sorted (parallel runs finish in any order).
 stable_results() { sed -E 's/,"elapsedMs":[-0-9.Ee+]+//g' "$1" | sort; }

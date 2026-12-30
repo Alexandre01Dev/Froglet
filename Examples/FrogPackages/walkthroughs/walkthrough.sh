@@ -5,6 +5,7 @@
 #   Examples/FrogPackages/walkthroughs/walkthrough.sh add
 #   KEEP=1 Examples/FrogPackages/walkthroughs/walkthrough.sh yank   # leave the server and the folder afterwards
 set -euo pipefail
+: "${FROG:?Set FROG to a CLI with publication support. See HANDOVER-native.md}"
 
 NAME="${1:?usage: walkthrough.sh publish|add|lock|yank}"
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -16,11 +17,8 @@ PORT="${PORT:-8791}"
 BASE="http://127.0.0.1:$PORT"
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/frog-walkthrough.XXXXXX")"
 
-echo "Building frog and frogpkg…"
-dotnet build "$REPO/Tools/FrogCli/FrogCli.csproj" -c Debug -p:SkipNativeEngineBuild=true -nologo -v q >/dev/null
-dotnet build "$REPO/Froglet.Registry/Froglet.Registry.csproj" -c Debug -nologo -v q >/dev/null
-FROG_BIN="$REPO/Tools/FrogCli/bin/Debug/net10.0/frog"
-FROGPKG="$REPO/Froglet.Registry/bin/Debug/net10.0/frogpkg"
+FROG_BIN="$FROG"
+FROGPKG="${FROGPKG_BIN:?Set FROGPKG_BIN to an explicitly restored registry server}"
 
 export FROG_HOME="$WORK/home" FROG_REGISTRY="$BASE"
 export FROGPKG_DB="sqlite:$WORK/registry/registry.db" FROGPKG_BLOBS="file:$WORK/registry/blobs"

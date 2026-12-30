@@ -1,0 +1,6 @@
+fun sumTo(n: Int): Int {
+    if (n <= 1) { return n; }
+    return n + sumTo(n - 1);
+}
+
+print(sumTo(4));

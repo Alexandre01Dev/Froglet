@@ -21,10 +21,10 @@
 # run with --cases /tmp/one --out /tmp/one/out, and read /tmp/one/out/x.txt (no summary without a today.txt).
 # --check compares each <case>.txt with the expected.txt of its case folder, when there is one, and exits 1 when one
 # differs: Tools/FletSelfHost/tests/hints.sh runs the hint tests that way.
-# The C# frog must be built (dotnet build Tools/FrogCli -c Debug). One process, under ten minutes.
+# The C# frog must be built (set CSFROG to the restored compiler). One process, under ten minutes.
 set -u
 root=$(cd "$(dirname "$0")/../../.." && pwd)
-cases=""; out=""; format=agent; work=""; frog=$root/Tools/FrogCli/bin/Debug/net10.0/frog; check=0
+cases=""; out=""; format=agent; work=""; frog=${CSFROG:-}; check=0
 while [ $# -gt 0 ]; do
     case $1 in
         --cases) cases=$2; shift 2;;
@@ -37,7 +37,7 @@ while [ $# -gt 0 ]; do
     esac
 done
 [ -n "$cases" ] && [ -n "$out" ] || { echo "usage: q3_messages.sh --cases <folder> --out <folder> [--format agent|agent-line|human] [--work <folder>] [--frog <C# frog>]" >&2; exit 2; }
-[ -x "$frog" ] || { echo "no C# frog at $frog: dotnet build Tools/FrogCli -c Debug" >&2; exit 2; }
+[ -x "$frog" ] || { echo "no C# frog at $frog: set CSFROG to the restored compiler" >&2; exit 2; }
 cases=$(cd "$cases" && pwd)
 mkdir -p "$out"; out=$(cd "$out" && pwd)
 [ -n "$work" ] || work=$(mktemp -d "${TMPDIR:-/tmp}/q3_messages.XXXXXX")

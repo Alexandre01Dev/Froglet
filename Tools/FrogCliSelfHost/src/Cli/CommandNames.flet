@@ -11,7 +11,7 @@ fun referenceCommands(): List<String> {
 
 /// The commands of this frog alone.
 fun ownCommands(): List<String> {
-    return ["fix", "dew", "embed", "audit", "example", "brief", "lsp", "version", "translate", "bench"];
+    return ["profiler", "export", "fix", "dew", "embed", "audit", "example", "brief", "lsp", "version", "translate", "bench"];
 }
 
 /// The command another name of it stands for.
@@ -74,15 +74,14 @@ export fun refuseCommand(name: String): Int {
 /// which ones a command reads).
 export fun unportedOptions(command: String): List<String> {
     if (command == "build") {
-        return ["mod", "package", "hybrid", "hybrid-profile", "llvm-jit", "pgo-generate", "pgo-use", "strip", "embed-native",
-            "print-native-files", "python-package", "wheel-version", "page-reset", "moss-classes"];
+        return ["mod", "package", "hybrid", "hybrid-profile", "llvm-jit", "embed-native",
+            "page-reset", "moss-classes"];
     }
     if (command == "run") {
-        return ["vm", "max-instructions", "il", "hybrid", "hybrid-profile", "llvm-jit", "pgo-generate", "pgo-use", "embed-native",
+        return ["hybrid", "hybrid-profile", "llvm-jit", "embed-native",
             "tracy", "tracy-wait", "seconds", "stack-depth"];
     }
-    if (command == "migrate") { return ["recursive", "owner", "offline", "no-install"]; }
-    if (command == "diagnose") { return ["seconds", "stack-depth", "native-out", "output", "invoke"]; }
+    if (command == "diagnose") { return ["native-out"]; }
     if (command == "mcp") { return ["allow-native"]; }
     List<String> none = [];
     return none;
@@ -110,7 +109,7 @@ export fun referenceValueOption(command: String, name: String): Bool {
 /// CliArguments.FlagOptions.
 export fun referenceFlagOption(name: String): Bool {
     return [
-        "plain", "no-color", "help", "version", "frozen", "dry-run", "lib", "showcase-frames", "vm", "il", "native", "ccmel", "force", "json",
+        "private", "plain", "no-color", "help", "version", "frozen", "dry-run", "lib", "showcase-frames", "vm", "native", "ccmel", "force", "json",
         "allow-new", "allow-native", "static", "shared", "from-source", "prebuilt", "allow-network-build", "list", "tracy", "tracy-wait",
         "no-sign", "no-source", "undo", "allow-signer-change", "print-native-files", "all", "mod", "package", "strip",
         "yes", "self", "recursive", "check", "map", "no-install", "offline", "shim", "prune", "no-packages", "syntax-only",

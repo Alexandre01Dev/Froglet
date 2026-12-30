@@ -3,7 +3,7 @@
 # with this repository's Tools/FletSelfHost and Tools/FrogCliSelfHost run by the C# frog's IL tier (as FirstUse.sh
 # and Moss.sh run it). The output is the Froglet frog's; the exit code is what its runCli answered.
 #
-#   FROG_HOSTED_CSFROG   the C# frog that hosts it (default: ~/worktrees/p3-lookup/Tools/FrogCli/bin/Debug/net10.0/frog)
+#   FROG_HOSTED_CSFROG   the C# frog that hosts it (explicit, from aa94f6bcfba4)
 #   FROG_HOSTED_CACHE    where the assembled sources are kept between calls (default: /tmp/frog-hosted-<user>); they
 #                        are assembled again when a .flet source or shipped grammar piece changes
 #
@@ -12,7 +12,7 @@
 # 60 s build limit: see tests/Page.sh). `frog-hosted.sh --batch <file>` runs many commands in one hosted frog.
 set -u
 root=$(cd "$(dirname "$0")/../../.." && pwd)
-csfrog=${FROG_HOSTED_CSFROG:-$HOME/worktrees/p3-lookup/Tools/FrogCli/bin/Debug/net10.0/frog}
+csfrog=${FROG_HOSTED_CSFROG:?Set the historical host explicitly for this comparison}
 cache=${FROG_HOSTED_CACHE:-/tmp/frog-hosted-$(id -un)}
 src=$cache/src
 stamp=$cache/assembled

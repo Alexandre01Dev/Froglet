@@ -1,0 +1,12 @@
+project demo.answer {
+    version = "1.2.0"
+    include std
+    capability process "Show a macOS dialog in the app export"
+    app {
+        title = "Quick Answer"
+        id = "org.example.quickanswer"
+    }
+    dependencies {
+        demo.math { path = "../math" }
+    }
+}

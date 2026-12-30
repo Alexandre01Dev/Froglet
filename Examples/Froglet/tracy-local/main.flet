@@ -1,0 +1,12 @@
+import tracy.{measure, mark, frame, finishCapture, waitForViewer};
+include std.cli as cli;
+
+if (cli.args().contains("--wait") && !waitForViewer(10000)) {
+    throw Error("ViewerTimeout", "No local viewer connected.");
+}
+measure("Calculate", fun() {
+    mark("Start");
+    print(6 * 7);
+});
+frame();
+finishCapture();

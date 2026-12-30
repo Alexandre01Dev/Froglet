@@ -281,3 +281,12 @@ export fun getFileNameWithoutExtension(path: String): String {
     Int lastPeriod = lastIndexOf(fileName, ".");
     return if (lastPeriod < 0) fileName else fileName.substring(0, lastPeriod);
 }
+
+export fun isDirectory(path: String): Bool {
+    if (!fileExists(path)) { return false; }
+    try { fs.list(path); return true; } catch (error: Error) { return false; }
+}
+
+export fun separator(): String {
+    return if (currentDirectory().contains("\\")) "\\" else "/";
+}

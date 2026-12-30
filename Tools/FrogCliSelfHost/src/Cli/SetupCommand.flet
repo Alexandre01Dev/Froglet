@@ -1,0 +1,81 @@
+import Cli.CliArgs.{CliArguments};
+import Cli.Tools.{runTool};
+include std.cli as cli;
+import Cli.RegistryIndex.{configuredRegistry};
+import Cli.Said.{sayUsage, sayRefused, frogHome, homeFolder, variableOrNull, padded};
+import Cli.NativeToolchain.{findOnPath, frogFolder};
+import Host.FileSystem.{isPathRooted, isDirectory, combine, combineAll, fileExists, getDirectoryName, getFullPath};
+import Host.Files.{listDir, createFolder, writeAllText, readTextAlone};
+import ProjectSystem.FletVersions.{splitText};
+import Host.Numbers.{tryParseInt};
+
+fun component(title: String, detail: String?, optional: Bool = false): Int {
+    String state = if (detail != null) "ok" else if (optional) "optional" else "missing";
+    print("  " + padded(state, 10) + padded(title, 21) + (detail ?? "not installed"));
+    return if (state == "missing") 1 else 0;
+}
+
+export fun checkComponents(): Int {
+    String? frog = findOnPath("frog");
+    String? folder = frogFolder();
+    var missing = 0;
+    print("frog doctor · native Froglet");
+    missing += component("frog", if (frog == null || getDirectoryName(frog) != folder) null else frog);
+    missing += component("registry", variableOrNull("FROG_REGISTRY") ?? configuredRegistry());
+    missing += component("language server", findOnPath("froglet-lsp"));
+    String? extension = null;
+    for (editor in [".vscode", ".vscode-insiders", ".cursor"]) {
+        for (dir in listDir(combineAll([homeFolder(), editor, "extensions"])) ?? List<String>()) {
+            if (dir.startsWith("frogengine.froglet-language-")) { extension = dir; }
+        }
+    }
+    missing += component("VS Code extension", extension);
+    component("FrogLight", findOnPath("froglight"), true);
+    component("project window", findOnPath("frog-project"), true);
+    print(if (missing == 0) "Nothing is missing." else "${missing} missing. See frog setup.");
+    return if (missing > 0) 1 else 0;
+}
+
+export fun setupComponents(args: CliArguments): Int {
+    String only = args.getValue("only") ?? "";
+    if (only != "registry") {
+        if (!["", "pond", "lsp", "vscode", "froglight"].contains(only)) { return sayUsage("setup", "Unknown setup component '${only}'."); }
+        return sayRefused("Release installation is unavailable in this build. Use --only registry for the registry.");
+    }
+    String? current = variableOrNull("FROG_REGISTRY") ?? configuredRegistry();
+    if (current != null && !args.hasFlag("force")) { print("Already configured: registry ${current}"); return 0; }
+    if (!args.hasFlag("yes")) { return sayRefused("Use --yes to configure the registry."); }
+    String path = combine(frogHome(), "config");
+    List<String> lines = [];
+    if (fileExists(path)) {
+        String? old = readTextAlone(path);
+        if (old == null) { return sayRefused("Cannot read " + path); }
+        for (line in splitText(old, "\n")) {
+            if (line.contains("=") && line.substring(0, line.indexOf("=")).trim() == "registry") { continue; }
+            lines.add(line);
+        }
+    }
+    lines.add("registry = http://192.168.0.81:8790");
+    if (!createFolder(frogHome()) || !writeAllText(path, lines.join("\n") + "\n")) { return sayRefused("Cannot save " + path); }
+    print("Configured registry in " + path);
+    return 0;
+}
+
+export fun legacyDiagnosis(args: CliArguments): Int {
+    if (args.hasFlag("vm")) { return sayUsage("diagnose", "Tracy needs a native program."); }
+    if (args.getValues("invoke").length > 0) { return sayUsage("diagnose", "--invoke is unavailable during native profiling."); }
+    Int depth = tryParseInt(args.getValue("stack-depth") ?? "16") ?? -1;
+    Int seconds = tryParseInt(args.getValue("seconds") ?? "1") ?? -1;
+    if (depth < 0 || depth > 62) { return sayUsage("diagnose", "--stack-depth needs a number of frames between 0 and 62."); }
+    if (seconds <= 0) { return sayUsage("diagnose", "--seconds needs a positive number of seconds."); }
+    if (args.positionals.length > 1 || args.passthrough.length > 0) { return sayUsage("diagnose", "Select one native program."); }
+    String? tool = variableOrNull("FROG_DIAGNOSE_TOOL");
+    if (tool == null || !isPathRooted(tool) || !fileExists(tool)) {
+        return sayRefused("No local profiling tool selected. No trace was written.", "Set FROG_DIAGNOSE_TOOL to the absolute path of a trusted adapter.");
+    }
+    String? frog = variableOrNull("FROGLET_PROGRAM") ?? cli.frogPath();
+    if (frog == null || !isPathRooted(frog) || !fileExists(frog)) { return sayRefused("Cannot locate this frog executable."); }
+    String out = getFullPath(args.getValue("output") ?? "build/diagnostics");
+    if (isDirectory(out) || fileExists(out)) { return sayRefused("Choose a new report directory with --output."); }
+    return runTool(tool, [frog, getFullPath(args.firstPositional() ?? "."), out, "${seconds}", "${depth}"]);
+}

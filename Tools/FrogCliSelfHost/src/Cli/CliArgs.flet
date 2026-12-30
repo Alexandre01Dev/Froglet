@@ -3,6 +3,9 @@ import Cli.CommandNames.{referenceValueOption, referenceFlagOption};
 
 export class CliArguments {
     var command: String = "";
+    // Set only by the export driver on a fresh output directory.
+    var exportFormat: String = "";
+    var measuring: Bool = false;
     var positionals: List<String> = [];
     var passthrough: List<String> = [];
     var flags: Map<String, Bool> = {};
@@ -57,6 +60,7 @@ fun takesValue(command: String, name: String): Bool {
     if (name == "gc" && (command == "build" || command == "run" || command == "bench")) { return true; }
     if ((name == "gc-warning" || name == "gc-preallocate") && (command == "build" || command == "run")) { return true; }
     if (command == "embed" && (name == "types" || name == "types-out")) { return true; }
+    if (command == "diagnose" && (name == "profiler" || name == "slow-ms")) { return true; }
     if (command == "examples" && name == "transcripts") { return true; }
     if (command == "doc" && name == "language-bundle") { return true; }
     if (command == "bench" && (name == "vs" || name == "warmup" || name == "exe")) { return true; }
@@ -72,10 +76,10 @@ fun isKnownFlag(name: String): Bool {
            name == "all" || name == "json" || name == "keep-ir" || name == "ui" || name == "lines" ||
            name == "dry-run" || name == "list" || name == "user" || name == "rules" || name == "keep-all" ||
            name == "no-fix" || name == "contracts" || name == "no-contracts" || name == "compare" ||
-           name == "check" || name == "declarations" || name == "hook" || name == "no-agent-files" || name == "strict" || name == "update" ||
+           name == "check" || name == "declarations" || name == "hook" || name == "agent-files" || name == "no-agent-files" || name == "strict" || name == "update" ||
            name == "watch" || name == "map" || name == "replay-check" || name == "no-cache" || name == "clang" ||
            name == "targets" || name == "slang" || name == "allow-new" || name == "frozen" || name == "offline" ||
-           name == "frogpkg" || name == "no-optimize" || name == "join-sheets" || name == "direct-js" || name == "no-direct-js";
+           name == "frogpkg" || name == "no-optimize" || name == "join-sheets" || name == "direct-js" || name == "no-direct-js" || name == "foreign" || name == "toolchain";
 }
 
 fun remember(parsed: CliArguments, name: String, value: String) {
@@ -137,6 +141,7 @@ export fun parseCliArgs(raw: List<String>): CliArguments {
                 return parsed;
             }
             parsed.values["output"] = raw[i + 1];
+            remember(parsed, "output", raw[i + 1]);
             i += 2;
             continue;
         }
@@ -193,6 +198,7 @@ export fun parseCliArgs(raw: List<String>): CliArguments {
             parsed.command = arg;
         } else {
             parsed.positionals.add(arg);
+            if (parsed.command == "x") { parsed.passthrough = raw[i + 1:]; return parsed; }
         }
         i += 1;
     }

@@ -1,3 +1,4 @@
+import Cli.Said.{sayUsage};
 // `frog migrate`: step P3.8 of Tools/FrogletEvals/DESIGN-AI-FIRST.md, designed in Tools/FrogletEvals/DESIGN-EDITIONS.md.
 // It moves a project to the current edition (ProjectSystem/FletEditions.flet), or to the one `--to` names, with
 // certainty, or refuses and changes nothing. The project must compile in its own edition. Then its own files are
@@ -11,6 +12,7 @@
 // nothing. `--check` compiles the proposed files in memory, prints the changes and exits 1 when there was something to
 // move. `--list` prints the editions and their changes. The C# frog's `frog migrate` (the manifest's line format, the
 // owner names) is not ported here.
+import Cli.ManifestMigration.{migrateFormat, migrationFolders};
 import Host.Files.{readAllText, writeAllText, listDir, FileText, setReadInstead};
 import Host.FileSystem.{isDirectory, getFullPath, getDirectoryName, combine, currentDirectory, lastIndexOf};
 import Text.SourceText.{SourceText};
@@ -393,7 +395,19 @@ export fun runMigrate(args: CliArguments, host: FletHost): Int {
     if (args.hasFlag("list")) {
         return printList();
     }
+    if (args.positionals.length > 1) { return sayUsage("migrate", "Expected one folder."); }
     String start = getFullPath(args.firstPositional() ?? currentDirectory());
+    if (args.hasFlag("recursive")) {
+        List<String> folders = [];
+        migrationFolders(start, folders);
+        var status = 0;
+        args.flags["recursive"] = false;
+        for (dir in folders) {
+            args.positionals = [dir];
+            if (runMigrate(args, host) != 0) { status = 1; }
+        }
+        return status;
+    }
     String startDir = if (isDirectory(start)) start else (getDirectoryName(start) ?? start);
     String? found = findProjectRoot(startDir);
     if (found == null) {
@@ -409,6 +423,10 @@ export fun runMigrate(args: CliArguments, host: FletHost): Int {
         return 1;
     }
     String manifestText = (manifestRead as FileText).text;
+    if (args.getValue("to") == null) {
+        Int? format = migrateFormat(args, root, manifestPath, manifestText);
+        if (format != null) { return format; }
+    }
     DiagnosticBag manifestDiagnostics = DiagnosticBag();
     FletSyntaxSettings settings = FletSyntaxSettings.discover(manifestPath, manifestDiagnostics);
     if (manifestDiagnostics.count() > 0) {

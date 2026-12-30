@@ -231,8 +231,7 @@ function resolveRunner(entryFile, workspaceRoot, configured, environment, loginP
 function missingRunnerMessage(resolved) {
   const notUsed = resolved.ignored.length > 0 ? ` Not used: ${resolved.ignored.join("; ")}.` : "";
   return "Nothing can run this file: no Core/Core.csproj above it (the FrogEngine-Csharp engine) and no Froglet CLI. "
-    + "In a froglet checkout, build the CLI with `dotnet build Tools/FrogCli -c Release`; elsewhere, put `frog` on "
-    + `the PATH or set the user setting froglet.cli.path.${notUsed}`;
+    + `Put the native \`frog\` on the PATH or set the user setting froglet.cli.path.${notUsed}`;
 }
 
 /**

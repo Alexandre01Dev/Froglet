@@ -1,0 +1,198 @@
+import Cli.RegistryAccount.{verifyVersion};
+import Cli.CliArgs.{CliArguments};
+import Cli.Tools.{runTool, toolOutput};
+import Cli.Json.{JsonValue};
+import Cli.JsonTree.{jsonObject};
+import Cli.RegistryBrowse.{field, fields, versionsOf, newer, indexOfPackage, remoteRegistry, cooling};
+import Cli.RegistryIndex.{registryLocation};
+import Cli.Sha256.{sha256Hex};
+import Cli.ExternLibraries.{staysInside};
+import Foreign.Zip.{ZipFile, ZipEntry};
+import Host.FileSystem.{fileExists, combine, combineAll, getDirectoryName};
+import Host.Files.{readAllBytes, createFolder, writeAllBytes};
+import ProjectSystem.FletDependencyLock.{FletDependencyLock, FletLockedLibrary, LockJson};
+import ProjectSystem.FletProjectManifest.{FletProjectDependency};
+import ProjectSystem.FletPackageNaming.{FletPackageNaming};
+import ProjectSystem.FletVersions.{FletSemanticVersion, FletVersionRange, splitBlanks, splitText, hasControlCharacter};
+
+fun matchesPart(v: FletSemanticVersion, word: String): Bool {
+    var op = "";
+    for (prefix in [">=", "<=", ">", "<", "=", "^", "~"]) {
+        if (word.startsWith(prefix)) { op = prefix; break; }
+    }
+    String raw = word.substring(op.length);
+    List<String> bits = [];
+    for (bit in splitText(raw, ".")) {
+        if (["x", "X", "*"].contains(bit)) { break; }
+        bits.add(bit);
+    }
+    if (bits.length == 0) { return true; }
+    FletSemanticVersion? base = FletSemanticVersion.tryParse(bits.join("."));
+    if (base == null) { return false; }
+    Bool below = newer(base, v);
+    Bool above = newer(v, base);
+    Bool same = v.major == base.major && (bits.length == 1 || v.minor == base.minor) && (bits.length < 3 || !above && !below);
+    if (op == ">=") { return !below; }
+    if (op == "<") { return below; }
+    if (op == ">") { return above && !same; }
+    if (op == "<=") { return below || same; }
+    if (op == "^" || op == "~") {
+        if (below || v.major != base.major) { return false; }
+        if (bits.length == 1 || (op == "^" && base.major != 0)) { return true; }
+        return v.minor == base.minor && (op == "~" || base.minor != 0 || bits.length == 2 || v.patch == base.patch);
+    }
+    return same;
+}
+
+export fun versionFits(version: String, range: String): Bool {
+    FletSemanticVersion? v = FletSemanticVersion.full(version);
+    if (v == null || FletVersionRange.error(range) != null) { return false; }
+    for (part in splitText(range, "||")) {
+        if (v.prerelease != null && !part.contains("${v.major}.${v.minor}.${v.patch}-")) { continue; }
+        List<String> words = splitBlanks(part);
+        if (words.length == 3 && words[1] == "-") {
+            if (matchesPart(v, ">=" + words[0]) && matchesPart(v, "<=" + words[2])) { return true; }
+            continue;
+        }
+        var yes = true;
+        for (word in words) { if (!matchesPart(v, word)) { yes = false; break; } }
+        if (yes) { return true; }
+    }
+    return false;
+}
+
+/// Extract only regular files in a fresh private directory. No archive entry can create a link.
+export fun unpackPackage(bytes: List<UInt8>, folder: String, manifest: String = "project.pad"): Bool {
+    ZipFile archive = ZipFile(bytes);
+    if (!archive.isArchive() || archive.count > 10000 || fileExists(folder) || !createFolder(folder)) { return false; }
+    List<ZipEntry> entries = [];
+    archive.entriesEnding("", fun(item: ZipEntry) { entries.add(item); });
+    if (entries.length != archive.count) { return false; }
+    var total = 0;
+    for (item in entries) {
+        String name = item.name;
+        if (name.endsWith("/")) { continue; }
+        if (!staysInside(name) || hasControlCharacter(name) || name.length > 1024) { return false; }
+        for (bit in splitText(name, "/")) {
+            if ([".", ".git", ".frog", "frog.lock"].contains(bit.toLower())) { return false; }
+        }
+        total += item.size;
+        if (total > 134217728) { return false; }
+        String path = combine(folder, name);
+        List<UInt8>? content = archive.read(item);
+        if (content == null || fileExists(path) || !createFolder(getDirectoryName(path) ?? folder) || !writeAllBytes(path, content)) { return false; }
+    }
+    return fileExists(combine(folder, manifest));
+}
+
+export class RegistryInstall {
+    var args: CliArguments;
+
+    init() { this.args = CliArguments(); }
+    fun configure(args: CliArguments) { this.args = args; }
+    var stage: String = "";
+    var chosen: Map<String, JsonValue> = {};
+    var location: Map<String, String> = {};
+    var error: String = "";
+
+    fun fetch(root: String, dep: FletProjectDependency, lock: FletDependencyLock?, direct: Bool = true): String? {
+        String name = dep.name;
+        String where = registryLocation(root, dep.registry ?? this.args.getValue("registry"));
+        this.error = "No version of '${name}' satisfies ${dep.range} in ${where}.";
+        if (!FletPackageNaming.isValid(name) || dep.git != null || dep.registry != null) { return null; }
+        if (this.chosen.containsKey(name)) {
+            if (this.location[name] != where || !versionFits(field(this.chosen[name], "version"), dep.range)) { return null; }
+            return combine(this.stage, name);
+        }
+        FletLockedLibrary? pinned = if (lock == null) null else lock.find(name);
+        String? exact = null;
+        if (this.args.command == "update") {
+            for (spec in this.args.positionals) {
+                if (spec.startsWith(name + "@")) { exact = spec.substring(name.length + 1); }
+            }
+        }
+        Bool refresh = this.args.command == "update" && (exact != null || this.args.positionals.length == 0 || this.args.positionals.contains(name));
+        if (remoteRegistry(where) && this.args.hasFlag("offline")) { this.error = "Cannot download ${name} offline."; return null; }
+        JsonValue? index = indexOfPackage(where, name);
+        if (index == null) { return null; }
+        JsonValue? selected = null;
+        for (row in versionsOf(index)) {
+            String version = field(row, "version");
+            if ((exact != null && version != exact) || !versionFits(version, dep.range)) { continue; }
+            if (pinned != null && pinned.version == version && !refresh) { selected = row; break; }
+            Bool named = exact == version || (direct && dep.range == version);
+            if (!named && field(row, "yanked") == "true") { continue; }
+            if (!named && pinned?.version != version && remoteRegistry(where) && !this.args.hasFlag("allow-new") && cooling(row)) {
+                this.error = "Release ${name} ${version} held back for 24 hours. Use --allow-new to accept it.";
+                continue;
+            }
+            if (selected == null) { selected = row; }
+        }
+        if (selected == null) { return null; }
+        String digest = field(selected, "integrity");
+        String version = field(selected, "version");
+        this.error = "Integrity or signature mismatch for ${name} ${version}.";
+        if (!FletDependencyLock.isIntegrity(digest) || selected.get("signer") != null) { return null; }
+        if (pinned != null && ((pinned.version == version && pinned.integrity != digest))) { return null; }
+        if (this.args.hasFlag("frozen") && (pinned == null || pinned.integrity != digest)) { return null; }
+        if (this.stage == "") {
+            if (runTool("test", ["-L", combine(root, ".frog")]) == 0 || !createFolder(combine(root, ".frog"))) { return null; }
+            this.stage = toolOutput("mktemp", ["-d", combine(root, ".frog/install.XXXXXXXX")]).trim();
+        }
+        if (this.stage == "") { return null; }
+        JsonValue? signature = selected.get("signature");
+        String? signer = pinned?.written?.get("signer")?.text;
+        if (signature != null && !verifyVersion(this.stage, signature, name, version, digest)) { return null; }
+        if (signer != null && (signature == null || (signer != field(signature, "keyId") && !this.args.hasFlag("allow-signer-change")))) { return null; }
+        String path = combineAll([where, "packages", name, version + ".zip"]);
+        if (remoteRegistry(where)) {
+            path = combine(this.stage, name + ".zip");
+            if (runTool("curl", ["-q", "-fsS", "--max-time", "60", "--max-filesize", "134217728", "-o", path, "--", "${where}/v1/packages/${name}/${version}.zip"]) != 0) { return null; }
+        }
+        List<UInt8>? bytes = readAllBytes(path);
+        if (bytes == null || "sha256:" + sha256Hex(bytes) != digest) { return null; }
+        String dir = combine(this.stage, name);
+        this.error = "Invalid archive for ${name} ${version}.";
+        if (!unpackPackage(bytes, dir)) { return null; }
+        this.chosen[name] = selected;
+        this.location[name] = where;
+        return dir;
+    }
+
+    fun rollback(root: String) {
+        if (this.stage == "") { return; }
+        for (name in this.chosen) {
+            String dest = combineAll([root, ".frog", "packages", name]);
+            String backup = combine(this.stage, "old-" + name);
+            runTool("mv", [dest, combine(this.stage, name)]);
+            if (fileExists(backup)) { runTool("mv", [backup, dest]); }
+        }
+    }
+
+    fun place(root: String): Bool {
+        if (this.stage == "") { return true; }
+        String packages = combine(root, ".frog/packages");
+        if (runTool("test", ["-L", packages]) == 0 || !createFolder(packages)) { return false; }
+        List<String> moved = [];
+        for (name in this.chosen) {
+            String dest = combine(packages, name);
+            String backup = combine(this.stage, "old-" + name);
+            if ((!fileExists(dest) || runTool("mv", [dest, backup]) == 0) && runTool("mv", [combine(this.stage, name), dest]) == 0) {
+                moved.add(name);
+                continue;
+            }
+            if (fileExists(backup)) { runTool("mv", [backup, dest]); }
+            for (prev in moved) {
+                runTool("mv", [combine(packages, prev), combine(this.stage, prev)]);
+                String old = combine(this.stage, "old-" + prev);
+                if (fileExists(old)) { runTool("mv", [old, combine(packages, prev)]); }
+            }
+            return false;
+        }
+        return true;
+    }
+
+    fun clean() {
+        if (this.stage != "") { runTool("rm", ["-rf", this.stage]); this.stage = ""; }
+    }
+}

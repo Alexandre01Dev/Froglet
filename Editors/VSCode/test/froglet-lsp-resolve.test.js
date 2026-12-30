@@ -50,6 +50,7 @@ function repositoryWithBuild(prefix) {
 test("a native frog runs as frog lsp", () => {
   assert.deepEqual(commandFor("/opt/froglet/frog"), { command: "/opt/froglet/frog", args: ["lsp", "--stdio"] });
   assert.deepEqual(commandFor("C:\\froglet\\frog.exe"), { command: "C:\\froglet\\frog.exe", args: ["lsp", "--stdio"] });
+  assert.deepEqual(commandFor("/out/frog-next"), { command: "/out/frog-next", args: ["lsp", "--stdio"] });
   assert.deepEqual(commandFor("/opt/froglet/froglet-lsp"), { command: "/opt/froglet/froglet-lsp", args: ["--stdio"] });
 });
 
@@ -309,7 +310,7 @@ test("outside a checkout, or for a server that was found, the advice is the sett
   try {
     const bare = resolveServer(empty, "", { PATH: "/nowhere" });
     assert.equal(startFailureAdvice(empty, bare),
-      "Install froglet-lsp on the PATH, or set the user setting froglet.lsp.path or the FROGLET_LSP variable.");
+      "Put the native frog on the PATH, or set the user setting froglet.lsp.path or the FROGLET_LSP variable.");
     const configured = resolveServer(empty, "/opt/froglet-lsp", {});
     assert.equal(startFailureAdvice(empty, configured),
       "Check the user setting froglet.lsp.path or the FROGLET_LSP variable.");

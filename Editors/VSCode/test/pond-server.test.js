@@ -79,7 +79,7 @@ test("pond is found in the language server's order, and what the folder chose is
     assert.deepEqual(server.resolvePond(project, "", { PATH: "" }, "", trusted),
       { found: false, declared: false, frog: null, ignored: [] });
 
-    fs.writeFileSync(path.join(bin, executable("frog")), "");
+    fs.writeFileSync(path.join(bin, executable("frog")), "", { mode: 0o755 });
     fs.writeFileSync(path.join(project, "project.pad"), "tools { frogengine.pond = \"^0.1\" }\n");
     const viaFrog = server.resolvePond(project, "", { PATH: bin }, "", trusted);
     assert.equal(viaFrog.command, path.join(bin, executable("frog")));

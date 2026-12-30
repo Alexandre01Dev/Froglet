@@ -1,0 +1,10 @@
+project lilyframe.moss {
+    version = "0.1.0"
+    froglet = "0.1"
+    description = "Compile MOSS text to CSS without a browser"
+    license = "MIT OR Apache-2.0"
+    include std
+    commands {
+        moss { function = main, description = "Read MOSS text and print CSS" }
+    }
+}

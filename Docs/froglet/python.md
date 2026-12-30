@@ -1,5 +1,7 @@
 # Froglet and Python
 
+For a native library built with the CLI written in Froglet, see [Build a Python wheel](application-exports.md#build-a-python-wheel). The Python import name can differ from the shared library name.
+
 Two directions:
 
 - **Python from Froglet**: a `.py` file beside a program is a module, once the program says `using interop.python;`

@@ -1,0 +1,285 @@
+// System manifests only. This command never compiles or runs the project.
+import Cli.CliArgs.{CliArguments};
+import Cli.ProjectManifest.{findProjectRoot};
+import Cli.Said.{sayUsage, sayRefused};
+import Cli.Tools.{runTool};
+import Diagnostics.DiagnosticBag.{DiagnosticBag};
+import Host.FileSystem.{combine, currentDirectory, getFileName, fileExists, isDirectory};
+import Host.Files.{writeAllText, readTextAlone, createFolder};
+import Host.Numbers.{tryParseInt};
+import ProjectSystem.FletManifestSyntax.{FletManifestSyntax, FletManifestEntry, FletManifestWord};
+import ProjectSystem.FletProjectManifest.{FletProjectManifest, FletPackageMetadata, FletCapabilityRequest};
+import ProjectSystem.FletProjectManifestLoader.{FletProjectManifestLoader, FletProjectManifestResult};
+import ProjectSystem.FletVersions.{FletSemanticVersion, splitText, hasControlCharacter, madeOf, asciiLetters, asciiDigits};
+import Text.SourceText.{SourceText};
+include std.platform as platform;
+
+fun xml(s: String): String {
+    return s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;");
+}
+
+fun attribute(s: String): String { return xml(s).replace("\"", "&quot;"); }
+
+class Plist {
+    var keys: List<String> = [];
+    var values: Map<String, String> = {};
+    fun put(key: String, value: String) {
+        if (!this.values.containsKey(key)) { this.keys.add(key); }
+        this.values[key] = value;
+    }
+    fun text(key: String, value: String) { this.put(key, "<string>" + xml(value) + "</string>"); }
+    fun flag(key: String) { this.put(key, "<true />"); }
+    fun items(key: String, values: List<String>, tag: String = "string") {
+        var body = "<array>\n";
+        for (value in values) { body += "      <${tag}>" + xml(value) + "</${tag}>\n"; }
+        this.put(key, body + "    </array>");
+    }
+    fun document(): String {
+        var data = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n<plist version=\"1.0\">\n";
+        if (this.keys.length == 0) { return data + "  <dict />\n</plist>\n"; }
+        data += "  <dict>\n";
+        for (key in this.keys) { data += "    <key>${key}</key>\n    " + this.values[key] + "\n"; }
+        return data + "  </dict>\n</plist>\n";
+    }
+}
+
+class Application {
+    var settings: Map<String, String> = {};
+    var name: String = "";
+    var id: String = "";
+    var title: String = "";
+    var version: String = "1.0.0";
+    var build: String = "1000000";
+    var caps: List<FletCapabilityRequest> = [];
+    var files: Map<String, String> = {};
+
+    fun get(key: String, fallback: String = ""): String { return this.settings.get(key) ?? fallback; }
+
+    fun apple(ios: Bool) {
+        Plist info = Plist();
+        Plist ent = Plist();
+        info.text("CFBundleIdentifier", this.id);
+        info.text("CFBundleName", this.name);
+        info.text("CFBundleDisplayName", this.title);
+        info.text("CFBundleExecutable", this.name);
+        info.text("CFBundlePackageType", "APPL");
+        info.text("CFBundleShortVersionString", this.version);
+        info.text("CFBundleVersion", this.build);
+        info.text("CFBundleInfoDictionaryVersion", "6.0");
+        Bool sandbox = !ios && this.get("macos.sandbox") == "on";
+        if (sandbox) { ent.flag("com.apple.security.app-sandbox"); }
+        if (ios) {
+            info.text("MinimumOSVersion", this.get("ios.min-os", "26.0"));
+            info.flag("LSRequiresIPhoneOS");
+            List<String> devices = [];
+            for (device in splitText(this.get("ios.devices", "phone tablet"), " ")) { devices.add(if (device == "phone") "1" else "2"); }
+            info.items("UIDeviceFamily", devices, "integer");
+            String style = this.get("ios.status-bar");
+            if (style == "hidden") { info.flag("UIStatusBarHidden"); }
+            else { info.text("UIStatusBarStyle", "UIStatusBarStyle" + (if (style == "light") "LightContent" else if (style == "dark") "DarkContent" else "Default")); }
+            if (this.get("ios.encryption") != "") { info.put("ITSAppUsesNonExemptEncryption", if (this.get("ios.encryption") == "non-exempt") "<true />" else "<false />"); }
+            List<String> orientations = [];
+            for (mode in splitText(this.get("app.orientation", "portrait landscape"), " ")) {
+                if (mode == "portrait") { orientations.add("UIInterfaceOrientationPortrait"); }
+                else { orientations.add("UIInterfaceOrientationLandscapeLeft"); orientations.add("UIInterfaceOrientationLandscapeRight"); }
+            }
+            info.items("UISupportedInterfaceOrientations", orientations);
+            info.put("UILaunchScreen", "<dict />");
+        } else {
+            info.text("LSMinimumSystemVersion", this.get("macos.min-os", "26.0"));
+            if (this.get("macos.category") != "") { info.text("LSApplicationCategoryType", this.get("macos.category")); }
+            info.flag("NSHighResolutionCapable");
+        }
+        List<String> background = [];
+        for (request in this.caps) {
+            String name = request.name;
+            String reason = if (request.words.length == 0) "" else request.words[0];
+            var permission = "";
+            var right = "";
+            if (name == "camera") { permission = "Camera"; right = "device.camera"; }
+            if (name == "microphone") { permission = "Microphone"; right = "device.audio-input"; }
+            if (name == "location" || name == "location-background") {
+                permission = if (ios) "LocationWhenInUse" else "Location";
+                right = "personal-information.location";
+            }
+            if (name == "photos" || name == "photos-add") {
+                permission = if (name == "photos") "PhotoLibrary" else "PhotoLibraryAdd";
+                right = "personal-information.photos-library";
+            }
+            if (name == "contacts") { permission = "Contacts"; right = "personal-information.addressbook"; }
+            if (name == "bluetooth") { permission = "BluetoothAlways"; right = "device.bluetooth"; }
+            if (name == "local-network") { permission = "LocalNetwork"; }
+            if (permission != "") { info.text("NS" + permission + "UsageDescription", reason); }
+            if (!ios && right != "") { ent.flag("com.apple.security." + right); }
+            if (sandbox && name == "microphone") { ent.flag("com.apple.security.device.microphone"); }
+            if (sandbox && name == "local-network") { ent.flag("com.apple.security.network.client"); ent.flag("com.apple.security.network.server"); }
+            if (name == "local-network" && request.words.length > 1) { info.items("NSBonjourServices", request.words[1:]); }
+            if (name.startsWith("location") && request.words.contains("approximate")) { info.flag("NSLocationDefaultAccuracyReduced"); }
+            if (ios && name == "location-background") { info.text("NSLocationAlwaysAndWhenInUseUsageDescription", reason); background.add("location"); }
+            if (ios && name == "background-audio") { background.add("audio"); }
+            if (ios && name == "background-tasks") {
+                background.add("fetch");
+                background.add("processing");
+                if (request.words.length > 0) { info.items("BGTaskSchedulerPermittedIdentifiers", request.words); }
+            }
+            if (name == "push") {
+                if (ios) { background.add("remote-notification"); }
+                ent.text(if (ios) "aps-environment" else "com.apple.developer.aps-environment", if (request.words.contains("development")) "development" else "production");
+            }
+        }
+        if (background.length > 0) { info.items("UIBackgroundModes", background); }
+        this.files["Info.plist"] = info.document();
+        this.files["App.entitlements"] = ent.document();
+    }
+
+    fun android() {
+        String sdk = this.get("android.target-sdk", "36");
+        var data = "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<manifest xmlns:android=\"http://schemas.android.com/apk/res/android\" xmlns:tools=\"http://schemas.android.com/tools\"";
+        data += " package=\"${this.id}\" android:versionCode=\"${this.build}\" android:versionName=\"${this.version}\">\n";
+        data += "  <uses-sdk android:minSdkVersion=\"" + this.get("android.min-os", "30") + "\" android:targetSdkVersion=\"${sdk}\" />\n";
+        List<String> seen = [];
+        for (cap in this.caps) {
+            var names = "";
+            String name = cap.name;
+            if (name == "camera") { names = "CAMERA camera.any camera"; }
+            if (name == "microphone") { names = "RECORD_AUDIO microphone"; }
+            if (name == "location" || name == "location-background") {
+                names = "ACCESS_COARSE_LOCATION";
+                if (!cap.words.contains("approximate")) { names += " ACCESS_FINE_LOCATION"; }
+                if (name == "location-background") { names += " ACCESS_BACKGROUND_LOCATION"; }
+                names += " location.gps";
+            }
+            if (name == "photos") { names = "READ_MEDIA_IMAGES READ_MEDIA_VIDEO READ_MEDIA_VISUAL_USER_SELECTED READ_EXTERNAL_STORAGE"; }
+            if (name == "notifications") { names = "POST_NOTIFICATIONS"; }
+            if (name == "bluetooth") { names = "BLUETOOTH_SCAN BLUETOOTH_CONNECT BLUETOOTH BLUETOOTH_ADMIN bluetooth_le"; }
+            if (name == "contacts") { names = "READ_CONTACTS"; }
+            if (name == "background-audio") { names = "FOREGROUND_SERVICE FOREGROUND_SERVICE_MEDIA_PLAYBACK"; }
+            if (name == "local-network") {
+                names = "INTERNET CHANGE_WIFI_MULTICAST_STATE";
+                if ((tryParseInt(sdk) ?? 0) >= 37) { names += " ACCESS_LOCAL_NETWORK"; }
+            }
+            for (part in splitText(names, " ")) {
+                if (part == "" || seen.contains(part)) { continue; }
+                seen.add(part);
+                if (part.toLower() == part) { data += "  <uses-feature android:name=\"android.hardware.${part}\" android:required=\"false\" />\n"; }
+                else {
+                    data += "  <uses-permission android:name=\"android.permission.${part}\"";
+                    if (part == "READ_EXTERNAL_STORAGE") { data += " android:maxSdkVersion=\"32\""; }
+                    if (part == "BLUETOOTH" || part == "BLUETOOTH_ADMIN") { data += " android:maxSdkVersion=\"30\""; }
+                    if (part == "BLUETOOTH_SCAN") { data += " android:usesPermissionFlags=\"neverForLocation\""; }
+                    data += " />\n";
+                }
+            }
+        }
+        data += "  <application android:label=\"" + attribute(this.title) + "\" android:allowBackup=\"" + (if (this.get("android.backup") == "on") "true" else "false") + "\" />\n";
+        this.files["AndroidManifest.xml"] = data + "</manifest>\n";
+    }
+
+    fun linux() {
+        String desc = this.get("description");
+        var desktop = "[Desktop Entry]\nType=Application\nName=${this.title}\n";
+        if (desc != "") { desktop += "Comment=${desc}\n"; }
+        desktop += "Exec=${this.name}\nIcon=${this.id}\nTerminal=false\n";
+        if (this.get("linux.categories") != "") { desktop += "Categories=" + this.get("linux.categories").replace(" ", ";") + ";\n"; }
+        this.files[this.id + ".desktop"] = desktop;
+        var meta = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<component type=\"desktop-application\">\n  <id>${this.id}</id>\n";
+        meta += "  <name>" + xml(this.title) + "</name>\n  <summary>" + xml(if (desc == "") this.title else desc) + "</summary>\n";
+        meta += "  <metadata_license>CC0-1.0</metadata_license>\n  <launchable type=\"desktop-id\">${this.id}.desktop</launchable>\n";
+        this.files[this.id + ".metainfo.xml"] = meta + "  <releases>\n    <release version=\"${this.version}\" />\n  </releases>\n</component>\n";
+    }
+
+    fun windows() {
+        String dpi = this.get("windows.dpi", "per-monitor-v2");
+        String aware = if (dpi == "system") "true" else if (dpi == "unaware") "false" else "true/pm";
+        String mode = if (dpi == "system") "system" else if (dpi == "unaware") "unaware" else "PerMonitorV2, unaware";
+        var data = "";
+        data += "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n";
+        data += "<assembly manifestVersion=\"1.0\" xmlns:asmv3=\"urn:schemas-microsoft-com:asm.v3\" xmlns=\"urn:schemas-microsoft-com:asm.v1\">\n";
+        data += "  <assemblyIdentity type=\"win32\" name=\"${this.id}\" version=\"${this.version}.0\" />\n";
+        data += "  <dependency>\n";
+        data += "    <dependentAssembly>\n";
+        data += "      <assemblyIdentity type=\"win32\" name=\"Microsoft.Windows.Common-Controls\" version=\"6.0.0.0\" processorArchitecture=\"*\" publicKeyToken=\"6595b64144ccf1df\" language=\"*\" />\n";
+        data += "    </dependentAssembly>\n";
+        data += "  </dependency>\n";
+        data += "  <asmv3:trustInfo>\n";
+        data += "    <asmv3:security>\n";
+        data += "      <asmv3:requestedPrivileges>\n";
+        data += "        <asmv3:requestedExecutionLevel level=\"asInvoker\" uiAccess=\"false\" />\n";
+        data += "      </asmv3:requestedPrivileges>\n";
+        data += "    </asmv3:security>\n";
+        data += "  </asmv3:trustInfo>\n";
+        data += "  <compatibility xmlns=\"urn:schemas-microsoft-com:compatibility.v1\">\n";
+        data += "    <application>\n";
+        data += "      <supportedOS Id=\"{8e0f7a12-bfb3-4fe8-b9a5-48fd50a15a9a}\" />\n";
+        data += "    </application>\n";
+        data += "  </compatibility>\n";
+        data += "  <asmv3:application>\n";
+        data += "    <asmv3:windowsSettings>\n";
+        data += "      <dpiAware xmlns=\"http://schemas.microsoft.com/SMI/2005/WindowsSettings\">${aware}</dpiAware>\n";
+        data += "      <dpiAwareness xmlns=\"http://schemas.microsoft.com/SMI/2016/WindowsSettings\">${mode}</dpiAwareness>\n";
+        if (this.get("windows.long-paths", "on") == "on") { data += "      <longPathAware xmlns=\"http://schemas.microsoft.com/SMI/2016/WindowsSettings\">true</longPathAware>\n"; }
+        if (this.get("windows.utf8", "on") == "on") { data += "      <activeCodePage xmlns=\"http://schemas.microsoft.com/SMI/2019/WindowsSettings\">UTF-8</activeCodePage>\n"; }
+        data += "    </asmv3:windowsSettings>\n";
+        data += "  </asmv3:application>\n";
+        data += "</assembly>\n";
+        this.files["app.manifest"] = data;
+    }
+}
+
+export fun printSystemFiles(args: CliArguments): Int {
+    String target = args.getValue("target") ?? platform.name();
+    if (!["ios", "android", "macos", "windows", "linux", "web"].contains(target)) { return sayUsage("build", "Expected one platform."); }
+    String? root = findProjectRoot(currentDirectory());
+    if (root == null) { return sayRefused("Run inside a project."); }
+    String path = FletProjectManifest.pathIn(root);
+    FletProjectManifest? project = FletProjectManifestLoader.read(path, true).manifest;
+    String? text = readTextAlone(path);
+    if (text == null || project == null) { return sayRefused("Invalid project manifest."); }
+    Application app = Application();
+    app.name = project.package.name ?? getFileName(root);
+    app.caps = project.capabilityRequests;
+    for (entry in FletManifestSyntax.lower(SourceText.from(text, path), DiagnosticBag())) {
+        FletManifestEntry row = entry;
+        if (row.words.length < 2) { continue; }
+        String owner = row.words[0].text;
+        if (owner == "description") { app.settings["description"] = row.words[1].text; }
+        if ((owner == "app" || owner == target) && row.words.length >= 3) {
+            List<String> values = [];
+            for (i in 2..row.words.length) { values.add(row.words[i].text); }
+            app.settings[owner + "." + row.words[1].text] = values.join(" ");
+        }
+    }
+    app.id = app.get("app.id");
+    app.title = app.get("app.title", app.name);
+    if (target != "web" && (app.id == "" || !madeOf(app.id, asciiLetters() + asciiDigits() + "._-") || app.id.contains(".."))) {
+        return sayRefused("FLET4214: Packaging for ${target} needs the application's identifier. Set app { id = \"com.example.app\" }.");
+    }
+    if (!madeOf(app.name, asciiLetters() + asciiDigits() + "._-") || hasControlCharacter(app.title) || hasControlCharacter(app.get("description"))) {
+        return sayRefused("Invalid application name or metadata.");
+    }
+    if (isDirectory(combine(combine(root, "platforms"), target)) || app.get("app.link") != "" || app.get("app.scheme") != "" ||
+        app.get("windows.package") == "msix" || app.get("linux.package") == "flatpak") {
+        return sayRefused("Custom platform fragments, links, MSIX and Flatpak cannot be emitted by this build.");
+    }
+    FletSemanticVersion? version = FletSemanticVersion.tryParse(project.package.version ?? "1.0.0");
+    if (version == null) { return sayRefused("Invalid version."); }
+    app.version = "${version.major}.${version.minor}.${version.patch}";
+    app.build = app.get("app.build", str(version.major * 1000000 + version.minor * 1000 + version.patch));
+    if (target == "android") { app.android(); }
+    if (target == "macos" || target == "ios") { app.apple(target == "ios"); }
+    if (target == "linux") { app.linux(); }
+    if (target == "windows") { app.windows(); }
+    var folder = root as String;
+    for (part in [".frog", "build", target]) {
+        folder = combine(folder, part);
+        if (runTool("test", ["-L", folder]) == 0 || !createFolder(folder)) { return sayRefused("Unsafe output folder " + folder); }
+    }
+    for (name in app.files) {
+        String output = combine(folder, name);
+        if (runTool("test", ["-L", output]) == 0 || !writeAllText(output, app.files[name])) { return sayRefused("Cannot write " + output); }
+        print("── " + output);
+        print(app.files[name].trim());
+    }
+    print("Made the ${target} files\n  ${folder}");
+    return 0;
+}
