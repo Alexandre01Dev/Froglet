@@ -19,8 +19,16 @@
         "date": "2026-12-30",
         "commands": [
             {
-                "system": "macOS (Apple Silicon) · Linux (x86-64)",
+                "system": "npm · Node.js 18+ · macOS / Linux / Windows",
+                "text": "npm install -g https://get.froglet.run/froglet.tgz"
+            },
+            {
+                "system": "macOS (Apple Silicon / Intel) · Linux (x86-64 / ARM64)",
                 "text": "curl -fsSL https://get.froglet.run/install.sh | sh"
+            },
+            {
+                "system": "Windows x64 · PowerShell",
+                "text": "irm https://get.froglet.run/install.ps1 | iex"
             }
         ]
     },

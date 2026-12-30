@@ -39,7 +39,9 @@ jobs:
           test "$(uname -m)" = x86_64
           sh -n installer/native/install.sh
           bash installer/native/test.sh
-          python3 -m py_compile installer/native/package.py
+          bash installer/native/tests-portable.sh
+          bash -n installer/native/build-portable.sh
+          python3 -m py_compile installer/native/package.py installer/native/portable.py
           test -s Tools/FrogCliSelfHost/selfcompile.sh
           test -s Tools/FrogCliSelfHost/src/Cli/Install.flet
           if grep -Fq '192.168.' Tools/FrogCliSelfHost/src/Cli/HelpTopics.flet; then exit 1; fi

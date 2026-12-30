@@ -1,4 +1,4 @@
-// from: dde06b44
+// from: 36a97e58
 // covers: installers.code-signing installers.download-token installers.frog installers.homebrew
 // covers: installers.install-ps1 installers.install-sh installers.musl installers.overview
 // covers: installers.release-manifest installers.releases installers.standalone-frog installers.windows-setup
@@ -8,12 +8,12 @@ import site.{Page, Example, Code, Xref};
 
 export fun App(): Node {
     return <Page>
-        <p>La préversion native de frog est disponible sur la page d’installation pour Mac avec puce Apple et Linux x86-64.</p>
+        <p>Sur la <Xref page="install">page d’installation</Xref>, choisissez npm, le script shell ou PowerShell. Les versions pour Mac Intel, Linux ARM64 et Windows x64 sont expérimentales.</p>
         <p>Vous pouvez exécuter un programme dans votre navigateur avec l’<Xref page="web/playground">atelier en ligne</Xref>.</p>
         <h2>Ce dont frog aura besoin</h2>
         <p>Froglet comprend un programme, <code>frog</code>, et les fichiers nécessaires à son exécution. Il fonctionne sous Windows, macOS et Linux.</p>
         <ul>
-            <li>Pour exécuter, tester ou compiler un programme, <code>frog</code> utilise clang, un compilateur C gratuit. Sous Windows sur processeur x86-64, rien de plus à installer.</li>
+            <li>Pour exécuter, tester ou compiler un programme, installez Clang et les outils de compilation de votre système.</li>
             <li>Pour vérifier un programme ou créer une page web, aucune installation supplémentaire n’est nécessaire, quel que soit le système.</li>
         </ul>
         <p>La commande <Xref page="tools/frog/setup">frog doctor</Xref> indique si clang est présent et comment l’obtenir.</p>

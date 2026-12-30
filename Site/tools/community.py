@@ -1,6 +1,6 @@
 """Run on the generated Froglet site after tools/build.mjs."""
 from pathlib import Path
-import re,sys,shutil
+import re,sys,shutil,json
 base=Path(__file__).resolve().parent
 frog=Path(sys.argv[1]).resolve()
 if not (frog/'fr/install.html').is_file(): raise SystemExit('Pass the compiled Froglet site directory')
@@ -55,8 +55,17 @@ for f in (folder/'shared').glob('froglet-*/frog.js'):
 (root/'_headers').write_text('/*\n  X-Content-Type-Options: nosniff\n  Referrer-Policy: strict-origin-when-cross-origin\n')
 
 
+commands = json.loads((base/'settings.json').read_text())['release']['commands']
 for page in frog.glob("*/install.html"):
-    if "https://get.froglet.run/install.sh" not in page.read_text():raise ValueError(page)
-    md=page.with_suffix(".md")
-    if md.is_file() and "get.froglet.run/install.sh" not in md.read_text():
-        md.write_text(md.read_text()+"\nmacOS (arm64) / Linux (x86-64)\n\n```sh\ncurl -fsSL https://get.froglet.run/install.sh | sh\n```\n")
+    html = page.read_text()
+    if any(command['text'] not in html for command in commands) or '<figure data-code=' in html:
+        raise ValueError(f'Unrendered installation command on {page}')
+    md = page.with_suffix('.md')
+    if md.is_file():
+        text = md.read_text()
+        for command in commands:
+            line = command['text']
+            if line not in text:
+                lang = 'powershell' if 'install.ps1' in line else 'sh'
+                text += f"\n{command['system']}\n\n```{lang}\n{line}\n```\n"
+        md.write_text(text)

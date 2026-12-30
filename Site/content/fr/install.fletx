@@ -1,16 +1,19 @@
-// from: 7183216c
+// from: bf2cebed
 // covers: installers.npm installers.github-release
 include std.dom;
 import site.{Page, Code, Xref, Install, Lead};
 
 export fun App(): Node {
     return <Page>
-        <Lead>Cette préversion de <code>frog</code> est écrite en Froglet. Elle inclut le compilateur natif et son environnement d’exécution. Installez les outils de ligne de commande Xcode sur Mac ou Clang et les outils de compilation sur Linux.</Lead>
+        <Lead>Choisissez une commande pour votre système. Toutes les trois installent le même CLI natif <code>frog</code>, écrit en Froglet.</Lead>
         <h2>Installer Frog CLI</h2>
+        <p>La version a été testée sur Mac avec puce Apple et sur Linux x86-64. Les versions pour Mac Intel, Linux ARM64 et Windows x64 sont expérimentales. Sur les autres systèmes, essayez l’<Xref page="web/playground">atelier en ligne</Xref>.</p>
         <Install/>
-        <p>Suivez les indications du terminal pour activer la commande, puis essayez ce premier programme.</p>
-        <Code text={"frog --version\nfrog new hello\ncd hello\nfrog run"}/>
-        <p>Relancez la commande pour mettre à jour le CLI. La préversion gère les dépendances dans des dossiers locaux. Le téléchargement depuis FrogPKG et la version Windows ne sont pas encore disponibles.</p>
+        <p>Avec npm, le premier lancement télécharge le binaire adapté à votre processeur et vérifie son empreinte SHA-256. Avec le script shell, suivez les indications du terminal pour ajouter <code>frog</code> à votre PATH.</p>
+        <h2>Essayer un premier projet</h2>
+        <Code text={"frog --version\nfrog doctor\nfrog new hello\ncd hello\nfrog check\nfrog run"}/>
+        <p>Pour compiler et exécuter des programmes, installez les outils de ligne de commande Xcode sur macOS, Clang et les outils de compilation sur Linux, ou Clang et le SDK Windows sur Windows. La commande <code>frog check</code> fonctionne sans compilateur C.</p>
+        <p>Pour mettre à jour le CLI, relancez la commande d’installation. La préversion gère les dépendances dans des dossiers locaux. Le téléchargement depuis FrogPKG reste en développement.</p>
         <h2>Si vous avez déjà frog</h2>
         <Code text={"frog doctor\nfrog new pond"}/>
         <p>Lisez les vérifications propres à votre système. Ouvrez ensuite le dossier créé et suivez <Xref page="book/01-hello">la première leçon</Xref>. Pour contrôler le projet sans le lancer, utilisez <Xref page="tools/frog/check">frog check</Xref> dans ce dossier.</p>

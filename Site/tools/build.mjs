@@ -415,7 +415,8 @@ async function drawBlocks(name, { facts }) {
 }
 for (const [name, drawn] of texts) await drawBlocks(name, drawn);
 // The commands of <Install/>, which are in no page's text.
-await drawBlocks("install", { facts: { examples: [], codes: settings.release?.commands.map((command) => command.text) ?? [], live: [] } });
+const installBlocks = "@release-commands";
+await drawBlocks(installBlocks, { facts: { examples: [], codes: settings.release?.commands.map((command) => command.text) ?? [], live: [] } });
 if (inPage) await inPage.close();
 
 const names = shared.forPages({ shell, home: path.join(site, "home"), frame: frame.folder, bloc: bloc.folder, codes: english.codes, page, desk, source });
@@ -504,7 +505,7 @@ async function writePage(language, id, at = `${language}/${id}.html`, root = "")
         return;
     }
     there++;
-    const mine = { ...blocks.get("install"), ...blocks.get(nameOf(pages.wordless.has(id) ? source : lang, id)) };
+    const mine = { ...blocks.get(installBlocks), ...blocks.get(nameOf(pages.wordless.has(id) ? source : lang, id)) };
     const facts = { ...drawn.facts, outdated: lang === language && (outdated.get(language)?.includes(id) ?? false) };
     const exists = translatedIn(id);
     const title = pages.title(id, lang);

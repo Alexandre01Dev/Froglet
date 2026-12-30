@@ -4,12 +4,15 @@ import site.{Page, Code, Xref, Install, Lead};
 
 export fun App(): Node {
     return <Page>
-        <Lead>This preview of <code>frog</code> is written in Froglet. It includes the native compiler and runtime. Install Xcode Command Line Tools on macOS or Clang and build tools on Linux.</Lead>
+        <Lead>Choose one command for your system. All three install the same native <code>frog</code> CLI written in Froglet.</Lead>
         <h2>Install Frog CLI</h2>
+        <p>Tested on Apple Silicon Macs and x86-64 Linux. Mac Intel, Linux ARM64 and Windows x64 builds are experimental. On other systems, try the <Xref page="web/playground">browser playground</Xref>.</p>
         <Install/>
-        <p>Follow the terminal instructions to activate the command, then try this first program.</p>
-        <Code text={"frog --version\nfrog new hello\ncd hello\nfrog run"}/>
-        <p>Run the installer again to update. This preview supports local folder dependencies. Downloads from FrogPKG and the Windows build are still in development.</p>
+        <p>With npm, the first run downloads the binary for your processor and checks its SHA-256. With the shell installer, follow the instructions in your terminal to add <code>frog</code> to your PATH.</p>
+        <h2>Try a first project</h2>
+        <Code text={"frog --version\nfrog doctor\nfrog new hello\ncd hello\nfrog check\nfrog run"}/>
+        <p>To compile and run programs, install Xcode Command Line Tools on macOS, Clang and build tools on Linux, or Clang and the Windows SDK on Windows. You can use <code>frog check</code> without a C compiler.</p>
+        <p>To update, repeat the installation command. This preview supports local folder dependencies. Downloads from FrogPKG are still in development.</p>
         <h2>If you already have frog</h2>
         <Code text={"frog doctor\nfrog new pond"}/>
         <p>Read the checks for your system. Then open the new folder and follow <Xref page="book/01-hello">the first lesson</Xref>. To check the project without running it, use <Xref page="tools/frog/check">frog check</Xref> in that folder.</p>

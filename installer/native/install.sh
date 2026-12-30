@@ -11,8 +11,13 @@ checksum() {
 install_froglet() {
     case "$(uname -s)-$(uname -m)" in
         Darwin-arm64) rid=osx-arm64 ;;
-        Linux-x86_64) rid=linux-x64 ;;
-        *) fail 'This native preview supports Apple Silicon macOS and x86-64 Linux.' ;;
+        Darwin-x86_64) rid=osx-x64 ;;
+        Linux-x86_64|Linux-amd64) rid=linux-x64 ;;
+        Linux-aarch64|Linux-arm64) rid=linux-arm64 ;;
+        *) fail 'Unsupported system. Use macOS or Linux (x64 or ARM64), or visit https://froglet.run/en/install for Windows.' ;;
+    esac
+    case "$rid" in
+        osx-x64|linux-arm64) printf '%s\n' "Froglet: experimental build ($rid). Run frog doctor after installation." >&2 ;;
     esac
     case "${HOME:-}" in /*) ;; *) fail 'Set HOME to an absolute path.' ;; esac
     for cmd in curl tar mktemp awk grep; do command -v "$cmd" >/dev/null || fail "Missing $cmd"; done
@@ -33,6 +38,7 @@ install_froglet() {
     mkdir "$tmp/release"
     tar -xzf "$tmp/archive" -C "$tmp/release"
     test -f "$tmp/release/runtime/native/froglet-rt.c" && test -f "$tmp/release/runtime/llvm/fletllvm-full-rt.c" || fail 'Runtime missing'
+    [ "$(sed -n '2p' "$tmp/release/VERSION")" = "$rev" ] && [ "$(sed -n '3p' "$tmp/release/VERSION")" = "$rid" ] || fail 'Wrong release or platform'
     test -x "$tmp/release/bin/frog" || fail 'No executable'
     result=$("$tmp/release/bin/frog" --version) || fail 'Cannot start frog. Check OS compatibility.'
     case "$result" in 'frog '*' (native Froglet, zero .NET)') ;; *) fail 'Unexpected CLI build' ;; esac
