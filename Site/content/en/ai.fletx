@@ -1,16 +1,16 @@
 // covers:
 include std.dom;
-import site.{Letter, Heart};
+import site.{Letter, Heart, Xref};
 
 // What the author of Froglet thinks of AI and how the projects are made with it, as a letter. The ideas are the author's: nothing is added to them.
 export fun App(): Node {
-    return <Letter title="Where we stand on AI" by="Alexandre Taillet" role="Creator of Froglet, LilyFrame and Unbound" date="24 December 2026">
+    return <Letter title="Where we stand on AI" by="Alexandre Taillet" role="Creator of Froglet, LilyFrame and Unbound" date="29 December 2026">
         <p>To everyone who uses our projects,</p>
-        <p>Froglet, LilyFrame and Unbound are built with the help of artificial intelligence. We would rather say so plainly, and explain the place we give it.</p>
+        <p>Froglet, LilyFrame and Unbound are the result of a collaboration between a human developer and AI. We would rather say so plainly, and explain the place we give it.</p>
         <Heart>Our goal is not to depend on AI. We use it as a tool, to understand better and to move forward better.</Heart>
         <p>We find this technology fascinating, and it saves us time. We put that time into projects that are bigger, more complete and better optimised, because we want to make the digital world better. AI is no excuse for doing less.</p>
         <p>We also want tools that belong to their time. Froglet is a modern language, designed for a world where AI exists and changes the way we develop. The technologies around it take the same path.</p>
-        <p>Behind Froglet, there is a former developer who learned to program very young, as a hobby, for fun. That passion led to a personal vision of what a programming language should be, the one we would dream of programming in. AI makes it possible, in large part, to bring these ideas to life.</p>
+        <p>Behind Froglet, there is a passionate developer who learned to program very young, self-taught, for fun: <Xref page="author">that’s me</Xref>. That passion led to a personal vision of what a programming language should be, the one we would dream of programming in. AI makes it possible, in large part, to bring these ideas to life.</p>
         <p>All of this is also for people who want to take that step and work with AI. It is a tool that can be wonderful, if it is used well.</p>
         <p>We stay in control. The team understands what it builds: it reads what the AI proposes, corrects it, and decides what stays. The code goes through tests, and the examples in the documentation are run.</p>
         <p>Everything is done so that our projects are documented in full, now and later. We care about it for the sake of transparency, and so that anyone can enter a project without knowing it beforehand, with all the tools they need.</p>

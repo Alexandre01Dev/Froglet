@@ -1,17 +1,17 @@
-// from: 56d373cd
+// from: d326f824
 // covers:
 include std.dom;
-import site.{Letter, Heart};
+import site.{Letter, Heart, Xref};
 
 // What the author of Froglet thinks of AI and how the projects are made with it, as a letter. The ideas are the author's: nothing is added to them.
 export fun App(): Node {
-    return <Letter title="Notre rapport à l’IA" by="Alexandre Taillet" role="Créateur de Froglet, LilyFrame et Unbound" date="24 décembre 2026">
+    return <Letter title="Notre rapport à l’IA" by="Alexandre Taillet" role="Créateur de Froglet, LilyFrame et Unbound" date="29 décembre 2026">
         <p>À celles et ceux qui utilisent nos projets,</p>
-        <p>Froglet, LilyFrame et Unbound sont développés avec l’aide de l’intelligence artificielle. Nous préférons le dire clairement, et expliquer la place que nous lui donnons.</p>
+        <p>Froglet, LilyFrame et Unbound sont le fruit d’une collaboration entre un développeur humain et l’IA. Nous préférons le dire clairement, et expliquer la place que nous lui donnons.</p>
         <Heart>Notre but n’est pas de dépendre de l’IA. Nous l’utilisons comme un outil, pour mieux comprendre et mieux avancer.</Heart>
         <p>Cette technologie nous fascine, et elle nous fait gagner du temps. Nous mettons ce temps dans des projets plus grands, plus complets et mieux optimisés, avec l’envie d’améliorer le monde numérique. L’IA n’est pas une excuse pour en faire moins.</p>
         <p>Nous voulons aussi des outils dans l’air du temps. Froglet est un langage moderne, pensé pour un monde où l’IA existe et où elle change notre façon de développer. Les technologies qui l’accompagnent suivent le même chemin.</p>
-        <p>Derrière Froglet, il y a un ancien développeur qui a appris à programmer tout jeune, comme un hobby, pour le plaisir. De cette passion est née une vision personnelle de ce que devrait être un langage de programmation, celui dans lequel on rêverait de programmer. L’IA permet, en grande partie, de donner vie à ces idées.</p>
+        <p>Derrière Froglet, il y a un développeur passionné, qui a appris à programmer tout jeune, en autodidacte, pour le plaisir : <Xref page="author">c’est moi</Xref>. De cette passion est née une vision personnelle de ce que devrait être un langage de programmation, celui dans lequel on rêverait de programmer. L’IA permet, en grande partie, de donner vie à ces idées.</p>
         <p>Tout cela s’adresse aussi aux personnes qui veulent passer le cap et travailler avec l’IA. C’est un outil qui peut être formidable, s’il est bien utilisé.</p>
         <p>Nous gardons le contrôle. L’équipe comprend ce qu’elle construit : elle relit ce que l’IA propose, elle corrige, et elle décide de ce qui reste. Le code passe par des tests, et les exemples de la documentation sont exécutés.</p>
         <p>Tout est fait pour que nos projets soient entièrement documentés, maintenant et plus tard. Nous y tenons par transparence, et pour que n’importe qui puisse entrer dans un projet sans le connaître d’avance, avec tous les outils nécessaires.</p>

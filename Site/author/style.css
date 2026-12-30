@@ -1,0 +1,23 @@
+/* The page /author. Every rule begins with .me: the rest of the site keeps its own style (shell/docs.moss). */
+.me {
+    --ink: #15261D; --text: #33473C; --soft: #55675C; --frog: #86C440; --link: #0F7669;
+    background: #FBFCF9; color: var(--text); font: 500 20px/1.6 Nunito, system-ui, sans-serif; color-scheme: light;
+}
+.me > section { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 390px); gap: 40px 72px; align-items: center; width: min(1060px, 100% - 48px); margin-inline: auto; padding: 72px 0 40px; }
+.me h1 { margin: 0; color: var(--ink); font-size: clamp(36px, 4.2vw, 56px); font-weight: 900; line-height: 1.08; letter-spacing: -.024em; text-wrap: balance; }
+.me p { margin: 18px 0 0; max-width: 33em; text-wrap: pretty; }
+.me h1 + p { margin-top: 12px; color: var(--link); font-weight: 800; }
+.me b { padding: 0 .12em; margin: 0 -.12em; color: var(--ink); font-weight: 800; background: linear-gradient(#0000 52%, #FFE08A 52% 92%, #0000 92%); box-decoration-break: clone; -webkit-box-decoration-break: clone; }
+.me .signed { display: flex; align-items: center; gap: 14px; margin-top: 28px; color: var(--ink); font-size: 24px; font-weight: 900; letter-spacing: -.01em; }
+.me .signed svg { width: 46px; height: 46px; rotate: -12deg; }
+.me .go { display: inline-block; margin-top: 26px; padding: 11px 20px; border-radius: 13px; background: #17291F; color: #fff; font-size: 17.5px; font-weight: 800; text-decoration: none; }
+.me .go:hover { background: #0F7669; }
+.me .ask { margin-top: 14px; }
+.me .ask a { color: var(--link); font-weight: 800; text-underline-offset: 3px; }
+.me a:focus-visible { outline: 2.5px solid #138A7A; outline-offset: 3px; }
+.me .frog { display: block; width: 100%; }
+@media (max-width: 860px) {
+    .me { font-size: 18.5px; }
+    .me > section { grid-template-columns: minmax(0, 1fr); gap: 22px; padding-top: 56px; }
+    .me .frog { width: 190px; order: -1; }
+}
