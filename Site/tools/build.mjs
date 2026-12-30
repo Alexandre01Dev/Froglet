@@ -489,11 +489,23 @@ const drawnFor = (pages, id) => texts.get(nameOf(pages.wordless.has(id) ? source
 /** The texts of the scripts of the home page: those of locales/ whose key starts with "home.", without that beginning. */
 const homeWords = (language) => JSON.stringify(Object.fromEntries(Object.keys(locales.interface).filter((key) => key.startsWith("home.")).map((key) => [key.slice(5), locales.text(language, key)]))).replaceAll("<", "\\u003c");
 
+/** The modules that page.js of a folder asks for, and those that they ask for: named in the page, they come together. Without it a phone
+ *  finds them one floor after the other, and waits for each floor. */
+const ahead = new Map();
+const comeTogether = (folder, address) => {
+    if (!ahead.has(folder)) {
+        const all = new Set(["page.js"]);
+        for (const name of all) for (const [, other] of fs.readFileSync(path.join(site, folder, name), "utf8").matchAll(/^(?:import|export)\b[^\n]*?['"]\.\/([\w-]+\.js)['"];?\s*$/gm)) all.add(other);
+        ahead.set(folder, [...all].slice(1));
+    }
+    return ahead.get(folder).map((name) => `<link rel="modulepreload" href="${address}${name}" fetchpriority="low">\n`).join("");
+};
 /** A page like the home page may have a folder of its own, Site/<name>, which its element names: data-scripts="<name>". It holds
  *  a page.js and a style.css. */
 const ownFolders = new Map();
+const ownName = (html) => /^\s*<div[^>]*\sdata-scripts="([\w-]+)"/.exec(html)?.[1] ?? "";
 const ownFolder = (html) => {
-    const name = /^\s*<div[^>]*\sdata-scripts="([\w-]+)"/.exec(html)?.[1] ?? "";
+    const name = ownName(html);
     if (name && !ownFolders.has(name)) ownFolders.set(name, shared.folder(name, path.join(site, name)));
     return name && ownFolders.get(name);
 };
@@ -535,7 +547,7 @@ async function writePage(language, id, at = `${language}/${id}.html`, root = "")
         door: root && id === "index" ? ` const language = localStorage.getItem("language"); if (${JSON.stringify(settings.languages.slice(1))}.includes(language)) location.replace(${JSON.stringify(root)} + language + "/index.html" + location.search + location.hash);` : "",
         light: facts.home ? ' data-light data-theme="light"' : "",
         // The home page has a style sheet, texts and scripts of its own (Site/home).
-        home: ownFolder(drawn.html) ? `<link rel="stylesheet" href="${way(ownFolder(drawn.html))}style.css">\n<script type="module" src="${way(ownFolder(drawn.html))}page.js"></script>\n` : facts.home ? `<link rel="stylesheet" href="${way(names["home.css"])}">\n<script type="application/json" data-home-words>${homeWords(lang)}</script>\n<script type="module" src="${way(names["home/"])}page.js"></script>\n` : "",
+        home: ownFolder(drawn.html) ? `<link rel="stylesheet" href="${way(ownFolder(drawn.html))}style.css">\n<script type="module" src="${way(ownFolder(drawn.html))}page.js"></script>\n${comeTogether(ownName(drawn.html), way(ownFolder(drawn.html)))}` : facts.home ? `<link rel="stylesheet" href="${way(names["home.css"])}">\n<script type="application/json" data-home-words>${homeWords(lang)}</script>\n<script type="module" src="${way(names["home/"])}page.js"></script>\n${comeTogether("home", way(names["home/"]))}` : "",
         index: way(indexes.get(language)), root: root || up(id),
         ...Object.fromEntries(Object.entries(names).map(([key, place]) => [key, way(place)])),
     };

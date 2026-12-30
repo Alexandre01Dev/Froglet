@@ -116,7 +116,7 @@
     "menu.tools": "Outils",
     "menu.guides": "Guides",
     "search.open": "Rechercher",
-    "search.field": "Un mot, un nom, un code d’erreur",
+    "search.field": "Un mot, un nom, une erreur",
     "search.close": "Fermer",
     "search.tries": "Par exemple :",
     "search.try1": "lire un fichier",
