@@ -58,7 +58,7 @@ rm -rf "$work/denied"; cp -R "$example/denied" "$work/denied"
 status=$?
 {
     grep '^error FLET' "$work/denied.out" | sed 's/ is denied by .*Write / -> /'
-    grep -oE '^ *--> main\.flet:[0-9]+:[0-9]+$' "$work/denied.out" | sed 's/^ *--> //'
+    grep -oE '^ *--> denied/main\.flet:[0-9]+:[0-9]+$' "$work/denied.out" | sed 's/^ *--> //'
     echo "exit $status"
 } > "$work/denied.got"
 cat > "$work/denied.want" <<'WANT'
@@ -66,10 +66,10 @@ error FLET1759: Shortcut 'if n > 0 {' (shortcuts.bare-condition) -> 'if (n > 0) 
 error FLET1759: Shortcut 'if n < 0 {' (shortcuts.bare-condition) -> 'if (n < 0) {' or change the restriction.
 error FLET1759: Shortcut 'while countdown > 0 {' (shortcuts.bare-condition) -> 'while (countdown > 0) {' or change the restriction.
 error FLET1759: Shortcut 'for i in 0..3 {' (shortcuts.bare-condition) -> 'for (i in 0..3) {' or change the restriction.
-main.flet:4:5
-main.flet:6:12
-main.flet:13:1
-main.flet:17:1
+denied/main.flet:4:5
+denied/main.flet:6:12
+denied/main.flet:13:1
+denied/main.flet:17:1
 exit 1
 WANT
 check denied "$work/denied.got" "$work/denied.want"
