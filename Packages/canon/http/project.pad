@@ -1,6 +1,6 @@
 // project.pad — canon.http, HTTP/1.1.
 project canon.http {
-    version     = "0.1.0"
+    version     = "0.0.1"
     froglet     = "0.1"
     description = "Froglet Canon's HTTP/1.1 over canon.net: URLs (RFC 3986), messages and their wire format (RFC 9110, 9112), a client that follows redirects, a server with routes"
     license     = "MIT OR Apache-2.0"
@@ -10,7 +10,7 @@ project canon.http {
     capabilities ffi
 
     dependencies {
-        canon.net  = "^0.1.0"
-        canon.text = "^0.1.0"
+        canon.net  = "^0.0.1"
+        canon.text = "^0.0.1"
     }
 }

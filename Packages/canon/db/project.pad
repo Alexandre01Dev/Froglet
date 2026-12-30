@@ -1,6 +1,6 @@
 // project.pad — canon.db, SQLite.
 project canon.db {
-    version     = "0.1.0"
+    version     = "0.0.1"
     froglet     = "0.1"
     description = "Froglet Canon's SQLite databases over frogsys: files or memory, bound parameters, prepared statements, transactions"
     license     = "MIT OR Apache-2.0"
@@ -10,7 +10,7 @@ project canon.db {
     capabilities ffi
 
     dependencies {
-        canon.sys  = "^0.1.0"
-        canon.text = "^0.1.0"
+        canon.sys  = "^0.0.1"
+        canon.text = "^0.0.1"
     }
 }

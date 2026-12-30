@@ -1,6 +1,6 @@
 // project.pad — lilyframe.ui, LilyFrame's UI core for Froglet.
 project lilyframe.ui {
-    version     = "0.1.0"
+    version     = "0.0.1"
     froglet     = "0.1"
     description = "LilyFrame's UI core from Froglet: its SVG engine today (natural size, RGBA pictures); layout, documents and text when frog bind binds struct arrays (lilyframe_ui.h)"
     license     = "AGPL-3.0-only"
@@ -8,7 +8,7 @@ project lilyframe.ui {
 
     // The library is LilyFrame's native/lilyframe-ui, built by `cargo build --release` for each platform
     // (Packages/lilyframe/build-natives.sh puts it in native/<platform>/ before a publish; it is not committed).
-    upstream { url = "ssh://git@192.168.0.78/alexandre/lilyframe.git", version = "0.1.0" }
+    upstream { url = "ssh://git@192.168.0.78/alexandre/lilyframe.git", version = "0.0.1" }
 
     include std
     capabilities ffi

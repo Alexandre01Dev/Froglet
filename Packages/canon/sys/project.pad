@@ -1,6 +1,6 @@
 // project.pad — canon.sys, the system layer under Froglet Canon: the C ABI of the frogsys crate (frogsys/).
 project canon.sys {
-    version     = "0.1.0"
+    version     = "0.0.1"
     froglet     = "0.1"
     description = "Froglet Canon's system layer: files, standard streams, processes, environment and clocks through frogsys, a Rust crate over Rust's standard library (Windows, Linux, macOS)"
     license     = "MIT OR Apache-2.0"
@@ -10,7 +10,7 @@ project canon.sys {
 
     // frogsys is original to this package and built by frog with cargo for the installing platform; it has no
     // dependencies, so it builds offline. The URL is the repository's until the project has a public address.
-    upstream { url = "ssh://git@192.168.0.78/alexandre/froglet.git", version = "0.1.0" }
+    upstream { url = "ssh://git@192.168.0.78/alexandre/froglet.git", version = "0.0.1" }
     capabilities ffi
     native frogsys {
         cargo = "frogsys"

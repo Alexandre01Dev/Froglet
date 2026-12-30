@@ -1,6 +1,6 @@
 // project.pad — canon.compress, compression.
 project canon.compress {
-    version     = "0.1.0"
+    version     = "0.0.1"
     froglet     = "0.1"
     description = "Froglet Canon's compression: DEFLATE, zlib and gzip written in Froglet, zip archives, zstd over frogsys"
     license     = "MIT OR Apache-2.0"
@@ -10,7 +10,7 @@ project canon.compress {
     capabilities ffi
 
     dependencies {
-        canon.math = "^0.1.0"
-        canon.sys  = "^0.1.0"
+        canon.math = "^0.0.1"
+        canon.sys  = "^0.0.1"
     }
 }

@@ -1,6 +1,6 @@
 // project.pad — canon.net, networking.
 project canon.net {
-    version     = "0.1.0"
+    version     = "0.0.1"
     froglet     = "0.1"
     description = "Froglet Canon's networking over frogsys: IPv4 and IPv6 addresses, name resolution, buffered TCP streams, TCP servers, UDP endpoints"
     license     = "MIT OR Apache-2.0"
@@ -10,6 +10,6 @@ project canon.net {
     capabilities ffi
 
     dependencies {
-        canon.sys = "^0.1.0"
+        canon.sys = "^0.0.1"
     }
 }

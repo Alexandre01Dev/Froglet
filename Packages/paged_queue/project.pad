@@ -1,6 +1,6 @@
 // project.pad — a first-in, first-out queue whose waiting elements live on disk.
 project paged_queue {
-    version     = "0.1.0"
+    version     = "0.0.1"
     froglet     = "0.1"
     description = "A first-in first-out queue paged to storage: long backlogs take disk, not memory"
     license     = "MIT OR Apache-2.0"
@@ -9,9 +9,9 @@ project paged_queue {
     include std
 
     dependencies {
-        byte_buffer   = "^0.1.0"
-        block_storage = "^0.1.0"
-        append_log    = "^0.1.0"
-        paged_list    = "^0.1.0"
+        byte_buffer   = "^0.0.1"
+        block_storage = "^0.0.1"
+        append_log    = "^0.0.1"
+        paged_list    = "^0.0.1"
     }
 }

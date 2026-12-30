@@ -1,6 +1,6 @@
 // project.pad — a list whose older elements live on disk, under a memory ceiling.
 project paged_list {
-    version     = "0.1.0"
+    version     = "0.0.1"
     froglet     = "0.1"
     description = "A list that keeps its newest elements in memory and pages the rest to storage, under a memory ceiling"
     license     = "MIT OR Apache-2.0"
@@ -9,8 +9,8 @@ project paged_list {
     include std
 
     dependencies {
-        byte_buffer   = "^0.1.0"
-        block_storage = "^0.1.0"
-        append_log    = "^0.1.0"
+        byte_buffer   = "^0.0.1"
+        block_storage = "^0.0.1"
+        append_log    = "^0.0.1"
     }
 }

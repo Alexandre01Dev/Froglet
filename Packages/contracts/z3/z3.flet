@@ -23,7 +23,7 @@ import z3.obligation.{Prepared, prepareFile};
 
 /// The version of this package.
 export fun packageVersion(): String {
-    return "0.1.0";
+    return "0.0.1";
 }
 
 /// A solver found, and where it came from: "solverPath" (project.pad or `--solver`), "installed" (this package's

@@ -2,17 +2,17 @@
 // A pack carries no code: `frog add lilyframe.all` adds each member, and a program imports the members
 // (`import lilyframe.jsbridge.{World, open};`), never the pack.
 pack lilyframe.all {
-    version      = "0.1.0"
+    version      = "0.0.1"
     froglet      = "0.1"
     description  = "LilyFrame from Froglet: JavaScript worlds, the site compiler, the UI core's SVG engine, web views' life cycle and the page host"
     license      = "AGPL-3.0-only"
     capabilities ffi
     packages {
-        lilyframe.jsbridge = "^0.1.0"
-        lilyframe.compiler = "^0.1.0"
-        lilyframe.ui       = "^0.1.0"
-        lilyframe.webview  = "^0.1.0"
-        lilyframe.host     = "^0.1.0"
+        lilyframe.jsbridge = "^0.0.1"
+        lilyframe.compiler = "^0.0.1"
+        lilyframe.ui       = "^0.0.1"
+        lilyframe.webview  = "^0.0.1"
+        lilyframe.host     = "^0.0.1"
         // lilyframe.cronet joins in a later version, once liblfnet (Chromium's //net) is built for linux-x64
         // and win-x64: it is not published before.
     }

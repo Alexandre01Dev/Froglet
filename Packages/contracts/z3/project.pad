@@ -1,6 +1,6 @@
 // project.pad — contracts.z3, the Z3 SMT solver for std.contracts: optional, installed on demand.
 project contracts.z3 {
-    version     = "0.1.0"
+    version     = "0.0.1"
     froglet     = "0.1"
     description = "The Z3 SMT solver for std.contracts: the clauses its own prover leaves open, proved or refuted by Z3, which this package installs on demand"
     license     = "MIT OR Apache-2.0"
