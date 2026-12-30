@@ -1,4 +1,4 @@
-// from: fb0b0dff
+// from: a67a599a
 include std.dom;
 import site.{Home, href};
 import newwords.{Library, NewWords, Browser, Race, Calls, Together};
@@ -383,8 +383,8 @@ export fun App(): Node {
               <div><p class="lf-nom"><svg class="lf-nenuphar" viewBox="0 0 20 20" aria-hidden="true"><path fill="#4FB36B" d="M10 1.500a8.500 8.500 0 1 0 8.500 8.500H10z"/><circle fill="#F78BB6" cx="14.4" cy="5.600" r="2.900"/></svg>LilyFrame</p><p class="lf-gros">Votre site devient une application.<br/>Sans Chrome dedans.</p></div>
               <div><p>Écrivez l’écran, les couleurs et le serveur en Froglet, et frog les compile. LilyFrame ouvre votre application dans sa propre fenêtre, et dessine chaque pixel avec son propre moteur.</p><a class="lf-lien" href="https://lilyframe.dev/">Découvrir LilyFrame</a></div>
             </div>
-            <dl class="lf-poids"><div><dt>LilyFrame</dt><dd style="--part:9%"><b>33,7 Mo</b></dd></div><div><dt>Electron</dt><dd style="--part:100%"><b>375,1 Mo</b></dd></div></dl>
-            <p class="lf-poids-dit">Le dossier à livrer pour une application d’une ligne de texte, sous Windows x64. Un seul essai, le 6 décembre 2026, avec Electron 45.6.1. LilyFrame ouvre des applications sur macOS et Windows ; Linux et les téléphones viendront.</p>
+            <dl class="lf-poids"><div><dt>LilyFrame</dt><dd style="--part:6%"><b>18,4 Mo</b></dd></div><div><dt>Electron</dt><dd style="--part:100%"><b>300,9 Mo</b></dd></div></dl>
+            <p class="lf-poids-dit">Le dossier à livrer pour la même petite application de chat, sous macOS. Mesuré le 28 décembre 2026, avec Electron 44. LilyFrame ouvre des applications sur macOS et Windows ; Linux et les téléphones viendront.</p>
           </div>
         </section>
         <section class="bloc departs" id="commencer">

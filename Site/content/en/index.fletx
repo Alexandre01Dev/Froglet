@@ -383,8 +383,8 @@ export fun App(): Node {
               <div><p class="lf-nom"><svg class="lf-nenuphar" viewBox="0 0 20 20" aria-hidden="true"><path fill="#4FB36B" d="M10 1.500a8.500 8.500 0 1 0 8.500 8.500H10z"/><circle fill="#F78BB6" cx="14.4" cy="5.600" r="2.900"/></svg>LilyFrame</p><p class="lf-gros">Your site becomes an app.<br/>Without Chrome inside.</p></div>
               <div><p>Write the screen, the colours and the server in Froglet, and frog compiles them. LilyFrame opens your app in a window of its own, and draws every pixel with its own engine.</p><a class="lf-lien" href="https://lilyframe.dev/">Discover LilyFrame</a></div>
             </div>
-            <dl class="lf-poids"><div><dt>LilyFrame</dt><dd style="--part:9%"><b>33.7 MB</b></dd></div><div><dt>Electron</dt><dd style="--part:100%"><b>375.1 MB</b></dd></div></dl>
-            <p class="lf-poids-dit">The folder to ship for an app of one line of text, on Windows x64. One run, on 6 December 2026, with Electron 45.6.1. LilyFrame opens apps on macOS and Windows; Linux and phones come later.</p>
+            <dl class="lf-poids"><div><dt>LilyFrame</dt><dd style="--part:6%"><b>18.4 MB</b></dd></div><div><dt>Electron</dt><dd style="--part:100%"><b>300.9 MB</b></dd></div></dl>
+            <p class="lf-poids-dit">The folder to ship for the same small chat app, on macOS. Measured on 28 December 2026, with Electron 44. LilyFrame opens apps on macOS and Windows; Linux and phones come later.</p>
           </div>
         </section>
         <section class="bloc departs" id="commencer">
