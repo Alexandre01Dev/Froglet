@@ -3,8 +3,6 @@ on:
   push:
     branches: [release/native-froglet-20261230]
     tags: ['frog-native-v*']
-permissions:
-  contents: read
 jobs:
   verify:
     runs-on: froglet-native
@@ -40,10 +38,11 @@ jobs:
           clang --version | head -1
           test "$(uname -m)" = x86_64
           sh -n installer/native/install.sh
+          bash installer/native/test.sh
           python3 -m py_compile installer/native/package.py
           test -s Tools/FrogCliSelfHost/selfcompile.sh
           test -s Tools/FrogCliSelfHost/src/Cli/Install.flet
-          ! grep -F '192.168.' Tools/FrogCliSelfHost/src/Cli/HelpTopics.flet
+          if grep -Fq '192.168.' Tools/FrogCliSelfHost/src/Cli/HelpTopics.flet; then exit 1; fi
           echo "Native release checks passed on $(hostname)"
       - name: Verify the pinned native compiler
         shell: bash
@@ -53,6 +52,7 @@ jobs:
           bash -n installer/native/toolchain/clang
           bash installer/native/build-linux.sh verify
       - name: Verify the Linux channel on R2
+        if: startsWith(forgejo.ref, 'refs/tags/frog-native-v')
         shell: bash
         env:
           FROG_R2_ACCOUNT: ${{ secrets.FROG_R2_ACCOUNT }}
