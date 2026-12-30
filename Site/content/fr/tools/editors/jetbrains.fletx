@@ -16,13 +16,13 @@ export fun App(): Node {
             en charge des serveurs de langage que JetBrains réserve à ses IDE payants. Les éditions Community et
             Android Studio ne peuvent donc pas le charger.
         </p>
-        <Note>
-            La préversion native de frog est disponible sur la page d’installation.
-        </Note>
+        <h2>Installation</h2>
+        <p>Installez le <Xref page="install">CLI natif</Xref>. Dans un nouveau terminal, vérifiez que <code>frog --version</code> indique <code>native Froglet</code>.</p>
+        <p><a href="https://get.froglet.run/froglet-jetbrains.zip">Téléchargez le plugin JetBrains</a>. Conservez le ZIP intact. Dans IntelliJ IDEA Ultimate ou Rider 2025.3 (build 253), ouvrez <em>Settings → Plugins</em>. Cliquez sur la roue dentée, choisissez <em>Install Plugin from Disk…</em> et sélectionnez le ZIP. Redémarrez l’IDE et ouvrez un fichier <code>.flet</code>.</p>
 
         <h2>Le serveur de langage</h2>
         <p>
-            Le plugin n’a pas de page de réglages. Donnez-lui le chemin de <code>frog</code> dans <em>Help</em>, <em>Edit
+            Le plugin n’a pas de page de réglages. Si le CLI est absent du PATH de l’IDE, indiquez le chemin de <code>frog</code> dans <em>Help</em>, <em>Edit
             Custom VM Options</em>, puis redémarrez l’IDE :
         </p>
         <Code text={"-Dfroglet.lsp.path=/path/to/frog"}/>

@@ -21,9 +21,12 @@ export fun App(): Node {
             completion and navigation, and <code>frog debug</code>, <Xref page="tools/editors/debugger">the debugger</Xref>. Another
             editor can start them too.
         </p>
-        <Note>
-            The native preview of frog is available on the installation page.
-        </Note>
+        <p>Install the <Xref page="install">native CLI</Xref> first. Open a <code>.flet</code> file to start the language server.</p>
+        <ul>
+            <li><Xref page="tools/editors/vscode">VS Code</Xref> · <a href="https://get.froglet.run/froglet.vsix">Download VSIX</a></li>
+            <li><Xref page="tools/editors/jetbrains">IntelliJ IDEA Ultimate / Rider 2025.3</Xref> · <a href="https://get.froglet.run/froglet-jetbrains.zip">Download ZIP</a></li>
+            <li><Xref page="tools/editors/neovim">Neovim 0.11+</Xref> · <a href="https://get.froglet.run/froglet-neovim.zip">Download ZIP</a></li>
+        </ul>
 
         <h2>What each editor has</h2>
         <table>

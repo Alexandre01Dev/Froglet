@@ -10,12 +10,19 @@ export fun App(): Node {
         <Install/>
         <p>With npm, the first run downloads the binary for your processor and checks its SHA-256. With the shell installer, follow the instructions in your terminal to add <code>frog</code> to your PATH.</p>
         <h2>Try a first project</h2>
-        <Code text={"frog --version\nfrog doctor\nfrog new hello\ncd hello\nfrog check\nfrog run"}/>
+        <Code text={"frog --version\nfrog doctor --toolchain\nfrog new hello\ncd hello\nfrog check\nfrog run"}/>
         <p>Without Clang, start your project with <code>frog run --vm</code>. This uses the virtual machine built into the Froglet CLI.</p>
         <p>To compile and run native programs, install Xcode Command Line Tools on macOS, Clang and build tools on Linux, or Clang, Visual Studio C++ Build Tools and the Windows SDK on Windows. You can use <code>frog check</code> without a C compiler.</p>
         <p>To update, repeat the installation command. This preview supports local folder dependencies. Downloads from FrogPKG are still in development.</p>
+        <h2>Set up your editor</h2>
+        <p>The CLI includes the language server. Install the extension for your editor, then open the project folder and its <code>main.flet</code> file. The extension starts <code>frog lsp</code> automatically.</p>
+        <ul>
+            <li><Xref page="tools/editors/vscode">VS Code</Xref> · <a href="https://get.froglet.run/froglet.vsix">Download VSIX</a></li>
+            <li><Xref page="tools/editors/jetbrains">IntelliJ IDEA Ultimate / Rider 2025.3</Xref> · <a href="https://get.froglet.run/froglet-jetbrains.zip">Download ZIP</a></li>
+            <li><Xref page="tools/editors/neovim">Neovim 0.11+</Xref> · <a href="https://get.froglet.run/froglet-neovim.zip">Download ZIP</a></li>
+        </ul>
         <h2>If you already have frog</h2>
-        <Code text={"frog doctor\nfrog new pond"}/>
+        <Code text={"frog doctor --toolchain\nfrog new pond"}/>
         <p>Read the checks for your system. Then open the new folder and follow <Xref page="book/01-hello">the first lesson</Xref>. To check the project without running it, use <Xref page="tools/frog/check">frog check</Xref> in that folder.</p>
     </Page>;
 }

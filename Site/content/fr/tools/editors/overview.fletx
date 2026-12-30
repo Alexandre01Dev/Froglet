@@ -22,9 +22,12 @@ export fun App(): Node {
             la complétion et la navigation, et <code>frog debug</code>, <Xref page="tools/editors/debugger">le
             débogueur</Xref>. Un autre éditeur peut les lancer aussi.
         </p>
-        <Note>
-            La préversion native de frog est disponible sur la page d’installation.
-        </Note>
+        <p>Installez d’abord le <Xref page="install">CLI natif</Xref>. Ouvrez ensuite un fichier <code>.flet</code> pour activer le serveur de langage.</p>
+        <ul>
+            <li><Xref page="tools/editors/vscode">VS Code</Xref> · <a href="https://get.froglet.run/froglet.vsix">Télécharger le VSIX</a></li>
+            <li><Xref page="tools/editors/jetbrains">IntelliJ IDEA Ultimate / Rider 2025.3</Xref> · <a href="https://get.froglet.run/froglet-jetbrains.zip">Télécharger le ZIP</a></li>
+            <li><Xref page="tools/editors/neovim">Neovim 0.11+</Xref> · <a href="https://get.froglet.run/froglet-neovim.zip">Télécharger le ZIP</a></li>
+        </ul>
 
         <h2>Ce que propose chaque éditeur</h2>
         <table>

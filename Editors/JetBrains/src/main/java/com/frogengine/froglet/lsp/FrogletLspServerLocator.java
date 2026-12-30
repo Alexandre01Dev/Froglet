@@ -24,7 +24,7 @@ public final class FrogletLspServerLocator {
     private static final Logger LOG = Logger.getInstance(FrogletLspServerLocator.class);
 
     /** Minimum server version this plugin was written against. */
-    public static final String MINIMUM_SERVER_VERSION = "0.1.0";
+    public static final String MINIMUM_SERVER_VERSION = "0.0.1";
 
     /** The registry key a user can set to point at a specific server. */
     public static final String PATH_SETTING = "froglet.lsp.path";
