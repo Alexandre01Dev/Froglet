@@ -7,7 +7,7 @@ import site.{Page, Example, Code, Xref};
 export fun App(): Node {
     return <Page>
         <p>
-            The first installable release of Froglet will be on GitHub. This page says how frog and this site are built
+            The native preview of frog is available on the installation page for Apple Silicon Macs and x86-64 Linux. This page says how frog and this site are built
             from their sources, and what to put in a change.
         </p>
         <p>

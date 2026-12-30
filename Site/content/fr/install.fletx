@@ -1,14 +1,16 @@
-// from: 26d7090f
+// from: 7183216c
 // covers: installers.npm installers.github-release
 include std.dom;
 import site.{Page, Code, Xref, Install, Lead};
 
 export fun App(): Node {
     return <Page>
-        <Lead>Pour essayer Froglet tout de suite, ouvrez <Xref page="web/playground">l’éditeur en ligne</Xref>. Modifiez le message et lancez le programme dans le navigateur.</Lead>
-        <h2>Obtenir la ligne de commande</h2>
+        <Lead>Cette préversion de <code>frog</code> est écrite en Froglet. Elle inclut le compilateur natif et son environnement d’exécution. Installez les outils de ligne de commande Xcode sur Mac ou Clang et les outils de compilation sur Linux.</Lead>
+        <h2>Installer Frog CLI</h2>
         <Install/>
-        <p>La distribution prévue comprend les versions sur GitHub et un paquet npm par système pris en charge. Consultez <Xref page="tools/installers">les systèmes et les prérequis</Xref> ou <Xref page="tools/for-ai-agents">les fichiers que le générateur crée pour un assistant</Xref>.</p>
+        <p>Suivez les indications du terminal pour activer la commande, puis essayez ce premier programme.</p>
+        <Code text={"frog --version\nfrog new hello\ncd hello\nfrog run"}/>
+        <p>Relancez la commande pour mettre à jour le CLI. La préversion gère les dépendances dans des dossiers locaux. Le téléchargement depuis FrogPKG et la version Windows ne sont pas encore disponibles.</p>
         <h2>Si vous avez déjà frog</h2>
         <Code text={"frog doctor\nfrog new pond"}/>
         <p>Lisez les vérifications propres à votre système. Ouvrez ensuite le dossier créé et suivez <Xref page="book/01-hello">la première leçon</Xref>. Pour contrôler le projet sans le lancer, utilisez <Xref page="tools/frog/check">frog check</Xref> dans ce dossier.</p>

@@ -1,4 +1,4 @@
-// from: 3901ac43
+// from: 7deff92e
 // covers: editors.vscode editors.vscode-lsp-out-of-box editors.vscode.code-actions
 // covers: editors.vscode.commands editors.vscode.debugging editors.vscode.extension
 // covers: editors.vscode.formatting editors.vscode.grammars editors.vscode.icons
@@ -17,7 +17,7 @@ export fun App(): Node {
             Code 1.90 ou plus récent.
         </p>
         <Note>
-            La première version installable de Froglet sera disponible sur GitHub. L’extension n’est pas non plus sur le
+            La préversion native de frog est disponible sur la page d’installation pour Mac avec puce Apple et Linux x86-64. L’extension n’est pas non plus sur le
             Marketplace de VS Code.
         </Note>
 

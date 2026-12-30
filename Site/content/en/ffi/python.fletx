@@ -35,7 +35,7 @@ export fun App(): Node {
             written in Froglet</Xref>.
         </p>
         <Note>
-            A web page cannot run the programs of this page. They need Froglet on your machine. The first installable release of Froglet will be on GitHub.
+            A web page cannot run the programs of this page. They need Froglet on your machine. The native preview of frog is available on the installation page for Apple Silicon Macs and x86-64 Linux.
         </Note>
 
         <h2>Python's own modules, and your packages</h2>

@@ -140,6 +140,7 @@ export fun App(): Node {
             <p class="genre">Froglet · Programming language</p>
             <h1>It is time to reinvent the wheel.</h1>
             <p class="chapeau">Froglet is a multi-paradigm, extensible, all-terrain programming language, designed for humans and AI agents to build <span class="fluo">reliable software</span> together. It teaches the agents how to use it.</p>
+            <p class="gestes"><a class="plein" href={href("install")}>Install Frog CLI</a><a class="lien" href={href("book/01-hello")}>My first program</a></p>
             <div class="falaise">
               <div class="route"><svg id="decor" aria-hidden="true"></svg><svg id="route" role="img" aria-label="The frog of Froglet pushes a wheel: you choose how many sides it has"></svg></div>
               <div class="ribbit" id="hero">

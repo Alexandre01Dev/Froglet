@@ -1,4 +1,4 @@
-// from: c555116a
+// from: dde06b44
 // covers: installers.code-signing installers.download-token installers.frog installers.homebrew
 // covers: installers.install-ps1 installers.install-sh installers.musl installers.overview
 // covers: installers.release-manifest installers.releases installers.standalone-frog installers.windows-setup
@@ -8,8 +8,8 @@ import site.{Page, Example, Code, Xref};
 
 export fun App(): Node {
     return <Page>
-        <p>La première version installable de Froglet sera disponible sur GitHub.</p>
-        <p>En attendant, vous pouvez exécuter un programme dans votre navigateur avec l’<Xref page="web/playground">atelier en ligne</Xref>.</p>
+        <p>La préversion native de frog est disponible sur la page d’installation pour Mac avec puce Apple et Linux x86-64.</p>
+        <p>Vous pouvez exécuter un programme dans votre navigateur avec l’<Xref page="web/playground">atelier en ligne</Xref>.</p>
         <h2>Ce dont frog aura besoin</h2>
         <p>Froglet comprend un programme, <code>frog</code>, et les fichiers nécessaires à son exécution. Il fonctionne sous Windows, macOS et Linux.</p>
         <ul>

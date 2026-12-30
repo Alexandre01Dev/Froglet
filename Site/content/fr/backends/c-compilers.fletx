@@ -1,4 +1,4 @@
-// from: 05f8c1dd
+// from: 91e04eab
 include std.dom;
 import site.{Page, Example, Xref};
 
@@ -10,7 +10,7 @@ export fun App(): Node {
             nom <code>ready.flet</code> et tapez <code>frog run ready.flet</code>. Si la ligne s’affiche, il ne manque rien.
         </p>
         <Example id="backends/c-compilers/ready"/>
-        <p>La première version installable de Froglet sera disponible sur GitHub.</p>
+        <p>La préversion native de frog est disponible sur la page d’installation pour Mac avec puce Apple et Linux x86-64.</p>
 
         <h2>Ce qui demande clang</h2>
         <table>

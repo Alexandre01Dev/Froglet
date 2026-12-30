@@ -1,4 +1,4 @@
-// from: 522e31d7
+// from: 121f0ae5
 // covers: installers.frog-setup-doctor-update toolchain-cli.doctor toolchain-cli.setup toolchain-cli.update-self
 // covers: tools.frog-setup-editors
 include std.dom;
@@ -7,7 +7,7 @@ import site.{Page, Code, Note, Xref};
 export fun App(): Node {
     return <Page needs={["tools/frog/overview"]}>
         <p>
-            La première version installable de Froglet sera disponible sur GitHub.
+            La préversion native de frog est disponible sur la page d’installation pour Mac avec puce Apple et Linux x86-64.
         </p>
         <p>
             Trois commandes s’occupent de ce qui entoure <code>frog</code>. <code>frog doctor</code> dit si votre machine

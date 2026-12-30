@@ -19,7 +19,7 @@ export fun App(): Node {
             Put your name in the place of <code>pond</code>. What the program prints changes with it.
         </p>
         <Note>
-            The first installable release of Froglet will be on GitHub. Until then, the programs of this course
+            The native preview of frog is available on the installation page for Apple Silicon Macs and x86-64 Linux. The programs of this course
             run in the page. Change them as you like: a button brings the first version back.
         </Note>
 

@@ -23,7 +23,7 @@ export fun App(): Node {
         </p>
         <Code text={"pond/\n    project.pad\n    main.flet\n    canon/\n        text.flet           // import canon.text.{split};\n        math.flet           // import canon.math.{gcd};\n        math/\n            bigint.flet     // import canon.math.bigint.{BigInt};"}/>
         <p>
-            The files are in the sources of Froglet, under <code>Packages/canon</code>. The first installable release of Froglet will be on GitHub. Until then, the examples that run in these pages have the packages in their tabs.
+            The files are in the sources of Froglet, under <code>Packages/canon</code>. The native preview of frog is available on the installation page for Apple Silicon Macs and x86-64 Linux. The examples that run in these pages have the packages in their tabs.
         </p>
         <p>
             Some packages need others: <code>canon.cli</code> wants <code>canon.text</code> beside it. When one is missing,

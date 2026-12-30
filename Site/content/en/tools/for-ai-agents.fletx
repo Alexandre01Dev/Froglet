@@ -5,7 +5,7 @@ import site.{Page, Code, Xref};
 export fun App(): Node {
     return <Page>
         <p>
-            The first installable release of Froglet will be on GitHub.
+            The native preview of frog is available on the installation page for Apple Silicon Macs and x86-64 Linux.
         </p>
         <p>
             This page is for an AI coding agent: Claude Code, Codex, Cursor or another. It says how a project written in

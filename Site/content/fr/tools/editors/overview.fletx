@@ -1,4 +1,4 @@
-// from: c6405132
+// from: 157cf425
 // covers: docs-tooling.guide.tools-status editors.feature.code-actions editors.feature.code-lens
 // covers: editors.feature.completion editors.feature.diagnostics editors.feature.document-symbols
 // covers: editors.feature.feature-manifests editors.feature.fletx editors.feature.folding
@@ -23,7 +23,7 @@ export fun App(): Node {
             débogueur</Xref>. Un autre éditeur peut les lancer aussi.
         </p>
         <Note>
-            La première version installable de Froglet sera disponible sur GitHub.
+            La préversion native de frog est disponible sur la page d’installation pour Mac avec puce Apple et Linux x86-64.
         </Note>
 
         <h2>Ce que propose chaque éditeur</h2>

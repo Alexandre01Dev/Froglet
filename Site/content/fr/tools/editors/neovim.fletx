@@ -1,4 +1,4 @@
-// from: 9c977fb4
+// from: 53f8efc2
 // covers: editors.neovim editors.neovim.debugging editors.neovim.filetypes
 // covers: editors.neovim.keymaps editors.neovim.language-packages editors.neovim.moss-mode
 // covers: editors.neovim.plugin editors.neovim.readme-stale editors.neovim.readonly-contracts
@@ -13,7 +13,7 @@ export fun App(): Node {
             ajoute une commande qui exécute le fichier. Il demande Neovim 0.11 ou plus récent.
         </p>
         <Note>
-            La première version installable de Froglet sera disponible sur GitHub.
+            La préversion native de frog est disponible sur la page d’installation pour Mac avec puce Apple et Linux x86-64.
         </Note>
 
         <h2>Charger le plugin</h2>

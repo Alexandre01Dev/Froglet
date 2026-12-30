@@ -253,7 +253,7 @@ const listed = [];
 function wrongWords(name, file) {
     const text = fs.readFileSync(file, "utf8");
     const found = installCommands(text).map(({ line, words }) => `line ${line}: "${words}" is an install command written by hand: write <Install/>, which says what tools/settings.json says (release)`);
-    if (settings.release) found.push(...leftFromBefore(text, notYet).map(({ line }) => `line ${line}: it says by hand that Froglet cannot be installed, and it can (tools/settings.json, release): write <Install/>`));
+    if (settings.release) found.push(...leftFromBefore(name.startsWith("locales/") ? text.replace(/^\s*"install\.notYet"\s*:.*$/gm, "") : text, notYet).map(({ line }) => `line ${line}: it says by hand that Froglet cannot be installed, and it can (tools/settings.json, release): write <Install/>`));
     for (const { line, words, why, instead } of phrasesOf(file)) {
         if (phrases === "refuse") found.push(`line ${line}: "${words}". ${why} Say: ${instead}`);
         else listed.push({ name, line, words, instead });

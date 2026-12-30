@@ -1,4 +1,4 @@
-// from: a67a599a
+// from: c2b7f901
 include std.dom;
 import site.{Home, href};
 import newwords.{Library, NewWords, Browser, Race, Calls, Together};
@@ -140,6 +140,7 @@ export fun App(): Node {
             <p class="genre">Froglet · Langage de programmation</p>
             <h1>Il est temps de réinventer la roue.</h1>
             <p class="chapeau">Froglet est un langage multiparadigme, extensible et tout-terrain, conçu pour que les humains et les agents IA créent ensemble des <span class="fluo">logiciels fiables</span>. Il apprend lui-même aux agents à s’en servir.</p>
+            <p class="gestes"><a class="plein" href={href("install")}>Installer Frog CLI</a><a class="lien" href={href("book/01-hello")}>Mon premier programme</a></p>
             <div class="falaise">
               <div class="route"><svg id="decor" aria-hidden="true"></svg><svg id="route" role="img" aria-label="La grenouille de Froglet pousse une roue dont vous choisissez le nombre de côtés"></svg></div>
               <div class="ribbit" id="hero">
