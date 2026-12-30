@@ -1,0 +1,5 @@
+project counting {
+    include std
+    extensions = ["count"]
+    features { demo.count = [lowering-code] }
+}

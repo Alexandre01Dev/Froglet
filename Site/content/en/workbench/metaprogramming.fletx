@@ -1,0 +1,375 @@
+include std.dom;
+import site.{Page, Example, Code, Note, Warning, Xref, Diag};
+
+export fun App(): Node {
+    return <Page needs={["book/06-records", "workbench/index"]}>
+        <p>
+            A record says what a player is. With one line, frog also writes the functions that go with it: turn it
+            into JSON, check its values, list its fields.
+        </p>
+        <Example id="workbench/metaprogramming/player"/>
+        <p>
+            <code>derive</code> asks for
+            code. <code>Json</code>, <code>Validate</code> and <code>FieldNames</code> are the names that a
+            package, <code>my.serialization</code>, gives to three functions that write some. The words
+            with <code>@</code> are their settings.
+        </p>
+        <Note>
+            <code>derive</code> is not in the published <code>frog</code> yet. Every result here comes from a run, on
+            29 December 2026, of the <code>frog</code> that has
+            it. <code>my.serialization</code>, <code>sample.describe</code> and <code>demo.count</code> are examples
+            to copy, not packages of the registry.
+        </Note>
+
+        <h2>What frog adds</h2>
+        <p>
+            <code>frog syntax expand main.flet</code> shows your program with the lines that frog added. For this
+            player, they are:
+        </p>
+        <Code text={"record PlayerWire { playerName: String, score: Int }\n\nfun encodePlayer(value: Player): String { return json.encode<PlayerWire>(PlayerWire(playerName: value.name, score: value.score)); }\n\nfun decodePlayer(text: String): Player { var decoded = json.decode<PlayerWire>(text);\nreturn Player(name: decoded.playerName, score: decoded.score); }\n\nfun validatePlayer(value: Player): Bool { return (((true && (value.name.length > 0)) && (value.score >= 0)) && (value.score <= 100)); }\n\nfun fieldNamesPlayer(): List<String> { return [\"name\", \"score\"]; }"}/>
+        <p>
+            It is ordinary Froglet, and frog checks it like the lines you write. <code>PlayerWire</code> is the
+            player as the JSON sees it: that is where <code>name</code> becomes <code>playerName</code>. In your
+            program the field is still <code>name</code>, and <code>fieldNamesPlayer()</code> says so.
+        </p>
+        <Warning>
+            Nothing checks a player for you. Making one, or reading one from JSON, accepts a score of 500. It
+            is <code>validatePlayer</code>, when you call it, that answers <code>false</code>.
+        </Warning>
+        <p>
+            Froglet has several ways to write code from something else. They all work before the program starts,
+            except the last two:
+        </p>
+        <table>
+            <thead><tr><th>You give</th><th>Who reads it</th><th>What comes out</th></tr></thead>
+            <tbody>
+                <tr><td>a type, <code>derive</code> and its settings</td><td>a function of a package, run by frog</td><td>functions, methods, records</td></tr>
+                <tr><td>a word of a package, such as <code>test</code></td><td>the package that brings it</td><td>ordinary Froglet</td></tr>
+                <tr><td>a file and <code>include</code></td><td>a reader of data, or a grammar</td><td>a module</td></tr>
+                <tr><td><code>{"json.decode<Player>"}</code></td><td>the compiler</td><td>a reader made for <code>Player</code></td></tr>
+                <tr><td>a JSON text, while the program runs</td><td>that reader, already compiled</td><td>a <code>Player</code></td></tr>
+                <tr><td>rules changed while the program runs</td><td>a compiler and a virtual machine beside it</td><td>new functions; an experiment</td></tr>
+            </tbody>
+        </table>
+
+        <h2>Use it</h2>
+        <p>
+            Two lines of <code>project.pad</code> let the package in, and one line of the file turns it on. These are
+            two decisions: the project says that it trusts the code of the package, each file says that it uses its
+            words.
+        </p>
+        <Code text={"project player {\n    include std\n    extensions = [\"serialization\"]\n    features { my.serialization = [lowering-code] }\n}"}/>
+        <table>
+            <thead><tr><th>In the file, or in the project</th><th>What it does</th></tr></thead>
+            <tbody>
+                <tr><td><code>import syntax my.serialization</code></td><td>turns the words on in this file</td></tr>
+                <tr><td><code>{"import my.serialization.{tag} with syntax"}</code></td><td>the same, and also brings <code>tag</code>, a function that the package exports</td></tr>
+                <tr><td><code>syntax = [my.serialization]</code>, in <code>project.pad</code></td><td>turns them on in every file</td></tr>
+                <tr><td><code>syntax.deny = [my.serialization]</code>, in <code>project.pad</code></td><td>forbids them, whatever a file says (<Diag code="FLET1760"/>)</td></tr>
+            </tbody>
+        </table>
+        <p>
+            Write <code>derive</code> without <code>@</code>. An older file that
+            says <code>use</code> becomes <code>import syntax</code>.
+        </p>
+        <h3>Settings</h3>
+        <Code text={"import syntax my.serialization\nimport std.json as json\n\nderive Json, Validate\nrecord Player {\n    @NotEmpty name: String,\n    @Default(0) @Range(min: 0, max: 100) score: Int,\n    @Skip note: String?\n}\n\nvar p = decodePlayer(\"{\\\"name\\\":\\\"Lina\\\"}\")\nprint(p.score)\nprint(p.note == null)\nprint(encodePlayer(Player(name: \"Lina\", score: 7, note: \"secret\")))"}/>
+        <p>It prints:</p>
+        <Code text={"0\ntrue\n{\"name\":\"Lina\",\"score\":7}"}/>
+        <table>
+            <thead><tr><th>Setting</th><th>Read by</th><th>What it asks</th></tr></thead>
+            <tbody>
+                <tr><td><code>@JsonName("playerName")</code></td><td><code>Json</code></td><td>another name in the JSON</td></tr>
+                <tr><td><code>@Default(0)</code></td><td><code>Json</code></td><td>this value when the JSON has none, or null</td></tr>
+                <tr><td><code>@Skip</code></td><td><code>Json</code></td><td>leave the field out of the JSON; it must accept <code>null</code>, or have a default</td></tr>
+                <tr><td><code>@NotEmpty</code></td><td><code>Validate</code></td><td>a String of one character at least</td></tr>
+                <tr><td><code>@Range(0, 100)</code>, <code>@Range(min: 0, max: 100)</code></td><td><code>Validate</code></td><td>an Int between the two, both included</td></tr>
+            </tbody>
+        </table>
+        <p>
+            When two packages have a generator of the same name, write it whole: <code>derive
+            my.serialization.FieldNames</code>.
+        </p>
+        <h3>A class: two equal points</h3>
+        <p>
+            Two objects of a class are equal only when they are the same one. <code>Equality</code> writes the
+            comparison, field by field. It also calls <code>Hash</code>, because the package says that one needs the
+            other:
+        </p>
+        <Code text={"import syntax my.serialization\n\nderive Equality\nclass Point {\n    var x: Int = 3\n    var y: Int = 4\n}\n\nprint(Point() == Point())"}/>
+        <p>It prints:</p>
+        <Code text={"true"}/>
+        <Code text={"fun hashCode(): Int { return ((((0 * 31) + this.x) * 31) + this.y); }\n\nfun equals(other: Point): Bool { return ((true && (this.x == other.x)) && (this.y == other.y)); }"}/>
+        <p>
+            A record already compares its fields, so the package adds nothing to it. This <code>hashCode</code> only
+            looks at the Int fields: right, but two points that differ by a text fall in the same
+            place. <Xref page="workbench/extension-packages#annotations">An annotation of a package</Xref> can do the
+            same work.
+        </p>
+        <h3>An enum, and another package</h3>
+        <Code text={"import syntax sample.describe\n\nderive Describe\n@Title(\"Movement\")\nenum Direction { North, South, East, West }\n\nprint(describeDirection())"}/>
+        <p>It prints:</p>
+        <Code text={"Movement {North, South, East, West}"}/>
+
+        <h2>Write your own</h2>
+        <p>
+            A generator is a Froglet function: it receives the description of a type, and gives back code. This one
+            counts the fields:
+        </p>
+        <Example id="workbench/metaprogramming/count"/>
+        <p>
+            frog wrote one line, <code>{"fun fieldCountPlayer(): Int { return 2; }"}</code>. Add <code>level:
+            Int</code> to the player, run again: it returns 3. The program counts nothing when it runs. The loop, if
+            there was one, ran while frog was compiling.
+        </p>
+        <table>
+            <thead><tr><th>Name</th><th>What it is</th><th>Where it stands</th></tr></thead>
+            <tbody>
+                <tr><td><code>FieldCount</code></td><td>the word that you ask for after <code>derive</code></td><td><code>froglet-package.json</code></td></tr>
+                <tr><td><code>fieldCount</code></td><td>the generator, which frog runs</td><td><code>count/count.flet</code></td></tr>
+                <tr><td><code>fieldCountPlayer</code></td><td>the function written for <code>Player</code></td><td>your program</td></tr>
+            </tbody>
+        </table>
+        <h3>Go through the fields</h3>
+        <p>
+            The generator behind <code>FieldNames</code> has a loop. <code>literal</code> puts the quotes around a
+            text, whatever it holds:
+        </p>
+        <Code text={"import std.meta.*\n\nexport fun fieldNames(item: Declaration): Generation {\n    var out = Generation()\n    List<Expr> fields = []\n    for (field in item.fields) {\n        fields.add(literal(field.name))\n    }\n    out.function(\"fieldNames\" + item.name, [], \"List<String>\", [give(arrayOf(fields))])\n    return out\n}"}/>
+        <h3>What it can read</h3>
+        <table>
+            <thead><tr><th>In <code>std.meta</code></th><th>What it says</th></tr></thead>
+            <tbody>
+                <tr><td><code>Declaration</code></td><td>the type: <code>name</code>, <code>kind</code>, <code>fields</code>, <code>methods</code>, <code>variants</code> of an enum, <code>interfaces</code>, <code>annotations</code></td></tr>
+                <tr><td><code>MetaField</code></td><td>a field: <code>name</code>, <code>type</code>, <code>readOnly</code>, <code>defaultSource</code>, <code>annotations</code></td></tr>
+                <tr><td><code>MetaType</code></td><td>a type as you wrote it (<code>spelling</code>), whether it accepts <code>null</code>, its <code>arguments</code></td></tr>
+                <tr><td><code>argument(tag, "min", "0")</code></td><td>a setting of an annotation, or the value to take without it</td></tr>
+                <tr><td><code>item.at</code>, <code>field.at</code></td><td>the file, the line and the column</td></tr>
+            </tbody>
+        </table>
+        <h3>What it can write</h3>
+        <table>
+            <thead><tr><th>In <code>std.meta</code></th><th>What it makes</th></tr></thead>
+            <tbody>
+                <tr><td><code>out.function</code>, <code>out.exportFunction</code></td><td>a function of the file, or one that other files may import</td></tr>
+                <tr><td><code>out.method</code>, <code>out.property</code></td><td>a method or a field, inside the type</td></tr>
+                <tr><td><code>out.recordType</code></td><td>a record beside it, as <code>PlayerWire</code></td></tr>
+                <tr><td><code>reference</code>, <code>access</code>, <code>invoke</code>, <code>binary</code>, <code>arrayOf</code></td><td>a name, a field, a call, a comparison, a list</td></tr>
+                <tr><td><code>literal</code>, <code>integer</code>, <code>boolean</code>, <code>nothing</code></td><td>a text, a number, true or false, null</td></tr>
+                <tr><td><code>give</code>, <code>bind</code>, <code>whenTrue</code>, <code>forEachValue</code></td><td><code>return</code>, a variable, <code>if</code>, a loop</td></tr>
+                <tr><td><code>out.fresh("index")</code></td><td>a name for a variable that nothing else uses</td></tr>
+                <tr><td><code>out.report(field.name, "…")</code></td><td>an error of your own, shown on that field</td></tr>
+            </tbody>
+        </table>
+        <p>
+            A generator sees one type, as it is written in the file. It does not see the body of the methods, nor the
+            inside of a type that comes from another file. A type whose name comes from <code>import x.*</code> may
+            be marked <code>unresolved</code>: frog finds it later, when it checks the whole.
+        </p>
+        <h3>Share it</h3>
+        <p>
+            Put the JSON file and the generators at the top of a library, with a <code>project.pad</code>. Whoever
+            uses it adds these lines, then runs <code>frog install</code>:
+        </p>
+        <Code text={"project app {\n    include std\n    dependencies { my.serialization { path = \"../serialization\" } }\n    extensions = [\"package:my.serialization\"]\n    features { my.serialization = [lowering-code] }\n}"}/>
+
+        <h2>When something is wrong</h2>
+        <p>
+            The message points at your line, not at the code that frog wrote:
+        </p>
+        <table>
+            <thead><tr><th>What you wrote</th><th>What frog says</th></tr></thead>
+            <tbody>
+                <tr><td><code>@Range(100, 0)</code></td><td><Diag code="FLET1714"/>, on the setting: the bounds must be in order. This check is the generator’s own.</td></tr>
+                <tr><td><code>@Range</code> without <code>Validate</code></td><td><Diag code="FLET1713"/>: nobody reads this setting</td></tr>
+                <tr><td>a function that is already called <code>fieldNamesScore</code></td><td><Diag code="FLET1746"/>, on the word after <code>derive</code></td></tr>
+                <tr><td>a <code>project.pad</code> without <code>lowering-code</code></td><td><Diag code="FLET1709"/>, which names what to check</td></tr>
+                <tr><td>a generator that imports <code>std.fs</code>, or that never ends</td><td><Diag code="FLET1750"/>: only <code>std.meta</code> may be imported, and 500,000 instructions are the most</td></tr>
+            </tbody>
+        </table>
+
+        <h2>What happens inside</h2>
+        <p>
+            Here is the way of <code>Player</code> through frog, with the name of each part in <code>Tools/</code>:
+        </p>
+        <ol>
+            <li>
+                <code>MetaMarks</code> finds <code>derive</code> and the settings, and leaves the rest of the file
+                where it was, so that an error keeps its line.
+            </li>
+            <li>
+                <code>MetaShape</code> describes the type. All the generators of a type get the same description:
+                none sees what another one wrote.
+            </li>
+            <li>
+                <code>MetaGeneration</code> puts the requests in order, with those that they need, and refuses one
+                that is asked twice or that needs itself.
+            </li>
+            <li>
+                <code>PackageCodeMachine</code> compiles the generator to bytecode, checks it, and runs it in FletVM,
+                the virtual machine that frog holds. <code>MetaInput</code> hands it the description.
+            </li>
+            <li>
+                <code>MetaOutput</code> reads the answer again, refuses what is not the declaration that was
+                announced, and puts it in the file. There is one turn only: code that is written cannot ask for more
+                with <code>derive</code>.
+            </li>
+            <li>
+                Then the compiler checks the types of the whole, and builds for the target.
+            </li>
+        </ol>
+        <p>
+            frog keeps two things while it works: the generator, once compiled, and its answer for a type. With two
+            records that ask for <code>FieldCount</code> in one file, <code>FROG_META_TRACE=1</code> shows
+            one <code>meta compile</code> and two <code>meta run</code>. Both are forgotten when frog stops.
+        </p>
+        <Warning>
+            A generator runs inside frog. It can open no file and no connection, and its steps are counted, but this
+            is no wall against a hostile package: read a package before you write <code>lowering-code</code>. And the
+            code that it writes has the rights of your program.
+        </Warning>
+        <h3>Does my native program carry FletVM?</h3>
+        <p>
+            No. The virtual machine works while frog compiles. The native program
+            has <code>fieldCountPlayer</code> as if you had written it, and nothing of the generator. The example
+            without JSON was also built for the web and for Java, and prints the same there.
+        </p>
+
+        <h2>Froglet’s other ways</h2>
+        <h3>The words of a package</h3>
+        <p>
+            <code>std.test</code> brings <code>suite</code>, <code>test</code> and <code>expect</code>. A test like
+            this one:
+        </p>
+        <Code text={"import syntax std.test\n\nsuite \"Score\" {\n    test \"one and one\" {\n        expect 1 + 1 == 2\n    }\n}"}/>
+        <p>
+            becomes a function that calls <code>assert</code>, with your line as its message:
+        </p>
+        <Code text={"__stdTest.assert(( 1 + 1 == 2), \"expect 1 + 1 == 2\")"}/>
+        <p>
+            <code>core.ecs</code>, an example for games,
+            brings <code>component</code>, <code>query</code> and <code>system</code> the same way. To make such a
+            word, see <Xref page="workbench/extension-packages">add a word to Froglet</Xref>.
+        </p>
+        <h3>A small language</h3>
+        <p>
+            A <code>.fgram</code> file says which words a language has (<code>tokens</code>), in what order they come
+            (<code>rules</code>), and what each becomes (<code>lower</code>). With the grammar
+            of <code>Examples/modular/polyglot</code>, <code>answer = 19 + 23</code>, in a file of its own, becomes:
+        </p>
+        <Code text={"export fun answer(): Int { return 19 + 23; }"}/>
+        <p>
+            Nothing runs in a grammar: frog only replaces. When that is not enough, a package can have a function
+            that decides. See <Xref page="workbench/index">the language workbench</Xref>.
+        </p>
+        <h3>Ask a type what it holds</h3>
+        <Example id="workbench/metaprogramming/fields"/>
+        <p>
+            <code>typeOf</code> reads, it writes nothing. <code>{"typeOf<Player>()"}</code> gives the name and the
+            fields, <code>typeOf(value)</code> gives the name of a value’s type as a String,
+            and <code>typeByName("Player")</code> finds a type by its name. The loop runs with your program. A
+            generator reads more, the settings among others, and its loop is over before.
+        </p>
+        <h3>What the compiler writes by itself</h3>
+        <p>
+            <code>{"json.encode<Player>"}</code> and <code>{"json.decode<Player>"}</code> need
+            no <code>derive</code>: the compiler writes a function for this type at the first call. Take <code>derive
+            Json</code> when the JSON has other names than your fields, or misses some.
+        </p>
+        <h3>What only looks like it</h3>
+        <p>
+            <Xref page="workbench/modular">Renaming a word</Xref> changes how a file is read. Replacing a module
+            chooses another one that has the same functions. <Xref page="std/plugins">A plugin</Xref> is a program
+            that is already made, and that yours loads. None of them writes code.
+        </p>
+
+        <h2>Four ways with JSON</h2>
+        <table>
+            <thead><tr><th>The JSON is</th><th>When it is read</th><th>After a change in the file</th></tr></thead>
+            <tbody>
+                <tr><td>settings, known in advance</td><td>while frog compiles</td><td>compile again</td></tr>
+                <tr><td>rules, known in advance</td><td>while frog compiles</td><td>compile again</td></tr>
+                <tr><td>data that arrives</td><td>when the program asks</td><td>start the program again, or read again</td></tr>
+                <tr><td>rules that change</td><td>when the host asks</td><td>nothing to restart; an experiment</td></tr>
+            </tbody>
+        </table>
+        <h3>Settings</h3>
+        <p>
+            With <code>{"{\"language\":\"fr\"}"}</code> in <code>settings.json</code>, this prints <code>fr</code>,
+            and the native program no longer needs the file:
+        </p>
+        <Code text={"include \"settings.json\" using interop.json as ui;\nprint(ui.language)"}/>
+        <p>
+            A key called <code>"add"</code> would stay a key. CSV, TOML and others are read the same way:
+            see <Xref page="std/data">data formats</Xref>.
+        </p>
+        <h3>Rules</h3>
+        <p>
+            In <code>Examples/modular/interop.json</code>, the project gives JSON a grammar of its
+            own: <code>{"languages { json = \"interop.json.fgram\" }"}</code>. There <code>"add"</code> adds. This
+            file:
+        </p>
+        <Code text={"{\n    \"heal\": {\n        \"if\": [\n            { \"lt\": [\"base\", 10] },\n            { \"add\": [\"base\", 5] },\n            { \"multiply\": 2 }\n        ]\n    }\n}"}/>
+        <p>
+            becomes a function. <code>heal(8)</code> gives 13, <code>heal(10)</code> gives 20:
+        </p>
+        <Code text={"export fun heal(base: Int): Int { return (if ((base < 10)) (base + 5) else (base * 2)); }"}/>
+        <h3>Data that arrives</h3>
+        <Code text={"import std.fs as fs\nimport std.json as json\n\nrecord Player { name: String, score: Int }\nvar text = fs.readText(\"player.json\")\nvar p = json.decode<Player>(text)\nprint(p.score)"}/>
+        <p>
+            The project needs <code>capability fs-read "."</code>. Build once with <code>frog build --dev --native
+            main.flet -o reader</code>. The program prints 42; put 87 in <code>player.json</code>, start the same
+            program again, and it prints 87. The type is known when frog compiles, the text when the program runs.
+            For this program to see a change without starting again, it would have to read the file again.
+        </p>
+        <h3>Rules that change while it runs</h3>
+        <p>
+            <code>Examples/modular/live-rules</code> is an experiment. A Python script
+            gives <code>skills.json</code> to frog, which makes a small bytecode file, a <code>.fletbc</code>. A
+            program that is already running, <code>Tools/FletVm/RuleSession.flet</code>, checks it and puts it in
+            place of the old one:
+        </p>
+        <table>
+            <thead><tr><th>In <code>skills.json</code></th><th><code>heal(8)</code></th></tr></thead>
+            <tbody>
+                <tr><td><code>{"{ \"add\": [\"base\", 5] }"}</code></td><td>13</td></tr>
+                <tr><td><code>5</code> becomes <code>9</code></td><td>17</td></tr>
+                <tr><td>a word that the grammar does not know</td><td>the change is refused, still 17</td></tr>
+                <tr><td>back to <code>5</code></td><td>13, without compiling: the bytecode was kept</td></tr>
+            </tbody>
+        </table>
+        <p>
+            It takes two functions only, from one Int to an Int, and rules that you trust. The script needs frog at
+            hand to read a new <code>skills.json</code>. To load a <code>.fletbc</code> that is already made, it does
+            not. FletVM reads this bytecode step by step: it makes no machine code of it.
+        </p>
+
+        <h2>Check it yourself</h2>
+        <p>
+            In <code>Examples/Froglet/derive</code>, in Froglet’s repository:
+        </p>
+        <Code text={"frog run main.flet\nfrog syntax expand main.flet\nfrog syntax describe my.serialization main.flet\nfrog context main.flet --json\nfrog test scores_test.flet"}/>
+        <p>
+            <code>describe</code> says what a package brings, <code>context</code> what is on in a file. <code>expand
+            --verbose</code> also shows what each generator received, with the paths of your files and the values in
+            them: read it before you send it to somebody.
+        </p>
+        <p>
+            Two packages work in one file. This test passes:
+        </p>
+        <Code text={"import syntax std.test\nimport syntax my.serialization\n\nderive Validate\nrecord Score { @Range(0, 100) value: Int }\n\nsuite \"Score\" {\n    test \"the bounds are in\" {\n        expect validateScore(Score(value: 0))\n        expect validateScore(Score(value: 100))\n    }\n    test \"outside\" {\n        expect !validateScore(Score(value: -1))\n        expect !validateScore(Score(value: 101))\n    }\n}"}/>
+
+        <h2>Which one to take</h2>
+        <table>
+            <thead><tr><th>You want</th><th>Take</th></tr></thead>
+            <tbody>
+                <tr><td>functions made from the fields of a type</td><td><code>derive</code></td></tr>
+                <tr><td>JSON with the same names as your fields</td><td><code>{"json.encode<T>"}</code>, <code>{"json.decode<T>"}</code></td></tr>
+                <tr><td>to look at the fields while the program runs</td><td><code>{"typeOf<T>()"}</code></td></tr>
+                <tr><td>a new word in Froglet</td><td><Xref page="workbench/extension-packages">a package that brings it</Xref></td></tr>
+                <tr><td>a whole notation, in its own files</td><td><Xref page="workbench/tutorial">a grammar</Xref></td></tr>
+                <tr><td>a table or settings, checked in advance</td><td><code>include</code> with <Xref page="std/data">a reader of data</Xref></td></tr>
+            </tbody>
+        </table>
+    </Page>;
+}

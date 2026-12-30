@@ -1,0 +1,48 @@
+import std.meta.*
+
+fun bound(text: String): Int? {
+    var start = 0
+    if (text.startsWith("-")) { start = 1 }
+    if (text.length <= start || text.length - start > 15) { return null }
+    var n = 0
+    for (i in start..text.length) {
+        Int digit = "0123456789".indexOf(text.substring(i, 1))
+        if (digit < 0) { return null }
+        n = n * 10 + digit
+    }
+    return if (start == 0) n else -n
+}
+
+export fun validate(item: Declaration): Generation {
+    var out = Generation()
+    var valid = boolean(true)
+    for (field in item.fields) {
+        var value = access(reference("value"), field.name)
+        var seenRange = false
+        var seenEmpty = false
+        for (tag in field.annotations) {
+            if (tag.name == "NotEmpty") {
+                if (seenEmpty || tag.arguments.length != 0 || field.type.spelling != "String") {
+                    out.report(field.name, "NotEmpty expects a String field and no arguments, once")
+                    return out
+                }
+                seenEmpty = true
+                valid = binary(valid, "&&", binary(access(value, "length"), ">", integer(0)))
+            }
+            if (tag.name == "Range") {
+                Int? low = bound(argument(tag, "min", argument(tag, "0", "")))
+                Int? high = bound(argument(tag, "max", argument(tag, "1", "")))
+                if (seenRange || field.type.spelling != "Int" || tag.arguments.length != 2 || low == null || high == null ||
+                    tag.arguments[0].kind != "number" || tag.arguments[1].kind != "number" || (low as Int) > (high as Int)) {
+                    out.report(field.name, "Range expects an Int field and two ordered integer bounds (up to 15 digits), once")
+                    return out
+                }
+                seenRange = true
+                valid = binary(valid, "&&", binary(value, ">=", integer(low as Int)))
+                valid = binary(valid, "&&", binary(value, "<=", integer(high as Int)))
+            }
+        }
+    }
+    out.function("validate" + item.name, [param("value", item.name)], "Bool", [give(valid)])
+    return out
+}

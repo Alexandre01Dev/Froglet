@@ -1,0 +1,4 @@
+Player
+name: String
+score: Int
+Player

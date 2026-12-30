@@ -1,0 +1,13 @@
+{
+  "schemaVersion": 1,
+  "id": "demo.count",
+  "version": "1.0.0",
+  "froglet": { "minimumVersion": "0.1" },
+  "features": [{
+    "name": "demo.count",
+    "permissions": ["declarative", "lowering-code"],
+    "generators": [
+      { "name": "FieldCount", "module": "count.flet", "function": "fieldCount", "targets": ["record", "struct", "class"] }
+    ]
+  }]
+}

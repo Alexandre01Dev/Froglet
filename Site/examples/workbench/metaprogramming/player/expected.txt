@@ -1,0 +1,5 @@
+name, score
+true
+{"playerName":"Lina","score":42}
+true
+false
