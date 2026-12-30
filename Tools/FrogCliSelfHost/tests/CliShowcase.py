@@ -17,7 +17,7 @@ SAD = "(-)-(-)"
 
 
 def terminal(frog, folder, *args, status=0, **overrides):
-    env = dict(os.environ, HOME=str(folder), USERPROFILE=str(folder), TERM="xterm-256color", COLUMNS="80")
+    env = dict(os.environ, HOME=str(folder), USERPROFILE=str(folder), TERM="xterm-256color", COLUMNS="80", LINES="24")
     for key in ("CI", "GITHUB_ACTIONS", "GITLAB_CI", "TF_BUILD", "BUILDKITE", "NO_COLOR", "COLORFGBG", "FROG_FORMAT"):
         env.pop(key, None)
     env.update(overrides)
@@ -63,14 +63,47 @@ def check(frog, folder):
     assert text == SGR.sub("", light) and light != frames
     assert text.startswith("\n".join(SGR.sub("", line) for line in banner))
     assert text.count(HAPPY) == 2 and text.count(SAD) == 1
-    assert text.count("ö") == 7 and text.count(" %") == 7 and "100 %" in text
-    assert "\x1b" not in text
-    compact = SGR.sub("", run("showcase", "--showcase-frames", COLUMNS="40"))
-    assert compact.count("ö") == 7 and all(len(line) < 40 for line in compact.splitlines() if "ö" in line)
+    assert "\x1b" not in text and text.count("100%") == 2
+    assert text.count("●") == 6 and text.count("✔") == 6
+    assert "== frames stacked ==" in text and "== frames line ==" in text
+    assert "▂▁▂▂▄▂▂▁▂~" in text and "\x1b[38;5;76;48;5;137m▀" in frames
     assert "\x1b[3A" not in run("showcase", COLUMNS="28")
-    animation = run("showcase")
-    assert "\x1b[3A" in animation and "the frog made it across" in animation
-    assert all(step in animation for step in ("Resolving dependencies", "Downloading", "Installing", "100 %"))
+    stills = ("showcase", "--showcase-frames")
+    line = run(*stills, "--horizontal")
+    assert "\x1b[1;4;38;5;76m●" in line and "== frames stacked ==" not in line
+    compact = SGR.sub("", run(*stills, "--vertical", COLUMNS="40", LINES="10"))
+    assert "●" not in compact and "100%" in compact
+    assert all(len(row) < 40 for row in compact.split("== frames stacked ==")[1].splitlines())
+    for columns in (47, 54, 80, 120):
+        steps = SGR.sub("", run(*stills, "--horizontal", COLUMNS=str(columns)))
+        rows = [s for s in steps.splitlines() if "●" in s]
+        assert len(rows) == 6 and rows[0].endswith("  4%") and rows[-1].endswith("100%")
+        assert rows[0].index("●") < rows[3].index("●") < rows[-1].index("●")
+        assert all(len(s) == min(73, columns - 2) for s in rows)
+    narrow = SGR.sub("", run(*stills, "--horizontal", COLUMNS="36"))
+    assert "●" not in narrow and "100%" in narrow
+    assert "choose either" in run("showcase", "--horizontal", "--vertical", status=64)
+    assert "unknown option" in run("check", "--horizontal", status=64)
+    assert run("showcase", "--horizontal", "--plain") == run("showcase", "--plain")
+    # The recording and live preview use the same frames, including a wait at 50%.
+    for flag, name, count in (("--horizontal", "line", 131), ("--vertical", "stacked", 134)):
+        recording = run("showcase", flag, "--showcase-animation")
+        sequence = recording.split("== animation " + name + " ==\n")[1].split("-- frame --\n")
+        assert len(sequence) == count + 1 and sequence[-1] == "== end ==\n"
+        assert "100%" in sequence[-2] and " 49%" in sequence[59]
+        assert " 50%" in sequence[65] and sequence[65] != sequence[70]
+        if name == "line":
+            assert all(len(frame.splitlines()) == 1 and "●" in frame for frame in sequence[:-1])
+        else:
+            assert [len(sequence[i].splitlines()) for i in (0, 59, 130)] == [3, 4, 5]
+            assert "  ✔ Resolving dependencies  2.5 s" in SGR.sub("", sequence[59])
+            assert "  ✔ Downloading  4.2 s" in SGR.sub("", sequence[130])
+    glide = run("showcase", LINES="10")
+    assert glide.count("●") == 131 and "\x1b[3A" not in glide and "\x1b[1A" not in glide
+    assert "100%" in glide and "the frog made it across" in glide
+    animation = run("showcase", "--vertical", LINES="10")
+    assert all(f"\x1b[{n}A" in animation for n in (2, 3, 4)) and "the frog made it across" in animation
+    assert all(step in animation for step in ("Resolving dependencies", "Downloading", "Installing", "100%"))
     assert not (folder / "frog.lock").exists()
     for flag in ("--plain", "--no-color", "--json", "--quiet"):
         assert "\x1b" not in run("showcase", flag)
@@ -87,12 +120,16 @@ def check(frog, folder):
     rename.write_text('#!/bin/sh\nsleep 1\nexec /bin/mv "$@"\n')
     rename.chmod(0o755)
     installed = run("install", PATH=str(tools) + os.pathsep + os.environ["PATH"])
-    assert "Writing frog.lock" in installed and "\x1b[3A" in installed
+    assert "Writing frog.lock" in installed and "✔" in installed and "\x1b[1A" in installed
     assert HAPPY in SGR.sub("", installed) and (folder / "frog.lock").is_file()
+    (folder / "frog.lock").unlink()
+    single = run("i", "--horizontal", PATH=str(tools) + os.pathsep + os.environ["PATH"])
+    assert "Writing frog.lock" in single and "●" in single and "%" not in single
+    assert "\x1b[3A" not in single and HAPPY in SGR.sub("", single) and (folder / "frog.lock").is_file()
     assert run("i", "--plain") == "Already up to date\n  No dependencies\n"
 
 
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as work:
         check(str(Path(sys.argv[1]).resolve()), Path(work))
-    print("PASS  help, showcase, seven frames, plain output and install results")
+    print("PASS  help, both showcase layouts, narrow terminals, plain output and install results")

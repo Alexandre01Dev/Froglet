@@ -32,7 +32,7 @@ import Cli.CliArgs.{CliArguments};
 import Cli.ProjectManifest.{entryManifestProblem, entryProblemText};
 import Cli.Tools.{runTool};
 import Cli.Said.{sayFailure, sayDone};
-import Cli.River.{withRiver};
+import Cli.River.{withRiver, oneLine};
 include std.cli as cli;
 
 /// What an install did, or why it was refused (`error`, with `hint` for what to do). A refusal wrote nothing.
@@ -608,7 +608,8 @@ export fun runInstall(args: CliArguments, root: String): Int {
     Installer installer = Installer(manifest, project.directory, allowed.names, args.hasFlag("frozen"));
     ForeignInstall foreign = ForeignInstall(args);
     installer.foreign = foreign;
-    withRiver(fun(stages: WorkerChannel<Int>?): Bool => installer.run(stages).error == null);
+    Bool horizontal = oneLine(args.hasFlag("horizontal"), args.hasFlag("vertical"));
+    withRiver(horizontal, fun(stages: WorkerChannel<Int>?): Bool => installer.run(stages).error == null);
     InstallOutcome outcome = installer.outcome;
     if (outcome.error != null) {
         if (outcome.error != "") {

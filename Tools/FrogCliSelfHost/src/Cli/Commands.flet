@@ -27,7 +27,7 @@ import ProjectSystem.FletProjectManifestLoader.{FletProjectManifestLoader, FletP
 import ProjectSystem.PadPlatforms.{PadPlatforms};
 import ProjectSystem.FletProjectManifest.{FletProjectManifest};
 import Cli.Frogs.{withFrogs, showFrogs, frogBanner};
-import Cli.River.{showcase};
+import Cli.River.{showcase, oneLine};
 import Cli.Install.{runInstall, runList, installIfNeeded};
 import Cli.ManifestEdit.{newManifest};
 import Cli.Packages.{runAdd, runRemove, runUpdate};
@@ -2095,7 +2095,17 @@ fun dispatch(args: CliArguments): Int {
         printHelp();
         return 0;
     }
-    if (args.command == "showcase") { return showcase(frogVersion(), args.hasFlag("showcase-frames")); }
+    if (args.hasFlag("horizontal") && args.hasFlag("vertical")) {
+        cli.eprint("frog: choose either --horizontal or --vertical.");
+        return 64;
+    }
+    if (args.command == "showcase") {
+        Bool horizontal = args.hasFlag("horizontal");
+        Bool vertical = args.hasFlag("vertical");
+        Bool animation = args.hasFlag("showcase-animation");
+        Bool line = if (animation) horizontal else oneLine(horizontal, vertical);
+        return showcase(frogVersion(), args.hasFlag("showcase-frames"), animation, line, !horizontal && !vertical);
+    }
     for (option in unportedOptions(args.command)) {
         if (args.hasFlag(option) || args.getValue(option) != null) { return refuseOption(args.command, option); }
     }
