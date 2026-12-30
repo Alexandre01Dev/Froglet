@@ -95,8 +95,8 @@ fun referenceHelp(name: String): List<String>? {
         return [
             "frog migrate [folder] [--recursive] [--check] [--owner <owner>] [--offline] [--no-install]",
             "",
-            "  Rewrites project.pad from the line format (name ecs, version 0.1.0…) to the",
-            "  project block (project ecs { version = \"0.1.0\" … }), keeping every comment.",
+            "  Rewrites project.pad from the line format (name ecs, version 0.0.1…) to the",
+            "  project block (project ecs { version = \"0.0.1\" … }), keeping every comment.",
             "  The new text is read back and must say exactly what the old one said, or",
             "  nothing is written. The line format is read until 2027-03-31.",
             "",

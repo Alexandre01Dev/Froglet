@@ -1,5 +1,5 @@
 $ frog bundled
-Packages that ship with Froglet 0.1.2 (nothing to install):
+Packages that ship with Froglet 0.0.1 (nothing to install):
   froglet.lowering   The built-in lowering handlers: lazyInstance and generateE…
   froglet.workbench  The language workbench: a project's own small languages, f…
   interop.jvm        What the Java side hands a Froglet program on the JVM: arg…
@@ -39,7 +39,7 @@ Packages that ship with Froglet 0.1.2 (nothing to install):
 = exit 0
 $ frog bundled list --json
 {
-  "froglet": "0.1.2",
+  "froglet": "0.0.1",
   "packages": [
     {
       "name": "froglet.lowering",
@@ -670,7 +670,7 @@ error: Invalid command
   → Help: frog help bundled
 = exit 64
 $ frog bundled export --output out
-Exported 36 packages (84 files) of Froglet 0.1.2 to @work/p/out.
+Exported 36 packages (84 files) of Froglet 0.0.1 to @work/p/out.
 = exit 0
 $ frog bundled export --output out
 error: Invalid command
@@ -680,7 +680,7 @@ error: Invalid command
 $ cat out/bundled.json
 {
   "format": "frog-bundled/1",
-  "froglet": "0.1.2",
+  "froglet": "0.0.1",
   "packages": [
     {
       "name": "froglet.lowering",
@@ -1545,7 +1545,7 @@ $ find out
 = end
 $ frog doc std.fs
 std.fs [bundled]  Read and write files and folders, within the project's grants
-  Ships with Froglet 0.1.2. `include std.fs` works in every project.
+  Ships with Froglet 0.0.1. `include std.fs` works in every project.
   modules: std.fs
   capabilities: fs   runs on: windows, macos, linux, android   compiles to: not stated yet
   license: Froglet
@@ -1636,17 +1636,17 @@ Docs/PACKAGES.md, "What a running program may reach", and FROGLET_SPEC.md §15.4
 = exit 0
 $ frog doc std.nope
 error: Failed
-  'std.nope' is not a package that ships with Froglet 0.1.2, and no other package can be named std.*.
+  'std.nope' is not a package that ships with Froglet 0.0.1, and no other package can be named std.*.
   → Did you mean std.core? Every one: frog bundled list
 = exit 1
 $ frog doc froglet.zzz
 error: Failed
-  'froglet.zzz' is not a package that ships with Froglet 0.1.2, and no other package can be named froglet.*.
+  'froglet.zzz' is not a package that ships with Froglet 0.0.1, and no other package can be named froglet.*.
   → Every package that ships with Froglet: frog bundled list
 = exit 1
 $ frog info std.json
 std.json [bundled]  JSON values: parse, and decode into a Froglet type
-  Ships with Froglet 0.1.2. `include std.json` works in every project.
+  Ships with Froglet 0.0.1. `include std.json` works in every project.
   modules: std.json
   capabilities: none   runs on: every platform   compiles to: VM, typed IL, native C, web
   license: Froglet
@@ -1656,7 +1656,7 @@ $ frog show std.http --json
   "version": 1,
   "name": "std.http",
   "kind": "bundled",
-  "latest": "0.1.2",
+  "latest": "0.0.1",
   "description": "A small HTTP/1.1 server whose routes are Froglet functions",
   "license": "Froglet",
   "modules": [

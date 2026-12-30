@@ -2,6 +2,7 @@
 // Tools: frog_check (the diagnostics of a .flet or .fletx file, or of a folder), frog_fix (frog fix's certain repairs,
 // previewed, written with apply, and what is left), frog_explain (a code), and frog_example
 // and frog_doc (the text `frog example` and `frog doc` print, from ~/.frog/ai).
+import Cli.Said.{frogRelease};
 import Host.Files.{readAllText, listDir, FileText};
 import Host.FileSystem.{fileExists, isDirectory, getFullPath, combine, isPathRooted, endsWithIgnoreCase};
 import Text.SourceText.{SourceText};
@@ -324,7 +325,7 @@ export fun handleMcpLine(line: String, cwd: String) {
                 version = (asked as JsonValue).text;
             }
         }
-        reply(id, "{\"protocolVersion\":${jsonQuote(version)},\"capabilities\":{\"tools\":{}},\"serverInfo\":{\"name\":\"frog\",\"version\":\"0.1.0-selfhost\"},\"instructions\":\"Froglet tools of the frog written in Froglet: frog_check after every edit of a .flet or .fletx file; frog_fix to preview the repairs frog fix is certain of, apply: true to write them; frog_explain for a code; frog_example and frog_doc to look a name up.\"}");
+        reply(id, "{\"protocolVersion\":${jsonQuote(version)},\"capabilities\":{\"tools\":{}},\"serverInfo\":{\"name\":\"frog\",\"version\":\"${frogRelease()}\"},\"instructions\":\"Froglet tools of the frog written in Froglet: frog_check after every edit of a .flet or .fletx file; frog_fix to preview the repairs frog fix is certain of, apply: true to write them; frog_explain for a code; frog_example and frog_doc to look a name up.\"}");
         return;
     }
     if (method == "ping") {

@@ -283,7 +283,7 @@ export fun resultsLine(): String {
 
 /// The project.pad of a new project; `refusesIgnored`: with resultsLine, which code that is there already may not follow.
 export fun newManifest(name: String, refusesIgnored: Bool): String {
-    return "project ${name} {\n    version = \"0.1.0\"\n    froglet = \"0.1\"\n    include std\n${if (refusesIgnored) resultsLine() else ""}}\n";
+    return "project ${name} {\n    version = \"0.0.1\"\n    froglet = \"0.1\"\n    include std\n${if (refusesIgnored) resultsLine() else ""}}\n";
 }
 
 /// `text` as project.pad writes a string. A name and a version hold no quote.

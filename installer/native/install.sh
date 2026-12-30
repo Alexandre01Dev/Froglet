@@ -35,7 +35,7 @@ install_froglet() {
     test -f "$tmp/release/runtime/native/froglet-rt.c" && test -f "$tmp/release/runtime/llvm/fletllvm-full-rt.c" || fail 'Runtime missing'
     test -x "$tmp/release/bin/frog" || fail 'No executable'
     result=$("$tmp/release/bin/frog" --version) || fail 'Cannot start frog. Check OS compatibility.'
-    case "$result" in 'frog '*'-selfhost (native Froglet, zero .NET)') ;; *) fail 'Unexpected CLI build' ;; esac
+    case "$result" in 'frog '*' (native Froglet, zero .NET)') ;; *) fail 'Unexpected CLI build' ;; esac
     name="$rev-$rid-$(basename "$tmp" | awk -F. '{print $NF}')"
     mv "$tmp/release" "$root/$name"
     printf '%s\n' '#!/bin/sh' 'exec "$HOME/.frog/native/'"$name"'/bin/frog" "$@"' >"$tmp/frog"

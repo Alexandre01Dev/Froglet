@@ -5,6 +5,7 @@
 //
 // The standard output carries the protocol and nothing else; logs go to the standard error (--verbose for each
 // analysis and its time).
+import Cli.Said.{frogRelease};
 import Host.Files.{FileText, setOpenText};
 import Extensions.PackageCode.{setPackageCodeRunner};
 import Cli.LspLanguageFiles.{EditorMachine};
@@ -45,7 +46,7 @@ include std.cli as cli;
 include std.memory as memory;
 
 export fun lspServerVersion(): String {
-    return "0.1.0-selfhost";
+    return frogRelease();
 }
 
 /// Whether the file is one the server checks: Froglet source (.flet, .fletx). Other files an editor opens are held in memory

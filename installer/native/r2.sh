@@ -36,8 +36,15 @@ read -r revision expected <"native-dist/$manifest"
 [[ "$revision" == "$(git rev-parse HEAD)" && "$expected" =~ ^[0-9a-f]{64}$ ]]
 archive="frog-$revision-linux-x64.tar.gz"
 echo "$expected  native-dist/$archive" | sha256sum --check -
+version=${RELEASE_REF#refs/tags/frog-native-v}
+tar -xOzf "native-dist/$archive" VERSION >"$scratch/version"
+printf 'frog %s (native Froglet, zero .NET)\n%s\nlinux-x64\n' "$version" "$revision" >"$scratch/expected"
+cmp "$scratch/expected" "$scratch/version"
 put "native-dist/$archive" "$archive" application/gzip 'public,max-age=31536000,immutable'
 curl --proto '=https' -fsS --max-time 180 --retry 3 "https://get.froglet.run/$archive" -o "$scratch/public"
 cmp "native-dist/$archive" "$scratch/public"
-# The installer and the macOS channel are managed independently.
+# The installer must accept both the previous and new channels during promotion.
+put installer/native/install.sh install.sh 'text/x-sh; charset=utf-8' 'no-store'
+curl --proto '=https' -fsS --max-time 60 --retry 3 https://get.froglet.run/install.sh -o "$scratch/installer"
+cmp installer/native/install.sh "$scratch/installer"
 put "native-dist/$manifest" "$manifest" text/plain 'no-store'

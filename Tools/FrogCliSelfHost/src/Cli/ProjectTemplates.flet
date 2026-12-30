@@ -492,7 +492,7 @@ export fun windowFiles(): List<NewFile> {
 /// The manifest frog init writes for the kind app, lib, game or site; `starts`: it has a main.flet to
 /// start; `serves`: the site's grant for its server.
 export fun initManifest(description: String, starts: Bool, serves: Bool): String {
-    return "// project.pad — the manifest of '%name%' (Docs/MANIFEST.md).\nproject %name% {\n    version     = \"0.1.0\"\n    froglet     = \"0.1\"\n    description = \"" + description +
+    return "// project.pad — the manifest of '%name%' (Docs/MANIFEST.md).\nproject %name% {\n    version     = \"0.0.1\"\n    froglet     = \"0.1\"\n    description = \"" + description +
         "\"\n    license     = \"MIT\"\n\n    // Native modules available in every file.\n    include std\n\n" + resultsLine() + "\n" +
         (if (starts) "    // What 'frog run' starts.\n    startup = \"main.flet\"\n\n" else "") +
         (if (serves) "    // What the program may reach when it runs; frog refuses the rest (FLET3006).\n    capability net \"localhost:8080\"\n\n" else "") +
@@ -501,7 +501,7 @@ export fun initManifest(description: String, starts: Bool, serves: Bool): String
 
 /// The manifest of a pack; `license` null: none.
 export fun packManifest(quotedDescription: String, quotedLicense: String?): String {
-    return "// project.pad — the manifest of the pack '%name%' (Docs/PACKAGES.md, \"Packs\").\n// A pack has no code: it brings packages, which a project that adds it imports by their own names.\npack %name% {\n    version     = \"0.1.0\"\n    froglet     = \"0.1\"\n    description = " + quotedDescription + "\n" +
+    return "// project.pad — the manifest of the pack '%name%' (Docs/PACKAGES.md, \"Packs\").\n// A pack has no code: it brings packages, which a project that adds it imports by their own names.\npack %name% {\n    version     = \"0.0.1\"\n    froglet     = \"0.1\"\n    description = " + quotedDescription + "\n" +
         (if (quotedLicense == null) "" else "    license     = " + (quotedLicense as String) + "\n") +
         "\n    // What its packages may use, all together: a package that wants more is refused at publish and at\n    // install. frog publish --dry-run says the line to write, for example: capabilities net fs\n\n    // The packages it brings, each owner first, added by 'frog add <owner.name>':\n    packages { }\n}\n";
 }

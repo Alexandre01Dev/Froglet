@@ -1,6 +1,6 @@
 // FletLlvm: a Froglet backend that emits LLVM IR from Froglet bytecode, written in Froglet (DESIGN.md).
 project fletllvm {
-    version     = "0.1.0"
+    version     = "0.0.1"
     froglet     = "0.1"
     description = "Compiles Froglet bytecode (.fletbc) to LLVM IR text, for clang or llc to make native code"
     license     = "MPL-2.0"
