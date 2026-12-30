@@ -69,24 +69,24 @@ def check(frog, folder):
     assert text.startswith("\n".join(SGR.sub("", line) for line in banner))
     assert text.count(HAPPY) == 2 and text.count(SAD) == 1
     assert "\x1b" not in text and text.count("100%") == 2
-    assert text.count("●") == 6 and text.count("✔") == 6
+    assert text.count("■") == 6 and text.count("✔") == 6
     assert "== frames stacked ==" in text and "== frames line ==" in text
     assert "▂▁▂▂▄▂▂▁▂~" in text and "\x1b[38;5;76;48;5;137m▀" in frames
     assert "\x1b[3A" not in run("showcase", COLUMNS="28")
     stills = ("showcase", "--showcase-frames")
     line = run(*stills, "--horizontal")
-    assert "\x1b[1;4;38;5;76m●" in line and "== frames stacked ==" not in line
+    assert "\x1b[1;4;38;5;76m■" in line and "== frames stacked ==" not in line
     compact = SGR.sub("", run(*stills, "--vertical", COLUMNS="40", LINES="10"))
-    assert "●" not in compact and "100%" in compact
+    assert "■" not in compact and "100%" in compact
     assert all(len(row) < 40 for row in compact.split("== frames stacked ==")[1].splitlines())
     for columns in (47, 54, 80, 120):
         steps = SGR.sub("", run(*stills, "--horizontal", COLUMNS=str(columns)))
-        rows = [s for s in steps.splitlines() if "●" in s]
+        rows = [s for s in steps.splitlines() if "■" in s]
         assert len(rows) == 6 and rows[0].endswith("  4%") and rows[-1].endswith("100%")
-        assert rows[0].index("●") < rows[3].index("●") < rows[-1].index("●")
+        assert rows[0].index("■") < rows[3].index("■") < rows[-1].index("■")
         assert all(len(s) == min(73, columns - 2) for s in rows)
     narrow = SGR.sub("", run(*stills, "--horizontal", COLUMNS="36"))
-    assert "●" not in narrow and "100%" in narrow
+    assert "■" not in narrow and "100%" in narrow
     assert "choose either" in run("showcase", "--horizontal", "--vertical", status=64)
     assert "unknown option" in run("check", "--horizontal", status=64)
     assert run("showcase", "--horizontal", "--plain") == run("showcase", "--plain")
@@ -107,14 +107,16 @@ def check(frog, folder):
                 row = SGR.sub("", frame).rstrip("\n")
                 assert len(row) == 73 and "\n" not in row
                 bar = row[:-5][-36:]  # The water immediately before the space and four-column percentage.
-                assert re.fullmatch(r"[▁▂]* ● [▁▂]*", bar)
-            assert "▂" in recording and SGR.sub("", sequence[-2]).endswith(" ●  100%\n")
+                assert re.fullmatch(r"[▁▂▃]* ■ [▁▂▃]*", bar)
+            assert "▃" in recording and all("▃" not in frame for frame in sequence[75:85])
+            assert "\x1b[38;5;24m▁" in sequence[59]  # The water ahead stays dark blue.
+            assert "▂" in recording and SGR.sub("", sequence[-2]).endswith(" ■  100%\n")
         else:
             assert [len(sequence[i].splitlines()) for i in (0, 59, 130)] == [3, 4, 5]
             assert "  ✔ Resolving dependencies  2.5 s" in SGR.sub("", sequence[59])
             assert "  ✔ Downloading  4.2 s" in SGR.sub("", sequence[130])
     glide = run("showcase", LINES="10")
-    assert glide.count("●") == 131 and "\x1b[3A" not in glide and "\x1b[1A" not in glide
+    assert glide.count("■") == 131 and "\x1b[3A" not in glide and "\x1b[1A" not in glide
     assert "100%" in glide and "the frog made it across" in glide
     animation = run("showcase", "--vertical", LINES="10")
     assert all(f"\x1b[{n}A" in animation for n in (2, 3, 4)) and "the frog made it across" in animation
@@ -139,7 +141,7 @@ def check(frog, folder):
     assert HAPPY in SGR.sub("", installed) and (folder / "frog.lock").is_file()
     (folder / "frog.lock").unlink()
     single = run("i", "--horizontal", PATH=str(tools) + os.pathsep + os.environ["PATH"])
-    assert "Writing frog.lock" in single and "●" in single and "%" not in single
+    assert "Writing frog.lock" in single and "■" in single and "%" not in single
     assert "\x1b[3A" not in single and HAPPY in SGR.sub("", single) and (folder / "frog.lock").is_file()
     assert run("i", "--plain") == "Already up to date\n  No dependencies\n"
 

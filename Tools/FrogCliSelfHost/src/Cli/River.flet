@@ -117,7 +117,7 @@ class River {
         return "38;5;" + str(this.blues[if (crest) 6 else 4]);
     }
 
-    /// Keep a thin blue line through the troughs. Only the crests rise one eighth of a row.
+    /// Keep a thin blue line through the troughs. Only the strongest crests reach three eighths of a row.
     fun glidingPad(width: Int): String {
         Int place = 1 + nearest(this.glide * Float(width - 3));
         Int sway = if (place == 1 || place == width - 2) 0 else Int(math.round(math.sin(Float(this.tick) * 0.25)));
@@ -128,14 +128,15 @@ class River {
         for (column in 0..width) {
             Int distance = if (column < at) at - column else column - at;
             if (distance == 0) {
-                row.add(this.tintCell("●", "1;4;" + this.green));
+                row.add(this.tintCell("■", "1;4;" + this.green));
             } else if (distance == 1 && this.colour) {
                 row.add(ink(" ", "4;" + this.green));
             } else {
                 Float swell = (1.0 + math.sin(Float(distance) * 1.2 - Float(this.tick) * 0.55)) / 2.0;
                 Float fade = if (distance >= 7) 0.0 else Float(7 - distance) / 5.0;
-                Bool crest = amplitude * fade * swell > 0.5;
-                String wave = if (crest) "▂" else "▁";
+                Float height = amplitude * fade * swell;
+                Bool crest = height > 0.5;
+                String wave = if (height > 0.95) "▃" else if (crest) "▂" else "▁";
                 if (column < at) {
                     row.add(this.tintCell(wave, if (crest) this.rippleInk(true) else this.waterInk(column, at + 1)));
                 } else {
