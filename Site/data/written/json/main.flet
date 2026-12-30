@@ -1,0 +1,7 @@
+include "pond.json" using interop.json as pond
+
+print("${pond.name}: ${pond.depth} m")
+
+for (frog in pond.frogs()) {
+    print("${frog} jumps in")
+}

@@ -107,11 +107,12 @@ const TONGUE = TongueWords(yours: "your language", uses: "the program that uses 
 
 // Code that writes code: the programs, and what frog writes from them, are in data/written/, and tools/written.mjs runs them.
 const PIECES = [
-    Piece(id: "derive", mark: "", tab: "derive", title: "Three words, and frog writes the rest.", says: "Each word asks a package to write code for your type. *Take a word away, and its code goes with it*.", right: "", sees: "The program prints", opens: "", words: "derive", none: "Nothing to write.", more: ""),
-    Piece(id: "count", mark: "", tab: "Your own derive", title: "Six lines, and frog can count your fields.", says: "count.flet is ordinary Froglet. *frog runs it while it compiles*: it reads your type, and gives code back.", right: "What frog writes", sees: "The program prints", opens: "", words: "", none: "", more: "Add a field"),
     Piece(id: "cycle", mark: "cycle Life { Egg -> Tadpole -> Frog }", tab: "A word of yours", title: "One line writes eight.", says: "You say in what order things go. *A small function in Froglet writes the rest*.", right: "What frog writes", sees: "After the egg", opens: "See the function that writes these lines", words: "", none: "", more: ""),
     Piece(id: "csv", mark: "using interop.csv", tab: "A table", title: "A table becomes code.", says: "Each row is *checked before the program starts*. Put a word where a number goes, and frog tells you which row.", right: "What frog writes", sees: "One more jump", opens: "", words: "", none: "", more: ""),
+    Piece(id: "json", mark: "using interop.json", tab: "A JSON file", title: "A JSON file becomes part of the program.", says: "Each name becomes a value, with its type. frog reads the file while it compiles: *when the program starts, there is nothing left to read*.", right: "What frog writes", sees: "The program prints", opens: "", words: "", none: "", more: ""),
     Piece(id: "types", mark: "typeOf<Frog>()", tab: "Your types", title: "One function for all your types.", says: "typeOf gives the name of a type and its fields. Add a field, and *the function follows*.", right: "The function", sees: "Same function", opens: "", words: "", none: "", more: ""),
+    Piece(id: "derive", mark: "", tab: "derive", title: "Three words, and frog writes the rest.", says: "Each word asks a package to write code for your type. *Take a word away, and its code goes with it*.", right: "", sees: "The program prints", opens: "", words: "derive", none: "Nothing to write.", more: ""),
+    Piece(id: "count", mark: "", tab: "Your own derive", title: "Six lines, and frog can count your fields.", says: "count.flet is ordinary Froglet. *frog runs it while it compiles*: it reads your type, and gives code back.", right: "What frog writes", sees: "The program prints", opens: "", words: "", none: "", more: "Add a field"),
 ];
 
 // The two programs of the AI: the one that it gets wrong, and the one that it puts right.

@@ -28,7 +28,7 @@ export function ligneDeau(hero, ou, { papier = '#F5FAFE' } = {}) {
   let avant = 0, vu = false, tourne = false
   const boucle = q => { if (!vu) { tourne = false; return } requestAnimationFrame(boucle); if (q - avant < 30 && q > vif && !gouttes.length) return; pas(min(.034, (q - avant) / 1000 || .016)); avant = q }
   peins()
-  if (!calme) { new IntersectionObserver(e => { vu = e[e.length - 1].isIntersecting; if (vu && !tourne) { tourne = true; requestAnimationFrame(q => { avant = q; boucle(q) }) } }).observe(hero); let px = 0; hero.addEventListener('pointermove', e => { const r = hero.getBoundingClientRect(), y = e.clientY - r.top - ou().ligne; if (abs(y) < 30) tape(e.clientX - r.left, min(.2, abs(e.clientX - px) * .012), true); px = e.clientX }) }
+  if (!calme) { new IntersectionObserver(e => { vu = e[e.length - 1].isIntersecting; if (vu && !tourne) { tourne = true; requestAnimationFrame(q => { avant = q; boucle(q) }) } }, { rootMargin: '60px' }).observe(fond); let px = 0; hero.addEventListener('pointermove', e => { const r = hero.getBoundingClientRect(), y = e.clientY - r.top - ou().ligne; if (abs(y) < 30) tape(e.clientX - r.left, min(.2, abs(e.clientX - px) * .012), true); px = e.clientX }) }
   const tire = d => { if (abs(d) > 1) vif = performance.now() + 1200; if (N) for (let i = 0; i < N; i++) v[i] = max(-130, min(130, v[i] + max(-40, min(40, d)) * .17 * (.55 + .45 * sin(i * .21 + t * .6)))) }
   return { peins, tape, bulles, tire, simule(s) { for (let i = 0; i < s * 60; i++) pas(1 / 60) } }
 }

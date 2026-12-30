@@ -1,4 +1,4 @@
-// from: ecbc6cdc
+// from: d696c2be
 include std.dom;
 import site.{Home, href};
 import newwords.{Library, NewWords, Browser, Race, Calls, Together};
@@ -107,11 +107,12 @@ const TONGUE = TongueWords(yours: "votre langage", uses: "le programme qui s’e
 
 // Code that writes code: the programs, and what frog writes from them, are in data/written/, and tools/written.mjs runs them.
 const PIECES = [
-    Piece(id: "derive", mark: "", tab: "derive", title: "Trois mots, et frog écrit le reste.", says: "Chaque mot demande à un paquet d’écrire du code pour votre type. *Retirez un mot, son code part avec lui*.", right: "", sees: "Le programme affiche", opens: "", words: "derive", none: "Rien à écrire.", more: ""),
-    Piece(id: "count", mark: "", tab: "Votre derive à vous", title: "Six lignes, et frog sait compter vos champs.", says: "count.flet est du Froglet ordinaire. *frog l’exécute pendant la compilation* : il lit votre type, et rend du code.", right: "Ce que frog écrit", sees: "Le programme affiche", opens: "", words: "", none: "", more: "Ajouter un champ"),
     Piece(id: "cycle", mark: "cycle Life { Egg -> Tadpole -> Frog }", tab: "Un mot à vous", title: "Une ligne en écrit huit.", says: "Vous dites dans quel ordre les choses se suivent. *Une petite fonction en Froglet écrit le reste*.", right: "Ce que frog écrit", sees: "Après l’œuf", opens: "Voir la fonction qui écrit ces lignes", words: "", none: "", more: ""),
     Piece(id: "csv", mark: "using interop.csv", tab: "Un tableau", title: "Un tableau devient du code.", says: "Chaque ligne *est vérifiée avant le lancement*. Mettez un mot à la place d’un nombre, et frog vous dit à quelle ligne.", right: "Ce que frog écrit", sees: "Un saut de plus", opens: "", words: "", none: "", more: ""),
+    Piece(id: "json", mark: "using interop.json", tab: "Un JSON", title: "Un JSON entre dans le programme.", says: "Chaque nom devient une valeur, avec son type. frog lit le fichier en compilant : *au lancement, il n’y a plus rien à lire*.", right: "Ce que frog écrit", sees: "Le programme affiche", opens: "", words: "", none: "", more: ""),
     Piece(id: "types", mark: "typeOf<Frog>()", tab: "Vos types", title: "Une fonction pour tous vos types.", says: "typeOf donne le nom d’un type et ses champs. Ajoutez un champ, et *la fonction suit*.", right: "La fonction", sees: "Même fonction", opens: "", words: "", none: "", more: ""),
+    Piece(id: "derive", mark: "", tab: "derive", title: "Trois mots, et frog écrit le reste.", says: "Chaque mot demande à un paquet d’écrire du code pour votre type. *Retirez un mot, son code part avec lui*.", right: "", sees: "Le programme affiche", opens: "", words: "derive", none: "Rien à écrire.", more: ""),
+    Piece(id: "count", mark: "", tab: "Votre derive à vous", title: "Six lignes, et frog sait compter vos champs.", says: "count.flet est du Froglet ordinaire. *frog l’exécute pendant la compilation* : il lit votre type, et rend du code.", right: "Ce que frog écrit", sees: "Le programme affiche", opens: "", words: "", none: "", more: "Ajouter un champ"),
 ];
 
 // The two programs of the AI: the one that it gets wrong, and the one that it puts right.
