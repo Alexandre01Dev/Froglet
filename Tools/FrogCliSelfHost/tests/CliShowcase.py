@@ -9,6 +9,7 @@ import select
 import subprocess
 import sys
 import tempfile
+import termios
 import time
 
 SGR = re.compile(r"\x1b\[[0-9;]*m")
@@ -23,6 +24,10 @@ def terminal(frog, folder, *args, status=0, **overrides):
     env.update(overrides)
     master, slave = pty.openpty()
     try:
+        # Capture the CLI's own line breaks without the PTY inserting carriage returns in long recordings.
+        attrs = termios.tcgetattr(slave)
+        attrs[1] &= ~termios.ONLCR
+        termios.tcsetattr(slave, termios.TCSANOW, attrs)
         with subprocess.Popen([frog, *args], cwd=folder, env=env, stdin=slave, stdout=slave, stderr=slave) as child:
             os.close(slave)
             slave = -1
@@ -93,7 +98,17 @@ def check(frog, folder):
         assert "100%" in sequence[-2] and " 49%" in sequence[59]
         assert " 50%" in sequence[65] and sequence[65] != sequence[70]
         if name == "line":
-            assert all(len(frame.splitlines()) == 1 and "●" in frame for frame in sequence[:-1])
+            # A trough between crests must stay blue, even in the last few columns.
+            light_recording = run("showcase", flag, "--showcase-animation", COLORFGBG="0;15")
+            assert SGR.sub("", light_recording) == SGR.sub("", recording)
+            for output in (recording, light_recording):
+                assert not re.search(r"\x1b\[38;5;(236|250)m", output)
+            for frame in sequence[:-1]:
+                row = SGR.sub("", frame).rstrip("\n")
+                assert len(row) == 73 and "\n" not in row
+                bar = row[:-5][-36:]  # The water immediately before the space and four-column percentage.
+                assert re.fullmatch(r"[▁▂]* ● [▁▂]*", bar)
+            assert "▂" in recording and SGR.sub("", sequence[-2]).endswith(" ●  100%\n")
         else:
             assert [len(sequence[i].splitlines()) for i in (0, 59, 130)] == [3, 4, 5]
             assert "  ✔ Resolving dependencies  2.5 s" in SGR.sub("", sequence[59])

@@ -117,14 +117,13 @@ class River {
         return "38;5;" + str(this.blues[if (crest) 6 else 4]);
     }
 
-    /// Ripples spread from the pad, even while the installer waits.
+    /// Keep a thin blue line through the troughs. Only the crests rise one eighth of a row.
     fun glidingPad(width: Int): String {
         Int place = 1 + nearest(this.glide * Float(width - 3));
-        Int sway = Int(math.round(math.sin(Float(this.tick) * 0.25)));
-        Int at = if (place + sway < 1) 1 else if (place + sway > width - 2) width - 2 else place + sway;
-        Int filled = if (this.glide >= 1.0) width else at + 1;
-        Float amplitude = if (this.progress - this.glide > 0.005) 3.0 else 1.4;
-        List<String> waves = ["▂", "▃", "▄", "▅"];
+        Int sway = if (place == 1 || place == width - 2) 0 else Int(math.round(math.sin(Float(this.tick) * 0.25)));
+        Int at = place + sway;
+        Float amplitude = if (this.progress - this.glide > 0.005) 1.25 else 0.85;
+        List<Int> ahead = if (this.light) [26, 32, 68, 110, 153] else [45, 39, 32, 25, 24];
         List<String> row = [];
         for (column in 0..width) {
             Int distance = if (column < at) at - column else column - at;
@@ -133,10 +132,17 @@ class River {
             } else if (distance == 1 && this.colour) {
                 row.add(ink(" ", "4;" + this.green));
             } else {
-                Float swell = (1.0 + math.sin(Float(distance) * 1.2 - Float(this.tick) * 0.7)) / 2.0;
-                Float fade = if (distance >= 10) 0.0 else if (distance < 2) 1.0 else Float(10 - distance) / 8.0;
-                Int lift = nearest(amplitude * fade * swell);
-                row.add(this.tintCell(waves[lift], if (lift == 0) this.waterInk(column, filled) else this.rippleInk(lift > 1)));
+                Float swell = (1.0 + math.sin(Float(distance) * 1.2 - Float(this.tick) * 0.55)) / 2.0;
+                Float fade = if (distance >= 7) 0.0 else Float(7 - distance) / 5.0;
+                Bool crest = amplitude * fade * swell > 0.5;
+                String wave = if (crest) "▂" else "▁";
+                if (column < at) {
+                    row.add(this.tintCell(wave, if (crest) this.rippleInk(true) else this.waterInk(column, at + 1)));
+                } else {
+                    Int shade = if (distance >= 8) 4 else distance / 2;
+                    if (crest && shade > 0) { shade -= 1; }
+                    row.add(this.tintCell(wave, "38;5;" + str(ahead[shade])));
+                }
             }
         }
         return row.join("");
