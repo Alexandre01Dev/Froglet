@@ -1,0 +1,43 @@
+#!/usr/bin/env bash
+# Read from R2 using a scoped S3 credential. Only tag builds can promote an archive.
+set -euo pipefail
+set +x
+umask 077
+[[ "${FROG_R2_ACCOUNT:-}" =~ ^[0-9a-f]{32}$ ]]
+[[ "${FROG_R2_ACCESS_ID:-}" =~ ^[0-9a-f]{32}$ ]]
+[[ "${FROG_R2_SECRET:-}" =~ ^[0-9a-f]{64}$ ]]
+base="https://$FROG_R2_ACCOUNT.r2.cloudflarestorage.com/froglet-cli"
+auth="$FROG_R2_ACCESS_ID:$FROG_R2_SECRET"
+unset FROG_R2_ACCESS_ID FROG_R2_SECRET FROG_R2_ACCOUNT
+scratch=$(mktemp -d)
+trap 'rm -rf "$scratch"' EXIT
+s3() {
+    printf 'user = "%s"\n' "$auth" | curl --config - --aws-sigv4 'aws:amz:auto:s3' --proto '=https' \
+        --silent --show-error --fail --retry 2 --max-time 180 "$@"
+}
+put() {
+    local file=$1 object=$2 type=$3 caching=$4 digest
+    digest=$(sha256sum "$file" | cut -d' ' -f1)
+    s3 -H "x-amz-content-sha256: $digest" -H "Content-Type: $type" -H "Cache-Control: $caching" \
+        -T "$file" "$base/$object"
+    s3 "$base/$object" -o "$scratch/readback"
+    cmp "$file" "$scratch/readback"
+    echo "Verified $object on R2"
+}
+if [[ "${1:-}" == verify ]]; then
+    s3 "$base/native-linux-x64.txt" -o "$scratch/check"
+    grep -Eq '^[0-9a-f]{40} [0-9a-f]{64}$' "$scratch/check"
+    echo "Authenticated read of the Linux channel succeeded."
+    exit 0
+fi
+[[ "${1:-}" == publish && "${RELEASE_REF:-}" =~ ^refs/tags/frog-native-v[0-9]+\.[0-9]+\.[0-9]+(-[a-z0-9.-]+)?$ ]]
+manifest=native-linux-x64.txt
+read -r revision expected <"native-dist/$manifest"
+[[ "$revision" == "$(git rev-parse HEAD)" && "$expected" =~ ^[0-9a-f]{64}$ ]]
+archive="frog-$revision-linux-x64.tar.gz"
+echo "$expected  native-dist/$archive" | sha256sum --check -
+put "native-dist/$archive" "$archive" application/gzip 'public,max-age=31536000,immutable'
+curl --proto '=https' -fsS --max-time 180 --retry 3 "https://get.froglet.run/$archive" -o "$scratch/public"
+cmp "native-dist/$archive" "$scratch/public"
+# The installer and the macOS channel are managed independently.
+put "native-dist/$manifest" "$manifest" text/plain 'no-store'

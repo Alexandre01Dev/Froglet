@@ -45,3 +45,30 @@ jobs:
           test -s Tools/FrogCliSelfHost/src/Cli/Install.flet
           ! grep -F '192.168.' Tools/FrogCliSelfHost/src/Cli/HelpTopics.flet
           echo "Native release checks passed on $(hostname)"
+      - name: Verify the pinned native compiler
+        shell: bash
+        run: |
+          set -euo pipefail
+          bash -n installer/native/r2.sh
+          bash -n installer/native/toolchain/clang
+          bash installer/native/build-linux.sh verify
+      - name: Verify the Linux channel on R2
+        shell: bash
+        env:
+          FROG_R2_ACCOUNT: ${{ secrets.FROG_R2_ACCOUNT }}
+          FROG_R2_ACCESS_ID: ${{ secrets.FROG_R2_ACCESS_ID }}
+          FROG_R2_SECRET: ${{ secrets.FROG_R2_SECRET }}
+        run: bash installer/native/r2.sh verify
+      - name: Self-compile and run the installed CLI tests
+        if: startsWith(forgejo.ref, 'refs/tags/frog-native-v')
+        shell: bash
+        run: bash installer/native/build-linux.sh release
+      - name: Upload the tested Linux archive and update its channel
+        if: startsWith(forgejo.ref, 'refs/tags/frog-native-v')
+        shell: bash
+        env:
+          RELEASE_REF: ${{ forgejo.ref }}
+          FROG_R2_ACCOUNT: ${{ secrets.FROG_R2_ACCOUNT }}
+          FROG_R2_ACCESS_ID: ${{ secrets.FROG_R2_ACCESS_ID }}
+          FROG_R2_SECRET: ${{ secrets.FROG_R2_SECRET }}
+        run: bash installer/native/r2.sh publish
