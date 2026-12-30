@@ -43,6 +43,21 @@ sed -n '/^export fun plural(/,/^}/p' "$cli/Install.flet" > "$out/Cli/Install.fle
 } > "$out/Cli/LspForeign.flet"
 # Virtual project files only, including metadata. The page has no access to the computer's file system.
 perl -0pi -e 's/include std\.fs as fs;/import Host.PageMetadata.{pageExists, pageBytes, pageNames, pageText};/ or die "CSharpMetadata: imports changed\n"; s/\bfs\.exists\(/pageExists(/g; s/\bfs\.readBytes\(/pageBytes(/g; s/\bfs\.readText\(/pageText(/g; s/\bfs\.list\(/pageNames(/g; /\bfs\./ and die "CSharpMetadata: unmatched read\n"' "$out/Foreign/CSharpMetadata.flet"
+# The pieces of grammar shipped with frog (core.fgram and the others), as texts: Tools/FrogCliSelfHost/assemble.sh does the same for the
+# command line. Without them, a language of the page cannot use the operations of `core`.
+python3 -I - "$raw/Tools/FletSelfHost/Bundled/froglet.grammar" "$out/Workbench/ShippedPieces.flet" <<'PIECES'
+import json, pathlib, sys
+root, target = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2])
+pieces = sorted((f.name, f) for f in root.rglob("*.fgram"))
+names = [name for name, _ in pieces]
+if not names or len(set(names)) != len(names): sys.exit("froglet.grammar: no piece, or the same name twice")
+text = lambda value: json.dumps(value, ensure_ascii=False).replace("$", "\\$")
+case = lambda name, value: f"    if (name == {text(name)}) {{ return {text(value)}; }}\n"
+target.write_text("// Written by assemble.sh from Bundled/froglet.grammar/.\n"
+    + "export fun shippedPiece(name: String): String? {\n" + "".join(case(n, f.read_text("utf-8-sig")) for n, f in pieces) + "    return null;\n}\n"
+    + "export fun shippedPiecePath(name: String): String? {\n" + "".join(case(n, f.relative_to(root).as_posix()) for n, f in pieces) + "    return null;\n}\n"
+    + "export fun shippedPieceNames(): List<String> { return [" + ", ".join(map(text, names)) + "]; }\n", "utf-8")
+PIECES
 # 3. This folder's own: the entry, files and paths in memory.
 cp -R "$here/src/." "$out/"
 echo "assembled $(git -C "$repo" rev-parse --short "$commit") into $out: $(find "$out" -name '*.flet' | wc -l | tr -d ' ') files, $(find "$out" -name '*.flet' -exec cat {} + | wc -c | tr -d ' ') bytes"

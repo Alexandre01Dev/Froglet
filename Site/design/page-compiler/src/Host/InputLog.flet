@@ -18,12 +18,6 @@ export fun current(observation: Observation): Bool {
     return observation.version == revision;
 }
 
-/// Everything a page reads is one workspace: a change of any of its files is a new revision.
-export fun noteInput(kind: String, path: String, value: String): Void { }
-
-/// No manifest is saved apart from what the editor holds, so none grants the code of a package anything.
-export fun observedText(path: String): String { return "A"; }
-
 export fun observeInto(list: List<Observation>, reading: fun(): Void): Void {
     list.add(Observation(revision));
     reading();
