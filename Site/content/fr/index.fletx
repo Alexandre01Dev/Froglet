@@ -1,4 +1,4 @@
-// from: d696c2be
+// from: e738634c
 include std.dom;
 import site.{Home, href};
 import newwords.{Library, NewWords, Browser, Race, Calls, Together};
@@ -239,7 +239,7 @@ export fun App(): Node {
           <h2>Du code qui écrit du code.</h2>
           <p>C’est la métaprogrammation. Vous donnez l’idée, frog écrit le code, <span class="fluo">le vérifie comme le vôtre</span>, et seulement après construit votre programme.</p>
           <Written all={PIECES} label="Façons d’écrire du code avec du code"/>
-          <p class="suite"><code>derive</code> est tout neuf : le <code>frog</code> publié ne l’a pas encore. <a href={href("workbench/metaprogramming")}>Lire le guide</a></p>
+          <p class="suite"><a href={href("workbench/metaprogramming")}>Lire le guide</a></p>
         </section>
         <section class="bloc ia" id="ia">
           <div>

@@ -239,7 +239,7 @@ export fun App(): Node {
           <h2>Code that writes code.</h2>
           <p>This is metaprogramming. You give the idea, frog writes the code, <span class="fluo">checks it like yours</span>, and only then builds your program.</p>
           <Written all={PIECES} label="Ways to write code with code"/>
-          <p class="suite"><code>derive</code> is brand new: the published <code>frog</code> does not have it yet. <a href={href("workbench/metaprogramming")}>Read the guide</a></p>
+          <p class="suite"><a href={href("workbench/metaprogramming")}>Read the guide</a></p>
         </section>
         <section class="bloc ia" id="ia">
           <div>
