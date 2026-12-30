@@ -1,8 +1,12 @@
 include std.process as process;
 
 try {
-    process.output("git", ["no-such-command"])
-} catch (e: Error) {
-    print(e.code, e.message)
+    process.output("git", ["no-such-command"]);
+} catch (error: Error) {
+    print("Nonzero exit:", error.code);
 }
-print("a program that does not exist:", process.run("no-such-program"))
+try {
+    print("Exit code:", process.run("no-such-program"));
+} catch (error: Error) {
+    print("Cannot start:", error.code);
+}

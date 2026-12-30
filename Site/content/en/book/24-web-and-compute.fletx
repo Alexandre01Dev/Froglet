@@ -1,144 +1,51 @@
 // covers:
 include std.dom;
-import site.{Page, Lead, Example, Code, Margin, Recap, Exercise, Diag, Xref, Term};
+import site.{Page, Example, Code, Exercise, Xref, Diag};
 
 export fun App(): Node {
     return <Page needs={["book/12-lambdas", "book/21-frog-and-frogpkg"]}>
-        <Lead>
-            Mint counts the flies she eats. On paper, she crosses out the old number and writes the new one, every time.
-            A web page has to do the same after each click. In Froglet you say once what the page shows, and the page
-            crosses out and writes again by itself.
-        </Lead>
-
-        <h2>A button that counts</h2>
-        <p>
-            Press <strong>Run</strong>, and the page of this program appears under the code. Then click its button. The
-            page is written in <code>main.fletx</code>. The other
-            file, <code>main.flet</code>, only knows how to say "1 fly" or "2 flies".
-        </p>
+        <h2 id="a-button-that-counts">Make a button respond</h2>
+        <p>Run <code>main.fletx</code> and click <code>Add one</code> twice.</p>
         <Example id="book/24-web-and-compute/lunch"/>
-        <p>
-            A <code>.fletx</code> file is Froglet with one thing more: a function can return a piece of a page, written
-            with tags as in HTML. Its type is <code>Node</code>. Between braces, you are back in
-            Froglet: <code>{"{label(flies)}"}</code> puts the result of the function there.
-        </p>
-        <p>
-            The function named <code>App</code> is the page itself. The word <code>export</code> before it lets frog
-            find it. Without that word, no page is written (<Diag code="FLET1936"/>). Change the title, or the words of
-            the button, and run it again.
-        </p>
-
-        <h2>The page follows a state</h2>
-        <p>
-            In that program <code>flies</code> is a <Term id="state">state</Term>. The page watches a state, and writes
-            again each place that shows it. This is the same page with an ordinary variable. Click the button a few
-            times.
-        </p>
+        <p><code>App</code> returns a <code>Node</code>, a piece of the page. <code>export</code> makes this entry visible (<Diag code="FLET1936"/>). Tags describe elements. Inside braces <code>label(count)</code> supplies text. <code>onClick</code> runs the button’s function. Change the heading and run again.</p>
+        <h2 id="the-page-follows-a-state">Connect the count to the page</h2>
         <Example id="book/24-web-and-compute/stuck"/>
-        <p>
-            Nothing moves. The variable does change, but nobody told the page to watch it. In <code>main.fletx</code>,
-            write <code>state flies = 0;</code> in place of <code>var flies: Int = 0;</code>, and the count goes up.
-        </p>
-
-        <h2>Show it when it is there</h2>
-        <p>
-            Between braces, an <code>if</code> shows something only when its condition is true, and
-            a <code>for</code> shows something for each item of a list. There are three flies in this jar. Eat them all.
-        </p>
+        <p>Click. The number changes in memory but the screen stays at zero. Replace <code>var count: Int = 0;</code> with <code>state count = 0;</code>. Parts reading that state update without rerunning all of <code>App</code>.</p>
+        <h2 id="show-it-when-it-is-there">Render a list and its empty state</h2>
         <Example id="book/24-web-and-compute/jar"/>
-        <p>
-            <code>key(fly)</code> says what tells one item from another. When a fly goes, the page takes away its button
-            and leaves the others alone. Each key must be different, so with two flies of the same name you would use a
-            number.
-        </p>
-        <Margin kind="careful">
-            Give the state a new list, as <code>without</code> does here. If you call <code>jar.add("Fizz")</code>, the
-            list changes and the page does not see it.
-        </Margin>
-
-        <h2>A tag of your own</h2>
-        <p>
-            Three frogs jumped, and each one gets the same line on the board. Write that line once, in a function that
-            returns a <code>Node</code>, and use its name as a tag. Such a function is called
-            a <Term id="component">component</Term>.
-        </p>
+        <p>Remove all three items. <code>for</code> makes one button per item and <code>if</code> displays the final message. Each <code>key</code> must be unique. Assign a new list to update state. <code>items.add("New")</code> alone does not signal a change.</p>
+        <h2 id="a-tag-of-your-own">Create a component</h2>
         <Example id="book/24-web-and-compute/race"/>
-        <p>
-            What you write in the tag are the arguments of the function, by their names. They are checked like any
-            others: with <code>cm="far"</code>, frog refuses the program (<Diag code="FLET1216"/>). Add a line for a
-            fourth frog.
-        </p>
-        <Margin kind="js">
-            This looks like React. Here the body of <code>App</code> runs once, and then only the places that show a
-            state are written again. So there are no hooks, and no list of what an effect depends on.
-        </Margin>
-
-        <h2>Keep the rules out of the page</h2>
-        <p>
-            All these programs have two files. The page is in one, and the rules about flies and jumps are in the other.
-            That second file knows nothing of buttons, so a <Xref page="book/18-testing">test</Xref> can check it
-            without opening a page. This one goes in <code>main_test.flet</code>:
-        </p>
-        <Code text={"import main.{label};\n\nfun testOneFly() {\n    assert(label(1) == \"1 fly\", \"got \${label(1)}\");\n}"}/>
-        <Code text={"frog test\nok    main_test.flet › testOneFly (9 ms)\n1 test passed\n  1 file · 889 ms"}/>
-
-        <h2>Make the files of the page</h2>
-        <p>
-            On your own machine, frog writes the page as files that any browser reads:
-        </p>
-        <Code text={"frog build --target web main.fletx\nBuilt the screens for the web: build/web\n  main.html, main.js, froglet-vm.js, and main.css when it includes a .moss file"}/>
-        <p>
-            <code>main.html</code> is the page, <code>main.js</code> is your program, and <code>froglet-vm.js</code> is
-            the small machine that runs it. Put these files on any web server. If you open <code>main.html</code> with a
-            double click, it stays empty, because a browser does not load such a script from your disk.
-        </p>
-        <p>
-            For colors and sizes, a page can include a style sheet written in <Xref page="web/moss">MOSS</Xref>.
-        </p>
-
-        <h2>When the page exists already</h2>
-        <p>
-            Somebody may have written the HTML before you. Leave it as it is, and name your program in it:
-        </p>
-        <Code text={"<p id=\"count\">0 flies</p>\n<button id=\"catch\">Catch a fly</button>\n<script type=\"application/froglet\" src=\"logic.flet\"></script>"}/>
-        <p>
-            The program looks for the elements by their <code>id</code> and changes them. Its
-            function <code>start</code> is called when the page is ready.
-        </p>
-        <Code text={"include std.dom;\n\nvar flies = 0;\n\nexport fun start() {\n    document.getElementById(\"catch\").addEventListener(\"click\", fun() {\n        flies += 1;\n        document.getElementById(\"count\").textContent = \"\${flies} flies\";\n    });\n}"}/>
-        <p>
-            In the folder of that page, <code>frog build --target web .</code> writes all of it
-            to <code>build/web</code>. Here nothing watches <code>flies</code>, so the program writes the new text
-            itself. <Xref page="notes/dom">The DOM</Xref> has more programs of this kind.
-        </p>
-
-        <h2>What a page cannot do</h2>
-        <p>
-            A page runs in the browser of somebody else, and the browser keeps it away from the machine. A program that
-            includes <code>std.fs</code>, to read files, is refused when you build it for the web:
-        </p>
-        <Code text={"frog build --target web main.flet\nerror FLET1725: Module 'std.fs' ships with Froglet in package 'std.fs', but the host compiling this program does not provide it (a web build for web). It runs on windows, macos, linux, android.\n  --> main.flet:1:9\n  |\n1 | include std.fs as fs;\n  |         ^^^^^^"}/>
-        <p>
-            The same goes for starting a program with <code>std.process</code>.
-        </p>
-        <p>
-            A page has no <Xref page="book/25-calling-c">C functions</Xref> and
-            no <Xref page="book/23-workers-and-actors">workers</Xref> yet, but a screen that uses one is built all the same.
-            It stops with <Diag code="FLET3301"/> when it gets to that line. For a worker, frog warns you when it builds; for
-            a C function it says nothing. So try every button before you give the page to anybody.
-        </p>
-
-        <Recap>
-            <ul>
-                <li>In a <code>.fletx</code> file, a function can return a piece of a page. The exported <code>App</code> is the whole page.</li>
-                <li>The page follows a <code>state</code>, and does not follow a <code>var</code>.</li>
-                <li>A function that returns a <code>Node</code> can be used as a tag.</li>
-                <li><code>frog build --target web</code> writes the files, and a web server shows them.</li>
-            </ul>
-        </Recap>
-        <Exercise id="book/24-web-and-compute/try-words">
-            Mint has eaten one fly, and this page would say "1 flies". Repair <code>label</code> so that one fly
-            is <code>1 fly</code>, and the other numbers stay as they are.
-        </Exercise>
+        <p>A component is a function that returns an element. Use its name as a tag. Add <code>{"<Row name=\"D\" cm={50}/>"}</code>. Attributes supply named arguments. <code>cm="far"</code> triggers <Diag code="FLET1216"/>.</p>
+        <h2 id="keep-the-rules-out-of-the-page">Test the rule outside the browser</h2>
+        <p>Put this test in <code>main_test.flet</code> beside the first example. Run <code>frog test</code>. The function in <code>main.flet</code> lets you check the singular without clicking.</p>
+        <Code text={"import main.{label};\nfun testOne() { assert(label(1) == \"1 item\"); }"}/>
+        <h2 id="make-the-files-of-the-page">Build the page</h2>
+        <p>With a screen-capable <code>frog</code> run these commands from the first example’s folder. The second requires Python 3.</p>
+        <Code text={"frog build --target web main.fletx\npython3 -m http.server 8000 --bind 127.0.0.1 --directory build/web"}/>
+        <p>Open <code>http://127.0.0.1:8000/main.html</code>. The server also delivers <code>main.js</code> and <code>froglet-vm.js</code>. Opening a local file directly can block scripts. A MOSS sheet can supply styles.</p>
+        <h2 id="when-the-page-exists-already">Connect existing HTML</h2>
+        <p>Create <code>index.html</code> and <code>logic.flet</code> in another folder. The browser finds elements by <code>id</code>. The <code>start</code> function attaches the handler and updates text explicitly.</p>
+        <Code text={"<p id=\"count\">0</p>\n<button id=\"add\">Add one</button>\n<script type=\"application/froglet\" src=\"logic.flet\"></script>"}/>
+        <Code text={"include std.dom;\nvar count = 0;\nexport fun start() {\n    document.getElementById(\"add\").addEventListener(\"click\", fun() {\n        count += 1;\n        document.getElementById(\"count\").textContent = str(count);\n    });\n}"}/>
+        <Code text={"frog build --target web ."}/>
+        <p>Stop the first server with <code>Ctrl+C</code>. Run the same Python command in this new folder and open <code>http://127.0.0.1:8000/index.html</code>. Click <code>Add one</code> twice to raise the count from 0 to 2.</p>
+        <h2 id="what-a-page-cannot-do">Recognize browser limits</h2>
+        <p>This target lacks <code>std.fs</code> and <code>std.process</code> (<Diag code="FLET1725"/>). A C call or native worker can still fail at run time (<Diag code="FLET3301"/>) even if the page builds. Try each button.</p>
+        <h2 id="practice">Exercise · Fix the singular</h2>
+        <Exercise id="book/24-web-and-compute/practice">Display <code>1 item</code> for a single item and keep the plural elsewhere.</Exercise>
+        <p>The editor checks your answer in a second run with this code appended. The console shows only the first run.</p>
+        <Code text={"print(label(3), label(1));"}/>
+        <p>Expected last line of the test</p>
+        <Code text={"3 items 1 item"}/>
+        <details><summary>Hint</summary><p>Return the singular when <code>count == 1</code>.</p></details>
+        <details><summary>Solution</summary><Example id="book/24-web-and-compute/solution"/></details>
+        <details><summary>Related pages</summary><ul>
+        <li><Xref page="book/18-testing">Testing</Xref></li>
+        <li><Xref page="web/moss">Styles with MOSS</Xref></li>
+        <li><Xref page="notes/dom">The DOM</Xref></li>
+        <li><Xref page="book/25-calling-c">Calling C</Xref></li>
+        <li><Xref page="book/23-workers-and-actors">Workers and actors</Xref></li>
+        </ul></details>
     </Page>;
 }

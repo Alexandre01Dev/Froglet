@@ -105,10 +105,9 @@ function M.arguments(file, backend, program_args)
 end
 
 --- Runs the current buffer's file on a backend in a terminal split.
---- @param backend string|nil one of M.backends; "vm" when nil
+--- @param backend string|nil one of M.backends, defaulting to native for a standalone CLI
 --- @param program_args string[]|nil
 function M.run(backend, program_args)
-  backend = backend and backend ~= "" and backend or "vm"
   local file = vim.api.nvim_buf_get_name(0)
   if file == "" or not (file:match("%.flet$") or is_manifest(file)) then
     vim.notify("Open a .flet file or a project.pad to run it.", vim.log.levels.ERROR)
@@ -122,6 +121,9 @@ function M.run(backend, program_args)
     vim.notify("The Froglet CLI was not found: put frog on the PATH, set vim.g.froglet_cli_path or $FROGLET_CLI.",
       vim.log.levels.ERROR)
     return
+  end
+  if not backend or backend == "" then
+    backend = frog[1] == "dotnet" and "vm" or "native"
   end
   local ok, args, cwd = pcall(M.arguments, file, backend, program_args)
   if not ok then
@@ -196,7 +198,7 @@ function M.create_commands()
     M.run(backend, words)
   end, {
     nargs = "*",
-    desc = "Run the current Froglet file: vm, il, native, native-dev or web, then the program's arguments",
+    desc = "Run a file with native (default), native-dev or web. VM and IL require a legacy CLI.",
     complete = function(lead, line)
       if #vim.split(line, "%s+") > 2 then
         return {}

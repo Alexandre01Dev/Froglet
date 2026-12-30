@@ -1,0 +1,9 @@
+class Label {
+    readonly name: String;
+    init(name: String) { this.name = name; }
+    fun text(): String { return this.name; }
+}
+class Title extends Label {
+    init(name: String) { super(name); }
+}
+print(Title("Hello").text());

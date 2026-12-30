@@ -1,4 +1,4 @@
-// What the board says of a jump. The page itself is in main.fletx.
+// Format a measurement. The page itself is in main.fletx.
 export fun result(cm: Int): String {
-    return if (cm == 0) "still asleep" else "${cm} cm";
+    return if (cm == 0) "no data" else "${cm} cm";
 }

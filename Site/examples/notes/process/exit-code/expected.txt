@@ -1,2 +1,2 @@
 exit code: 3
-FLET3005 Process exited with non-zero status.
+FLET3005 'sh' exited with code 3.

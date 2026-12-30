@@ -1,4 +1,4 @@
-// from: 44959705
+// from: 19d48949
 // covers: docs-tooling.docs-package docs-tooling.frogdoc.anchors docs-tooling.frogdoc.archive
 // covers: docs-tooling.frogdoc.callouts docs-tooling.frogdoc.conformance docs-tooling.frogdoc.images
 // covers: docs-tooling.frogdoc.language-tabs docs-tooling.frogdoc.links docs-tooling.frogdoc.markdown
@@ -12,12 +12,10 @@ export fun App(): Node {
         <p>
             Un paquet emporte sa documentation : son README, des pages écrites en Markdown, et une référence de l’API lue dans ses commentaires <code>///</code>. <code>frog publish</code> les range sous <code>docs/</code> dans l’archive, sous la forme d’un paquet de documentation, et le registre les affiche avec son propre thème (<Xref page="tools/frogpkg/using">les pages de frogpkg</Xref>).
         </p>
-        <Note>
-            <code>frog publish</code> n’est pas encore dans <code>frog</code>. <code>frog doc</code> y est : il écrit le paquet de documentation d’une bibliothèque dans <code>.frog/doc</code> (<code>--output</code> choisit un autre dossier), pour que vous puissiez lire ce qui serait publié.
-        </Note>
+        <Note>Dans la bibliothèque, lancez <code>frog doc --json</code> puis <code>frog publish --dry-run</code> pour vérifier ce que vous publierez. Le dossier de documentation par défaut est <code>.frog/doc</code>. Changez-le avec <code>--output</code>.</Note>
 
         <h2>Ce qu’écrit un auteur</h2>
-        <Code text={"pond/\n  project.pad\n  pond.flet              /// des commentaires sur toute déclaration publique\n  README.md              la première page\n  docs/\n    guide.md             d’autres pages, dans n’importe quel sous-dossier\n    examples/\n      two_ponds.flet     des exemples, montrés comme du texte\n    frogdoc.json         facultatif : l’ordre des pages"}/>
+        <Code text={"pond/\n  project.pad\n  pond.flet              /// comments on every public declaration\n  README.md              the first page\n  docs/\n    guide.md             more pages, in any sub-folder\n    examples/\n      two_ponds.flet     examples, shown as text\n    frogdoc.json         optional: the order of the pages"}/>
         <Code text={"// pond.flet\n/// A pond and the frogs in it.\nexport record Pond { name: String, frogs: Int }\n\n/// The total number of frogs in several ponds.\nexport fun total(ponds: List<Pond>): Int { … }"}/>
         <Code text={"# pond\n\nCounting frogs in ponds. [`total`] adds up several ponds; the [guide](docs/guide.md) says more.\n\n```froglet run\nimport pond.{Pond, grow, total};\nvar north = grow(Pond(name: \"north\", frogs: 3), 2);\nprint(total([north, Pond(name: \"south\", frogs: 4)]));\n```\n\n```output\n9\n```"}/>
         <ul>
@@ -63,7 +61,7 @@ export fun App(): Node {
         <p>
             <Xref page="tools/frog-docs">frog-docs</Xref>, l’outil de documentation des bibliothèques C, Rust, C# et Froglet, écrit ses propres paquets en <code>frogdoc/1</code>, sous la forme d’un dossier ou d’une archive <code>.frogdoc</code>. Un registre refuse aujourd’hui ce format (<code>FD003</code>).
         </p>
-        <Code text={"frogdoc.json             le manifeste (obligatoire)\nindex.md, guide/*.md …   les pages\napi.json                 la référence de l’API (facultative), frog-docs-model/1\n_assets/….png            les images des pages (facultatives)"}/>
+        <Code text={"frogdoc.json             the manifest (required)\nindex.md, guide/*.md …   the pages\napi.json                 the API reference (optional), frog-docs-model/1\n_assets/….png            the pages' images (optional)"}/>
         <table>
             <thead><tr><th>Champ de frogdoc.json</th><th>Règle</th></tr></thead>
             <tbody>

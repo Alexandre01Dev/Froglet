@@ -1,0 +1,6 @@
+import sample.lamp.shine;
+import sample.bag.pack;
+
+print(pack(["net", "lamp", "towel"]));
+
+print(shine());

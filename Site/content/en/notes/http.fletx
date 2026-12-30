@@ -1,9 +1,14 @@
 // covers:
 include std.dom;
-import site.{Page, Example, Diag, Code, Xref};
+import site.{Page, Note, Example, Diag, Code, Xref};
 
 export fun App(): Node {
     return <Page needs={["notes/closures", "notes/json"]}>
+        <Note>
+            Use the native Froglet CLI. Run <code>frog run --native --dev main.flet</code> in the example folder.
+            A server needs the <code>net</code> capability for its local address in <code>project.pad</code>.
+            Keep the terminal open and use another terminal for curl. Press Ctrl+C to stop the server.
+        </Note>
         <p>
             The module <code>http</code> is an HTTP/1.1 server whose routes are Froglet functions. A file brings it
             in with <code>include http</code>, short for <code>std.http</code>, and its names are then unqualified. The

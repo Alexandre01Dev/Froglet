@@ -1,9 +1,5 @@
-for (pad in 1..10) {
-    if (pad == 3) {
-        continue;    // a heron is standing there
-    }
-    if (pad > 5) {
-        break;       // far enough
-    }
-    print("pad", pad);
+for (n in 1..10) {
+    if (n == 3) { continue; }
+    if (n > 5) { break; }
+    print(n);
 }

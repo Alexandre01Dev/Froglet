@@ -1,4 +1,4 @@
-List<String> frogs = ["Lily", "Mint", "Moss"];
+List<String> items = ["Alex", "Robin", "Sam"];
 
-print(frogs.fold("pond", (line, name) -> "${line}, ${name}"));
-print(frogs.fold(0, (letters, name) -> letters + name.length));
+print(items.fold("names", (line, name) -> "${line}, ${name}"));
+print(items.fold(0, (letters, name) -> letters + name.length));

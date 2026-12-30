@@ -1,8 +1,6 @@
-const meters = 4;
-var prize = "nothing";
-
-if (meters > 3) {
-    var prize = "a fly";
-    print("In the block:", prize);
+var label = "outer";
+if (true) {
+    var label = "inner";
+    print(label);
 }
-print("After it:", prize);
+print(label);

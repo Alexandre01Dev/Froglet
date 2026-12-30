@@ -1,4 +1,4 @@
-// from: ae87c3a1
+// from: 3caedbbe
 // covers: tracing.frog-diagnose-tracy tracing.tracy perf.profiling.system
 include std.dom;
 import site.{Page, Example, Code, Note, Xref};
@@ -54,13 +54,19 @@ export fun App(): Node {
         <Code text={"include std.trace as trace;\n\ntrace.measure(\"search\", fun() { found = pond.search(); });"}/>
         <p>Dans un programme natif, la même ligne lance votre fonction et ne mesure rien.</p>
 
+        <h2>Mesurer un programme natif</h2>
+        <p>Installez Clang, puis ouvrez <code>Examples/Froglet/profiling</code> dans un terminal. Vous pouvez aussi enregistrer ce code sous <code>main.flet</code> dans un dossier vide.</p>
+        <Code text={"fun sumTo(n: Int): Int {\n    if (n <= 1) { return n; }\n    return n + sumTo(n - 1);\n}\n\nprint(sumTo(4));"}/>
+        <Code text={"frog diagnose main.flet --output build/profile"}/>
+        <p>Le programme affiche <code>10</code>. Dans <code>build/profile/profile.json</code>, cherchez <code>sumTo</code>. Le compteur <code>calls</code> indique 4 appels, un par valeur de 4 à 1. Essayez avec 5. Choisissez un nouveau dossier ou retirez <code>--output</code> pour laisser la commande numéroter les rapports.</p>
+        <p><code>selfNs</code> mesure le temps passé dans la fonction en nanosecondes. <code>totalNs</code> compte aussi les fonctions appelées. Les durées des appels récursifs se recouvrent. Le profileur suit le fil principal et ajoute du travail au programme. Pour comparer des performances, utilisez <code>frog bench</code> sur une compilation optimisée séparée.</p>
         <h2>Avec Tracy</h2>
-        <Note>Pas encore dans <code>frog</code>.</Note>
-        <p>
-            Tracy est un profileur gratuit, fait pour les jeux. Il dessine ce que le programme a fait, image après
-            image. <code>frog diagnose pond.flet</code> lancera le programme et enregistrera chaque fonction pour Tracy, avec
-            la mémoire qu’elle a prise. Gardez pour vous un programme construit ainsi.
-        </p>
+        <p>Le rapport intégré fonctionne sans paquet. Pour observer une même exécution avec deux autres outils, partez de la racine du kit qui contient les bibliothèques natives de votre machine. Si vous avez uniquement les sources, suivez d’abord le <code>README.md</code> de chaque paquet. Tracy demande les outils de sa version 0.14.1.</p>
+        <Note>Installez uniquement des paquets de confiance. La permission <code>ffi</code> permet au code natif de s’exécuter avec les droits de votre compte. Les captures peuvent contenir des informations sur votre machine.</Note>
+        <Code text={"frog profiler install ./Packages/canon/timeline-profiler --allow-capability ffi\nfrog profiler install ./Packages/canon/tracy-profiler --allow-capability ffi\nfrog profiler list\ncd Examples/Froglet/profiling\nfrog diagnose main.flet --profiler timeline --profiler tracy --output build/both"}/>
+        <p>Ouvrez <code>build/both/tracy/capture.tracy</code> dans Tracy et <code>build/both/timeline/timeline.json</code> dans un lecteur de traces Chrome. Pour utiliser uniquement Tracy en complément du rapport intégré <code>profile.json</code>, indiquez <code>--profiler canon.tracy-profiler</code>.</p>
+        <p>Pour retirer les deux outils de votre profil, lancez ces commandes.</p>
+        <Code text={"frog profiler remove tracy\nfrog profiler remove timeline"}/>
 
         <p>À lire ensuite : <Xref page="perf/native">Du code natif rapide</Xref>, une fois que vous savez quelles lignes changer.</p>
     </Page>;

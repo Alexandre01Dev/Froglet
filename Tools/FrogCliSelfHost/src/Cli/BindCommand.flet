@@ -1,0 +1,137 @@
+import Cli.Tools.{toolOutput, runTool};
+import Cli.Json.{parseJson, JsonValue, jsonQuote};
+import Cli.JsonTree.{jsonList, jsonObject};
+import Cli.RegistryBrowse.{field};
+import Cli.Said.{sayUsage, sayRefused};
+import Cli.HelpTopics.{printHelpTopic};
+import Host.Files.{readTextAlone, writeAllText, createFolder};
+import Host.FileSystem.{getFullPath, combine, fileExists, getFileNameWithoutExtension};
+import ProjectSystem.FletPackageNaming.{FletPackageNaming};
+import ProjectSystem.FletVersions.{splitText, madeOf, asciiDigits, asciiLetters};
+import ProjectSystem.FletDependencyLock.{FletPathDependencies};
+
+fun cType(text: String): String? {
+    return match (text.trim()) {
+        "int" => "Int32", "unsigned int" => "UInt32", "short" => "Int16", "unsigned short" => "UInt16",
+        "double" => "Float64", "float" => "Float32", "long long" => "Int64", "unsigned long long" => "UInt64",
+        "signed char" => "Int8", "unsigned char" => "UInt8", "void" => "", _ => null
+    };
+}
+
+fun emitFunction(node: JsonValue): String? {
+    String signature = field(node.get("type") ?? jsonObject(), "qualType");
+    Int paren = signature.indexOf("(");
+    if (paren < 0 || signature.contains("...") || field(node, "storageClass") == "static") { return null; }
+    String? result = cType(signature.substring(0, paren));
+    if (result == null) { return null; }
+    List<String> params = [];
+    for (arg in (node.get("inner") ?? jsonList()).items) {
+        if (field(arg, "kind") != "ParmVarDecl") { continue; }
+        String? type = cType(field(arg.get("type") ?? jsonObject(), "qualType"));
+        if (type == null) { return null; }
+        params.add(field(arg, "name", "arg" + str(params.length)) + ": " + type);
+    }
+    return "    fun ${field(node, "name")}(${params.join(", ")})" + (if (result == "") "" else ": " + result);
+}
+
+export fun runBind(raw: List<String>): Int {
+    List<String> headers = [];
+    List<String> flags = [];
+    List<String> prefixes = [];
+    Map<String, String> options = {};
+    var check = false;
+    var i = 0;
+    while (i < raw.length) {
+        String word = raw[i];
+        i += 1;
+        if (word == "--help" || word == "-h") { printHelpTopic("bind"); return 0; }
+        if (word == "--check") { check = true; continue; }
+        if (word == "--plain" || word == "--no-color") { continue; }
+        if (!word.startsWith("-")) { headers.add(getFullPath(word)); continue; }
+        if ((word.startsWith("-I") || word.startsWith("-D")) && word.length > 2) { flags.add(word); continue; }
+        if (i == raw.length || !["-I", "-D", "--lib", "--lang", "--out", "-o", "--package", "--clang", "--prefix", "--rules"].contains(word)) {
+            return sayUsage("bind", "Unknown or incomplete option ${word}.");
+        }
+        String value = raw[i];
+        i += 1;
+        if (word == "-I" || word == "-D") { flags.add(word + value); }
+        else if (word == "--prefix") { prefixes.add(value); }
+        else { options[if (word == "-o") "--out" else word] = value; }
+    }
+    if (!check && !options.containsKey("--out") && headers.length > 0) { return sayUsage("bind", "frog bind needs --out <folder>."); }
+    String folder = getFullPath(options.get("--out") ?? ".");
+    String rules = options.get("--rules") ?? combine(folder, "bind.rules");
+    if (check && headers.length > 0) { return sayUsage("bind", "--check reads the settings of bind.rules."); }
+    if (headers.length == 0 && fileExists(rules)) {
+        for (line in splitText(readTextAlone(rules) ?? "", "\n")) {
+            String key = splitText(line, " ")[0];
+            if (key == "" || key.startsWith("#")) { continue; }
+            String value = line.substring(key.length).trim();
+            if (key == "header") { headers.add(getFullPath(combine(folder, value))); }
+            else if (["lang", "lib", "package"].contains(key)) { options["--" + key] = value; }
+            else if (key == "prefix") { prefixes.add(value); }
+            else if (key == "flag") { flags.add(value); }
+            else { return sayRefused("Unsupported bind rule ${key}."); }
+        }
+    }
+    String lib = options.get("--lib") ?? "";
+    String lang = options.get("--lang") ?? "c";
+    String package = options.get("--package") ?? lib;
+    if (headers.length == 0 || !FletPackageNaming.isSegment(lib) || !FletPackageNaming.isValid(package) || lang != "c") {
+        return sayUsage("bind", "frog bind <header> --lang c --lib <name> --out <folder> [--package owner.name]");
+    }
+    String clang = options.get("--clang") ?? "clang";
+    List<String> lines = ["export extern \"${lib}\" {"];
+    List<String> settings = ["lang c", "lib " + lib, "package " + package];
+    List<String> abi = [];
+    for (prefix in prefixes) { settings.add("prefix " + prefix); }
+    for (flag in flags) {
+        if (!flag.startsWith("-I") && !flag.startsWith("-D")) { return sayRefused("Invalid bind flag."); }
+        settings.add("flag " + flag);
+    }
+    for (header in headers) {
+        List<String> words = flags[:];
+        for (opt in ["-x", "c", "-Xclang", "-ast-dump=json", "-fsyntax-only", header]) { words.add(opt); }
+        JsonValue? ast = null;
+        try { ast = parseJson(toolOutput(clang, words).trim()); } catch (e: Error) { return sayRefused("Cannot parse " + header); }
+        if (ast == null) { return sayRefused("No clang AST for " + header); }
+        String relative = FletPathDependencies.relative(folder, folder, header);
+        settings.add("header " + relative);
+        abi.add("#include " + jsonQuote(relative));
+        for (node in (ast.get("inner") ?? jsonList()).items) {
+            if (field(node, "kind") != "FunctionDecl" || (node.get("loc") ?? jsonObject()).get("includedFrom") != null) { continue; }
+            var keep = prefixes.length == 0;
+            for (prefix in prefixes) { if (field(node, "name").startsWith(prefix)) { keep = true; } }
+            if (!keep) { continue; }
+            String? line = emitFunction(node);
+            if (line == null) { return sayRefused("Unsupported signature: " + field(node, "name")); }
+            lines.add(line);
+            String type = field(node.get("type") ?? jsonObject(), "qualType");
+            abi.add("_Static_assert(__builtin_types_compatible_p(__typeof__(${field(node, "name")}), ${type}), \"ABI mismatch\");");
+        }
+    }
+    if (lines.length < 2) { return sayRefused("No functions matched."); }
+    lines.add("}");
+    Map<String, String> files = {};
+    files[lib + "_raw.flet"] = lines.join("\n") + "\n";
+    files["abi_check.c"] = abi.join("\n") + "\n";
+    if (!check && !createFolder(folder)) { return 1; }
+    for (file in files) {
+        String path = combine(folder, file);
+        if (check) {
+            if (readTextAlone(path) != files[file]) { return sayRefused(file + " is out of date."); }
+        } else if (!writeAllText(path, files[file])) { return 1; }
+    }
+    if (check) {
+        flags.add("-fsyntax-only");
+        flags.add(combine(folder, "abi_check.c"));
+        return runTool(clang, flags);
+    }
+    Map<String, String> once = {};
+    once["project.pad"] = "project ${package} {\n    version = \"0.1.0\"\n    froglet = \"0.1\"\n    capabilities ffi\n    include std\n    native ${lib}\n}\n";
+    once[lib + ".flet"] = "import ${lib}_raw.*;\n";
+    once["bind.rules"] = settings.join("\n") + "\n";
+    for (name in once) { if (!fileExists(combine(folder, name)) && !writeAllText(combine(folder, name), once[name])) { return 1; } }
+    print("Bound ${lib} into ${folder}: ${lines.length - 2} functions.");
+    return 0;
+}

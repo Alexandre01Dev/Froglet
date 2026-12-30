@@ -11,11 +11,16 @@ export fun App(): Node {
             is as it is.
         </p>
         <Note>
-            Not in <code>frog</code> yet.
+            Start with <code>frog tool list --json</code> and <code>frog x --list</code>. A tool with native code needs both permission to use <code>ffi</code> and approval for that exact package. Review it before granting either permission.
         </Note>
 
         <h2>Synopsis</h2>
         <Code text={"frog tool install <package>[@range] [--as <command>=<name>]… [--allow-capability <c>]…\n                  [--allow-native-tool <package>] [--registry <address>]\nfrog tool update [package…] [--frozen]\nfrog tool uninstall <package> [--shim <name>]\nfrog tool list [--json]\nfrog tool relink [--prune]\nfrog tool which <name>\nfrog x [owner.name:]<command> [arguments…]\nfrog x --list"}/>
+
+        <h2>Run a tool from a local registry</h2>
+        <p>Open the extracted Unbound kit in a terminal. Check for <code>registry/packages/frogengine.unbound/0.1.0.zip</code>. Use a test profile with no previous installation. Only continue if you trust the native code.</p>
+        <Code text={"frog tool install frogengine.unbound --registry ./registry --allow-capability ffi --allow-native-tool frogengine.unbound\nfrog tool list --json\nfrog x unbound test"}/>
+        <p>The first permission allows calls to native libraries. The second names the tool you approve. On macOS, kit 0.1.0 reports 11 passes and skips one Windows test. To remove the installation from this test profile, run <code>frog tool uninstall frogengine.unbound</code>.</p>
 
         <h2>What a package declares</h2>
         <p>
@@ -71,6 +76,7 @@ export fun App(): Node {
             A project declares the tools it uses, and runs them at the version <code>frog.lock</code> pins:
         </p>
         <Code text={"project app {\n    tools { alice.fmt = \"^1.4\" }\n}"}/>
+        <p>This example requires a project dependency that provides the command <code>fmt</code>. Check for it with <code>frog x --list</code>. The built-in <code>frog fmt</code> is still reserved.</p>
         <Code text={"frog install\nfrog x fmt --check src"}/>
         <ul>
             <li>Every word after the command is the command's.</li>

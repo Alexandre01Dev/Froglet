@@ -9,7 +9,9 @@ export fun App(): Node {
             in all your projects. This page says what frog asks before it installs one, and what holds the command when it
             runs. The commands themselves are in <Xref page="tools/frog/tool">frog tool and frog x</Xref>.
         </p>
-        <Note>Not in <code>frog</code> yet.</Note>
+        <Note>
+            Use <code>frog x --list</code> to check which tools are available. Review a native tool before granting <code>ffi</code> and approving its package name.
+        </Note>
 
         <h2>What a tool may reach</h2>
         <p>The package says it in its <code>project.pad</code>. This one counts the letters of a file:</p>

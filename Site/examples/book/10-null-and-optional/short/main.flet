@@ -1,9 +1,9 @@
 String? nickname = null;
 print(nickname?.length ?? 0);
 
-nickname ??= "Sleepy";
-nickname ??= "Champion";
+nickname ??= "Sammy";
+nickname ??= "Champ";
 print(nickname ?? "(no nickname)");
 
-Int? flies = 0;
-print(flies ?? 99);
+Int? counts = 0;
+print(counts ?? 99);

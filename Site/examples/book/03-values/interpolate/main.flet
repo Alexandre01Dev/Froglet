@@ -1,0 +1,3 @@
+const count = 3;
+print("Count: ${count}");
+print("Double: ${count * 2}");

@@ -4,6 +4,11 @@ import site.{Page, Example, Code, Diag, Note, Xref};
 
 export fun App(): Node {
     return <Page needs={["notes/http"]}>
+        <Note>
+            Use the native Froglet CLI. Run <code>frog run --native --dev main.flet</code> in the example folder.
+            A server needs the <code>net</code> capability for its local address in <code>project.pad</code>.
+            Keep the terminal open and use another terminal for curl. Press Ctrl+C to stop the server.
+        </Note>
         <p>
             Recipes for a server written with the module <code>http</code>, brought in with <code>include
             http;</code>. Its members, the requests it refuses on its own and its limits are

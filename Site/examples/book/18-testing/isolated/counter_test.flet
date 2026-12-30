@@ -1,0 +1,9 @@
+import counter.{next};
+
+fun testFirst() {
+    assert(next() == 1);
+}
+
+fun testAlsoFirst() {
+    assert(next() == 1);
+}

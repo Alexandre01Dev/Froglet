@@ -1,3 +1,4 @@
+warning: cycle collection may be needed (unsupported operation at instruction 0 (CallNative std.cli.args)).
 error FLET2501: List index must be an Int within bounds.
   --> main.flet:3:14
   |

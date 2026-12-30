@@ -1,0 +1,7 @@
+class Counter {
+    var value: Int = 0;
+    fun add() { this.value += 1; }
+}
+const a = Counter();
+a.add();
+print(a.value);

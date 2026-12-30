@@ -175,11 +175,9 @@ public final class FrogletRunnerCommand {
     public static BackendStatus backendStatus(Options options) {
         if (options.mode() == Mode.NATIVE || options.mode() == Mode.NATIVE_DEV) {
             return new BackendStatus(
-                options.mode() == Mode.NATIVE ? "Native (C, release)" : "Native (C, dev build)",
-                "frog run --native: the C backend built by clang, gcc or cc (" +
-                    (options.mode() == Mode.NATIVE ? "-O2" : "-O1, a faster build of slower code") +
-                    "). The first build of a program can take a minute and shows in the status bar; later ones " +
-                    "reuse the cache. No instruction budget, no events."
+                options.mode() == Mode.NATIVE ? "Native (CLI default)" : "Native (dev build)",
+                "Native frog uses a dev build without an instruction limit. " +
+                    "For a release build, run frog run --release in a terminal."
             );
         }
         if (options.mode() == Mode.WEB) {

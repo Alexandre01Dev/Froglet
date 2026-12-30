@@ -8,7 +8,7 @@
 #   Tools/FletSelfHost/tests/bare_conditions.sh <native frog> <work folder> [<FletVm binary>]
 #
 # <native frog>: a frog built from Tools/FrogCliSelfHost (selfcompile.sh's frog-next); the frog written in C# refuses
-# the bare form. <FletVm binary>: Tools/FletVm built by the C# frog's C backend (tests/backends/table.sh says how);
+# the bare form. <FletVm binary>: Tools/FletVm built by the new frog (see scripts/check.sh);
 # without it the FletVm backend is skipped, and said. The backends: llvm (`frog run`), fletvm (`frog build --bytecode`,
 # then FletVm), web (`frog build --target web`, then node with tests/shortcuts_web.mjs). One `FAIL` line per failing
 # check, then `N of M checks passed`; exit 0 when all do.
@@ -30,7 +30,9 @@ check() { # check <name> <got file> <expected file>
 }
 
 # llvm: the native program.
-(cd "$example" && timeout 300 "$frog" run --gc-warning off main.flet > "$work/llvm.out" 2>&1)
+(cd "$example" && timeout 300 "$frog" run main.flet > "$work/llvm.out" 2> "$work/llvm.err") || exit 1
+# Compare program output exactly and keep the compiler's optional cycle warning separate.
+if grep -v '^warning: cycle collection may be needed' "$work/llvm.err"; then exit 1; fi
 check llvm "$work/llvm.out" "$example/expected.txt"
 
 # fletvm: the bytecode file on FletVm.
@@ -51,11 +53,12 @@ check web "$work/web.out" "$example/expected.txt"
 # The denied project, copied so that the fix below does not touch the example: one FLET1759 per bare header, naming
 # the form in parentheses; nothing built. `--no-fix`: this is about the diagnostic (frog check would apply the repairs).
 rm -rf "$work/denied"; cp -R "$example/denied" "$work/denied"
-(cd "$work/denied" && timeout 300 "$frog" check --no-fix main.flet > "$work/denied.out" 2>&1)
+# Diagnostics use paths relative to the caller. Check from the parent to keep denied/main.flet visible.
+(cd "$work" && timeout 300 "$frog" check --no-fix denied/main.flet > "$work/denied.out" 2>&1)
 status=$?
 {
     grep '^error FLET' "$work/denied.out" | sed 's/ is denied by .*Write / -> /'
-    grep -oE '^ *--> main\.flet:[0-9]+:[0-9]+$' "$work/denied.out" | sed 's/^ *--> //'
+    grep -oE '^ *--> denied/main\.flet:[0-9]+:[0-9]+$' "$work/denied.out" | sed 's/^ *--> //'
     echo "exit $status"
 } > "$work/denied.got"
 cat > "$work/denied.want" <<'WANT'
@@ -63,10 +66,10 @@ error FLET1759: Shortcut 'if n > 0 {' (shortcuts.bare-condition) -> 'if (n > 0) 
 error FLET1759: Shortcut 'if n < 0 {' (shortcuts.bare-condition) -> 'if (n < 0) {' or change the restriction.
 error FLET1759: Shortcut 'while countdown > 0 {' (shortcuts.bare-condition) -> 'while (countdown > 0) {' or change the restriction.
 error FLET1759: Shortcut 'for i in 0..3 {' (shortcuts.bare-condition) -> 'for (i in 0..3) {' or change the restriction.
-main.flet:4:5
-main.flet:6:12
-main.flet:13:1
-main.flet:17:1
+denied/main.flet:4:5
+denied/main.flet:6:12
+denied/main.flet:13:1
+denied/main.flet:17:1
 exit 1
 WANT
 check denied "$work/denied.got" "$work/denied.want"

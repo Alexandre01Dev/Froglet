@@ -1,7 +1,7 @@
 # <command, or command --option><tab><note>: read by commands.py --write
-ai --allow-new	of `frog ai enable`, for a registry over HTTP: this frog reaches none
+ai --allow-new	HTTP support for package lookup does not imply support in ai enable
 ai --yes	read by the C# frog's nested commands only
-bind	reads its own command line; its library is Froglet.Packages.Native/Bind
+bind	has its own parser in each CLI. The native implementation handles a subset of C declarations
 new --root	read by the C# frog's nested commands only
 new --vm	how the C# frog runs an extension's generator
 new --yes	trusts an extension's generator

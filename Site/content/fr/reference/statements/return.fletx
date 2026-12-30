@@ -1,4 +1,4 @@
-// from: 08ccc0d8
+// from: 0a48f5e5
 // covers:
 include std.dom;
 import site.{Page, Example, Code, Note, Warning, Xref, Diag};
@@ -42,7 +42,7 @@ export fun App(): Node {
                 (<Diag code="FLET2012"/>).</li>
             <li>Le type <code>Void</code> accepte un <code>return</code> seul, et aucune valeur (<Diag code="FLET1217"/>).</li>
             <li>Le compilateur ne vérifie pas que tous les chemins rendent une valeur. Un chemin qui arrive au bout du
-                corps rend <code>null</code>. Quand le type du résultat n’accepte pas null, le programme s’arrête alors
+                corps rend <code>null</code>. Si le type du résultat refuse <code>null</code>, le programme s’arrête
                 avec <Diag code="FLET2006"/>.</li>
             <li>Sans type de résultat déclaré, le type vient des <code>return</code> qui ont une valeur : c’est la réunion de
                 leurs types, sans <code>null</code>. Une fonction qui ne rend jamais de valeur rend <code>null</code>. Quand une fonction

@@ -165,5 +165,10 @@ function arrive() {
 }
 if (location.hash) others(); else idle(others, { timeout: 1500 })
 // ---------- le defilement tire un peu sur l'eau et sur les personnages
-const tire = (s, d = 0) => { const r = document.documentElement.style; r.setProperty('--tire', s.toFixed(2) + 'px'); r.setProperty('--pli', (s / 10).toFixed(3)); sc.tire(s / 8, d); for (const one of pulled) one.tire(s / 8, d) }
+// Ces valeurs ne s'ecrivent que sur ceux qui les lisent et qu'on voit : posees sur la page entiere, elles feraient recalculer le style de
+// ses milliers d'elements a chaque image.
+const suiveurs = new Set(), connus = new WeakSet(), regard = new IntersectionObserver(vus => { for (const { target: e, isIntersecting } of vus) if (isIntersecting) suiveurs.add(e); else { suiveurs.delete(e); e.style.removeProperty('--tire'); e.style.removeProperty('--pli') } }, { rootMargin: '150px' })
+const cherche = () => { for (const e of document.querySelectorAll('.noeud,.mini,.tresor img,.dormeur')) if (!connus.has(e)) { connus.add(e); regard.observe(e) } }
+let repose = true
+const tire = (s, d = 0) => { if (repose) cherche(); repose = !s && !d; for (const { style } of suiveurs) { style.setProperty('--tire', s.toFixed(2) + 'px'); style.setProperty('--pli', (s / 10).toFixed(3)) } sc.tire(s / 8, d); for (const one of pulled) one.tire(s / 8, d) }
 ressort((s, d, dt) => { mare.tire(d * dt); tire(s, d) }); if (q.get('tire')) setTimeout(() => tire(+q.get('tire')), 700); if (q.get('saut')) { sc.tire(-1, -2400); sc.simule(.05); sc.tire(-1); sc.simule(+q.get('saut')) }

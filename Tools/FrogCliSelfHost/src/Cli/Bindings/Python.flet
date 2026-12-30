@@ -3,6 +3,21 @@
 import Cli.Bindings.Description.{BoundLibrary, BoundFunction, BoundValue, BoundRecord, BoundEnum, BoundCase, BoundClass, wordsOf, snakeCase, upperSnakeCase, pascalCase, docLines, isWhole, isReal, rangeOf};
 import Cli.Bindings.Files.{BindingPackage, BindingTarget};
 import Cli.LibTypes.{LibType};
+import ProjectSystem.FletVersions.{madeOf, asciiLetters, asciiDigits, splitText};
+
+export fun pythonOptionsError(name: String?, version: String?): String? {
+    if (name != null && (name == "" || !madeOf(name, asciiLetters() + asciiDigits() + "_") ||
+        !madeOf(name.substring(0, 1), asciiLetters() + "_") || pythonWords().contains(name) ||
+        name == "__debug__" || name == "async" || name == "await")) {
+        return "--python-package needs a Python identifier, for example demo_math.";
+    }
+    if (version != null) {
+        for (part in splitText(version, ".")) {
+            if (part == "" || !madeOf(part, asciiDigits())) { return "--wheel-version needs numbers separated by dots, for example 1.2.0."; }
+        }
+    }
+    return null;
+}
 
 fun pythonWords(): List<String> {
     return ["False", "None", "True", "and", "as", "assert", "async", "await", "break", "class", "continue", "def", "del", "elif",
@@ -557,13 +572,16 @@ export fun pythonWheel(made: BindingPackage, library: BoundLibrary, target: Bind
 /// The Python package of `library`.
 export fun pythonPackage(library: BoundLibrary, target: BindingTarget): BindingPackage {
     BindingPackage made = BindingPackage();
-    String name = library.name;
+    String name = target.asked.get("python-package") ?? library.name;
     made.add("${name}/__init__.py", PythonWriter(library, target).publicModule());
     made.add("${name}/_library.py", PythonWriter(library, target).privateModule());
     made.add("${name}/py.typed", []);
     made.copy(target.sharedFile, "${name}/${target.sharedFile}");
     String about = if (library.doc == "") "The Froglet library ${name}." else docLines(library.doc)[0];
-    pythonWheel(made, library, target, name, about, ["__init__.py", "_library.py", "py.typed", target.sharedFile], "");
+    // The wheel carries the Python import name. The loader above must keep the original native library name.
+    BoundLibrary wheel = BoundLibrary();
+    wheel.name = name;
+    pythonWheel(made, wheel, target, name, about, ["__init__.py", "_library.py", "py.typed", target.sharedFile], "");
     made.tryIt = ["PYTHONPATH={} python3 -c \"import ${name}; help(${name})\""];
     return made;
 }

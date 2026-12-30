@@ -1,0 +1,7 @@
+fun report(found: List<String>, count: Bool): List<String> {
+    return found;
+}
+
+for (line in report(["Rain all day.", "Clouds."], false)) {
+    print(line);
+}

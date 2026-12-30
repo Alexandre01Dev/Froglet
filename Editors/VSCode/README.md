@@ -132,39 +132,26 @@ In the froglet repository, or a project of your own, no `Core/Core.csproj` is ab
 
 1. the setting `froglet.cli.path` (a path ending in `.dll` runs with `dotnet`); the folder's own value only in a
    trusted folder;
-2. in a froglet checkout (a `Froglet.sln` above the file), its CLI: the newer of
-   `Tools/FrogCli/bin/{Debug,Release}/net10.0/frog.dll`, else `dotnet run --project Tools/FrogCli`, which builds it
-   first;
+2. a managed CLI from a trusted historical checkout if it contains `Froglet.sln` and you consent;
 3. `frog` on the PATH (VS Code's, then your login shell's).
 
-The checkout's CLI comes before the PATH, unlike the language server's search: Run runs the code of the checkout you
-are in. It is a program the folder chose, so it is never used in Restricted Mode, and in a trusted folder VS Code asks
-once before starting it (see [workspace trust](#folders-you-did-not-write-workspace-trust)). A build is used as it
-is: after changing Froglet, rebuild it (`dotnet build Tools/FrogCli -c Release`) or delete its `bin` folder so that
-Run builds it.
-
-For example, in a froglet checkout, running `Examples/Froglet/source_events.flet` with the event `scored` and the
-arguments `[3]` starts:
+For a native checkout, select the absolute path to the native executable or put it on the PATH.
+Choose **VM** to run bytecode with an optional instruction limit. For example, from the repository root:
 
 ```bash
-dotnet Tools/FrogCli/bin/Release/net10.0/frog.dll run Examples/Froglet/source_events.flet --vm --invoke scored --arg 3
+frog run Examples/Froglet/classes.flet --vm --max-instructions 1000000
 ```
 
-The Run choices become `frog run` options: VM or IL is `--vm` or `--il`, a function is `--entry`, an event and its
-scalar arguments are `--invoke` and `--arg`, and the VM's instruction limit is `--max-instructions`. A project
-manifest runs its `startup` file, or the root file chosen instead. `frog run` calls a function without arguments and
-has no IL instruction budget, so Run asks for neither; the window size and title are Core's and are not passed. With
-no CLI found, Run says how to build one.
+Choose a parameterless function with `--entry`. A project manifest runs its startup file unless you
+choose another root. Event dispatch and typed IL require Core or a historical .NET host.
 
 ### Run natively, or build for the web
 
-Run also offers **Native (C, release)**, **Native (C, dev build)** and **Web**. They always go through the Froglet CLI,
+Run also offers **Native (release)**, **Native (dev build)** and **Web**. They always go through the Froglet CLI,
 even where the engine's Core runs VM and IL, because only `frog` has these backends:
 
-- Native is `frog run <file> --native`: the C backend built by clang, gcc or cc at `-O2`; the dev build adds `--dev`
-  (`-O1`, a faster build of slower code). The first build of a program can take a minute; later builds reuse frog's
-  cache and only recompile the parts that changed. The task's terminal shows frog's own progress while it compiles, and
-  the build goes on while you edit.
+- Native release runs `frog run <file> --native --release`. Clang optimizes the program at `-O2`.
+  Choose the dev build for `--native --dev`. Later builds can reuse cached objects.
 - Web is `frog build --target web <file>`: the file as a JavaScript module, in `build/web` beside it.
 
 A project manifest runs from its folder, so frog runs its startup entry; the web build takes the startup file.
@@ -182,12 +169,8 @@ The adapter is `frog debug` (the Froglet CLI). The extension finds it through `f
 `FROGLET_DAP`, then `frog` (or the older `froglet`) on the PATH, then a repository build of `Tools/FrogCli`. A
 debugging session always runs on the VM, never the IL or native C tier.
 
-The same adapter also runs the other backends, without the debugger: a launch configuration with `"backend": "il"`,
-`"native"` (with `"profile": "release"` or `"dev"`) or `"web"` runs `frog run --il`, `frog run --native [--dev]` or
-`frog build --target web` and streams the output to the Debug Console; breakpoints stay unverified there, and the
-stop button ends the build or the program. A native build shows as a progress notification while clang compiles. The
-Run and Debug view lists the active file on every backend (*Debug Froglet file (VM)*, *Run Froglet file (native)*,
-...), and `Add Configuration...` has a snippet for each. `test/e2e/run-debug-e2e.sh` checks the whole
+The native debug adapter supports the VM. Use the Run action for native and web builds.
+Other launch backends require the legacy adapter. `test/e2e/run-debug-e2e.sh` checks the whole
 path in a real VS Code and takes the screenshots used by `Docs/guide/debugging.html`.
 
 ## The graph beside the code (pond)

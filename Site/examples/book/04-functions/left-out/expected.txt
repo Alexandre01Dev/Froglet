@@ -1,4 +1,4 @@
-Mint: 2 m
-Lily: 5 m
-Moss: 6 m
-Lily: 8 m
+6
+12
+7
+13

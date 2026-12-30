@@ -1,4 +1,4 @@
-// from: b2d52fdc
+// from: 43644966
 // covers:
 include std.dom;
 import site.{Page, Example, Code, Note, Xref};
@@ -23,11 +23,7 @@ export fun App(): Node {
             nommé, et <code>trace.frame()</code> marque la limite d’une image. Dans une page, tout cela va au profileur du
             navigateur, et dans une application LilyFrame à sa boîte noire.
         </p>
-        <Note>
-            <code>frog diagnose main.flet</code> les enregistre avec le profileur Tracy, dans une construction faite pour
-            cela (<Xref page="perf/profiling">Profiler un programme</Xref>). Dans tout autre programme natif, ils
-            n’enregistrent rien : les appels peuvent donc rester dans votre code.
-        </Note>
+        <Note>Pour mesurer les appels de fonctions natives, lancez <Xref page="perf/profiling">frog diagnose main.flet</Xref>. Tracy est facultatif. Ces mesures automatiques sont indépendantes des repères que vous ajoutez avec <code>std.trace</code>.</Note>
 
         <h2>Comparer deux algorithmes avec now()</h2>
         <Example id="notes/profile/compare"/>
@@ -57,7 +53,7 @@ export fun App(): Node {
             à <code>trace.report("reason")</code>. Réglez le seuil d’à-coup dans <code>project.pad</code> et examinez les
             rapports enregistrés depuis la ligne de commande :
         </p>
-        <Code text={"// Dans project.pad\nblackbox { enabled = true, hitch = 33 }\n\n# Lister les 5 rapports les plus récents et lire le résumé du dernier\nfrog trace --list\nfrog trace game"}/>
+        <Code text={"// In project.pad\nblackbox { enabled = true, hitch = 33 }\n\n# List the 5 newest reports and read the latest summary\nfrog trace --list\nfrog trace game"}/>
 
         <Note>
             Pour le coût en mémoire des collections et les règles du temps réel,

@@ -1,4 +1,4 @@
-// from: ee5bc03e
+// from: e25941d2
 // covers: packages.publish-pipeline toolchain-cli.publish toolchain-cli.yank toolchain-cli.frog-doc-key-yank
 include std.dom;
 import site.{Page, Code, Note, Warning, Xref};
@@ -10,10 +10,7 @@ export fun App(): Node {
             registre, <code>frog key</code> gère la clé qui la signe, et <code>frog yank</code> retire une version que plus
             personne ne devrait choisir. <code>frog doc --json</code> affiche la référence de ce que la bibliothèque exporte.
         </p>
-        <Note>
-            <code>publish</code>, <code>key</code> et <code>yank</code> ne sont pas encore
-            dans <code>frog</code>. <code>frog doc --json</code>, si.
-        </Note>
+        <Note>Dans le dossier de la bibliothèque, lancez <code>frog publish --dry-run</code> pour examiner le paquet. Le CLI natif peut publier une bibliothèque écrite en Froglet dans un registre local. Pour publier à distance ou gérer un compte, vérifiez les fonctions du client de registre.</Note>
         <p>
             La page <Xref page="notes/publish">Publier un paquet</Xref> prend les étapes dans l’ordre
             ; <Xref page="tools/frogpkg/publishing">Publier</Xref> montre le côté du registre frogpkg.

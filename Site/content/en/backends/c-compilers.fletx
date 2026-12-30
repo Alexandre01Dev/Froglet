@@ -10,7 +10,7 @@ export fun App(): Node {
             type <code>frog run ready.flet</code>. If it prints the line, nothing is missing.
         </p>
         <Example id="backends/c-compilers/ready"/>
-        <p>The native preview of frog is available on the installation page for Apple Silicon Macs and x86-64 Linux.</p>
+        <p>The native preview of frog is available on the installation page.</p>
 
         <h2>What asks for clang</h2>
         <table>

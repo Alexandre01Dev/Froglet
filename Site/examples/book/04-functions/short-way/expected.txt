@@ -1,7 +1,5 @@
-the flat stone
-the old branch
-the big leaf
-a little rest
-the flat stone
-the old branch
-the big leaf
+A
+B
+-
+A
+B

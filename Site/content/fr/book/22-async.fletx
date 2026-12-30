@@ -1,147 +1,46 @@
-// from: 591ce0dd
+// from: 9ce038bc
 include std.dom;
-import site.{Page, Lead, Example, Margin, Recap, Exercise, Diag, Xref, Term};
+import site.{Page, Example, Code, Exercise, Xref, Diag};
 
 export fun App(): Node {
     return <Page needs={["book/12-lambdas", "book/17-errors"]}>
-        <Lead>
-            Moss met la bouilloire à chauffer. Il ne reste pas planté devant en attendant que l’eau bouille : il met la table, et
-            revient quand elle siffle. Un programme attend beaucoup, lui aussi : un minuteur, un fichier, une réponse du réseau.
-            Avec le mot <code>await</code>, il peut faire autre chose pendant ce temps.
-        </Lead>
-
-        <h2>Mettre l’eau à chauffer</h2>
-        <p>
-            <code>sleep(1s)</code> prend une seconde, comme l’eau pour bouillir. <code>await</code> dit : cette fonction s’arrête
-            ici jusqu’à ce que ce soit prêt, et les autres peuvent continuer.
-        </p>
+        <h2 id="put-the-kettle-on">Attendre sans bloquer</h2>
+        <p>Changez <code>1s</code> en <code>2s</code>. Repérez la ligne qui apparaît pendant l’attente.</p>
         <Example id="book/22-async/kettle"/>
-        <p>
-            Lisez les trois lignes dans l’ordre. La bouilloire chauffe, Mint attrape sa mouche, et une seconde plus tard, Moss a
-            son thé. Écrivez <code>5s</code> à la place de <code>1s</code> : le thé prend plus de temps, la mouche de Mint non.
-        </p>
-        <p>
-            Une fonction qui contient un <code>await</code> est une <Term id="async-function">fonction async</Term>. Vous pouvez
-            écrire <code>async fun</code> pour le montrer, et elle marche pareil sans. <code>afternoon().detach()</code> lance
-            l’après-midi et le laisse se dérouler tout seul. Le programme se termine quand il n’y a plus rien à attendre.
-        </p>
-
-        <h2>Un ticket pour le thé</h2>
-        <p>
-            Que rend <code>makeTea</code> tant que l’eau est encore froide ? Un ticket, comme au comptoir d’un café. Le thé
-            viendra plus tard, en échange. En Froglet, ce ticket s’appelle un <Term id="future">future</Term>.
-        </p>
+        <p><code>await</code> suspend la fonction jusqu’au résultat. Les autres peuvent avancer. La présence de <code>await</code> rend la fonction asynchrone même sans <code>async fun</code>. <code>detach()</code> la laisse continuer. Le programme attend les tâches en cours.</p>
+        <h2 id="a-ticket-for-the-tea">Garder un résultat à venir</h2>
         <Example id="book/22-async/meanwhile"/>
-        <p>
-            <code>tea</code> est un <code>{"Future<String>"}</code>. La table se met pendant que l’eau chauffe,
-            et <code>await tea</code> échange le ticket contre le thé. Pour voir la différence, écrivez <code>await</code> devant <code>makeTea()</code> et
-            enlevez-le de la dernière ligne. Les trois lignes sont les mêmes, mais cette fois Moss reste une seconde devant la
-            bouilloire avant de mettre la table.
-        </p>
-        <Margin kind="js">
-            Un <code>Future</code> est une <code>Promise</code>, et <code>await sleep(1s)</code> fait le travail
-            de <code>setTimeout</code>.
-        </Margin>
-
-        <h2>Pas tout en haut du fichier</h2>
-        <p>
-            Pour deux lignes, on se passerait bien de la fonction <code>afternoon</code>. frog refuse.
-        </p>
+        <p><code>load()</code> renvoie immédiatement un <code>{"Future<String>"}</code>, une promesse de texte. Déplacez <code>await</code> devant <code>load()</code> et enlevez-le du dernier affichage. Observez quand apparaît <code>working</code>.</p>
+        <h2 id="not-at-the-top-of-the-file">Placer await dans une fonction</h2>
         <Example id="book/22-async/top-level-await"/>
-        <p>
-            <code>await</code> arrête une fonction, et les lignes au premier niveau d’un fichier n’appartiennent à aucune.
-            Remettez les deux dernières lignes dans une fonction, <code>{"fun afternoon() { … }"}</code>, et lancez-la
-            avec <code>afternoon().detach();</code>.
-        </p>
-
-        <h2>Tout le monde à l’eau</h2>
-        <p>
-            Trois grenouilles traversent la mare. Il faut deux secondes à Moss, une à Lily, et une et demie à Mint. Combien de
-            temps dure la course ?
-        </p>
+        <p><Diag code="FLET1962"/> désigne <code>await</code> au niveau du fichier. Déplacez les deux dernières lignes dans <code>{"fun main() { }"}</code> puis lancez <code>main().detach();</code>.</p>
+        <h2 id="everybody-jumps-in">Attendre plusieurs tâches</h2>
         <Example id="book/22-async/race"/>
-        <p>
-            Deux secondes, le temps de la plus lente. <code>Duration</code> est le type d’une durée,
-            comme <code>2s</code>. Chaque appel de <code>swim</code> fait partir une grenouille, et aucune n’attend la
-            précédente. <code>Future.all</code> attend toute la liste, et donne les réponses dans l’ordre de la liste,
-            peu importe qui arrive en premier. Mettez <code>Future.any</code> à la place : la dernière ligne
-            de <code>race</code> reçoit la première arrivée, <code>Lily</code>, et les deux autres continuent de nager.
-        </p>
-
-        <h2>Une mouche pour deux</h2>
-        <p>
-            Les grenouilles jouent chacune à leur tour. Une seule fait quelque chose à la fois, et elle passe la main quand elle
-            arrive à un <code>await</code>. Entre deux <code>await</code>, rien ne change dans son dos. Pendant l’attente, tout peut
-            changer.
-        </p>
+        <p><code>Duration</code> représente une durée. Les trois appels démarrent sans s’attendre. <code>Future.all</code> attend le plus lent et rend les réponses dans l’ordre de départ. Avec <code>Future.any</code>, B termine en premier et les autres continuent.</p>
+        <h2 id="one-fly-two-frogs">Protéger un compteur partagé</h2>
         <Example id="book/22-async/last-fly"/>
-        <p>
-            Tous les deux ont vu la mouche, tous les deux ont attendu, et Mint en a mangé une qui n’était plus là. frog ne
-            refuse rien ici, et le résultat est faux. Prenez la mouche avant d’attendre :
-            remontez <code>flies -= 1;</code> au-dessus du <code>await</code>, et Mint n’en trouve plus.
-        </p>
-        <p>
-            Jouer chacun à son tour a un autre effet : un long calcul sans <code>await</code> fait attendre tout le monde. Pour
-            calculer sur plusieurs cœurs à la fois, il y a les <Xref page="book/23-workers-and-actors">workers</Xref> du chapitre
-            suivant.
-        </p>
-
-        <h2>Quand la bouilloire est vide</h2>
-        <p>
-            Parfois, le ticket apporte une mauvaise nouvelle. <code>await</code> lance alors
-            l’<Xref page="book/17-errors">erreur</Xref> sur sa ligne, et un <code>try</code> autour fonctionne comme vous le
-            connaissez.
-        </p>
+        <p>Les deux appels voient 1 avant de céder la main. Au réveil, ils soustraient deux fois. Déplacez <code>remaining -= 1;</code> avant <code>await</code>. Sur ce fil, les tâches alternent aux attentes. Un calcul long sans pause retarde tout le monde.</p>
+        <h2 id="when-the-kettle-is-empty">Intercepter un échec différé</h2>
         <Example id="book/22-async/empty-kettle"/>
-        <p>
-            Avec <code>makeTea(1)</code>, il y a de l’eau dedans, et le thé s’affiche.
-        </p>
-
-        <h2>Personne au comptoir</h2>
-        <p>
-            Ici, quelqu’un commande un thé et s’en va. Personne ne l’attend, donc personne n’est là quand ça tourne mal.
-        </p>
+        <p>L’erreur remonte à la ligne du <code>await</code>. Entourez-la de <code>try</code>. Essayez <code>load(1)</code> pour suivre le chemin du succès.</p>
+        <h2 id="nobody-at-the-counter">Traiter une tâche détachée</h2>
         <Example id="book/22-async/unheard"/>
-        <p>
-            L’erreur n’est pas avalée en silence : le programme se termine avec elle (<Diag code="FLET2032"/>). Quand vous
-            utilisez <code>detach</code>, mettez un <code>try</code> dans la fonction que vous laissez partir.
-        </p>
-        <Margin kind="careful">
-            On oublie facilement le <code>await</code>, et on écrit <code>makeTea();</code> tout seul. Le programme tourne, et
-            n’attend pas à cet endroit. <code>frog check --warnings</code> signale ces lignes (<Diag code="FLET1961"/>), et dans
-            un fichier qui commence par <code>strict;</code>, ce sont des erreurs.
-        </Margin>
-
-        <h2>Un panier entre deux</h2>
-        <p>
-            Lily pêche, Moss cuisine, et dans le panier entre eux, il y a de la place pour deux poissons. En Froglet, ce panier
-            est un <code>Channel</code> : une fonction y met des choses, une autre les en sort.
-        </p>
+        <p>Sans gestion interne, l’échec termine le programme (<Diag code="FLET2032"/>). Interceptez-le dans la fonction détachée. Pour essayer un oubli, remplacez <code>load().detach();</code> par <code>load();</code> dans <code>main.flet</code>. Lancez <code>frog check --warnings main.flet</code>. L’avertissement <Diag code="FLET1961"/> devient une erreur si vous ajoutez <code>strict;</code> en première ligne.</p>
+        <h2 id="a-basket-between-two">Limiter les envois</h2>
         <Example id="book/22-async/basket"/>
-        <p>
-            Lily en apporte trois d’un coup : le premier va tout droit à Moss, et deux tiennent dans le panier. Avec le
-            quatrième, elle doit attendre qu’il y ait de la place. <code>for await</code> prend un poisson après l’autre, et
-            s’arrête quand le panier est fermé et vide. Donnez-lui une <code>capacity</code> de 1, et voyez où Lily attend.
-        </p>
-        <p>
-            La page sur <Xref page="std/sync">std.sync</Xref> décrit le channel en entier, et le <code>Semaphore</code>, qui ne
-            laisse entrer qu’un certain nombre de fonctions à la fois. Toutes les règles de <code>await</code> sont dans
-            la <Xref page="reference/concurrency/async">référence</Xref>, et vous trouverez d’autres programmes dans
-            les <Xref page="notes/async">Notes de terrain</Xref>.
-        </p>
-
-        <Recap>
-            <ul>
-                <li><code>await</code> arrête une fonction jusqu’à ce que quelque chose soit prêt. Les autres continuent.</li>
-                <li>Une fonction async rend tout de suite un <code>Future</code>, et <code>await</code> en sort la valeur.</li>
-                <li>Pour attendre plusieurs choses en même temps, lancez-les toutes, puis attendez-les.</li>
-                <li>Ce que vous saviez avant un <code>await</code> n’est peut-être plus vrai après.</li>
-                <li><code>detach</code> laisse une fonction se dérouler toute seule.</li>
-            </ul>
-        </Recap>
-        <Exercise id="book/22-async/try-together">
-            Dans cette course, chaque grenouille attend que la précédente soit arrivée. Faites-les sauter à l’eau toutes les
-            trois dès le départ.
-        </Exercise>
+        <p>Un canal transmet les valeurs dans l’ordre. Un destinataire en attente reçoit la première immédiatement. Deux autres tiennent dans la file. Quand elle est pleine, <code>send</code> attend. <code>for await</code> se termine après fermeture et vidage. Essayez une capacité de 1.</p>
+        <h2 id="practice">Exercice · Superposer les attentes</h2>
+        <Exercise id="book/22-async/practice">Démarrez A, B et C avant la première attente. La troisième ligne de départ doit précéder toute fin.</Exercise>
+        <p>Dernière ligne avant la première attente</p>
+        <Code text={"C start"}/>
+        <details><summary>Indice</summary><p>Conservez trois résultats futurs puis attendez chacun. Le contrôle automatique regarde les lignes immédiates.</p></details>
+        <details><summary>Correction</summary><Example id="book/22-async/solution"/></details>
+        <details><summary>Pages liées</summary><ul>
+        <li><Xref page="book/23-workers-and-actors">Workers et acteurs</Xref></li>
+        <li><Xref page="book/17-errors">Erreurs, Result et ?</Xref></li>
+        <li><Xref page="std/sync">std.sync</Xref></li>
+        <li><Xref page="reference/concurrency/async">Fonctions async et futures</Xref></li>
+        <li><Xref page="notes/async">async et await</Xref></li>
+        </ul></details>
     </Page>;
 }

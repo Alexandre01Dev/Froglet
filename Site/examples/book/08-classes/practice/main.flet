@@ -1,0 +1,8 @@
+class Counter {
+    private var value: Int = 0;
+    fun add() { this.value += 1; }
+    fun get(): Int { return this.value; }
+}
+const a = Counter();
+a.add();
+print(a.get());

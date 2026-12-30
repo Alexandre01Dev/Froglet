@@ -47,7 +47,7 @@ public final class FrogletLspServerLocator {
      * <ol>
      *   <li>the {@code froglet.lsp.path} registry setting — the user said so explicitly;</li>
      *   <li>{@code $FROGLET_LSP} — how a team pins one version for everyone;</li>
-     *   <li>{@code froglet-lsp} on {@code PATH} — an installed release;</li>
+     *   <li>{@code frog}, then {@code froglet-lsp}, on {@code PATH} — an installed release;</li>
      *   <li>a build inside the repository — <b>development only, and last</b>, so that a local
      *       build can never silently shadow an installed server, and only when the user set the
      *       {@code froglet.lsp.allowRepositoryBuild} property.</li>
@@ -86,10 +86,7 @@ public final class FrogletLspServerLocator {
     /**
      * Builds the command for a user-supplied path.
      *
-     * <p>{@code dotnet build} produces no native launcher here, so what a user has in hand after
-     * following the README is a {@code .dll}. Accepting both spellings costs one branch and
-     * removes the likeliest cause of "it says the server is missing" when it is right there. A native
-     * {@code frog} runs as {@code frog lsp}: the server written in Froglet.
+     * <p>The self-build writes frog-next. Older standalone servers also accept --stdio.
      */
     public static @NotNull List<String> commandFor(@NotNull String target) {
         List<String> command = new ArrayList<>();
@@ -98,12 +95,12 @@ public final class FrogletLspServerLocator {
         }
         String name = target.substring(Math.max(target.lastIndexOf('/'), target.lastIndexOf('\\')) + 1).toLowerCase(java.util.Locale.ROOT);
         boolean windows = System.getProperty("os.name", "").toLowerCase(java.util.Locale.ROOT).startsWith("windows");
-        if (name.equals("frog") && windows && new java.io.File(target + ".exe").isFile()) {
+        if ((name.equals("frog") || name.equals("frog-next")) && windows && new java.io.File(target + ".exe").isFile()) {
             // Windows starts only a file whose name ends in .exe: `frog` there means the `frog.exe` beside it.
             target = target + ".exe";
         }
         command.add(target);
-        if (name.equals("frog") || name.equals("frog.exe")) {
+        if (name.equals("frog") || name.equals("frog.exe") || name.equals("frog-next") || name.equals("frog-next.exe")) {
             command.add("lsp");
         }
         command.add("--stdio");
@@ -116,14 +113,17 @@ public final class FrogletLspServerLocator {
             return null;
         }
 
-        for (String directory : path.split(File.pathSeparator)) {
-            // An empty or relative entry is the current folder, which may be the opened project.
-            if (directory.isEmpty() || !new File(directory).isAbsolute()) {
-                continue;
-            }
-            File candidate = new File(directory, "froglet-lsp");
-            if (candidate.isFile() && candidate.canExecute()) {
-                return candidate.getAbsolutePath();
+        String suffix = File.separatorChar == '\\' ? ".exe" : "";
+        for (String name : List.of("frog", "froglet-lsp")) {
+            for (String directory : path.split(File.pathSeparator)) {
+                // An empty or relative entry is the current folder, which may be the opened project.
+                if (directory.isEmpty() || !new File(directory).isAbsolute()) {
+                    continue;
+                }
+                File candidate = new File(directory, name + suffix);
+                if (candidate.isFile() && candidate.canExecute()) {
+                    return candidate.getAbsolutePath();
+                }
             }
         }
 

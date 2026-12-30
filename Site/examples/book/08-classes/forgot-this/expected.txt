@@ -1,10 +1,10 @@
-error FLET1202: Undefined name 'jumps'.
-  --> main.flet:5:9
+error FLET1202: Undefined name 'value'.
+  --> main.flet:3:17
   |
-5 |         jumps += 1;
-  |         ^^^^^
-  = help: 'jumps' is a field of Frog: a method reaches it as this.jumps.
-  = write: this.jumps += 1;
+3 |     fun add() { value += 1; }
+  |                 ^^^^^
+  = help: 'value' is a field of Counter: a method reaches it as this.value.
+  = write: fun add() { this.value += 1; }
 
 error: Compilation failed: 1 error(s)
 fix: `frog fix main.flet` applies the certain `write:` lines above to main.flet (or `frog check`, which applies them, then checks); frog run never changes a file.

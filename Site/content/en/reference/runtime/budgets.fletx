@@ -56,6 +56,7 @@ export fun App(): Node {
             A program reads its memory and asks for a collection through <Xref page="std/memory">std.memory</Xref>.
             The other settings of the runtime are in <Xref page="perf/memory">Memory in practice</Xref>.
         </p>
+        <p>Use <code>frog run --native main.flet</code> for this measurement. The VM and a web page can print <code>false</code> on the second line because they do not report the native allocation count.</p>
         <Example id="reference/runtime/budgets/memory"/>
     </Page>;
 }

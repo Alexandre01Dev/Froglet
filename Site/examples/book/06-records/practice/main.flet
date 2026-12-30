@@ -1,0 +1,5 @@
+record Point { x: Int, y: Int }
+fun shift(p: Point): Point {
+    return p;
+}
+print(shift(Point(x: 3, y: 2)));

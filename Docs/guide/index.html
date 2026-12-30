@@ -74,24 +74,21 @@
       <section class="chapter" id="getting-started" data-chapter lang="en">
         <p class="chapter-index">00 / Getting started</p>
         <h2>Install, create, run</h2>
-        <p><code>frog</code> is Froglet’s one command-line tool: it creates projects, runs, checks and tests them, explains diagnostics and manages packages. It is a single file that carries the .NET runtime, so nothing else needs installing.</p>
-        <pre><code class="language-text"># macOS and Linux
-curl -fsSL &lt;release address&gt;/install.sh | sh
-
-# Windows PowerShell
-irm &lt;release address&gt;/install.ps1 | iex</code></pre>
-        <p>The script installs <code>frog</code> into <code>~/.frog/bin</code> and asks before adding it to <code>PATH</code>. Then:</p>
+        <p>Use a <code>frog</code> executable for your platform. The native CLI can run without .NET. The development build on macOS needs Clang for native programs and <code>FROG_REPO_ROOT</code> set to the Froglet source folder. The older C# distribution has different requirements.</p>
+        <pre><code class="language-text">frog --version
+frog doctor</code></pre>
+        <p>Check which components are missing. You can try the terminal examples without a VS Code extension. Run these commands in a folder where <code>hello</code> does not exist.</p>
         <pre><code class="language-text">frog new hello
 cd hello
 frog run      # Hello, world!
 frog test     # 1 test passed</code></pre>
         <p><code>frog new</code> writes a manifest, <code>main.flet</code>, a module with its test, a README and a <code>.gitignore</code>; <code style="white-space: nowrap">--template lib</code>, <code>game</code> or <code>web</code> starts a library to publish, a game loop, or a site served by the <code>http</code> module.</p>
         <ul>
-          <li><code>frog run [file.flet]</code> runs the project, or any file on its own; <code style="white-space: nowrap">--il</code> and <code style="white-space: nowrap">--native</code> choose another tier.</li>
-          <li><code>frog check</code> compiles without running and shows every problem with the line it points at.</li>
+          <li><code>frog run [file.flet]</code> runs the project, or any file on its own; use <code>frog run --vm main.flet</code> to select the virtual machine. The CLI builds a native program by default. Use <code>--native</code> to select it explicitly.</li>
+          <li><code>frog check --dry-run main.flet</code> reports diagnostics and previews automatic repairs. Without <code>--dry-run</code>, <code>frog check</code> may edit your files.</li>
           <li><code>frog test</code> runs the <code>*_test.flet</code> files: each function named <code>test…</code> is a test, and fails by throwing.</li>
           <li><code>frog explain FLET1202</code> says what a diagnostic means, with a failing program and its fix.</li>
-          <li><code>frog add json</code> adds a package; <code>frog help</code> lists everything.</li>
+          <li><code>frog add json</code> requests a package from a configured registry; <code>frog help</code> lists everything.</li>
         </ul>
         <p class="note"><code>frog fmt</code> is not available yet: Froglet has no formatter, and frog will reuse the language server’s once it exists.</p>
       </section>
@@ -99,19 +96,19 @@ frog test     # 1 test passed</code></pre>
       <section class="chapter" id="language" data-chapter>
         <p class="chapter-index">01 / The language</p>
         <h2>What is Froglet for?</h2>
-        <p><strong>Froglet</strong> is FrogEngine’s scripting language. <code>.flet</code> files are compiled to bytecode run by a C# runtime. The compiler does not depend on <code>Core</code>: game APIs must be provided by the host.</p>
+        <p><strong>Froglet</strong> is FrogEngine’s scripting language. The original C# host runs compiled bytecode. The native CLI also builds standalone programs. The game integration sections describe features supplied by the host. The compiler does not depend on <code>Core</code>: game APIs must be provided by the host.</p>
         <p>Annotations and classes are structured; type inference will feel familiar from Python or JavaScript. But Froglet is neither transpiled JavaScript nor JSX: a child block is not a React component. Types can be added gradually; the host chooses which APIs are visible.</p>
       </section>
 
       <section class="chapter" id="pipeline" data-chapter>
         <p class="chapter-index">02 / Compilation and runtime</p>
         <h2>From text to execution</h2>
-        <p>The lexer turns the text into tokens; the parser builds the AST; semantic checks verify names, types and flow before the bytecode is generated.</p>
+        <p>The original C# host follows this pipeline. The lexer turns the text into tokens; the parser builds the AST; semantic checks verify names, types and flow before the bytecode is generated.</p>
         <ol class="pipeline" aria-label="Compilation stages">
           <li>Source <code>.flet</code></li><li>Lexer</li><li>Parser and AST</li><li>Checks</li><li>Bytecode</li><li>VM or dynamic IL</li>
         </ol>
         <p>The AST is used to compile, not on every frame. The stack VM is the portable baseline; in-memory .NET dynamic IL is a conditional advanced-beta tier. Without IL support, a <code>FLETIL…</code> reason appears and the runner announces the fallback to the VM.</p>
-        <p>There is no loading of serialized <code>.fbc</code> files yet, nor a persistent AOT backend.</p>
+        <p>The native CLI uses different targets. Try <code>frog build main.flet</code> for a native executable or <code>frog build --bytecode main.flet</code> for <code>build/main.fletbc</code>.</p>
       </section>
 
       <section class="chapter" id="first-program" data-chapter>
@@ -149,7 +146,7 @@ if (selectedScore != null) {
     print(selectedScore);
 }</code></pre>
         <p><code>T</code> excludes <code>null</code>; <code>T?</code> allows it. Safe access <code>?.</code>, the fallback <code>??</code> and the conditional assignment <code>??=</code> keep absence apart from a default value. <code>??</code> picks the right side only if the left side is <code>null</code>: <code>false</code> and <code>0</code> are still present values.</p>
-        <p>In gradual mode, <code>false</code>, <code>null</code>, zero, an empty string, an empty <code>List</code> and an empty <code>Map</code> are false; everything else is true. The strict edition recognizes <code>edition strict</code> and <code>strict;</code>, but currently only the condition of <code>if</code> expressions requires <code>Bool</code>.</p>
+        <p>In gradual mode, <code>false</code>, <code>null</code>, zero, an empty string, an empty <code>List</code> and an empty <code>Map</code> are false; everything else is true. Use <code>edition = [2026, strict]</code> in a manifest or <code>strict;</code> at the top of a file. An <code>if</code> expression then requires a <code>Bool</code> condition. Ignoring a future also becomes an error.</p>
         <p><code>match</code> is delivered for literal patterns and the <code>_</code> wildcard, as a statement or an expression. Closed (non-generic) enums can carry positional payloads; they can be constructed and compared, their payloads bound, and their variants checked for exhaustiveness. <code>Result&lt;T, E&gt;</code> is now available as a built-in sum type with <code>Ok</code>, <code>Err</code>, exhaustive patterns and <code>?</code> propagation. Still to do: records, user-defined generics, newtypes, collection views and narrowing after match.</p>
         <pre><code class="language-flet" data-froglet-test="literal-match" data-expected="yes&#10;">const isReady: Bool = true;
 const label = match (isReady) {
@@ -363,8 +360,10 @@ using TemporaryResource resource = TemporaryResource() {
         <p class="chapter-index">11 / Composition</p>
         <h2>Modules and events</h2>
         <p>A source file is a module compiled with its dependency graph. Declarations are private by default; <code>export</code> makes a function, a type or a global accessible to other modules. <code>import</code> selects symbols; <code>include</code> makes a module’s API available, optionally behind an alias. Source paths are relative to the entry file’s folder, and linking is resolved before execution.</p>
-        <pre><code class="language-flet">// game/math.flet declares export fun isOdd(...)
-include game.math as math;
+        <p>In a new folder, create <code>game/math.flet</code>.</p>
+        <pre><code class="language-flet">export fun isOdd(value: Int): Bool { return value % 2 != 0; }</code></pre>
+        <p>Save the following code as <code>main.flet</code> beside the <code>game</code> folder. Run <code>frog run main.flet</code>. You should see <code>true</code> and then <code>score 7</code>.</p>
+        <pre><code class="language-flet">include game.math as math;
 print(math.isOdd(9));
 
 event scored(points: Int);
@@ -376,16 +375,17 @@ emit scored(7);</code></pre>
       <section class="chapter" id="projects" data-chapter>
         <p class="chapter-index">12 / Organizing the game</p>
         <h2>The <code>project.pad</code> manifest</h2>
-        <p>The nearest manifest, <code>project.pad</code>, lists the modules, permissions and startup in one project block, written in Froglet's syntax (Docs/MANIFEST.md). Without a manifest, <code>std</code> is included; otherwise it must be requested. <code>include core</code> exposes the game APIs only if the host has actually registered Core. A manifest named <code>froglet.fletproj</code>, or written one directive per line, is still read until 31 March 2027 with a warning; <code>frog migrate</code> converts and renames it.</p>
+        <p>The nearest manifest, <code>project.pad</code>, lists the modules, permissions and startup in one project block, written in Froglet's syntax (Docs/MANIFEST.md). Without a manifest, <code>std</code> is included; otherwise it must be requested. <code>include core</code> exposes the game APIs only if the host has actually registered Core. The older name <code>froglet.fletproj</code> and one-directive-per-line format are supported with a warning until 31 March 2027. On a copy, preview the conversion with <code>frog migrate --check --offline</code>. A preview can exit with status 1 when changes are pending. Read the message. If it lists the conversion without errors, run <code>frog migrate --offline</code>. If verification fails, keep the original and write the equivalent project block by hand.</p>
+        <p>To try the manifest in a fresh folder, create <code>Scripts/Game.flet</code> with <code>print("Started");</code>. Save <code>project.pad</code> beside the <code>Scripts</code> folder and run <code>frog run</code> there. Look for <code>Started</code>.</p>
         <pre><code class="language-text">// project.pad
 project game {
-    include std, core
-    edition = "gradual"
+    include std
+    edition = 2026
     blackbox { enabled = true, hitch = 50 }
     startup = "Scripts/Game.flet"
 }</code></pre>
         <p><code>blackbox { enabled = …, hitch = &lt;ms&gt; }</code> sets the engine's black box, which keeps the last 30 seconds of every thread and writes a report on a slow frame, a crash or Ctrl+Alt+F12 (<code>frog trace</code> prints the latest). It is on without the line; <code>hitch</code> is the slow-frame threshold, from 1 to 600000 ms. An invalid line is ignored with a warning.</p>
-        <p>Startup can target a file, a function or an event. <code>include</code> makes an API visible; <code>feature</code> permits a host capability and <code>use</code> enables it, with no download and no further permission. Local JSON packages and controlled lowering are delivered; arbitrary executable plugins and an online registry are not. <code>edition strict</code> and the <code>strict;</code> header exist, but the <code>Bool</code> check covers only <code>if</code> expressions.</p>
+        <p>Startup can target a file, a function or an event. <code>include</code> makes an API visible; <code>feature</code> permits a host capability and <code>import syntax</code> enables it, with no download and no further permission. The host controls how syntax is lowered. Use <code>frog help registry</code> to check which registry operations your CLI supports.</p>
       </section>
 
       <section class="chapter" id="integration-csharp" data-chapter>
@@ -424,12 +424,12 @@ fun adapt(value: Any): String {
         <p class="chapter-index">15 / Ecosystem and current state</p>
         <h2>Editors, real time and roadmap</h2>
         <p>To debug a program — breakpoints, stepping, variables, watches, stops on runtime errors — see <a href="debugging.html">Debugging</a>.</p>
-        <p>JetBrains and VS Code offer highlighting, completion, documentation, signatures and navigation in their native interfaces. The shared language server is still planned.</p>
+        <p>JetBrains and VS Code offer highlighting, completion, documentation, signatures and navigation in their native interfaces. The shared language server provides these features to clients that support LSP.</p>
         <p>Froglet aims at soft real time, not hard deadlines: .NET, the system and the drivers can delay a frame. The transitive analysis follows known calls and reports risky operations. The safety/allocation metadata remain commitments of the C# authors, not proofs. The budget counts instructions, not milliseconds; measure in the host and preallocate for game callbacks.</p>
         <div class="table-scroll">
           <table class="status-table">
-            <caption>State of the code — this table follows the delivered inventory, not the promises of the specification.</caption>
-            <thead><tr><th scope="col">State</th><th scope="col">What it means on this branch</th></tr></thead>
+            <caption>Historical C# host inventory. Check the native CLI separately. For instance, the native CLI already supports records, async functions and web builds.</caption>
+            <thead><tr><th scope="col">State</th><th scope="col">What it meant for the original host</th></tr></thead>
             <tbody>
               <tr><th scope="row"><span class="badge badge-live">Integrated</span></th><td>Lexer, parser, AST, validations, bytecode, VM; gradual language, objects, events, modules, closures, closed enums (plain and with payloads), <code>match</code> with exhaustiveness and <code>Result&lt;T, E&gt;</code>/<code>Ok</code>/<code>Err</code>/<code>?</code> under an explicit contract. Dynamic IL is extended with an explicit fallback; native bindings and <code>.fleti</code> interfaces; host analyzers; JSON packages and controlled lowering. The inventory records 858 passing Froglet tests after the Result snippet — a development state, not a stable 0.2 release.</td></tr>
               <tr><th scope="row"><span class="badge badge-progress">Stabilizing</span></th><td>Closures run in the VM; the typed IL falls back to the VM (<code>FLETIL1405</code>). Enums with payloads and Result operations use an IL fallback (<code>FLETIL1401</code>); no type narrowing after <code>match</code> yet. <code>?</code> propagation requires an explicitly annotated <code>Result</code> return and a compatible error. Dynamic IL remains advanced-beta; the strict edition is only implemented piecemeal.</td></tr>

@@ -1,10 +1,10 @@
 for (day in 1..4) {
     print("day", day);
 }
-for (name in ["Lily", "Mint", "Moss"]) {
+for (name in ["A", "B", "C"]) {
     print("hello", name);
 }
 for (n in 3..0 step -1) {
     print(n);
 }
-print("splash");
+print("done");

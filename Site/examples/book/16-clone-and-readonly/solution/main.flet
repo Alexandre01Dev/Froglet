@@ -1,0 +1,9 @@
+fun inOrder(clone names: List<String>): String {
+    names.sort();
+    return names.join(", ");
+}
+
+const arrived = ["Sam", "Robin", "Alex"];
+print(inOrder(arrived));
+print("first to arrive:", arrived[0]);
+const other = ["Zoe", "Ada"]; inOrder(other); print(other[0]);

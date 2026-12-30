@@ -16,6 +16,7 @@ import Text.TextPosition.{TextPosition};
 
 export class PackageProgram {
     var bytes: List<UInt8> = [];
+    var diagnostics: List<Diagnostic> = [];
     var source: SourceText;
     var problem: String = "";
 
@@ -40,6 +41,7 @@ export fun compilePackageCode(path: String, kernelInputLength: Int? = null, lowe
     }
     FletHost host = defaultHost();
     CompiledSource compiled = compileApart(program.source, host);
+    program.diagnostics = compiled.diagnostics;
     BytecodeModule? found = compiled.module;
     if (found == null) {
         List<String> errors = [];

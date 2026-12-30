@@ -1,0 +1,211 @@
+import Cli.CliArgs.{CliArguments};
+import Cli.ProjectManifest.{findProjectRoot};
+import Cli.Said.{sayUsage, sayRefused, variableOrNull};
+import Cli.Jvm.{javaProgram, isJavaName};
+import Cli.Tools.{toolOutput};
+import Host.FileSystem.{fileExists, getFullPath, currentDirectory, combineAll, getDirectoryName};
+import Host.Files.{writeAllText, createFolder};
+import ProjectSystem.FletVersions.{splitText, splitBlanks, madeOf, asciiLetters, asciiDigits};
+
+// Python's inspect/ast probe, shared with the bootstrap's Cli.PythonStubs.
+fun pythonProbe(): String {
+    List<String> lines = [];
+    lines.add("import ast, importlib, importlib.util, inspect, keyword, os, sys");
+    lines.add("");
+    lines.add("name = sys.argv[1]");
+    lines.add("SCALARS = {\"int\": \"Int\", \"float\": \"Float\", \"bool\": \"Bool\", \"str\": \"String\"}");
+    lines.add("RESERVED = {\"pyModule\", \"pyAttr\", \"pyCall\", \"cachedModule\"}");
+    lines.add("FROGLET_WORDS = {\"fun\", \"var\", \"let\", \"class\", \"interface\", \"enum\", \"record\", \"match\", \"when\", \"in\", \"is\", \"as\",");
+    lines.add("                 \"include\", \"import\", \"export\", \"native\", \"module\", \"init\", \"this\", \"null\", \"true\", \"false\",");
+    lines.add("                 \"return\", \"if\", \"else\", \"for\", \"while\", \"break\", \"continue\", \"try\", \"catch\", \"finally\",");
+    lines.add("                 \"throw\", \"using\", \"static\", \"readonly\", \"struct\", \"type\", \"const\", \"extern\", \"ref\", \"internal\"}");
+    lines.add("");
+    lines.add("def text(node):");
+    lines.add("    return ast.unparse(node) if node is not None else None");
+    lines.add("");
+    lines.add("def froglet(annotation, result=False):");
+    lines.add("    if annotation is None:");
+    lines.add("        return \"PyObject\"");
+    lines.add("    a = annotation.replace(\"typing.\", \"\").replace(\"builtins.\", \"\").replace(\" \", \"\")");
+    lines.add("    if a in (\"None\", \"NoReturn\") and result:");
+    lines.add("        return \"Void\"");
+    lines.add("    optional = False");
+    lines.add("    for suffix in (\"|None\",):");
+    lines.add("        if a.endswith(suffix):");
+    lines.add("            a, optional = a[: -len(suffix)], True");
+    lines.add("    if a.startswith(\"None|\"):");
+    lines.add("        a, optional = a[5:], True");
+    lines.add("    if a.startswith(\"Optional[\") and a.endswith(\"]\"):");
+    lines.add("        a, optional = a[9:-1], True");
+    lines.add("    if a in SCALARS:");
+    lines.add("        t = SCALARS[a]");
+    lines.add("    elif a.startswith((\"list[\", \"List[\", \"Sequence[\", \"Iterable[\")) and a.endswith(\"]\"):");
+    lines.add("        inner = a[a.index(\"[\") + 1 : -1]");
+    lines.add("        if inner not in SCALARS or (optional and result):");
+    lines.add("            return \"PyObject?\" if optional else \"PyObject\"");
+    lines.add("        t = \"List<\" + SCALARS[inner] + \">\"");
+    lines.add("    else:");
+    lines.add("        t = \"PyObject\"");
+    lines.add("    return t + \"?\" if optional else t");
+    lines.add("");
+    lines.add("def declare(lines, fname, params, returns, doc):");
+    lines.add("    local = fname");
+    lines.add("    if fname in RESERVED or fname in FROGLET_WORDS or keyword.iskeyword(fname):");
+    lines.add("        local = fname + \"_\"");
+    lines.add("    if doc:");
+    lines.add("        first = doc.strip().splitlines()[0].strip()");
+    lines.add("        if first:");
+    lines.add("            lines.append(\"/// \" + first)");
+    lines.add("    if local != fname:");
+    lines.add("        lines.append(\"/// @python \" + fname)");
+    lines.add("    ps = []");
+    lines.add("    for p, a in params:");
+    lines.add("        pn = p + \"_\" if p in FROGLET_WORDS else p");
+    lines.add("        ps.append(pn + \": \" + froglet(a))");
+    lines.add("    r = froglet(returns, result=True)");
+    lines.add("    lines.append(\"native fun \" + local + \"(\" + \", \".join(ps) + \")\" + (\"\" if r == \"Void\" else \": \" + r) + \";\")");
+    lines.add("    lines.append(\"\")");
+    lines.add("");
+    lines.add("def from_stub(path, lines):");
+    lines.add("    tree = ast.parse(open(path, encoding=\"utf-8\").read())");
+    lines.add("    seen = set()");
+    lines.add("    for node in tree.body:");
+    lines.add("        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and not node.name.startswith(\"_\"):");
+    lines.add("            if node.name in seen:");
+    lines.add("                lines.append(\"// \" + node.name + \": overloaded in the stub; declare the form you call\")");
+    lines.add("                continue");
+    lines.add("            seen.add(node.name)");
+    lines.add("            args = node.args");
+    lines.add("            if any(d is None for d in args.kw_defaults):");
+    lines.add("                lines.append(\"// \" + node.name + \": needs a keyword-only argument; call it with pyCall\")");
+    lines.add("                continue");
+    lines.add("            positional = args.posonlyargs + args.args");
+    lines.add("            # What has a default is left out: the call passes the arguments before it, Python fills the rest.");
+    lines.add("            required = positional[: len(positional) - len(args.defaults)]");
+    lines.add("            if required and required[0].arg in (\"self\", \"cls\"):");
+    lines.add("                required = required[1:]");
+    lines.add("            params = [(a.arg, text(a.annotation)) for a in required]");
+    lines.add("            declare(lines, node.name, params, text(node.returns), ast.get_docstring(node))");
+    lines.add("        elif isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name) and not node.target.id.startswith(\"_\"):");
+    lines.add("            t = froglet(text(node.annotation), result=True)");
+    lines.add("            if t != \"Void\":");
+    lines.add("                lines.append(\"native let \" + node.target.id + \": \" + t + \";\")");
+    lines.add("                lines.append(\"\")");
+    lines.add("");
+    lines.add("def from_module(module, lines):");
+    lines.add("    for fname, value in sorted(vars(module).items()):");
+    lines.add("        if fname.startswith(\"_\"):");
+    lines.add("            continue");
+    lines.add("        if callable(value) and not inspect.isclass(value):");
+    lines.add("            owner = getattr(value, \"__module__\", None) or \"\"");
+    lines.add("            if owner and owner != name and not owner.startswith(name + \".\") and owner.lstrip(\"_\") != name:");
+    lines.add("                continue  # imported from another module (statistics' math functions)");
+    lines.add("            try:");
+    lines.add("                sig = inspect.signature(value)");
+    lines.add("            except (TypeError, ValueError):");
+    lines.add("                lines.append(\"// \" + fname + \": no signature Python can read; declare it\")");
+    lines.add("                continue");
+    lines.add("            P = inspect.Parameter");
+    lines.add("            if any(p.kind == P.KEYWORD_ONLY and p.default is P.empty for p in sig.parameters.values()):");
+    lines.add("                lines.append(\"// \" + fname + \": needs a keyword-only argument; call it with pyCall\")");
+    lines.add("                continue");
+    lines.add("            # What has a default, *args and **kwargs are left out: Python fills them.");
+    lines.add("            required = [p for p in sig.parameters.values()");
+    lines.add("                        if p.kind in (P.POSITIONAL_ONLY, P.POSITIONAL_OR_KEYWORD) and p.default is P.empty]");
+    lines.add("            def ann(a):");
+    lines.add("                if a is inspect.Parameter.empty or a is inspect.Signature.empty:");
+    lines.add("                    return None");
+    lines.add("                return a if isinstance(a, str) else getattr(a, \"__name__\", None) if isinstance(a, type) else str(a)");
+    lines.add("            params = [(p.name, ann(p.annotation)) for p in required]");
+    lines.add("            declare(lines, fname, params, ann(sig.return_annotation), inspect.getdoc(value))");
+    lines.add("        elif isinstance(value, (bool, int, float, str)):");
+    lines.add("            lines.append(\"native let \" + fname + \": \" + SCALARS[type(value).__name__] + \";\")");
+    lines.add("            lines.append(\"\")");
+    lines.add("");
+    lines.add("spec = importlib.util.find_spec(name)");
+    lines.add("if spec is None:");
+    lines.add("    print(\"no Python module named '%s'\" % name, file=sys.stderr)");
+    lines.add("    sys.exit(2)");
+    lines.add("stub = None");
+    lines.add("for origin in filter(None, [spec.origin] + list(spec.submodule_search_locations or [])):");
+    lines.add("    base = origin[:-3] if origin.endswith(\".py\") else origin");
+    lines.add("    for candidate in (base + \".pyi\", os.path.join(origin, \"__init__.pyi\") if os.path.isdir(origin) else \"\"):");
+    lines.add("        if candidate and os.path.isfile(candidate):");
+    lines.add("            stub = candidate");
+    lines.add("lines = [\"module \" + name + \";\", \"\", \"// Written by frog python stubs from \" + ((\"the stub \" + os.path.basename(stub)) if stub else \"the module's signatures\") + \": PyObject where it found no type.\", \"\"]");
+    lines.add("if stub:");
+    lines.add("    from_stub(stub, lines)");
+    lines.add("else:");
+    lines.add("    from_module(importlib.import_module(name), lines)");
+    lines.add("sys.stdout.write(\"\\n\".join(lines).rstrip() + \"\\n\")");
+    return lines.join("\n");
+}
+
+fun javaType(letter: String): String {
+    if ("JISB".contains(letter)) { return "Int"; }
+    if ("DF".contains(letter)) { return "Float"; }
+    if (letter == "Z") { return "Bool"; }
+    if (letter == "T") { return "String"; }
+    return "";
+}
+
+fun javaStubs(name: String): String {
+    String listing = toolOutput(javaProgram("javap") ?? "javap", ["-public", "-s", name]);
+    Map<String, String> methods = {};
+    Map<String, Int> widths = {};
+    var previous = "";
+    for (raw in splitText(listing, "\n")) {
+        String line = raw.trim();
+        if (!line.startsWith("descriptor:")) { previous = line; continue; }
+        if (!previous.startsWith("public ") || !previous.contains(" static ") || !previous.contains("(")) { continue; }
+        List<String> header = splitBlanks(previous.substring(0, previous.indexOf("(")));
+        String method = header[header.length - 1];
+        String descriptor = line.substring(11).trim();
+        String shortForm = descriptor.replace("Ljava/lang/String;", "T");
+        Int end = shortForm.indexOf(")");
+        if (end < 1 || shortForm.length != end + 2 || !madeOf(shortForm, "()JISBDFZVT") || !isJavaName(method)) { continue; }
+        List<String> params = [];
+        var width = 0;
+        for (i in 1..end) {
+            String letter = shortForm.substring(i, 1);
+            String param = if (i <= 26) "abcdefghijklmnopqrstuvwxyz".substring(i - 1, 1) else "p" + str(i - 1);
+            params.add(param + ": " + javaType(letter));
+            if (letter == "J" || letter == "D") { width += 2; }
+        }
+        String last = shortForm.substring(end + 1);
+        if (last == "J" || last == "D") { width += 1; }
+        String key = method + "(" + params.join(", ") + ")";
+        if (!widths.containsKey(key) || widths[key] < width) {
+            widths[key] = width;
+            methods[key] = (if (last == "V") "" else ": " + javaType(last)) + " as \"" + method + descriptor + "\"";
+        }
+    }
+    List<String> lines = [];
+    for (key in methods) {
+        String local = key;
+        if (key.contains(": Float") && methods.containsKey(key.replace(": Float", ": Int"))) { local = key.replace("(", "Float("); }
+        lines.add("fun " + local + methods[key]);
+    }
+    lines.sort();
+    return "// ${name}: static methods from javap.\n" + lines.join("\n") + "\n";
+}
+
+export fun runStubs(args: CliArguments): Int {
+    String language = args.command;
+    if (args.positionals.length != 2 || args.positionals[0] != "stubs") { return sayUsage(language, "frog ${language} stubs <module> [-o file] [--force]"); }
+    String name = args.positionals[1];
+    for (bit in splitText(name, ".")) {
+        if (bit == "" || !madeOf(bit, asciiLetters() + asciiDigits() + "_") || asciiDigits().contains(bit.substring(0, 1))) { return sayUsage(language, "Invalid module name."); }
+    }
+    String root = findProjectRoot(currentDirectory()) ?? currentDirectory();
+    String path = getFullPath(args.getValue("output") ?? combineAll([root, language, name + ".fleti"]));
+    if (fileExists(path) && !args.hasFlag("force")) { return sayRefused("'${path}' exists: --force writes over it."); }
+    try {
+        String text = if (language == "java") javaStubs(name) else toolOutput(variableOrNull("FROGLET_PYTHON") ?? "python3", ["-c", pythonProbe(), name]);
+        if (text.trim() == "" || !createFolder(getDirectoryName(path) ?? root) || !writeAllText(path, text)) { return sayRefused("Could not write " + path); }
+        var count = 0;
+        for (line in splitText(text, "\n")) { if (line.startsWith("native fun ") || line.startsWith("native let ") || line.startsWith("fun ")) { count += 1; } }
+        print("Wrote ${path}: ${count} " + (if (language == "java") "methods" else "declarations"));
+        return 0;
+    } catch (e: Error) { return sayRefused("Could not read ${name}: ${e.message}"); }
+}

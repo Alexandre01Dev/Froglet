@@ -1,4 +1,4 @@
-// from: f4c02a41
+// from: 28730d51
 // covers: backends.instruction-budget perf-memory.instruction-budget
 include std.dom;
 import site.{Page, Example, Code, Note, Warning, Xref, Diag};
@@ -59,6 +59,7 @@ export fun App(): Node {
             Un programme lit sa mémoire et demande un ramassage avec <Xref page="std/memory">std.memory</Xref>. Les
             autres réglages de l’exécution sont décrits dans <Xref page="perf/memory">La mémoire en pratique</Xref>.
         </p>
+        <p>Lancez cette mesure avec <code>frog run --native main.flet</code>. La VM et la page peuvent afficher <code>false</code> sur la deuxième ligne car elles ne fournissent pas le nombre d’allocations natives.</p>
         <Example id="reference/runtime/budgets/memory"/>
     </Page>;
 }

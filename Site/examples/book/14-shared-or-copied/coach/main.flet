@@ -1,13 +1,7 @@
-class Frog {
-    var jumps: Int = 0;
-}
-
-fun train(frog: Frog) {
-    frog.jumps += 3;
-}
-
-const lily = Frog();
-const champion = lily;
-train(lily);
-train(champion);
-print(lily.jumps);
+class Counter { var value: Int = 0; }
+fun add(c: Counter) { c.value += 3; }
+const a = Counter();
+const b = a;
+add(a);
+add(b);
+print(a.value);

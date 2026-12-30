@@ -1,0 +1,10 @@
+project graphic.dew {
+    version = "0.1.0"
+    froglet = "0.1"
+    description = "Compile a standalone DEW fragment shader to GLSL"
+    license = "MIT OR Apache-2.0"
+    include std
+    commands {
+        dew { function = main, description = "Print the Web GLSL of a DEW effect" }
+    }
+}

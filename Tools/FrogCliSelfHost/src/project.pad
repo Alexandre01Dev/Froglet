@@ -6,7 +6,8 @@ project frog_selfhost {
     license     = "MPL-2.0"
     include std
     // What the CLI's own code reaches (files, the environment, the toolchain it starts): checked when compiling.
-    capabilities fs env process
+    capabilities fs env process net
+    capability net "127.0.0.1"
     capability process "Invoke clang/linker and run compiled programs"
     // The native frog runs with the rights of whoever starts it: any file and any variable (Cli/RuntimeGrants.flet).
     capability froglet-native "Read and write the projects it is given, wherever they are"

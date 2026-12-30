@@ -1,9 +1,9 @@
 # Froglet
 
 Froglet is a statically checked, gradually typed scripting language with a Java/Haxe-shaped syntax. Source files use
-the `.flet` extension. One front end feeds several back ends: a bytecode virtual machine, dynamic .NET IL, native C
-(compiled with the system's C compiler) and JavaScript for the web. FrogEngine uses it for game scripts and LilyFrame
-for page logic, but the language and its tools depend on neither.
+the `.flet` extension. This branch builds the Froglet compiler, CLI and virtual machine from Froglet.
+The archived .NET solution and its tests are recoverable from the [pinned bootstrap commit](Tools/FrogCliSelfHost/bootstrap/managed.rev).
+See [native build, limitations and recovery](HANDOVER-native.md) before choosing a toolchain.
 
 Froglet calls C, C++, Rust, Python, Java, C#, Go, Swift, Zig and Nim, and is made into a package for them and for Kotlin, JavaScript, TypeScript, Ruby, PHP
 and Lua: [every language and format](Docs/froglet/languages.md).
@@ -14,63 +14,36 @@ and Lua: [every language and format](Docs/froglet/languages.md).
 
 | Path | What it is |
 |---|---|
-| `Froglet/` | The compiler, the virtual machine, the IL and C back ends, hosting APIs and the standard library (NuGet package `Froglet`) |
-| `Froglet.InterfaceModel/` | The `.fleti` interface model shared with the source generators (package `Froglet.InterfaceModel`) |
-| `Froglet.Generators/` | Source generators for C# hosts (package `Froglet.Sdk`) |
-| `Froglet.Js/` | The JavaScript back end (`frog build --target web`) |
-| `Froglet.Fory/` | Apache Fory wire format and the JSON, binary and raw codecs |
-| `Froglet.Packages/`, `Froglet.Packages.Native/` | Packages, the lock file, the supply-chain checks, native libraries per platform |
-| `Froglet.DebugAdapter/` | The debugger: VM hooks and a Debug Adapter Protocol server |
-| `Tools/FrogCli/` | `frog`, the command-line tool (`Tools/FrogletCli` is the old `froglet` name, forwarding to it) |
-| `Tools/FrogletLanguageServer/` | `froglet-lsp`, the language server |
-| `Tools/FrogletMcp/` | The MCP server for coding agents |
-| `Tools/FrogletBenchmarks/`, `Tools/FrogletNativeCoverage/` | The benchmark suite (against C# and hand-written C) and the native back end's coverage report |
+| `Tools/FletSelfHost/`, `Tools/Ccmel/` | Compiler, standard modules and compiler driver |
+| `Tools/FrogCliSelfHost/` | CLI, language server, debugger, MCP and package client |
+| `Tools/FletVm/` | Bytecode virtual machine and companion libraries |
+| `Tools/FletLlvm/`, `Tools/FletJvm/`, `Froglet/Native/` | Back ends and native runtime |
 | `Editors/` | VS Code, JetBrains and Neovim support, and the language registry (`Editors/Languages`) |
 | `Web/` | The WebAssembly playground |
 | `Examples/` | Example programs, packages and libraries for other languages |
-| `Tests/` | The test suites (`Froglet.Tests`, `Froglet.Js.Tests`, `Froglet.LanguageServer.Tests`, `Froglet.Mcp.Tests`) and the differential corpus |
+| `Tests/` | Conformance data, differential corpus and fixtures. Managed test runners live at aa94f6bcfba4. |
 | `Docs/`, `docs/` | The guide, the generated reference (`Docs/index.html`) and design notes |
 | `EngineContracts/` | A snapshot of FrogEngine's `core` and `studio` contracts, read by the tooling ([README](EngineContracts/README.md)) |
 | `FROGLET_SPEC.md` | The language specification |
 
 ## Building and testing
 
-Requires the .NET 10 SDK. The native back end's tests also need a C compiler (`cc`, `gcc` or `clang`); the
-JavaScript tests need Node.js.
+Use a native seed, Clang, a full Git clone, Bash, Node, Python 3 and GNU timeout (gtimeout works).
+Choose a new absolute output directory and keep it outside this tree.
 
 ```bash
-dotnet build Froglet.sln
-dotnet test Tests/Froglet.Tests
-dotnet test Tests/Froglet.Js.Tests
-dotnet test Tests/Froglet.LanguageServer.Tests
-dotnet test Tests/Froglet.Mcp.Tests
+export FROG=/absolute/path/to/native/frog
+export OUT="$(mktemp -d)/check"
+bash scripts/check.sh
 ```
 
-The language server's MOSS support (`.moss` style sheets) comes from LilyFrame's style compiler,
-`src/LilyFrame.Style` in the `lilyframe` repository. Point `LILYFRAME_ROOT` (or `-p:LilyFrameRoot=`) at a LilyFrame
-checkout to build it in; without one, the server builds without MOSS (`.moss` files keep their grammar only).
+The check reports each stage, including any unresolved CLI differences. Read `$OUT/results.tsv` and the logs.
+See [recovery](HANDOVER-native.md) for NuGet hosts, the managed registry and the original playground.
+If no seed is available, follow the [C# bootstrap instructions](Tools/FrogCliSelfHost/bootstrap/README.md).
+See [profiling](Docs/froglet/profiling.md), [optional packages](Docs/froglet/optional-packages.md)
+and [application exports](Docs/froglet/application-exports.md).
 
-```bash
-LILYFRAME_ROOT=../lilyframe dotnet build Froglet.sln
-```
-
-Run a program:
-
-```bash
-dotnet run --project Tools/FrogCli -- run Examples/Froglet/hello.flet
-```
-
-## Packages
-
-`Froglet`, `Froglet.InterfaceModel` and `Froglet.Sdk` are NuGet packages; hosts such as FrogEngine consume them
-rather than the source. A local preview build:
-
-```bash
-mkdir -p ../froglet-feed
-scripts/pack-local.sh --output ../froglet-feed --version 0.2.0-preview.1
-```
-
-`docs/froglet-packaging.md` describes the packages and how a host consumes them.
+Packaging the native compiler and VM uses `installer/release/build-release.sh`.
 
 ## The public copy
 
@@ -110,6 +83,9 @@ AGPL-3.0-only, Community or Enterprise. The two packages in `Packages/lilyframe/
 Third-party components keep their own licences.
 
 ### Contribution
+
+Froglet's code does not take outside changes for now. Syntax suggestions, reports, ideas and packages of your own are
+welcome: [CONTRIBUTING.md](CONTRIBUTING.md) says how. For the changes that the author asks for, the rules are these.
 
 For a contribution to one of the seven current LilyFrame packages, read the
 [LilyFrame CLA 2.1](Packages/lilyframe/CLA.md) and the [submission instructions](Packages/lilyframe/README.md#contributing-to-the-shared-code).

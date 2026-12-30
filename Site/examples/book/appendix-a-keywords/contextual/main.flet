@@ -11,6 +11,6 @@ fun grade(jump: Jump): String {
 // Anywhere else, it is an ordinary name:
 var record = Jump(length: 120)
 var match = grade(record)
-var state = "landed"
-var type = "tree frog"
+var state = "ready"
+var type = "sample"
 print(type, state, match)

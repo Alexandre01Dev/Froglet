@@ -1,4 +1,4 @@
-// from: d1b68424
+// from: a664cf3b
 include std.dom;
 import site.{Page, Example, Code, Xref, Term};
 
@@ -8,6 +8,7 @@ export fun App(): Node {
             Un compilateur est un programme qui lit des programmes. Il peut donc lire ses propres fichiers. Le programme ci-dessous
             ouvre le fichier où il est écrit et en compte les mots.
         </p>
+        <p>Dans un projet, la ligne <code>capability fs-read "main.flet"</code> de <code>project.pad</code> autorise la lecture du fichier. Ouvrez le dossier du programme et lancez <code>frog run --native main.flet</code>.</p>
         <Example id="internals/17-selfhost/own-text"/>
         <p>
             Ajoutez une ligne et relancez : le nombre augmente. frog fait la même chose avec ses propres fichiers. Il est écrit en

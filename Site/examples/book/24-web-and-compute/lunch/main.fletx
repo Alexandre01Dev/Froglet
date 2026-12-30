@@ -2,10 +2,10 @@ include std.dom;
 import main.{label};
 
 export fun App(): Node {
-    state flies = 0;
+    state count = 0;
     return <main>
-        <h1>Mint's lunch</h1>
-        <p>{label(flies)}</p>
-        <button onClick={fun() { flies += 1; }}>Catch a fly</button>
+        <h1>Counter</h1>
+        <p>{label(count)}</p>
+        <button onClick={fun() { count += 1; }}>Add one</button>
     </main>;
 }

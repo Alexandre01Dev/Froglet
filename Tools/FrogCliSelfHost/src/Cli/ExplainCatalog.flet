@@ -34,7 +34,7 @@ fun explainFamilies(): List<String> {
         "Bytecode files and mods",
         "Internal consistency",
         "The C backend (frog run --native)",
-        "The IL tier (frog run --il)"
+        "Legacy .NET IL diagnostics"
     ];
 }
 

@@ -1,0 +1,5 @@
+/// The identifier accepted by frog diagnose --profiler. Example: print(profilerId()).
+export fun profilerId(): String { return "canon.tracy-profiler"; }
+
+/// The version required by the capture and viewer. Example: print(tracyVersion()).
+export fun tracyVersion(): String { return "0.14.1"; }

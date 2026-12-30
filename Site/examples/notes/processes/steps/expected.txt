@@ -1,5 +1,4 @@
 ok clean
-OK main.flet (1 functions, 138 instructions)
 ok check
-FAILED lint: exit code 127
+FAILED lint: FLET3005 (frog-lint did not run)
 stopped

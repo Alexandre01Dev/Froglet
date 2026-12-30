@@ -1,6 +1,6 @@
-const pond = ["Lily", "Mint"];
-pond.add("Moss");
-print(pond);
+const names = ["Alex", "Robin"];
+names.add("Sam");
+print(names);
 
-pond = ["Zoe"];
-print(pond);
+names = ["Zoe"];
+print(names);

@@ -1,4 +1,4 @@
-// from: 250723f0
+// from: c783b08a
 // covers: ffi.foreign-packages ffi.foreign-packages-lock ffi.foreign-packages-trust
 include std.dom;
 import site.{Page, Code, Note, Warning, Xref};
@@ -8,6 +8,7 @@ export fun App(): Node {
         <p>
             Ce qui est sur crates.io, PyPI, Maven Central et NuGet peut être appelé depuis un programme Froglet. <code>frog</code> trouve un paquet, l’ajoute à votre projet, et le programme l’importe par son nom : il n’y a aucune liaison à écrire, ni à générer.
         </p>
+        <p>La recherche demande un accès réseau. Installez Rust avec Cargo et ouvrez un projet Froglet. Ajoutez la dépendance avant de demander sa documentation. Si vous obtenez <code>FLET1302</code>, vérifiez que le projet déclare ce paquet Rust.</p>
         <Code text={"frog search rust regex      # find a package\nfrog add rust regex         # add it to project.pad and frog.lock\nfrog doc rust:regex         # what it offers to Froglet"}/>
         <Code text={"import rust \"regex\" as regex\n\nmatch (regex.Regex.new(\"[a-z]+@[a-z]+\\\\.org\")) {\n    Ok(pattern) => {\n        for (found in pattern.find_iter(\"write to ann@example.org or bob@example.org\")) {\n            print(\"\${found.as_str} from \${found.start} to \${found.end}\");\n        }\n    },\n    Err(error) => print(\"wrong pattern: \${error}\")\n}"}/>
 

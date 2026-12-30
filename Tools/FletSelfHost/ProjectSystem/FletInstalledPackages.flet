@@ -76,6 +76,7 @@ export class FletInstalledPackageSet {
                 throw Error("Argument", "An item with the same key has already been added. Key: ${installed.name}");
             }
             this.byName[installed.name] = installed;
+            if (installed.name.endsWith("-profiler")) { this.byName[FletPackageNaming.moduleName(installed.name)] = installed; }
         }
     }
 
@@ -136,7 +137,7 @@ export class FletInstalledPackageSet {
     /// The path of a module of `packageName` without its `.flet` extension: a package's files sit under its short name,
     /// whatever its owner (`frogengine.paged_map.codecs`: `<root>/paged_map/codecs`).
     static fun moduleBasePath(rootDirectory: String, packageName: String, segments: List<String>, consumed: Int): String {
-        List<String> parts = [rootDirectory, FletPackageNaming.shortName(packageName)];
+        List<String> parts = [rootDirectory, FletPackageNaming.moduleName(FletPackageNaming.shortName(packageName))];
         for (index in consumed..segments.length) {
             parts.add(segments[index]);
         }
@@ -217,6 +218,15 @@ export class FletInstalledPackageSet {
         List<String> direct = [];
         for (dependency in own.dependencies) {
             direct.add(lock.canonical(dependency.name));
+        }
+        Map<String, String> spellings = {};
+        for (installed in packages) {
+            String identifier = FletPackageNaming.moduleName(installed.name);
+            if (spellings.containsKey(identifier) || lock.aliases.containsKey(identifier)) {
+                diagnostics.report("FLET1732", "Ambiguous package import '" + identifier + "' in " + lockName + ".", manifestSource, firstDependency);
+                return null;
+            }
+            spellings[identifier] = installed.name;
         }
         FletInstalledPackageSet set = FletInstalledPackageSet(packages, direct);
         set.foreignAsked = asked;

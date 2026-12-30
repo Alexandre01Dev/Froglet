@@ -1,4 +1,4 @@
-// from: 4af3351d
+// from: a815bc15
 include std.dom;
 import site.{Page, Example, Code, Note, Diag, Xref};
 
@@ -61,7 +61,9 @@ export fun App(): Node {
         </p>
 
         <h2>Avec un registre</h2>
-        <Note>Pas encore dans <code>frog</code> : un registre de paquets Froglet. Ceux-ci viennent de dossiers de votre machine.</Note>
+        <Note>
+            Pour un paquet du registre, vérifiez la version dans <code>frog.lock</code>. À la prochaine installation, utilisez <code>frog install --frozen</code>. Les règles de signature et d’approbation dépendent du registre.
+        </Note>
         <table>
             <thead><tr><th>Ce que tente le voleur</th><th>Ce qui l’arrête</th></tr></thead>
             <tbody>

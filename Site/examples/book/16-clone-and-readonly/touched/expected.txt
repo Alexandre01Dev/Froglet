@@ -1,8 +1,8 @@
 error FLET1289: 'ReadList<Int>' is a read-only view, so 'sort' cannot change it; mutate the List it views, or copy it with view[:] to get a List of your own.
-  --> main.flet:2:11
+  --> main.flet:2:12
   |
-2 |     jumps.sort();
-  |           ^^^^
+2 |     values.sort();
+  |            ^^^^
 
 error: Compilation failed: 1 error(s)
 help: Froglet's rules in one page: frog brief

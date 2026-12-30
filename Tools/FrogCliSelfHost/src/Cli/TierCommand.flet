@@ -1,0 +1,58 @@
+import Cli.CliArgs.{CliArguments};
+import Cli.Said.{sayUsage, sayRefused};
+import Cli.Tools.{runTool, toolOutput};
+import Cli.Json.{jsonQuote};
+import ProjectSystem.FletVersions.{splitText, splitBlanks};
+import Host.FileSystem.{combine, getFullPath};
+import Host.Files.{readAllBytes, createFolder, writeAllText};
+import Vm.Bytecode.Serialization.FletBytecodeReader.{readBytecode};
+import Vm.Bytecode.BytecodeModule.{BytecodeModule};
+import Vm.Host.TierEmitter.{emitTierUnit, TierUnit};
+include std.platform as platform;
+include std.cli as cli;
+
+fun tierFile(args: CliArguments, path: String, output: String?): Int {
+    List<UInt8>? bytes = readAllBytes(path);
+    BytecodeModule? module = if (bytes == null) null else readBytecode(bytes);
+    if (module == null) { return sayRefused("'${path}' is not a readable bytecode file."); }
+    TierUnit unit = emitTierUnit(module);
+    var library = "";
+    if (output != null) {
+        String dir = getFullPath(output);
+        String c = combine(dir, "tier.c");
+        library = combine(dir, if (platform.name() == "macos") "tier.dylib" else if (platform.name() == "windows") "tier.dll" else "tier.so");
+        if (!createFolder(dir) || !writeAllText(c, unit.source)) { return sayRefused("Cannot write ${c}."); }
+        if (runTool(args.getValue("cc") ?? "clang", ["-O2", "-shared", "-fPIC", "-ffp-contract=off", "-fno-math-errno", "-o", library + ".next", c]) != 0 ||
+            runTool("mv", [library + ".next", library]) != 0 || !writeAllText(combine(dir, "tier.txt"), unit.manifest)) { return sayRefused("Cannot build ${library}."); }
+    }
+    if (!args.hasFlag("json")) { print(unit.manifest.trim()); return 0; }
+    List<String> entries = [];
+    List<String> refused = [];
+    for (line in splitText(unit.manifest, "\n")) {
+        List<String> words = splitBlanks(line);
+        if (line.startsWith("entry ") && words.length >= 5) {
+            entries.add("{\"index\":${words[1]},\"function\":${words[2]},\"name\":${jsonQuote(words[4])},\"recursive\":false}");
+        } else if (line.startsWith("refused ")) { refused.add(jsonQuote(line)); }
+    }
+    String built = if (library == "") "false" else "true,\"library\":" + jsonQuote(library);
+    print("{\"abi\":2,\"built\":${built},\"entries\":[${entries.join(",")}],\"refused\":[${refused.join(",")}]}");
+    return 0;
+}
+
+export fun runTier(args: CliArguments): Int {
+    if (args.hasFlag("serve")) {
+        while (true) {
+            String? line = cli.readLine();
+            if (line == null) { return 0; }
+            List<String> parts = splitText(line, "\t");
+            if (parts.length != 2 || parts[0] == "cancel") { continue; }
+            Bool warm = parts[0] == "warm";
+            String folder = if (warm) toolOutput("mktemp", ["-d"]).trim() else parts[1];
+            Int status = tierFile(args, if (warm) parts[1] else parts[0], folder);
+            if (warm) { runTool("rm", ["-rf", folder]); }
+            print(if (status == 0) "ok" else "failed");
+        }
+    }
+    if (args.positionals.length != 1) { return sayUsage("tier", "frog tier <file.fletbc> [-o folder] [--cc compiler] [--json]"); }
+    return tierFile(args, getFullPath(args.positionals[0]), args.getValue("output"));
+}

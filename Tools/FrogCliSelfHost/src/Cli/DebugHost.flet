@@ -37,6 +37,8 @@ fun systemFunctionId(qualifiedName: String): Int {
 }
 
 export class DebugHostModule : IFletHostModule {
+    // A terminal VM may read standard input. It never inherits the CLI's filesystem, environment or process permissions.
+    var terminal: Bool = false;
     var standard: StandardFletModule;
     var output: FletTextOutput;
     var errors: FletTextOutput;
@@ -90,6 +92,7 @@ export class DebugHostModule : IFletHostModule {
     }
 
     fun callSystem(vm: FletVirtualMachine, id: Int, arguments: List<Any?>): Any? {
+        if (this.terminal && id >= 1000 && id < 1030) { return vm.fail("FLET3005", "This VM does not grant system access."); }
         String first = if (arguments.length > 0) textOf(arguments[0]) else "";
         match (id) {
             1000 => { return fs.readText(this.placeOf(first)); }
@@ -110,8 +113,8 @@ export class DebugHostModule : IFletHostModule {
             1021 => { return this.runProgram(vm, first, arguments, true); }
             1030 => { return textList(vm, this.arguments); }
             1031 => { this.errors.write(vm.toDisplayString(arguments[0]) + "\n"); return null; }
-            1032 => { return null; }
-            1033 => { return ""; }
+            1032 => { return if (this.terminal) cli.readLine() else null; }
+            1033 => { return if (this.terminal) cli.readAll() else ""; }
             1034 => { return false; }
             1035 => { return cli.frogPath(); }
             1036 => { return null; }

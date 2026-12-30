@@ -1,13 +1,13 @@
-fun refill(jar: List<String>) {
-    jar.add("gnat");
+fun refill(words: List<String>) {
+    words.add("two");
 }
 
-fun swap(ref jar: List<String>) {
-    jar = ["moth", "dragonfly"];
+fun swap(ref words: List<String>) {
+    words = ["three", "four"];
 }
 
-var jar = ["fly"];
-refill(jar);
-print(jar);
-swap(ref jar);
-print(jar);
+var words = ["one"];
+refill(words);
+print(words);
+swap(ref words);
+print(words);

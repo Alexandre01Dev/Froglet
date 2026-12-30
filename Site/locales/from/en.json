@@ -576,6 +576,7 @@
         "61fd9ad5"
     ],
     "exercise.wait": [
+        "69d863eb",
         "775911ee"
     ],
     "exercise.look": [
@@ -711,9 +712,6 @@
     "group/book/Before you start": [
         "36de2647"
     ],
-    "group/book/First hops": [
-        "7a2c542d"
-    ],
     "group/book/Shapes of data": [
         "5dc0cfa4"
     ],
@@ -731,9 +729,6 @@
     ],
     "group/book/At the same time": [
         "5ead92f6"
-    ],
-    "group/book/Out of the pond": [
-        "8969e40e"
     ],
     "group/book/Appendices": [
         "54cb1bfb"
@@ -913,10 +908,12 @@
         "0ac3458b"
     ],
     "page/book/01-hello": [
+        "93a14d96",
         "04e9b2f1",
         "53863547"
     ],
     "page/book/02-guessing-game": [
+        "286da59b",
         "5e69127c"
     ],
     "page/book/03-values": [
@@ -929,6 +926,7 @@
         "d5dcc7ae"
     ],
     "page/book/06-records": [
+        "326fcbf9",
         "3195dbfc"
     ],
     "page/book/07-structs": [
@@ -977,6 +975,7 @@
         "9b4374c6"
     ],
     "page/book/21-frog-and-frogpkg": [
+        "65c53257",
         "227620f8",
         "7bd13641"
     ],
@@ -993,10 +992,12 @@
         "c967b7c1"
     ],
     "page/book/26-capabilities": [
+        "8040566e",
         "6a28ae1f",
         "1048d0a3"
     ],
     "page/book/27-final-project": [
+        "07c88f57",
         "c735fee3"
     ],
     "page/book/appendix-a-keywords": [
@@ -2477,5 +2478,19 @@
     ],
     "reason/This is a site, and a block has no HTML page around it. The command above makes the page.": [
         "ac7919cf"
+    ],
+    "reason/Start a fresh vote-api server on port 8085 before running this client with curl installed.": [
+        "505639c5"
+    ],
+    "group/book/Practical applications": [
+        "3a2ac300",
+        "8969e40e"
+    ],
+    "group/book/First programs": [
+        "17d1630f",
+        "7a2c542d"
+    ],
+    "reason/Run this example with the native Froglet CLI outside the browser.": [
+        "374b0d12"
     ]
 }

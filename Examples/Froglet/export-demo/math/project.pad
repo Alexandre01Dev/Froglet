@@ -1,0 +1,4 @@
+project demo.math {
+    version = "1.0.0"
+    include std
+}

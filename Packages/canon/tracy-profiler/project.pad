@@ -1,0 +1,8 @@
+project canon.tracy-profiler {
+    version = "0.1.0"
+    froglet = "0.1"
+    description = "Capture Froglet function calls with the optional Tracy 0.14.1 profiler"
+    license = "MIT OR Apache-2.0"
+    include std
+    capabilities ffi
+}

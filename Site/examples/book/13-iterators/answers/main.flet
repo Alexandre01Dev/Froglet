@@ -1,7 +1,7 @@
-List<Int> jumps = [12, 31, 40, 28];
+List<Int> values = [12, 31, 40, 28];
 
-print(jumps.filter(jump -> jump > 30).count());
-print(jumps.any(jump -> jump > 100));
-print(jumps.all(jump -> jump > 10));
-print(jumps.find(jump -> jump > 30) ?? 0);
-print(jumps.max() ?? 0);
+print(values.filter(value -> value > 30).count());
+print(values.any(value -> value > 100));
+print(values.all(value -> value > 10));
+print(values.find(value -> value > 30) ?? 0);
+print(values.max() ?? 0);

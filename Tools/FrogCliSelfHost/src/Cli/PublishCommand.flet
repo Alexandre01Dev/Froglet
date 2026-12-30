@@ -1,0 +1,132 @@
+import Cli.ApiModel.{packageFiles};
+import Cli.CliArgs.{CliArguments};
+import Cli.DocPackage.{projectDoc};
+import Cli.Json.{JsonValue};
+import Cli.JsonTree.{jsonObject, jsonList, jsonText, jsonNumber, putJson};
+import Cli.ProjectManifest.{findProjectRoot, loadProjectManifest, ProjectManifest};
+import Cli.ProjectState.{linksUnder};
+import Cli.RegistryAccount.{signingPath, signVersion};
+import Cli.RegistryBrowse.{field, indexOfPackage, locationOf, remoteRegistry};
+import Cli.RegistryCommand.{saveIndex};
+import Cli.Said.{sayUsage, sayRefused};
+import Cli.Sha256.{sha256Hex};
+import Cli.Tools.{runTool, toolOutput};
+import Host.FileSystem.{fileExists, currentDirectory, combine, combineAll, getFullPath, getDirectoryName};
+import Host.Files.{readAllBytes, writeAllBytes, createFolder};
+import ProjectSystem.FletPackageNaming.{FletPackageNaming};
+import ProjectSystem.FletProjectManifest.{FletProjectManifest, FletPackageMetadata, FletProjectDependency};
+import ProjectSystem.FletProjectManifestLoader.{FletProjectManifestLoader, FletProjectManifestResult};
+import ProjectSystem.FletVersions.{hasControlCharacter, FletSemanticVersion};
+
+/// Only explicit relative paths enter the archive. No shell expansion, directory recursion or link traversal.
+export fun archiveFiles(root: String, archive: String, paths: List<String>): Bool {
+    if (paths.length == 0) { return false; }
+    paths.sort();
+    List<String> words = ["-c", "cd \"\$1\" && shift && exec zip -q -X \"\$@\"", "frog", root, archive];
+    for (path in paths) {
+        if (hasControlCharacter(path) || path.contains("\\") || path.startsWith("-") || path.contains("*") || path.contains("?") ||
+            path.contains("[") || path.endsWith(".ed25519") || path.endsWith(".pem") || path.endsWith(".key") || path.endsWith(".p12")) { return false; }
+        words.add(path);
+    }
+    return runTool("sh", words) == 0;
+}
+
+fun prepare(args: CliArguments, root: String, tmp: String, runHere: fun(List<String>): Int): Int {
+    Set<String>? links = linksUnder(root, true);
+    if (links == null || links.length > 0) { return sayRefused("Cannot package a tree containing symbolic links."); }
+    FletProjectManifest? project = FletProjectManifestLoader.read(combine(root, "project.pad"), true).manifest;
+    ProjectManifest? shown = loadProjectManifest(root);
+    if (project == null || shown == null) { return sayRefused("Invalid project.pad."); }
+    FletPackageMetadata package = project.package;
+    String name = package.name ?? "";
+    String version = package.version ?? "";
+    if (!FletPackageNaming.isQualified(name) || FletSemanticVersion.full(version) == null || shown.license == "") {
+        return sayRefused("Publishing needs an owner.name, version and license.");
+    }
+    if (package.capabilities.length > 0 || package.nativeLibraryNames.length > 0 || package.tools.length > 0 || package.foreign.length > 0) {
+        return sayRefused("Only pure libraries can be packed by this publisher.");
+    }
+    JsonValue deps = jsonObject();
+    for (dep in package.dependencies) {
+        if (dep.path != null || dep.git != null || dep.registry != null) { return sayRefused("Use published dependencies."); }
+        putJson(deps, dep.name, jsonText(dep.range));
+    }
+    String stage = combine(tmp, "stage");
+    if (!createFolder(stage)) { return 1; }
+    List<String> paths = [];
+    packageFiles(root, "", paths, links);
+    var sources = 0;
+    for (path in paths) {
+        if (path.startsWith("docs/")) { continue; }
+        if (path.endsWith(".flet")) { sources += 1; }
+        else if (path != "project.pad" && path != "api.json" && !path.endsWith(".md") && !path.endsWith(".fleti") && !path.startsWith("LICENSE")) {
+            return sayRefused("Unexpected package file " + path);
+        }
+        List<UInt8>? bytes = readAllBytes(combine(root, path));
+        String target = combine(stage, path);
+        if (bytes == null || !createFolder(getDirectoryName(target) ?? stage) || !writeAllBytes(target, bytes)) { return sayRefused("Cannot stage " + path); }
+    }
+    if (sources == 0) { return sayRefused("No Froglet sources."); }
+    CliArguments docs = CliArguments();
+    docs.positionals = [root];
+    docs.values["output"] = combine(stage, "docs");
+    docs.flags["frogpkg"] = true;
+    if (projectDoc(docs) != 0) { return 1; }
+    List<String> files = [];
+    packageFiles(stage, "", files);
+    for (path in files) {
+        if (path.endsWith(".md")) {
+            if (runHere(["examples", "check", combine(stage, path)]) != 0) { return sayRefused("Cannot verify " + path); }
+        }
+    }
+    String zip = combine(tmp, "archive.zip");
+    if (!archiveFiles(stage, zip, files)) { return sayRefused("Cannot pack the library."); }
+    List<UInt8>? data = readAllBytes(zip);
+    if (data == null) { return 1; }
+    String digest = "sha256:" + sha256Hex(data);
+    JsonValue row = jsonObject();
+    putJson(row, "version", jsonText(version));
+    putJson(row, "description", jsonText(shown.description));
+    putJson(row, "license", jsonText(shown.license));
+    putJson(row, "froglet", jsonText(shown.froglet));
+    putJson(row, "size", jsonNumber(data.length));
+    putJson(row, "integrity", jsonText(digest));
+    putJson(row, "dependencies", deps);
+    if (!args.hasFlag("no-sign") && (args.getValue("key") != null || fileExists(signingPath(args)))) {
+        if (!signVersion(args, tmp, row, name, version, digest)) { return sayRefused("Cannot sign the package."); }
+    }
+    print("Packed ${name} ${version} (${data.length} bytes)  ${digest}");
+    if (args.hasFlag("dry-run")) { print("Dry run. Nothing published."); return 0; }
+    String location = locationOf(args);
+    if (remoteRegistry(location) || fileExists(combine(location, "tokens.json")) || args.getValue("token") != null) {
+        return sayRefused("Publishing requires a local folder registry without accounts.");
+    }
+    String folder = combineAll([location, "packages", name]);
+    String indexPath = combine(folder, "index.json");
+    JsonValue? before = indexOfPackage(location, name);
+    if ((before == null && fileExists(indexPath)) || (before != null && (before.get("owners") != null || field(before, "movedTo") != ""))) {
+        return sayRefused("Cannot publish to a protected, moved or invalid index.");
+    }
+    JsonValue index = before ?? jsonObject();
+    JsonValue versions = index.get("versions") ?? jsonList();
+    if (before == null) { putJson(index, "name", jsonText(name)); putJson(index, "versions", versions); }
+    for (v in versions.items) { if (field(v, "version") == version) { return sayRefused("Already published."); } }
+    versions.items.add(row);
+    String destination = combine(folder, version + ".zip");
+    if (!createFolder(folder) || runTool("ln", [zip, destination]) != 0) { return sayRefused("Cannot create the package archive."); }
+    if (!saveIndex(indexPath, index)) { runTool("rm", ["-f", destination]); return sayRefused("Cannot save the package index."); }
+    print("Published " + name + " " + version + " in " + location);
+    return 0;
+}
+
+export fun publish(args: CliArguments, runHere: fun(List<String>): Int): Int {
+    if (args.positionals.length > 1) { return sayUsage("publish", "frog publish [folder] [--dry-run]"); }
+    String? root = findProjectRoot(getFullPath(args.firstPositional() ?? currentDirectory()));
+    if (root == null) { return sayRefused("No project.pad."); }
+    String tmp = toolOutput("mktemp", ["-d"]).trim();
+    if (tmp == "") { return sayRefused("Cannot create staging directory."); }
+    var status = 1;
+    try { status = prepare(args, root, tmp, runHere); } catch (e: Error) { sayRefused("Cannot prepare the package."); }
+    runTool("rm", ["-rf", tmp]);
+    return status;
+}

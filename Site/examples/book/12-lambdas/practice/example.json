@@ -1,0 +1,7 @@
+{
+    "id": "book/12-lambdas/practice",
+    "exercise": {
+        "add": "const byFive = makeCounter(5); byFive(); byFive(); print(byFive());",
+        "prints": "15"
+    }
+}

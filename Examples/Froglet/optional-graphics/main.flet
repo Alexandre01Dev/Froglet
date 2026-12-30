@@ -1,0 +1,7 @@
+import lilyframe.moss.{compileCss};
+import graphic.dew.{fragment};
+
+String css = compileCss("style note {\n    padding: 8px\n}");
+print(css.contains("padding:8px"));
+String source = "export effect Tint() {\n    pixel {\n        color = picture(uv)\n    }\n}";
+print(fragment(source, "Tint").contains("#version 300 es"));

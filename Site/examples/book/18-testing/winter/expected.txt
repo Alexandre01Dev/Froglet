@@ -1,3 +1,4 @@
+warning: cycle collection may be needed (unsupported operation at instruction 21 (CreateError)).
 error FLET2011: winter: 0 degrees
    --> main.flet:14:1
    |

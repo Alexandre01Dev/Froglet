@@ -1,6 +1,6 @@
 include std.fs as fs;
-import moss.clock.ring;
+import sample.clock.ring;
 
-fs.createFolder("diary");
-fs.writeText("diary/monday.txt", "Ate five flies.");
+fs.createFolder("notes");
+fs.writeText("notes/monday.txt", "First line.");
 print(ring(3));

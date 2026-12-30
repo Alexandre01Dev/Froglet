@@ -1,17 +1,17 @@
-class Frog {
+class Item {
     readonly name: String;
-    var friend: Frog? = null;
+    var friend: Item? = null;
 
     init(name: String) { this.name = name; }
 }
 
-fun company(frog: Frog): String {
-    Frog? friend = frog.friend;
-    if (friend == null) { return "${frog.name} is alone"; }
-    return "${frog.name} is with ${friend.name}";
+fun company(item: Item): String {
+    Item? friend = item.friend;
+    if (friend == null) { return "${item.name} is alone"; }
+    return "${item.name} is with ${friend.name}";
 }
 
-const lily = Frog("Lily");
-print(company(lily));
-lily.friend = Frog("Mint");
-print(company(lily));
+const a = Item("Alex");
+print(company(a));
+a.friend = Item("Robin");
+print(company(a));

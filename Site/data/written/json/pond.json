@@ -1,0 +1,6 @@
+{
+    "name": "Lily Pond",
+    "depth": 1.5,
+    "open": true,
+    "frogs": ["Lily", "Moss"]
+}

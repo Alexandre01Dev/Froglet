@@ -1,126 +1,50 @@
-// from: a1d2f3df
+// from: 7a9f57e0
 include std.dom;
-import site.{Page, Lead, Example, Margin, Recap, Exercise, Diag, Xref};
+import site.{Page, Example, Code, Exercise, Xref, Diag};
 
 export fun App(): Node {
     return <Page needs={["book/15-ref"]}>
-        <Lead>
-            Moss vous prête sa carte de la mare. Si vous voulez dessiner dessus, vous en faites d’abord une photocopie. S’il
-            la met sous verre, vous pouvez la regarder, et rien de plus. En Froglet, la photocopie
-            s’appelle <code>clone</code>, et le verre <code>readonly</code>.
-        </Lead>
-
-        <h2>Une liste qui revient changée</h2>
-        <p>
-            Trois grenouilles ont sauté, l’une après l’autre. Pour trouver le saut le plus long, cette fonction trie la
-            liste et prend le dernier élément, <code>jumps[-1]</code>.
-        </p>
+        <h2 id="a-list-that-comes-back-changed">Observer un effet du tri</h2>
+        <p>Regardez la deuxième ligne.</p>
         <Example id="book/16-clone-and-readonly/lost-order"/>
-        <p>
-            La réponse est bonne, mais l’ordre d’arrivée est perdu. Une liste
-            est <Xref page="book/14-shared-or-copied">partagée</Xref> : c’est donc la vôtre que la fonction a triée.
-        </p>
-
-        <h2>Faire une copie</h2>
-        <p>
-            Vous connaissez <code>clone()</code> pour une liste. Un dictionnaire et un objet fait à partir d’une classe
-            en ont un aussi. Ici, Lily se retrouve avec une jumelle.
-        </p>
+        <p><code>sort</code> modifie la liste pour lire le maximum en position <code>-1</code>. Le résultat est juste mais l’ordre initial a disparu.</p>
+        <h2 id="make-a-copy">Copier le premier niveau</h2>
         <Example id="book/16-clone-and-readonly/clone"/>
-        <p>
-            La jumelle change de nom et saute moins loin, et Lily reste comme elle était. Le programme n’annonce qu’une
-            naissance : le nouvel objet reçoit les mêmes champs, et son <code>init</code> ne s’exécute pas.
-            Enlevez <code>.clone()</code>, et les deux noms mènent à la même grenouille.
-        </p>
-        <p>
-            Un ensemble n’a pas de <code>clone()</code> (<Diag code="FLET1623"/>) : <code>toSet()</code> vous en fait un
-            deuxième.
-        </p>
-
-        <h2>Copier aussi ce qu’il y a dedans</h2>
-        <p>
-            Les éléments d’une liste peuvent être eux-mêmes des listes. <code>clone()</code> fait une nouvelle liste
-            extérieure, et celles de l’intérieur restent partagées. <code>deepClone()</code> les copie elles aussi, jusqu’au
-            fond.
-        </p>
+        <p><code>clone()</code> recopie les champs sans relancer <code>init</code>. Comptez les lignes <code>created</code>. Listes et dictionnaires se copient aussi. Pour un ensemble, utilisez <code>toSet()</code> (<Diag code="FLET1623"/>).</p>
+        <h2 id="copy-what-is-inside-too">Copier les éléments imbriqués</h2>
         <Example id="book/16-clone-and-readonly/inside"/>
-        <p>
-            Zoe arrive dans la première mare. <code>near</code> la voit, parce qu’elle contient cette même
-            mare. <code>far</code> a des mares à elle.
-        </p>
-        <Margin kind="careful">
-            Si la meilleure amie de Lily est Mint, et que la meilleure amie de Mint est Lily, <code>deepClone()</code> tourne
-            en rond. Il abandonne après 1000 niveaux, et le programme s’arrête avec <Diag code="FLET2013"/>.
-        </Margin>
-
-        <h2>Une fonction qui prend sa propre copie</h2>
-        <p>
-            Écrivez <code>clone</code> avant un paramètre, et la fonction commence par copier ce qu’elle reçoit. Revoici le
-            premier programme, avec ce seul mot en plus.
-        </p>
+        <p>La copie simple partage les listes intérieures. <code>deepClone()</code> les copie aussi. Vérifiez où apparaît <code>"Zoe"</code>. Un cycle peut dépasser la limite de 1 000 niveaux (<Diag code="FLET2013"/>).</p>
+        <h2 id="a-function-that-takes-its-own-copy">Copier à l’entrée de la fonction</h2>
         <Example id="book/16-clone-and-readonly/own-copy"/>
-        <p>
-            Celui qui l’appelle n’a rien à écrire. La copie est celle que fait <code>clone()</code> : ce que les éléments
-            contiennent reste donc partagé. Un nombre, un texte, un struct ou un record n’en ont pas besoin, et frog refuse
-            alors le mot (<Diag code="FLET1624"/>).
-        </p>
-
-        <h2>Regarder sans toucher</h2>
-        <p>
-            Avec <code>readonly</code>, une fonction promet de ne faire que lire. Celle-ci ne tient pas sa promesse.
-        </p>
+        <p><code>clone</code> devant le paramètre déclenche une copie simple à chaque appel. L’appelant ne change rien à sa syntaxe. Ce mot est refusé sur les nombres, textes, structures et records (<Diag code="FLET1624"/>).</p>
+        <h2 id="look-and-do-not-touch">Interdire une modification</h2>
         <Example id="book/16-clone-and-readonly/touched"/>
-        <p>
-            Commencez par <code>const mine = jumps.clone();</code>, puis triez et lisez <code>mine</code>. Le programme
-            marche, et la liste de celui qui appelle n’a pas bougé.
-        </p>
-
-        <h2>Le verre couvre tout</h2>
-        <p>
-            À travers <code>readonly</code>, ce qu’un objet contient est aussi en lecture seule. Vous pouvez appeler ses
-            méthodes, si elles ne changent rien. Vous n’avez pas à dire lesquelles : frog les lit et le voit tout seul.
-        </p>
+        <p>Repérez <Diag code="FLET1289"/> sur <code>sort</code>. La vue <code>readonly</code> autorise la lecture. Créez <code>const copy = values.clone();</code> puis triez et lisez <code>copy</code>.</p>
+        <h2 id="the-glass-covers-everything">Lire à travers un objet</h2>
         <Example id="book/16-clone-and-readonly/look"/>
-        <p>
-            Ajoutez <code>frog.sleep();</code> dans <code>show</code>, et c’est refusé (<Diag code="FLET1621"/>). Dans le
-            message, le type du paramètre est <code>{"Read<Frog>"}</code>. Vous pouvez écrire ce type vous-même, pour une
-            variable ou un résultat.
-        </p>
-        <p>
-            La promesse n’engage que cette fonction. Une autre partie du programme qui a la même grenouille peut toujours la
-            changer. Pour avoir une grenouille à vous, faites-en une copie avec <code>frog.deepClone()</code>.
-        </p>
-        <Margin kind="careful">
-            <code>Any</code> est le type qui accepte tout, et il oublie la promesse. Si la fonction met la liste dans
-            un <code>Any</code> et l’en ressort comme une <code>{"List<Int>"}</code>, elle peut la changer, et frog ne
-            dit rien.
-        </Margin>
-
-        <h2>Quel mot choisir</h2>
+        <p>Ajoutez <code>counter.add();</code> dans <code>show</code>. Froglet vérifie aussi les méthodes et les données imbriquées. <code>{"Read<Counter>"}</code> nomme cette vue. Une autre référence peut encore modifier l’objet. Évitez de passer par <code>Any</code>, qui peut perdre la protection. Utilisez <code>deepClone</code> pour une copie indépendante.</p>
+        <p><Diag code="FLET1621"/> rappelle que la méthode pourrait modifier l’objet. Retirez cet appel et gardez <code>positive()</code>.</p>
+        <h2 id="which-word-to-choose">Choisir un paramètre</h2>
+        <p>Pour une liste, <code>readonly</code> autorise la lecture, <code>clone</code> fournit une copie, un paramètre ordinaire partage les changements et <code>ref</code> permet aussi de remplacer la liste. Combinez-en deux pour voir <Diag code="FLET1622"/> puis revenez à un seul.</p>
         <table>
-            <thead><tr><th>Vous écrivez</th><th>La fonction peut</th></tr></thead>
+            <thead><tr><th>Paramètre</th><th>Action autorisée</th></tr></thead>
             <tbody>
-                <tr><td><code>{"readonly jumps: List<Int>"}</code></td><td>lire votre liste</td></tr>
-                <tr><td><code>{"clone jumps: List<Int>"}</code></td><td>changer une copie qu’elle a faite</td></tr>
-                <tr><td><code>{"jumps: List<Int>"}</code></td><td>changer votre liste</td></tr>
-                <tr><td><code>{"ref jumps: List<Int>"}</code></td><td>changer votre liste, ou en mettre une autre à sa place</td></tr>
+                <tr><td><code>{"readonly jumps: List<Int>"}</code></td><td>Lire les éléments</td></tr>
+                <tr><td><code>{"clone jumps: List<Int>"}</code></td><td>Modifier une copie</td></tr>
+                <tr><td><code>{"jumps: List<Int>"}</code></td><td>Modifier la liste reçue</td></tr>
+                <tr><td><code>{"ref jumps: List<Int>"}</code></td><td>Modifier ou remplacer la liste reçue</td></tr>
             </tbody>
         </table>
-        <p>
-            Un paramètre prend un seul de ces mots, jamais deux (<Diag code="FLET1622"/>).
-        </p>
-
-        <Recap>
-            <ul>
-                <li><code>clone()</code> copie une liste, un dictionnaire ou un objet. Ce qu’il y a dedans reste partagé.</li>
-                <li><code>deepClone()</code> copie aussi ce qu’il y a dedans.</li>
-                <li>Avec un paramètre <code>clone</code>, la fonction travaille sur sa propre copie.</li>
-                <li>Un paramètre <code>readonly</code> se lit et ne se change pas, et frog le vérifie.</li>
-            </ul>
-        </Recap>
-        <Exercise id="book/16-clone-and-readonly/try-first">
-            Pour une fois, Moss est arrivé le premier. Le programme dit que c’était Lily, parce que <code>inOrder</code> a
-            trié la liste. Réparez la fonction, pour que Moss ait sa médaille.
-        </Exercise>
+        <h2 id="practice">Exercice · Trier une copie</h2>
+        <Exercise id="book/16-clone-and-readonly/practice">Affichez les noms triés tout en gardant l’ordre d’arrivée. La deuxième ligne doit encore indiquer <code>first to arrive: Sam</code>.</Exercise>
+        <p>Pour vérifier votre réponse, l’éditeur lance un second essai avec ce code ajouté à la fin. La console montre seulement le premier essai.</p>
+        <Code text={"const other = [\"Zoe\", \"Ada\"]; inOrder(other); print(other[0]);"}/>
+        <p>Dernière ligne attendue pour ce test</p>
+        <Code text={"Zoe"}/>
+        <details><summary>Indice</summary><p>Demandez une copie dans la déclaration du paramètre.</p></details>
+        <details><summary>Correction</summary><Example id="book/16-clone-and-readonly/solution"/></details>
+        <details><summary>Pages liées</summary><ul>
+        <li><Xref page="book/14-shared-or-copied">Partagé ou copié ?</Xref></li>
+        </ul></details>
     </Page>;
 }

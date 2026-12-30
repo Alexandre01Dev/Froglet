@@ -1,4 +1,4 @@
-// from: d2ef6596
+// from: 0103d380
 include std.dom;
 import site.{Page, Code, Note, Diag, Xref};
 
@@ -10,7 +10,9 @@ export fun App(): Node {
             ce qui la retient quand elle tourne. Les commandes elles-mêmes sont dans <Xref page="tools/frog/tool">frog
             tool et frog x</Xref>.
         </p>
-        <Note>Pas encore dans <code>frog</code>.</Note>
+        <Note>
+            Utilisez <code>frog x --list</code> pour voir les outils disponibles. Examinez un outil natif avant de lui accorder <code>ffi</code> et d’autoriser le paquet par son nom.
+        </Note>
 
         <h2>Ce qu’un outil peut atteindre</h2>
         <p>Le paquet le dit dans son <code>project.pad</code>. Celui-ci compte les lettres d’un fichier :</p>

@@ -1,6 +1,6 @@
 // covers: manifest.grant security.capability-grants security.grants
 include std.dom;
-import site.{Page, Example, Code, Warning, Diag, Planned, Xref};
+import site.{Page, Note, Example, Code, Warning, Diag, Planned, Xref};
 
 export fun App(): Node {
     return <Page needs={["security/capabilities"]}>
@@ -27,10 +27,7 @@ export fun App(): Node {
                 <tr><td><code>net</code></td><td><code>"localhost:8080"</code>, <code>"*:443"</code>, <code>"*.example.com:443"</code>, or a host without a port for all its ports</td><td>every address</td></tr>
             </tbody>
         </table>
-        <p>
-            <code>net</code> is for the server of <Xref page="std/http">std.http</Xref>: <code>listen</code> on another
-            address stops with <Diag code="FLET3006"/>.
-        </p>
+        <Note>To run a local server on port 8080, add <code>capability net "127.0.0.1:8080"</code> to the project block. Without this grant the native CLI reports <code>FLET4202</code>.</Note>
         <Warning>
             Always name a folder. With <code>capability fs</code> alone, the program can also
             change <code>project.pad</code>, and open the whole disk for itself the next time you run it with frog.

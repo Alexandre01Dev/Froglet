@@ -1,19 +1,19 @@
-var flies = 1;
+var remaining = 1;
 
-fun eat(frog: String) {
-    if (flies > 0) {
-        print(frog, "sees a fly");
+fun take(label: String) {
+    if (remaining > 0) {
+        print(label, "checked");
         await sleep(500ms);
-        flies -= 1;
-        print(frog, "eats,", flies, "left");
+        remaining -= 1;
+        print(label, "used one,", remaining, "left");
     }
 }
 
-fun lunch() {
-    const lily = eat("Lily");
-    const mint = eat("Mint");
-    await lily;
-    await mint;
+fun main() {
+    const a = take("B");
+    const b = take("C");
+    await a;
+    await b;
 }
 
-lunch().detach();
+main().detach();

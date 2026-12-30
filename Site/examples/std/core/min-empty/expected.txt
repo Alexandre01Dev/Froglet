@@ -1,1 +1,6 @@
-FLET2507: max() requires a non-empty collection.
+error FLET2507: max() requires a non-empty collection.
+  --> main.flet:2:7
+  |
+2 | print(max(scores))
+  |       ^^^^^^^^^^^
+error: Runtime error

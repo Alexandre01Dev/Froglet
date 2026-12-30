@@ -12,7 +12,7 @@ export fun App(): Node {
             runs the file. It needs Neovim 0.11 or newer.
         </p>
         <Note>
-            The native preview of frog is available on the installation page for Apple Silicon Macs and x86-64 Linux.
+            The native preview of frog is available on the installation page.
         </Note>
 
         <h2>Loading the plugin</h2>

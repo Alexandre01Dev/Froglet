@@ -1,0 +1,12 @@
+fun makeCounter(step: Int = 1): fun(): Int {
+    var count = 0;
+    return () -> {
+        count += step;
+        count
+    };
+}
+
+const a = makeCounter();
+a();
+print(a());
+const byFive = makeCounter(5); byFive(); byFive(); print(byFive());

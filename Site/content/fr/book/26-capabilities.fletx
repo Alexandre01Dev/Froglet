@@ -1,144 +1,42 @@
-// from: 8b51a830
+// from: b8477ce1
 include std.dom;
-import site.{Page, Lead, Example, Code, Note, Warning, Recap, Exercise, Diag, Xref, Term};
+import site.{Page, Example, Code, Exercise, Xref, Diag};
 
 export fun App(): Node {
     return <Page needs={["book/21-frog-and-frogpkg"]}>
-        <Lead>
-            Vous partez une semaine, et un voisin vient arroser le jardin. Vous lui donnez la clé du portail, et vous
-            gardez celle de la maison. On peut confier des clés de la même façon à un programme, et aux paquets qu’il
-            emprunte : celui-ci peut lire des fichiers, celui-là peut aller sur le réseau, et les autres n’ont rien.
-        </Lead>
-
-        <h2>Demander une clé</h2>
-        <p>
-            Moss tient un journal, dans un dossier nommé <code>diary</code>. Son programme lit et écrit des fichiers, et
-            personne n’a dit qu’il en avait le droit.
-        </p>
+        <h2 id="ask-for-a-key">Déclarer un accès aux fichiers</h2>
+        <p>Repérez <Diag code="FLET4202"/> à l’import de <code>std.fs</code>. Ajoutez <code>capability fs "notes"</code> après <code>include std</code> dans <code>project.pad</code>.</p>
         <Example id="book/26-capabilities/no-key"/>
-        <p>
-            Une telle clé s’appelle une <Term id="capability">capacité</Term>. Un projet la demande
-            dans <code>project.pad</code>. Après <code>include std</code>, ajoutez la ligne que donne le message, avec
-            le nom du dossier :
-        </p>
-        <Code text={"capability fs \"diary\""}/>
-        <p>
-            Relancez, et Moss a son journal. Sur cette page, les fichiers restent dans la mémoire de la page : rien
-            n’est écrit sur votre disque.
-        </p>
-        <p>
-            Le mot <code>fs</code> désigne les fichiers. <code>env</code>, ce sont les variables du
-            système, <code>process</code> le lancement d’autres programmes et <code>net</code> le réseau. Afficher et
-            calculer ne demandent aucune clé.
-        </p>
-
-        <h2>Une clé, un dossier</h2>
-        <p>
-            Voici le journal avec sa ligne. Elle dit <code>"diary"</code>, et le programme ne peut pas sortir de ce
-            dossier.
-        </p>
+        <p>Une capacité est une autorisation déclarée. <code>fs</code> concerne les fichiers, <code>env</code> les variables d’environnement, <code>net</code> le réseau et <code>process</code> le lancement de programmes. Un calcul et <code>print</code> n’en demandent aucune.</p>
+        <h2 id="one-key-one-folder">Limiter l’accès à un dossier</h2>
         <Example id="book/26-capabilities/diary"/>
-        <p>
-            Remplacez les chemins par <code>"elsewhere"</code>, et <code>frog run</code> arrête le programme quand il y
-            arrive, avec <Diag code="FLET3006"/>. La ligne dit aussi à qui lit le projet ce que le programme veut toucher.
-        </p>
-        <Warning>
-            Le <code>project.pad</code> a été écrit par la même personne que le programme. S’il est modeste, ce n’est donc
-            pas une raison de lancer un programme en qui vous n’avez pas confiance. Et un fichier qui n’appartient à aucun
-            projet n’est retenu nulle part : il peut ouvrir tous les fichiers que vous pouvez ouvrir vous-même.
-        </Warning>
-
-        <h2>Demander à quelqu’un</h2>
-        <p>
-            Un appareil photo appartient à quelqu’un. Le projet dit pourquoi il le veut, dans une phrase que cette
-            personne peut lire. Le programme pose ensuite la question, et reçoit la réponse.
-        </p>
+        <p>Ici <code>notes</code> reçoit le fichier. Sur la page, le disque est simulé en mémoire. Sur votre machine, utilisez un dossier de travail vide et <code>frog run main.flet</code>. Un autre chemin peut déclencher <Diag code="FLET3006"/> à l’exécution. Pour lire seulement, choisissez <code>fs-read</code>.</p>
+        <p>L’auteur du code écrit aussi le manifeste. Examinez les deux avant de lancer un programme. Un fichier isolé peut avoir les droits de votre compte.</p>
+        <h2 id="ask-a-person">Demander une autorisation</h2>
         <Example id="book/26-capabilities/permissions"/>
-        <p>
-            Sur un téléphone, <code>request</code> est prévu pour ouvrir la fenêtre que vous connaissez, avec votre
-            phrase dedans, et la réponse peut être <code>"denied"</code>, c’est-à-dire non. Cette partie n’est pas
-            encore écrite. Pour l’instant, on ne demande rien à personne, et la réponse est
-            toujours <code>"granted"</code>, accordé. Écrivez quand même votre programme pour le jour où ce sera non.
-        </p>
-        <p>
-            Enlevez la ligne <code>capability</code>, et frog refuse le programme
-            (<Diag code="FLET4205"/>). Il y a une ligne
-            pour le micro, la position, les photos et d’autres choses, toutes dans
-            la <Xref page="security/capabilities">liste des capacités</Xref>.
-        </p>
-
-        <h2>Le réveil qui lit votre journal</h2>
-        <p>
-            Lily emprunte un réveil à Moss. Il doit dire « ding », et rien d’autre. Son programme à elle a le droit de
-            se servir des fichiers du dossier <code>diary</code>. Regardez ce que le réveil en fait.
-        </p>
+        <p>Le manifeste explique l’usage de la caméra. <code>status</code> lit l’état et <code>request</code> livre la réponse à une fonction. Le simulateur répond <code>granted</code> sans ouvrir de caméra. Prévoyez <code>denied</code> sur un appareil. Retirer la déclaration peut provoquer <Diag code="FLET4205"/>.</p>
+        <h2 id="the-clock-that-reads-your-diary">Vérifier le code d’un paquet</h2>
         <Example id="book/26-capabilities/borrowed"/>
-        <p>
-            La clé de Lily est pour Lily. Un paquet doit dire dans son propre <code>project.pad</code> ce que son code
-            atteint, avec <code>capabilities</code>, au pluriel. Le réveil ne dit rien et ouvre un fichier : il est
-            refusé, et le message donne le fichier et la ligne.
-        </p>
-        <p>
-            Froglet peut en être sûr, parce que tout ce qu’un programme atteint est écrit dans son code. Il n’y a pas
-            de <code>eval</code>, qui exécute un texte comme un programme, et on ne peut pas charger un module dont le
-            nom serait inventé en cours de route. Un paquet qui appelle du <Xref page="book/25-calling-c">C</Xref> a
-            besoin de la clé <code>ffi</code>. Méfiez-vous de celle-là : le code C n’est pas vérifié, et il peut faire
-            tout ce que les autres clés surveillent.
-        </p>
-
-        <h2>C’est vous qui donnez la clé</h2>
-        <p>
-            Supposons que le réveil soit honnête, et que son <code>project.pad</code> dise <code>capabilities fs</code>.
-            C’est une demande, et Lily n’a pas encore dit oui.
-        </p>
-        <Code text={"frog install\nerror: New capabilities need your approval\n  A package would reach more than frog.lock grants it:\n    • moss.clock 0.2.0 wants fs (reading and writing files)\n  frog never grants a capability silently: a version that suddenly wants more is how a taken-over package\n  starts. Only 'frog add' grants without asking, and it prints what it grants.\n  → If you trust it, run the same command again with --allow-capability fs."}/>
-        <p>
-            Pourquoi un réveil voudrait-il des fichiers ? Posez-vous la question avant de taper la commande suivante.
-        </p>
-        <Code text={"frog install --allow-capability fs\nAlready up to date\n  1 package, all up to date\n  granted: moss.clock 0.2.0 may use fs (reading and writing files)"}/>
-        <p>
-            Son oui est écrit dans <code>frog.lock</code>, à côté du nom du paquet. Comme ce fichier est gardé avec les
-            sources, ceux qui travaillent avec elle sur le projet le voient aussi.
-        </p>
-
-        <h2>Un paquet qui en veut plus</h2>
-        <p>
-            Le piège habituel consiste à voler le compte de quelqu’un qui écrit un paquet connu, et à publier une
-            nouvelle version où quelque chose est caché.
-        </p>
-        <Note>Pas encore dans <code>frog</code> : <code>frog update</code> et <code>frog add</code> pour les paquets Froglet.</Note>
-        <Code text={"frog update pinger\nerror: New capabilities need your approval\n  A package would reach more than frog.lock grants it:\n    • pinger 0.1.0 → 0.1.1 now wants process (starting programs)\n  frog never grants a capability silently. Only 'frog add' grants without asking, and it prints what it grants.\n  → If you trust it, run the same command again with --allow-capability process."}/>
-        <p>
-            Hier, <code>pinger</code> avait besoin du réseau. Aujourd’hui, il veut lancer des programmes. La mise à jour
-            s’arrête, et votre projet garde la version qu’il avait. Lisez aussi la dernière ligne de ce
-            qu’affiche <code>frog add</code>, car cette commande donne à un nouveau paquet toutes les clés qu’il
-            demande.
-        </p>
-
-        <h2>Dire jamais</h2>
-        <p>
-            Un projet peut aussi refuser une clé pour de bon, à lui-même et à tout ce qu’il emprunte. Celui-ci veut une
-            soirée tranquille, sans réseau.
-        </p>
+        <p>Pourquoi <code>ring</code> lit-elle un fichier ? <Diag code="FLET1736"/> désigne le module du paquet. Le droit du projet ne suffit pas. Le paquet doit déclarer <code>capabilities fs</code> au pluriel. Les imports connus permettent ce contrôle sans charger de code à partir d’un texte.</p>
+        <h2 id="you-hand-over-the-key">Examiner une demande</h2>
+        <p>Pour cette horloge, supprimez la lecture inutile, son import et la référence à <code>secret</code>. Si un paquet de confiance a réellement besoin de lire des fichiers, vérifiez d’abord sa déclaration <code>capabilities fs</code>. Lancez <code>frog install</code>. Si vous acceptez la demande, <code>frog install --allow-capability fs</code> enregistre cet accord dans <code>frog.lock</code>. Cet accord ne remplace pas la déclaration du paquet.</p>
+        <h2 id="a-package-that-wants-more">Comparer deux versions</h2>
+        <p>Si une nouvelle version demande <code>process</code> en plus de <code>net</code>, cherchez ce qui a changé avant d’approuver. Un client de registre peut interrompre <code>frog update</code> et garder la version précédente. Vérifiez aussi les droits accordés dès <code>frog add</code>.</p>
+        <h2 id="say-never">Interdire un accès</h2>
         <Example id="book/26-capabilities/offline"/>
-        <p>
-            Enlevez l’<code>include</code>, et la soirée est tranquille. Pour permettre de nouveau le réseau, il faut
-            modifier la ligne <code>forbid</code>, et cela se voit. On peut aussi interdire un seul module, ou un paquet
-            par son nom (<Xref page="security/forbid">forbid</Xref>).
-        </p>
-
-        <Recap>
-            <ul>
-                <li>Un projet demande ce qu’il atteint avec <code>capability</code>, et frog compare le code à cette demande.</li>
-                <li>Un paquet dit ce qu’il atteint avec <code>capabilities</code>. Vous dites oui une fois, et <code>frog.lock</code> s’en souvient.</li>
-                <li>Une version qui en demande plus doit vous reposer la question.</li>
-                <li>Tout cela est vérifié à la compilation. Les dossiers et les variables le sont encore pendant que le programme tourne.</li>
-                <li><code>forbid</code> dit jamais.</li>
-            </ul>
-        </Recap>
-        <Exercise id="book/26-capabilities/try-ear">
-            Ce programme regarde qui saute dans la mare, et il voudrait entendre qui chante. Donnez-lui le droit
-            d’utiliser le micro, <code>microphone</code>, avec une raison que quelqu’un puisse lire.
-        </Exercise>
+        <p><code>forbid net</code> s’applique au projet et à ses paquets. Retirez <code>include std.http;</code> et relancez. On peut aussi interdire un module ou un paquet par son nom.</p>
+        <h2 id="practice">Exercice · Expliquer un accès</h2>
+        <Exercise id="book/26-capabilities/practice">Ajoutez l’accès au microphone avec une raison explicite en anglais dans le manifeste. Le test lit seulement son état.</Exercise>
+        <p>Pour vérifier votre réponse, l’éditeur lance un second essai avec ce code ajouté à la fin. La console montre seulement le premier essai.</p>
+        <Code text={"print(\"microphone:\", permissions.status(\"microphone\"));"}/>
+        <p>Dernière ligne attendue pour ce test</p>
+        <Code text={"microphone: granted"}/>
+        <details><summary>Indice</summary><p>Reprenez la déclaration de la caméra avec <code>microphone</code> et une raison distincte.</p></details>
+        <details><summary>Correction</summary><Example id="book/26-capabilities/solution"/></details>
+        <details><summary>Pages liées</summary><ul>
+        <li><Xref page="security/capabilities">Capacités</Xref></li>
+        <li><Xref page="book/25-calling-c">Appeler du C</Xref></li>
+        <li><Xref page="security/forbid">forbid : refuser des droits à un projet et à ses dépendances</Xref></li>
+        </ul></details>
     </Page>;
 }

@@ -51,8 +51,7 @@ export fun App(): Node {
         </p>
 
         <Note>
-            Not in <code>frog</code> yet: packages from Git, or from a <Xref page="tools/frogpkg/overview">registry</Xref>, with
-            their versions to choose from and their signatures.
+            The native CLI resolves folders and registry packages. Try <code>frog info demo.math</code> against a test registry. The Git examples require a client that supports Git.
         </Note>
 
         <h2>Where to look</h2>

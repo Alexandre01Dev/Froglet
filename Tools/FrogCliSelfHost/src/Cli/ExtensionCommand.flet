@@ -1,0 +1,135 @@
+import Cli.CliArgs.{CliArguments};
+import Cli.Json.{JsonValue, parseJson};
+import Cli.JsonTree.{jsonObject, jsonList, jsonText, jsonNumber, jsonBool, putJson};
+import Cli.ProjectState.{linksUnder};
+import Cli.ApiModel.{packageFiles};
+import Cli.PublishCommand.{archiveFiles};
+import Cli.RegistryBrowse.{field, registrySearch};
+import Cli.RegistryCommand.{replaceJson, saveIndex};
+import Cli.RegistryInstall.{unpackPackage};
+import Cli.Said.{sayUsage, sayRefused, frogHome};
+import Cli.Sha256.{sha256Hex};
+import Cli.Tools.{runTool, toolOutput};
+import Host.FileSystem.{fileExists, combine, getFullPath, isDirectory};
+import Host.Files.{readTextAlone, readAllBytes, createFolder};
+import ProjectSystem.FletVersions.{FletSemanticVersion, madeOf, asciiDigits};
+
+fun validId(id: String): Bool {
+    return id != "" && id.length <= 64 && madeOf(id, "abcdefghijklmnopqrstuvwxyz" + asciiDigits() + "_-") && !id.startsWith("-");
+}
+
+fun localExtension(args: CliArguments, verb: String, source: String, temp: String, store: String, state: JsonValue, records: JsonValue): Int {
+    Bool pack = verb == "pack";
+    String root = if (pack) getFullPath(source) else combine(temp, "unpacked");
+    String zip = if (pack) combine(temp, "extension.zip") else getFullPath(source);
+    if (pack) {
+        Set<String>? links = linksUnder(root, true);
+        if (!isDirectory(root) || links == null || links.length > 0) { return sayRefused("Expected a folder without symbolic links."); }
+    }
+    List<UInt8>? bytes = if (pack) null else readAllBytes(zip);
+    if (!pack && (bytes == null || !unpackPackage(bytes, root, "frog-extension.json"))) { return sayRefused("Expected a local .frogpkg with frog-extension.json."); }
+    JsonValue? manifest = parseJson(readTextAlone(combine(root, "frog-extension.json")) ?? "");
+    if (manifest == null || field(manifest, "format") != "1" || !validId(field(manifest, "id")) ||
+        FletSemanticVersion.full(field(manifest, "version")) == null || field(manifest, "name") == "" || field(manifest, "publisher") == "") {
+        return sayRefused("Invalid frog-extension.json.");
+    }
+    String id = field(manifest, "id");
+    String version = field(manifest, "version");
+    String output = getFullPath(args.getValue("output") ?? id + "-" + version + ".frogpkg");
+    if (pack) {
+        List<String> files = [];
+        packageFiles(root, "", files);
+        if (fileExists(output) || !archiveFiles(root, zip, files)) { return sayRefused("Cannot create " + output); }
+        bytes = readAllBytes(zip);
+    }
+    if (bytes == null) { return sayRefused("Cannot read the archive."); }
+    String digest = "sha256:" + sha256Hex(bytes);
+    if ((args.getValue("expect-integrity") ?? digest) != digest) { return sayRefused("The extension integrity has changed."); }
+    JsonValue result = jsonObject();
+    putJson(result, "version", jsonNumber(1));
+    putJson(result, "id", jsonText(id));
+    putJson(result, "extensionVersion", jsonText(version));
+    putJson(result, "integrity", jsonText(digest));
+    if (pack) {
+        if (runTool("ln", [zip, output]) != 0) { return sayRefused("Cannot create " + output); }
+        putJson(result, "file", jsonText(output));
+        putJson(result, "bytes", jsonNumber(bytes.length));
+    } else {
+        for (key in ["name", "publisher", "description", "templates", "examples", "generator", "homepage"]) {
+            JsonValue? item = manifest.get(key);
+            if (item != null) { putJson(result, key, item); }
+        }
+        putJson(result, "source", jsonText(zip));
+        if (verb != "inspect") {
+            if (!args.hasFlag("yes")) { return sayRefused("Review with frog extension inspect and confirm with --yes."); }
+            if (manifest.get("generator") != null || args.hasFlag("trust-generator")) { return sayRefused("Extension generators are not supported."); }
+            String dest = combine(store, id);
+            for (record in records.items) { if (field(record, "id") == id) { return sayRefused("Already installed."); } }
+            if (fileExists(dest) || !createFolder(store) || runTool("mv", [root, dest]) != 0) { return sayRefused("Cannot install " + id); }
+            JsonValue record = jsonObject();
+            for (key in ["id", "name", "publisher", "description", "version"]) { putJson(record, key, jsonText(field(manifest, key))); }
+            putJson(record, "source", jsonText(zip));
+            putJson(record, "integrity", jsonText(digest));
+            putJson(record, "enabled", jsonBool(true));
+            putJson(record, "trusted", jsonBool(true));
+            putJson(record, "generatorTrusted", jsonBool(false));
+            records.items.add(record);
+            if (!saveIndex(combine(store, "extensions.json"), state)) { runTool("mv", [dest, root]); return sayRefused("Cannot save extension state."); }
+        }
+    }
+    print(if (args.hasFlag("json")) result.encode() else "${id} ${version}  ${digest}  " + (if (pack) output else source));
+    return 0;
+}
+
+export fun extensionCommand(args: CliArguments): Int {
+    String verb = if (args.command == "install") "install" else args.firstPositional() ?? "list";
+    List<String> rest = if (args.command == "install" || args.positionals.length == 0) args.positionals else args.positionals[1:];
+    String store = combine(frogHome(), "extensions");
+    String path = combine(store, "extensions.json");
+    JsonValue? old = parseJson(readTextAlone(path) ?? "");
+    if (fileExists(path) && (old == null || old.get("extensions")?.kind != 4)) { return sayRefused("Invalid extensions.json."); }
+    JsonValue state = old ?? jsonObject();
+    JsonValue records = state.get("extensions") ?? jsonList();
+    if (old == null) { putJson(state, "version", jsonNumber(1)); putJson(state, "extensions", records); }
+    if (verb == "list" || verb == "ls") {
+        if (args.hasFlag("json")) { putJson(state, "warnings", jsonList()); print(state.encode()); return 0; }
+        for (row in records.items) { print(field(row, "id") + " " + field(row, "version") + " enabled=" + field(row, "enabled", "true")); }
+        if (records.items.length == 0) { print("No extensions installed."); }
+        return 0;
+    }
+    if (verb == "search") {
+        args.positionals = rest;
+        args.values["kind"] = "extensions";
+        return registrySearch(args);
+    }
+    if (rest.length != 1) { return sayUsage("extension", "frog extension list | search | pack | inspect | install | enable | disable | remove"); }
+    String id = rest[0];
+    if (["pack", "inspect", "install", "i", "add"].contains(verb)) {
+        String temp = toolOutput("mktemp", ["-d"]).trim();
+        if (temp == "") { return sayRefused("No temporary directory."); }
+        var code = 1;
+        try { code = localExtension(args, verb, id, temp, store, state, records); } catch (e: Error) { sayRefused("Cannot read extension."); }
+        runTool("rm", ["-rf", temp]);
+        return code;
+    }
+    if (["update", "up"].contains(verb)) { return sayRefused("Updating extensions from a registry is unavailable."); }
+    if (!["enable", "disable", "rm", "remove", "uninstall"].contains(verb) || !validId(id)) { return sayUsage("extension", "Invalid extension action or id."); }
+    JsonValue kept = jsonList();
+    JsonValue? selected = null;
+    for (row in records.items) { if (field(row, "id") != id) { kept.items.add(row); } else { selected = row; } }
+    if (selected == null) { return sayRefused("No installed extension " + id); }
+    if (verb == "enable" || verb == "disable") {
+        if (verb == "enable" && field(selected, "trusted") != "true") { return sayRefused("Reinstall the extension to confirm trust."); }
+        replaceJson(selected, "enabled", jsonBool(verb == "enable"));
+        if (!saveIndex(path, state)) { return 1; }
+    } else {
+        String dir = combine(store, id);
+        String stage = toolOutput("mktemp", ["-d", combine(store, ".remove.XXXXXXXX")]).trim();
+        if (stage == "" || runTool("mv", [dir, combine(stage, id)]) != 0) { return sayRefused("Cannot move " + id); }
+        replaceJson(state, "extensions", kept);
+        if (!saveIndex(path, state)) { runTool("mv", [combine(stage, id), dir]); return 1; }
+        if (runTool("rm", ["-rf", stage]) != 0) { return 1; }
+    }
+    print(if (args.hasFlag("json")) selected.encode() else verb + " " + id);
+    return 0;
+}

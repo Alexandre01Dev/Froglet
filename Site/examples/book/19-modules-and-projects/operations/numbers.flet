@@ -1,0 +1,3 @@
+export fun twice(n: Int): Int { return add(n, n); }
+export fun square(n: Int): Int { return n * n; }
+fun add(a: Int, b: Int): Int { return a + b; }

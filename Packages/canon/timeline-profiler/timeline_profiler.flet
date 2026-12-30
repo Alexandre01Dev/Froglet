@@ -1,0 +1,5 @@
+/// The identifier accepted by frog diagnose --profiler. Example: print(profilerId()).
+export fun profilerId(): String { return "canon.timeline-profiler"; }
+
+/// The trace relative to the report directory. Example: print(timelineTracePath()).
+export fun timelineTracePath(): String { return "timeline/timeline.json"; }

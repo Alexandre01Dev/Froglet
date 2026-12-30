@@ -1,13 +1,13 @@
-fun share(flies: Int, frogs: Int): Result<Int, String> {
-    if (frogs == 0) {
-        return Err("no frog to feed");
+fun share(total: Int, parts: Int): Result<Int, String> {
+    if (parts == 0) {
+        return Err("zero divisor");
     }
-    return Ok(flies / frogs);
+    return Ok(total / parts);
 }
 
-for (frogs in [4, 0]) {
-    match (share(12, frogs)) {
-        Ok(each) => print(each, "flies each"),
+for (parts in [4, 0]) {
+    match (share(12, parts)) {
+        Ok(each) => print(each, "each"),
         Err(why) => print("sorry,", why),
     }
 }

@@ -1,0 +1,53 @@
+// The same bytecode reader and execution budget as the debugger, without a debug transport.
+import Cli.CliArgs.{CliArguments};
+import Cli.DebugHost.{DebugHostModule};
+import Cli.Said.{sayUsage, sayRefused};
+import Host.FileSystem.{currentDirectory};
+import Host.Numbers.{tryParseInt};
+import ProjectSystem.FletVersions.{splitText};
+import Vm.Bytecode.BytecodeModule.{BytecodeModule};
+import Vm.Bytecode.FletFunction.{FletFunction};
+import Vm.Bytecode.Serialization.FletBytecodeReader.{readBytecode};
+import Vm.Runtime.FletVirtualMachine.{FletVirtualMachine, FletExecutionResult};
+import Vm.Runtime.Values.{FletRuntimeError};
+import Vm.StandardLibrary.StandardFletModule.{FletTextOutput};
+include std.cli as cli;
+
+class Terminal : FletTextOutput {
+    var errors: Bool;
+    init(errors: Bool) { this.errors = errors; }
+
+    fun write(text: String) {
+        if (this.errors) { cli.eprint(if (text.endsWith("\n")) text.substring(0, text.length - 1) else text); }
+        else { cli.writeText(text); }
+    }
+}
+
+export fun runVmBytes(args: CliArguments, bytes: List<UInt8>, entry: String?): Int {
+    String? limit = args.getValue("max-instructions");
+    Int budget = if (limit == null) -1 else tryParseInt(limit) ?? 0;
+    if (limit != null && budget <= 0) { return sayUsage("run", "--max-instructions needs a positive integer."); }
+    BytecodeModule module = readBytecode(bytes);
+    DebugHostModule host = DebugHostModule(Terminal(false), Terminal(true), currentDirectory(), args.passthrough);
+    host.terminal = true;
+    FletVirtualMachine vm = FletVirtualMachine(module, host);
+    FletExecutionResult result = vm.executeWithBudget(budget);
+    var exit = 0;
+    if (entry != null) {
+        for (name in splitText(entry, "\n")) {
+            if (!result.isSuccess) { break; }
+            var id = -1;
+            for (i in 0..module.functions.length) {
+                if (module.functions[i].name == name && module.functions[i].parameters.length == 0) { id = i; break; }
+            }
+            if (id < 0) { return sayRefused("No function named " + name + " without arguments."); }
+            result = vm.executeFunction(id);
+            if (result.value is Int code) { exit = code; }
+        }
+    }
+    if (!result.isSuccess) {
+        cli.eprint("error " + (result.error?.code ?? "FLETVM") + ": " + (result.error?.message ?? "Execution failed."));
+        return 2;
+    }
+    return exit;
+}

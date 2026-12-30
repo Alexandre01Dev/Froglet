@@ -12,7 +12,7 @@
 #   program-embedded.jar  the same program run by FletVm inside the jar (--target jvm --engine embedded)
 #
 # Needs a JDK 22+, clang (FletVm's native library, about a minute; FROGLET_EMBED_NATIVE reuses a build) and the
-# .NET SDK. Builds and uses the frog of this checkout.
+# native frog specified by FROG.
 #
 #   bash Examples/FrogletJava/build-jars.sh <output folder>
 set -euo pipefail
@@ -23,14 +23,10 @@ mkdir -p "$out"
 out="$(cd "$out" && pwd)"
 case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) sep=';'; winpath() { cygpath -w "$1"; } ;; *) sep=':'; winpath() { echo "$1"; } ;; esac
 
-dll="$repo/Tools/FrogCli/bin/Release/net10.0/frog.dll"
-echo "== building frog (quick when it is up to date)"
-dotnet build "$repo/Tools/FrogCli/FrogCli.csproj" -c Release -m:4 -p:SkipNativeEngineBuild=true -v q --nologo \
-    > "$out/frog-build.log" || { tail -30 "$out/frog-build.log"; exit 1; }
-frog() { dotnet "$dll" "$@"; }
-# The FrogJava scripts call frog by name: the same one.
+export FROG="${FROG:?Set the full path of a native frog}" FROG_REPO_ROOT="$repo"
+frog() { "$FROG" "$@"; }
 mkdir -p "$out/work/bin"
-printf '#!/usr/bin/env bash\nexec dotnet "%s" "$@"\n' "$dll" > "$out/work/bin/frog"
+printf '#!/usr/bin/env bash\nexec "$FROG" "$@"\n' > "$out/work/bin/frog"
 chmod +x "$out/work/bin/frog"
 export PATH="$out/work/bin:$PATH"
 frogjava="$repo/Tools/FrogJava"

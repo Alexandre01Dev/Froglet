@@ -1,0 +1,52 @@
+import Dew.DewSyntax.{DewDef, DewFile};
+import Dew.DewProgram.{IrProgram, IrStage};
+import Text.SourceText.{SourceText};
+import Dew.DewChecker.{DewCompilation, DewLoader};
+import Dew.DewLanguage.{DewTarget, dewLimitsOf, DewLimits, DewProblems, DewProblem};
+import Dew.DewModule.{dewBuild, dewIsClass, DewPass};
+import Dew.DewGlsl.{dewGlsl};
+
+class Input extends DewLoader {
+    var source: SourceText;
+    init(text: String) {
+        super();
+        this.source = SourceText.from(text, "input.dew");
+    }
+
+    override fun read(path: String): SourceText? {
+        return if (path == "input.dew") this.source else null;
+    }
+}
+
+fun checkErrors(all: DewCompilation) {
+    for (issue in all.problems.items) {
+        if (issue.isError) { throw Error(issue.code, issue.message); }
+    }
+}
+
+/// Return Web GLSL for a single-pass effect: fragment(source, "Tint").
+export fun fragment(text: String, name: String): String {
+    Input input = Input(text);
+    DewCompilation all = DewCompilation(input);
+    var file = all.check("input.dew", input.source);
+    checkErrors(all);
+    for (def in file.defs) {
+        if (def.name == name && dewIsClass(def)) {
+            var limits = dewLimitsOf(DewTarget.Web);
+            limits.named = [DewTarget.Web];
+            var passes = dewBuild(all, def, limits);
+            checkErrors(all);
+            if (passes.length != 1) { throw Error("PassCount", "Expected one pass."); }
+            var pass = passes[0];
+            return dewGlsl(pass.program, pass.program.pixel, DewTarget.Web, pass.layout);
+        }
+    }
+    throw Error("MissingEffect", "Effect not found: " + name);
+}
+
+/// Run with frog x dew Tint 'export effect Tint() { pixel { color = picture(uv) } }'.
+export fun main(args: List<String>): Int {
+    if (args.length != 2) { print("Usage: frog x dew <name> <source>"); return 64; }
+    print(fragment(args[1], args[0]));
+    return 0;
+}

@@ -1,5 +1,7 @@
 # Hybrid native mode: compiled ahead of time, JIT where it measures faster
 
+> This guide describes the C backend at `aa94f6bcfba4`. The native CLI written in Froglet rejects `--hybrid`, `--hybrid-profile` and `--llvm-jit`. It compiles natively by default or runs the virtual machine with `--vm`. To optimize a later native build using a recorded run, see [profile-guided compilation](application-exports.md#optimize-a-native-program-using-a-recorded-run).
+
 `frog run --native --hybrid` builds the native program as `--native` does (the C backend, clang) and adds two things:
 the module's JIT program, and a small runtime that can swap a hot function for JIT code at run time. The program
 starts with no interpreter and no warm-up; the C version of every function stays in the binary, and the runtime only

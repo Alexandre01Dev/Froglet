@@ -3,9 +3,9 @@ var tries = 0;
 
 for (guess in [50, 25, 42, 80]) {
     tries += 1;
-    print("Lily says ${guess}.");
+    print("Try ${tries}: ${guess}");
     if (guess == secret) {
-        print("Found in ${tries} tries!");
+        print("Found! Attempts: ${tries}");
         break;
     }
 }

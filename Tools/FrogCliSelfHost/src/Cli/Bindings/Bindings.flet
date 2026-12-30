@@ -129,7 +129,10 @@ export fun writeBindings(description: String, languages: List<BindingLanguage>, 
                 cli.eprint("warning FLETC1516: in ${language.shown}, ${told}. Another name in ${(library as BoundLibrary).source} gives you the choice.");
             }
         }
+        String originalVersion = target.version;
+        if (language.name == "python") { target.version = target.asked.get("wheel-version") ?? originalVersion; }
         BindingPackage made = language.write(library as BoundLibrary, target);
+        target.version = originalVersion;
         for (warning in made.warnings) { cli.eprint("warning ${warning}"); }
         if (made.bridge != null) {
             BindingBridge bridge = made.bridge as BindingBridge;

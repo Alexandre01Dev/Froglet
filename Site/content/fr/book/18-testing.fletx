@@ -1,130 +1,51 @@
-// from: 61c52fca
+// from: dd045177
 include std.dom;
-import site.{Page, Lead, Example, Code, Margin, Note, Recap, Exercise, Diag, Xref, Term};
+import site.{Page, Example, Code, Exercise, Xref, Diag};
 
 export fun App(): Node {
     return <Page needs={["book/17-errors"]}>
-        <Lead>
-            Lily dit qu’elle a sauté 215 cm. Dans un concours, on ne le croit pas sur parole : un juge mesure le saut, puis
-            mesure le suivant de la même façon. Un test est un juge pour votre programme. Vous l’écrivez une fois, et il
-            mesure de nouveau chaque fois que vous le demandez.
-        </Lead>
-
-        <h2>Écrire un test</h2>
-        <p>
-            La fonction <code>best</code> trouve le plus long saut d’une liste. Elle a son propre
-            fichier, <code>contest.flet</code>. Avec <code>export</code>, elle peut en sortir, et <code>import</code> la
-            fait entrer dans les deux autres : le <Xref page="book/19-modules-and-projects">chapitre suivant</Xref> y
-            revient. Le troisième fichier la vérifie.
-        </p>
-        <Example id="book/18-testing/contest"/>
-        <p>
-            Un <Term id="test">test</Term> est une fonction dont le nom commence par <code>test</code>, dans un fichier dont
-            le nom finit par <code>_test.flet</code>. Elle ne prend aucun paramètre. <code>frog run</code> ne touche pas à ce
-            fichier. Pour lancer les tests, placez-vous dans le dossier et tapez :
-        </p>
-        <Code text={"frog test\nok    contest_test.flet › testThreeJumps (1 ms)\nok    contest_test.flet › testNoJump (1 ms)\n2 tests passed\n  1 file · 303 ms"}/>
-        <p>
-            Vous n’avez rien à déclarer : frog trouve les tests à leur nom. Mettez donc une majuscule
-            après <code>test</code>, ou un <code>_</code>. Pour frog, <code>testnojump</code> est une fonction ordinaire : il
-            ne la lance pas, et ne vous le dit pas. Les durées changent d’une fois à l’autre.
-        </p>
-
-        <h2>Dire ce qui doit être vrai</h2>
-        <p>
-            <code>assert</code> prend une condition. Si elle est vraie, il ne se passe rien. Si elle est fausse, le programme
-            s’arrête avec <Diag code="FLET2011"/> et le message que vous avez mis après la condition. Ce programme a raison
-            pour l’été et tort pour l’hiver.
-        </p>
+        <h2 id="write-a-test">Écrire un test</h2>
+        <p>Ouvrez <code>numbers_test.flet</code>. Les tests appellent <code>best</code> dans <code>numbers.flet</code>. <code>export</code> rend la fonction disponible et <code>import</code> la récupère.</p>
+        <Example id="book/18-testing/maximum"/>
+        <p>Enregistrez les trois fichiers ensemble. <code>frog run main.flet</code> exécute le programme. Au terminal, utilisez la commande suivante pour les tests.</p>
+        <Code text={"frog test"}/>
+        <p>Un fichier <code>*_test.flet</code> contient des fonctions sans argument. Après <code>test</code>, mettez une majuscule ou <code>_</code>. Une fonction comme <code>testempty</code> peut être ignorée.</p>
+        <h2 id="say-what-must-be-true">Tester une hypothèse avec assert</h2>
         <Example id="book/18-testing/winter"/>
-        <p>
-            En hiver, il gèle tous les jours : aucun jour n’est plus chaud que le <code>0</code> du départ. Partez plutôt du
-            premier jour, <code>var warm = days[0];</code>, et les deux semaines sont justes.
-        </p>
-        <Note>
-            <strong>Que vérifier ?</strong> Le cas ordinaire, puis les cas bizarres : une liste vide, zéro, un nombre négatif,
-            deux valeurs égales. C’est là que se cachent les erreurs comme celle-ci. Une fonction qui prend des valeurs et en
-            rend une est la plus facile à vérifier : un seul appel suffit.
-        </Note>
-        <p>
-            La condition est un <code>Bool</code>. <code>assert(days.length)</code> est refusé :
-            écrivez <code>{"assert(days.length > 0)"}</code>.
-        </p>
-
-        <h2>Le voir échouer une fois</h2>
-        <p>
-            Un test qui n’a jamais échoué ne vérifie peut-être rien. Dans <code>contest.flet</code>,
-            remplacez <code>{"jump > longest"}</code> par <code>{"jump < longest"}</code>, et relancez les tests.
-        </p>
-        <Code text={"frog test\nFAIL  contest_test.flet › testThreeJumps\n      error FLET2011: Assertion failed\n        --> contest_test.flet:4:5\n        |\n      4 |     assert(best([180, 215, 190]) == 215);\n        |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n\nok    contest_test.flet › testNoJump (1 ms)\nerror: 1 of 2 tests failed"}/>
-        <p>
-            Le nom dit quel test a échoué, et à quelle ligne. Il ne dit pas ce qui est sorti. Un message qui donne la valeur obtenue le dit.
-            Un <code>print</code> aussi : ce qu’un test affiche est montré quand il échoue, et passé sous silence quand il
-            réussit.
-        </p>
-        <Code text={"fun testThreeJumps() {\n    const found = best([180, 215, 190]);\n    print(\"best jump:\", found);\n    assert(found == 215, \"expected 215, got \${found}\");\n}"}/>
-        <Code text={"frog test\nFAIL  contest_test.flet › testThreeJumps\n      error FLET2011: expected 215, got 0\n        --> contest_test.flet:6:5\n        |\n      6 |     assert(found == 215, \"expected 215, got \${found}\");\n        |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n      printed:\n        best jump: 0\n\nok    contest_test.flet › testNoJump (1 ms)\nerror: 1 of 2 tests failed"}/>
-        <p>
-            Toute autre erreur qui sort de la fonction fait échouer le test elle aussi.
-        </p>
-
-        <h2>Vérifier un refus</h2>
-        <p>
-            Douze mouches pour zéro grenouille : la fonction doit lancer une erreur, et un test peut aussi l’exiger. Appelez-la
-            dans un <code>try</code>, regardez le code de l’erreur, et sortez.
-        </p>
+        <p><code>assert</code> ne dit rien quand le test réussit. <Diag code="FLET2011"/> indique un échec. Zéro dépasse toutes les températures négatives. Pour ces listes non vides, remplacez <code>var warm = 0;</code> par <code>var warm = days[0];</code>.</p>
+        <h2 id="see-it-fail-once">Provoquer puis corriger un échec</h2>
+        <p>Dans <code>numbers.flet</code>, inversez <code>{">"}</code> en <code>{"<"}</code>. Relancez <code>frog test</code>. Repérez <code>testThree</code> et la valeur obtenue. La sortie d’un test réussi est masquée. Toute erreur qui quitte le test le fait échouer. Rétablissez <code>{">"}</code> et relancez.</p>
+        <h2 id="check-that-something-is-refused">Vérifier une erreur attendue</h2>
         <Example id="book/18-testing/refuses"/>
-        <p>
-            <code>panic</code> arrête toujours le programme, avec <Diag code="FLET2010"/>. Le test n’arrive là que si aucune
-            erreur n’est venue. Enlevez la première ligne de <code>flies</code> et relancez : la division par zéro est aussi une
-            erreur, mais elle a un autre code, et le test voit la différence.
-        </p>
-
-        <h2>Chaque test repart de zéro</h2>
-        <p>
-            Cette mare compte les grenouilles qui arrivent. Pendant une exécution du programme, le compte monte. Les deux tests
-            attendent la première grenouille.
-        </p>
-        <Example id="book/18-testing/alone"/>
-        <Code text={"frog test\nok    pond_test.flet › testFirst (1 ms)\nok    pond_test.flet › testAlsoFirst (1 ms)\n2 tests passed\n  1 file · 31 ms"}/>
-        <p>
-            Les deux réussissent, parce que chaque test tourne seul, avec une mare de nouveau vide. Vous pouvez en ajouter un,
-            en enlever un ou changer leur ordre sans casser les autres. Un test qui ne finit jamais est arrêté au bout de deux
-            minutes, et le suivant démarre. Sous Windows, rien ne l’arrête pour l’instant.
-        </p>
-
-        <h2>Quels tests sont lancés</h2>
-        <p>
-            Tout seul, <code>frog test</code> lance tous les tests du projet, dans tous ses dossiers. Quand vous travaillez sur
-            une seule chose, donnez un fichier, ou un morceau du nom d’un test.
-        </p>
-        <Code text={"frog test contest_test.flet\nfrog test --filter NoJump"}/>
-        <p>
-            Dans un petit projet, un fichier de test reste à côté du fichier qu’il vérifie. Un plus grand a souvent un
-            dossier <code>tests</code> (<Xref page="book/19-modules-and-projects">chapitre 19</Xref>).
-        </p>
-        <p>
-            À la fin, <code>frog test</code> donne aussi un nombre à qui l’a lancé : 0 si tous les tests ont réussi, 1 si l’un
-            d’eux a échoué, si un fichier ne compile pas ou s’il n’y avait aucun test. Un serveur qui construit votre projet lit
-            ce nombre, et s’arrête à 1. La page <Xref page="tools/frog/test">frog test</Xref> donne les autres options,
-            et <Xref page="notes/testing">Tests</Xref> d’autres exemples.
-        </p>
-        <Margin kind="python">
-            C’est proche de pytest : les noms décident, et <code>assert</code> vérifie. Même <code>test_no_jump</code> est un
-            bon nom ici.
-        </Margin>
-
-        <Recap>
-            <ul>
-                <li>Un test est une fonction nommée <code>test…</code>, dans un fichier nommé <code>…_test.flet</code>. <code>frog test</code> les lance tous.</li>
-                <li><code>assert</code> dit ce qui doit être vrai. Donnez-lui un message avec la valeur obtenue.</li>
-                <li>Un test échoue quand une erreur en sort, et ce qu’il a affiché est alors montré.</li>
-                <li>Chaque test tourne seul : leur ordre ne compte pas.</li>
-            </ul>
-        </Recap>
-        <Exercise id="book/18-testing/try-long-jump">
-            Dans ce concours, un saut est long à partir de 200 cm. Écrivez un test nommé <code>testExactly</code> qui essaie
-            exactement 200 cm, appelez-le pour le voir échouer, puis réparez <code>isLong</code>.
-        </Exercise>
+        <p>Le test vérifie le code puis quitte la fonction. Sans erreur, <code>panic</code> force l’échec (<Diag code="FLET2010"/>). Retirez la protection contre zéro. Une autre erreur ne suffit pas pour réussir.</p>
+        <h2 id="every-test-starts-afresh">Isoler les tests</h2>
+        <Example id="book/18-testing/isolated"/>
+        <p>Comparez les trois appels du programme avec les deux tests. Chaque test démarre dans un processus neuf et obtient 1. La limite habituelle est de 120 secondes par test. Vérifiez la prise en charge du délai sous Windows.</p>
+        <h2 id="which-tests-run">Sélectionner les tests</h2>
+        <p><code>frog test</code> explore les dossiers du projet. Ciblez un fichier ou un fragment de nom. Le code de sortie vaut zéro en cas de succès, 1 si un test échoue, si la compilation échoue ou si aucun test n’est trouvé.</p>
+        <Code text={"frog test numbers_test.flet\nfrog test --filter Empty"}/>
+        <h2 id="set-a-breakpoint">Placer un point d’arrêt</h2>
+        <p>Dans VS Code avec l’extension Froglet, cliquez dans la marge de <code>numbers.flet</code> sur <code>{"if (n > largest)"}</code>. Ouvrez <code>main.flet</code> et appuyez sur <code>F5</code>. L’arrêt précède l’instruction. Une ligne vide reporte le point à la suivante. Essayez la condition <code>n == 215</code>, un nombre de passages ou un message <code>{"n = {n}"}</code>.</p>
+        <p><code>F10</code> avance, <code>F11</code> entre dans l’appel et <code>Shift+F11</code> en sort. La pile montre les appels, les variables locales, les captures et les globales. La pause permet d’interrompre une boucle.</p>
+        <h2 id="inspect-without-changing-state">Inspecter sans modifier</h2>
+        <p>Survolez <code>largest</code> ou surveillez <code>values[0]</code> dans le cadre sélectionné. Les champs et indices sont lisibles. Les appels et affectations sont interdits. Les objets se comparent par identité sans exécuter <code>equals</code>. Activez les erreurs interceptées pour examiner aussi un <code>catch</code>.</p>
+        <p><code>frog debug</code> communique avec un client DAP sur les flux standard. La session utilise la machine virtuelle. Dans <code>launch.json</code>, <code>program</code> peut désigner un fichier, un dossier ou <code>project.pad</code>. <code>stopOnEntry</code> arrête au départ, <code>maxInstructions</code> borne l’exécution.</p>
+        <h2 id="read-debugger-stops">Lire les arrêts du débogueur</h2>
+        <p>Dans la pile, choisissez un appel. Les variables locales comprennent <code>this</code> dans une méthode. Les globales dépendent du module. Le débogueur affiche le type déclaré ou, à défaut, le type observé. Dépliez un objet pour lire ses champs.</p>
+        <p>Un point conditionnel teste une expression sans effet de bord. Les expressions peuvent lire une propriété, calculer ou comparer. Les appels, constructeurs et changements de valeur sont refusés. Un point de trace écrit un message puis continue.</p>
+        <p>L’arrêt sur erreur non interceptée est actif par défaut. La VM conserve la position des instructions et les portées. Les anciennes cibles IL et C natives n’ont pas ces points d’arrêt. Un budget compte des instructions, sans limite par défaut. L’adaptateur s’appelle <code>frog debug</code> dans cette distribution. Les anciennes commandes <code>froglet debug</code> et les exemples <code>dotnet</code> supposent une installation spécifique.</p>
+        <h2 id="practice">Exercice · Tester la limite</h2>
+        <Exercise id="book/18-testing/practice">Ajoutez <code>testExactly</code> pour la limite de 200 cm. Corrigez la fonction pour inclure cette limite.</Exercise>
+        <p>Pour vérifier votre réponse, l’éditeur lance un second essai avec ce code ajouté à la fin. La console montre seulement le premier essai.</p>
+        <Code text={"testExactly();\nassert(isLong(200));\nprint(\"200 cm is long\");"}/>
+        <p>Dernière ligne attendue pour ce test</p>
+        <Code text={"200 cm is long"}/>
+        <details><summary>Indice</summary><p>Vérifiez <code>isLong(200)</code> puis utilisez <code>{">="}</code>.</p></details>
+        <details><summary>Correction</summary><Example id="book/18-testing/solution"/></details>
+        <details><summary>Pages liées</summary><ul>
+        <li><Xref page="book/19-modules-and-projects">Modules et projets</Xref></li>
+        <li><Xref page="tools/frog/test">frog test</Xref></li>
+        <li><Xref page="notes/testing">Tests</Xref></li>
+        </ul></details>
     </Page>;
 }

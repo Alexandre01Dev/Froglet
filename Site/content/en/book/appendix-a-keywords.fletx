@@ -1,16 +1,13 @@
 // covers:
 include std.dom;
-import site.{Page, Example, Xref};
+import site.{Page, Example, Xref, Diag};
 
 export fun App(): Node {
-    return <Page needs={["notes/web-server"]}>
-        <p>
-            Froglet has 44 keywords, which can never name anything, and a set of contextual words, which are keywords
-            only where their construct starts and ordinary names everywhere else. Each list below was checked by
-            compiling <code>var word = 1</code> for every word: the keywords are refused, every other word compiles.
-        </p>
-
-        <h2>Keywords</h2>
+    return <Page>
+        <h2 id="keywords">Spot the 43 keywords</h2>
+        <p>Try naming a constant <code>in</code>. On line 2 look for <Diag code="FLET1103"/> under <code>in</code>. The terminal may say <code>InKeyword</code>. The list of errors can change when you run the example on the page. Rename it <code>count</code> and run again. The later errors disappear too.</p>
+        <Example id="book/appendix-a-keywords/refused"/>
+        <p>To test a name, replace <code>word</code> in <code>var word = 1</code>. Every word in this table is reserved.</p>
         <table>
             <thead><tr><th>Group</th><th>Keywords</th></tr></thead>
             <tbody>
@@ -19,25 +16,15 @@ export fun App(): Node {
                 <tr><td>Types and tests</td><td><code>is</code> <code>as</code></td></tr>
                 <tr><td>Errors and cleanup</td><td><code>try</code> <code>catch</code> <code>finally</code> <code>throw</code> <code>defer</code> <code>using</code></td></tr>
                 <tr><td>Functions and events</td><td><code>fun</code> <code>on</code> <code>event</code> <code>emit</code></td></tr>
-                <tr><td>Modules</td><td><code>import</code> <code>include</code> <code>use</code> <code>exclude</code> <code>export</code></td></tr>
+                <tr><td>Modules</td><td><code>import</code> <code>include</code> <code>exclude</code> <code>export</code></td></tr>
                 <tr><td>Declarations</td><td><code>class</code> <code>struct</code> <code>interface</code> <code>enum</code> <code>extends</code> <code>init</code></td></tr>
                 <tr><td>Modifiers</td><td><code>abstract</code> <code>static</code> <code>override</code> <code>private</code> <code>readonly</code></td></tr>
                 <tr><td>Values</td><td><code>this</code> <code>super</code> <code>true</code> <code>false</code> <code>null</code></td></tr>
             </tbody>
         </table>
-        <p>A keyword used as a name stops the compilation at that word:</p>
-        <Example id="book/appendix-a-keywords/refused"/>
-        <p>
-            The first error names the keyword (<code>InKeyword</code>); the others follow from it. The language
-            reference lists the same words with their tokens in <Xref page="reference/lexical/tokens">tokens</Xref>.
-        </p>
-
-        <h2>Contextual words</h2>
-        <p>
-            These words start a construct only in one place, and stay ordinary names elsewhere, so a program that
-            used one as a name before the construct existed keeps compiling:
-        </p>
+        <h2 id="contextual-words">Read a word in context</h2>
         <Example id="book/appendix-a-keywords/contextual"/>
+        <p>The first <code>record</code> declares a type. The second names a value. This keeps older programs using that name working.</p>
         <table>
             <thead><tr><th>Word</th><th>A keyword where</th></tr></thead>
             <tbody>
@@ -57,24 +44,13 @@ export fun App(): Node {
                 <tr><td><code>state</code>, <code>derived</code>, <code>effect</code>, <code>store</code></td><td>at the start of a statement in a <code>.fletx</code> file</td></tr>
             </tbody>
         </table>
-
-        <h2>Words reserved for later</h2>
-        <p>
-            These words are reserved for future
-            constructs: <code>yield</code>, <code>task</code>, <code>wait</code>, <code>after</code>, <code>every</code>, <code>at</code>, <code>budget</code>, <code>persist</code>, <code>state</code>, <code>goto</code> and <code>public</code>. frog accepts all of them as names. Avoid them all the same: the language may need
-            them one day.
-        </p>
-        <p>
-            A package that adds syntax to the language may not start it with a keyword, nor with <code>async</code>, <code>await</code>, <code>extern</code>, <code>match</code>, <code>record</code>, <code>step</code>, <code>strict</code>, <code>type</code>, <code>with</code>,
-            or the words <code>native</code>, <code>module</code>, <code>package</code>, <code>feature</code>, <code>new</code>, <code>let</code>, <code>yield</code>, <code>case</code>, <code>default</code>, <code>switch</code> and <code>do</code> (<code>FLET1744</code>).
-        </p>
-
-        <h2>Not keywords</h2>
-        <p>
-            Some words that are keywords elsewhere are ordinary names in Froglet: <code>new</code> (an object is
-            made by calling its class, <code>Point(1, 2)</code>), <code>let</code>, <code>switch</code>, <code>case</code>, <code>default</code>,
-            and <code>public</code> (what is not <code>private</code> is public), <code>protected</code>, <code>self</code>,
-            and <code>print</code>, <code>assert</code> and <code>panic</code>, which are functions of <code>std</code>.
-        </p>
+        <h2 id="words-reserved-for-later">Avoid names reserved for the future</h2>
+        <p>The specification sets these names aside for later. They still work as variable names. Avoid <code>yield</code>, <code>task</code>, <code>wait</code>, <code>after</code>, <code>every</code>, <code>at</code>, <code>budget</code>, <code>persist</code>, <code>state</code>, <code>goto</code>, <code>public</code>.</p>
+        <p>A syntax extension cannot start with a keyword or any of these words (<Diag code="FLET1744"/>). Exclude <code>async</code>, <code>await</code>, <code>extern</code>, <code>match</code>, <code>record</code>, <code>step</code>, <code>strict</code>, <code>type</code>, <code>with</code>, <code>native</code>, <code>module</code>, <code>package</code>, <code>feature</code>, <code>new</code>, <code>let</code>, <code>yield</code>, <code>case</code>, <code>default</code>, <code>switch</code>, <code>do</code>.</p>
+        <h2 id="not-keywords">Recognize ordinary names</h2>
+        <p>You can use <code>new</code>, <code>let</code>, <code>switch</code>, <code>case</code>, <code>default</code>, <code>public</code>, <code>protected</code>, <code>self</code>. Call <code>Point(1, 2)</code> to create an object. Members are public by default. <code>print</code>, <code>assert</code> and <code>panic</code> are functions from <code>std</code>.</p>
+        <details><summary>Related pages</summary><ul>
+        <li><Xref page="reference/lexical/tokens">Tokens, identifiers and keywords</Xref></li>
+        </ul></details>
     </Page>;
 }

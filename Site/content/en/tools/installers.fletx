@@ -7,11 +7,10 @@ import site.{Page, Example, Code, Xref};
 
 export fun App(): Node {
     return <Page>
-        <p>Choose npm, the shell script or PowerShell on the <Xref page="install">installation page</Xref>. Mac Intel, Linux ARM64 and Windows x64 builds are experimental.</p>
-        <p>
-            The <Xref page="web/playground">playground</Xref> runs Froglet in your browser.
-        </p>
-
+        <p>See the <Xref page="install">installation page</Xref> for npm, shell and PowerShell commands. Intel Mac, Linux ARM64 and Windows x64 builds are experimental.</p>
+        <p>Open the <Xref page="web/playground">playground</Xref> to start without installing anything. If you already have the Froglet CLI, open a terminal and check which version it uses.</p>
+        <Code text={"frog --version\nfrog doctor"}/>
+        <p>A development build can run programs even if the installation check reports a missing editor extension. Check the native compiler with <code>frog doctor --toolchain</code>.</p>
         <h2>What frog will need</h2>
         <p>
             Froglet is one program, <code>frog</code>, with its runtime beside it. It runs on Windows, macOS and Linux.
@@ -21,7 +20,7 @@ export fun App(): Node {
             <li>To check a program, or to build a web page, it needs nothing on any system.</li>
         </ul>
         <p>
-            <Xref page="tools/frog/setup">frog doctor</Xref> says whether clang is there, and how to get it.
+            <Xref page="tools/frog/setup">frog doctor --toolchain</Xref> says whether clang is there, and how to get it.
         </p>
 
         <h2>The first project</h2>

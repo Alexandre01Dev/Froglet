@@ -1,1 +1,1 @@
-Frog(Mint, [spin, split])
+[2, 3]

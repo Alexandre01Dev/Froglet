@@ -1,6 +1,6 @@
-const team = ["Lily", "Mint"];
+const team = ["Alex", "Robin"];
 const atNoon = team[:];
 
-team.add("Moss");
+team.add("Sam");
 print("now", team);
 print("at noon", atNoon);

@@ -1,0 +1,9 @@
+fun give(ref a: Int, ref b: Int, amount: Int) {
+    a -= amount;
+    b += amount;
+}
+var x = 12;
+var y = 3;
+give(ref x, ref y, 4);
+print(x, y);
+var full = 10; var empty = 0; give(ref full, ref empty, 7); print(full, empty);

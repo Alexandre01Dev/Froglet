@@ -1,6 +1,6 @@
-String name = "Moss";
+String name = "Sam";
 String? nickname = null;
 print(name, nickname ?? "(no nickname)");
 
-nickname = "Sleepy";
+nickname = "Sammy";
 print(name, nickname ?? "(no nickname)");

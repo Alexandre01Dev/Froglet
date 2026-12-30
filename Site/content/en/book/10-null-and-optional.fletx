@@ -1,113 +1,48 @@
 // covers:
 include std.dom;
-import site.{Page, Lead, Example, Margin, Recap, Exercise, Diag, Xref, Term};
+import site.{Page, Example, Code, Exercise, Xref, Margin, Diag};
 
 export fun App(): Node {
     return <Page needs={["book/08-classes", "book/09-enums-and-match"]}>
-        <Lead>
-            Lily's friends call her Springs. Moss has no nickname, because nobody has found one yet. The program needs a way to
-            say that there is nothing there, and you would like to be told when you forget that it can happen. In Froglet, one
-            question mark does both.
-        </Lead>
-
-        <h2>A nickname, or nothing</h2>
-        <p>
-            <code>null</code> is the word for "nothing here". A <code>String</code> is always a text and never
-            takes <code>null</code>. With a question mark, <code>String?</code> is a text or nothing. Froglet calls such a
-            type <Term id="nullable">nullable</Term>.
-        </p>
+        <h2 id="a-nickname-or-nothing">Represent a missing value</h2>
+        <p>Remove the first <code>?</code>.</p>
         <Example id="book/10-null-and-optional/nickname"/>
-        <p>
-            Read <code>??</code> as "or else": the nickname, or else the text on the right. Now
-            put <code>null</code> in <code>name</code>, on the first line. It has no question mark, so that is refused
-            (<Diag code="FLET1215"/>).
-        </p>
-
-        <h2>Look before you use it</h2>
-        <p>
-            Moss makes badges with the nickname in capitals. What should the badge say when there is no nickname? This program
-            never asks.
-        </p>
+        <p>A <code>String</code> requires text. <code>String?</code> also accepts <code>null</code>, meaning no value. <code>??</code> uses the fallback only when the value is absent.</p>
+        <p>Replace <code>"Sam"</code> on the first line with <code>null</code> for <Diag code="FLET1215"/>. Restore <code>"Sam"</code> or allow absence with <code>String?</code>.</p>
+        <h2 id="look-before-you-use-it">Check before reading</h2>
         <Example id="book/10-null-and-optional/badge"/>
-        <p>
-            Answer above the <code>return</code>, with <code>{"if (nickname == null) { return \"no badge\"; }"}</code>, and the
-            program runs. The line under it needs no change: whoever gets that far has a nickname, and frog knows it.
-        </p>
-        <Margin kind="csharp">
-            C# gives a warning here. In Froglet it is an error, and there is no <code>!</code> to silence it.
-        </Margin>
-
-        <h2>Put it in a variable first</h2>
-        <p>
-            The friend of a frog is a field, and a field can change at any moment, even between your test and the next line.
-            Put it in a variable of the function, and test that one.
-        </p>
+        <p><Diag code="FLET1245"/> flags the call to <code>toUpper</code>. Insert <code>{"if (nickname == null) { return \"no badge\"; }"}</code> before the return. Only text reaches the next line. There is no need for a non-null assertion.</p>
+        <h2 id="put-it-in-a-variable-first">Keep a local value</h2>
         <Example id="book/10-null-and-optional/friend"/>
-        <p>
-            With <code>frog.friend</code> in the test and in the last line, the program is refused, though you did look. The same
-            goes for an element of a list, or for what a function has just answered: a variable first, then the test.
-        </p>
-
-        <h2>Shorter ways to say it</h2>
-        <p>
-            <code>?.</code> reads what comes after it when there is something before it, and otherwise
-            gives <code>null</code>. <code>??=</code> fills a variable that holds <code>null</code>, and leaves the others
-            alone.
-        </p>
+        <p>A field can change between reads. Save it in a typed local and test the local. Do the same for a list item or the result of a call.</p>
+        <h2 id="shorter-ways-to-say-it">Keep zero and false</h2>
         <Example id="book/10-null-and-optional/short"/>
-        <p>
-            Moss was already called Sleepy, so Champion came too late. In the last line, zero flies is an answer, and it stays.
-            Only <code>null</code> is replaced: a <code>0</code>, a <code>false</code> or an empty text is a value.
-        </p>
-        <Margin kind="python">
-            This is where <code>??</code> differs from <code>or</code>, which replaces <code>0</code> and <code>""</code> too.
-        </Margin>
-
-        <h2>Nothing is a case too</h2>
-        <p>
-            In a <code>match</code>, <code>null</code> can have its own line. The lines after it know that the value is there.
-        </p>
+        <p><code>??=</code> fills a variable only when it holds <code>null</code>, so the second assignment is skipped. With <code>??</code>, zero, <code>false</code> and <code>""</code> are present values. The fallback runs only when needed.</p>
+        <Margin kind="python">Python’s <code>0 or 99</code> gives 99. In Froglet, given <code>Int? counts = 0;</code>, <code>counts ?? 99</code> keeps zero. A plain <code>Int</code> without <code>?</code> on the left of <code>??</code> gives <Diag code="FLET1236"/>.</Margin>
+        <h2 id="read-a-property-safely">Read a property safely</h2>
+        <Example id="book/10-null-and-optional/safe"/>
+        <p><code>?.</code> reads <code>length</code> if the string exists. Otherwise it gives <code>null</code> and <code>?? 0</code> supplies zero. Try <code>"Hi"</code>.</p>
+        <h2 id="nothing-is-a-case-too">Handle null in match</h2>
         <Example id="book/10-null-and-optional/door"/>
-        <p>
-            Remove the first line of the <code>match</code>, and <code>_</code> takes the visitor without a name as well. The
-            door then says <code>Come in, null!</code>
-        </p>
-
-        <h2>Print it</h2>
-        <p>
-            <code>print</code> wants a value, so <code>print(nickname)</code> is refused (<Diag code="FLET1216"/>). Put the
-            nickname inside a text, which then shows the word <code>null</code>, or say what to print instead.
-        </p>
+        <p>Put <code>null</code> before <code>_</code>. Try a different name to trigger the general reply.</p>
+        <h2 id="print-it">Display an absence</h2>
         <Example id="book/10-null-and-optional/show"/>
-
-        <h2>Write the question mark yourself</h2>
-        <p>
-            Here the variable says <code>String?</code>, so frog checks how you use it.
-        </p>
+        <p>Interpolation displays <code>null</code>. Use <code>??</code> for a reader-friendly message. Avoid passing a still-optional value directly to <code>print</code>.</p>
+        <p><code>print(nickname)</code> can give <Diag code="FLET1216"/> while the name might be absent.</p>
+        <h2 id="write-the-question-mark-yourself">Return an optional value</h2>
         <Example id="book/10-null-and-optional/find"/>
-        <p>
-            Write <code>var found</code> in place of <code>String? found</code>, and <code>found.length</code> in the last
-            line. Nothing is refused any more, and the program stops while it runs (<Diag code="FLET3004"/>). When a function
-            may answer nothing, write the type of the variable that takes the answer.
-        </p>
-        <p>
-            A few rarer programs let a <code>null</code> through as well. The reference lists them with
-            the <Xref page="reference/types/nullable">nullable types</Xref>, next to <code>{"Optional<String>"}</code>, another
-            way to write <code>String?</code>. When you also want to say why there is no answer, read
-            the <Xref page="book/17-errors">chapter on errors</Xref>.
-        </p>
-
-        <Recap>
-            <ul>
-                <li><code>String</code> always has a text. <code>String?</code> has a text or <code>null</code>.</li>
-                <li>Test for <code>null</code>, and frog knows the value is there from then on.</li>
-                <li>A field goes in a variable first, and you test the variable.</li>
-                <li><code>??</code> means "or else". It replaces <code>null</code> and nothing else.</li>
-            </ul>
-        </Recap>
-        <Exercise id="book/10-null-and-optional/try-greet">
-            Mint greets everybody at the pond, even those who do not say their name. Change <code>greet</code> so that it takes
-            a name or nothing. For nothing, it answers <code>hello, you</code>.
-        </Exercise>
+        <p>Use <code>String?</code> or <code>{"Optional<String>"}</code> on the receiving variable too. Plain <code>var</code> can delay a failed access until run time (<Diag code="FLET3004"/>). To explain an absence, use <code>Result</code> in chapter 17.</p>
+        <h2 id="practice">Exercise · Greet an unnamed reader</h2>
+        <Exercise id="book/10-null-and-optional/practice">Accept <code>null</code> and return <code>"hello, you"</code> in that case.</Exercise>
+        <p>The editor checks your answer in a second run with this code appended. The console shows only the first run.</p>
+        <Code text={"print(greet(\"Alex\"), \"and\", greet(null));"}/>
+        <p>Expected last line of the test</p>
+        <Code text={"hello, Alex and hello, you"}/>
+        <details><summary>Hint</summary><p>Add <code>?</code> after <code>String</code> in the parameter. Inside the string braces use <code>name ?? "you"</code> in place of <code>name</code>.</p></details>
+        <details><summary>Solution</summary><Example id="book/10-null-and-optional/solution"/></details>
+        <details><summary>Related pages</summary><ul>
+        <li><Xref page="reference/types/nullable">Nullable types</Xref></li>
+        <li><Xref page="book/17-errors">Errors, Result and ?</Xref></li>
+        </ul></details>
     </Page>;
 }

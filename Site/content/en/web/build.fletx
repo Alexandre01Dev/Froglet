@@ -144,7 +144,7 @@ export fun App(): Node {
         </p>
         <Code text={"try {\n    save(name);\n} catch (error: Error) {\n    console.log(error.message);\n}"}/>
         <p>
-            The native preview of frog is available on the installation page for Apple Silicon Macs and x86-64 Linux.
+            The native preview of frog is available on the installation page.
         </p>
         <p>
             Read next: <Xref page="web/webgl">WebGL2 and shaders in a page</Xref>, or <Xref page="backends/js">how a browser runs

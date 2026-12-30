@@ -405,29 +405,33 @@ async function runFrogletFile(context) {
   const coreProject = runner.kind === "core" ? runner.coreProject : undefined;
   const cli = runner.kind === "cli" ? runner : undefined;
   const configuration = vscode.workspace.getConfiguration("froglet", document.uri);
-  const defaultMode = configuration.get("runner.defaultMode", "vm");
+  const preference = configuration.get("runner.defaultMode", "auto");
+  const directCli = cli && cli.command !== "dotnet";
+  const defaultMode = preference === "auto" ? (directCli ? "native" : "vm") : preference;
   const modes = [
     {
       label: "VM",
       description: "Run the whole script or invoke a named function after module initialization.",
-      detail: "Function mode preserves globals and applies an independent VM instruction budget.",
+      detail: directCli
+        ? "Use the built-in Froglet VM with an optional instruction limit."
+        : "Function mode preserves globals and applies an independent VM instruction budget.",
       mode: "vm"
     },
     {
       label: "IL",
       description: "Shared typed IL module for supported scripts, including Core event dispatch.",
-      detail: "Preserves globals across callbacks; no budget by default, optional safe or exact accounting.",
+      detail: "Use Core or a legacy .NET CLI for typed IL.",
       mode: "il"
     },
     {
-      label: "Native (C, release)",
-      description: "frog run --native: the C backend built by clang, gcc or cc at -O2.",
-      detail: "The first build of a program can take a minute; later ones reuse the cache. Progress shows in the terminal.",
+      label: "Native (release)",
+      description: "frog run --native --release builds optimized code.",
+      detail: "Use the VM to set an instruction limit.",
       mode: "native",
       profile: "release"
     },
     {
-      label: "Native (C, dev build)",
+      label: "Native (dev build)",
       description: "frog run --native --dev: -O1, a faster build of slower code.",
       mode: "native",
       profile: "dev"
@@ -437,7 +441,7 @@ async function runFrogletFile(context) {
       description: "frog build --target web: the file as a JavaScript module, beside it in build/web.",
       mode: "web"
     }
-  ].sort((left, right) => left.mode === defaultMode ? -1 : right.mode === defaultMode ? 1 : 0);
+  ].filter((item) => !directCli || item.mode !== "il").sort((left, right) => Number(right.mode === defaultMode) - Number(left.mode === defaultMode));
   const selected = await vscode.window.showQuickPick(modes, {
     title: "Run Froglet File",
     placeHolder: "Execution mode"
@@ -491,7 +495,7 @@ async function runFrogletFile(context) {
         kind: "event",
         value: startup
       }
-    ];
+    ].filter((item) => !directCli || item.kind !== "event");
     const startupSelection = await vscode.window.showQuickPick(startupChoices, {
       title: "Froglet Startup Target",
       placeHolder: "Choose the mutually exclusive root, function, or event override."
@@ -621,8 +625,8 @@ async function runFrogletFile(context) {
     if (cli) {
       // The CLI's own arguments (a .dll, or dotnet run's) come before `run`.
       const frog = buildFrogArguments({ ...selection, startupFile });
-      if (await selfHostedCli(cli, frog.cwd)) {
-        throw new Error("VM and IL require Tools/FrogCli. Select Native to use this self-hosted frog.");
+      if (selected.mode === "il" && await selfHostedCli(cli, frog.cwd)) {
+        throw new Error("Typed IL requires Core or a legacy .NET CLI.");
       }
       execution = new vscode.ProcessExecution(cli.command, [...cli.args, ...frog.args], { cwd: frog.cwd });
     } else {

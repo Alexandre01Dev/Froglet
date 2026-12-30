@@ -1,8 +1,8 @@
-const name = "Moss";
+const name = "Moon";
 
 print(name.length);
 print(name.toUpper());
-print(name.contains("os"));
-print(name.replace("M", "B"));
+print(name.contains("oo"));
+print(name.replace("M", "S"));
 print(name.substring(0, 2));
 print(name);

@@ -9,6 +9,11 @@ export fun App(): Node {
             number, and splits each count across four workers, so a request uses four cores. On the way it uses
             modules, <code>Result</code> errors, tests, async functions, workers and the <code>http</code> module.
         </p>
+        <Note>
+            Start with the three modules below. For the server, keep them beside the new <code>main.flet</code>.
+            In the <code>project</code> block of <code>project.pad</code>, add <code>capability net "127.0.0.1:8080"</code>.
+            Without this grant the native CLI reports <code>FLET4202</code> when you run the project.
+        </Note>
         <Code text={"curl \"http://127.0.0.1:8080/primes?limit=1000000\"\n78498 primes below 1000000, counted by 4 workers"}/>
         <p>
             A server runs until it is stopped, which a page cannot show running. So the program is built the way the
@@ -74,9 +79,8 @@ export fun App(): Node {
         <p>
             A server needs the capability <code>net</code> (<Xref page="book/26-capabilities">chapter 26</Xref>). The
             application states the addresses it may use, and <code>listen</code> checks them: with the
-            line <code>capability net "localhost:8080"</code> in the project block, listening anywhere else fails
-            with <code>FLET3006</code>, whose message names the line to add. A project with no such line does
-            not compile (<code>FLET4202</code>). A package that
+            line <code>capability net "127.0.0.1:8080"</code> in the project block, listening anywhere else fails
+            with <code>FLET3006</code>, whose message names the line to add. A package that
             serves HTTP declares <code>capabilities net</code>, and the project that uses it grants it.
         </p>
 

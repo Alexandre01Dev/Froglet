@@ -1,6 +1,6 @@
-// from: 6254ca7a
+// from: 8ae5f89c
 include std.dom;
-import site.{Page, Example, Code, Warning, Diag, Planned, Xref};
+import site.{Page, Note, Example, Code, Warning, Diag, Planned, Xref};
 
 export fun App(): Node {
     return <Page needs={["security/capabilities"]}>
@@ -29,10 +29,7 @@ export fun App(): Node {
                 <tr><td><code>net</code></td><td><code>"localhost:8080"</code>, <code>"*:443"</code>, <code>"*.example.com:443"</code>, ou un hôte sans port, pour tous ses ports</td><td>toutes les adresses</td></tr>
             </tbody>
         </table>
-        <p>
-            <code>net</code> sert au serveur de <Xref page="std/http">std.http</Xref> : <code>listen</code> sur une autre
-            adresse s’arrête avec <Diag code="FLET3006"/>.
-        </p>
+        <Note>Pour lancer le serveur local sur le port 8080, ajoutez <code>capability net "127.0.0.1:8080"</code> au bloc du projet. Sans cette autorisation, le CLI natif signale <code>FLET4202</code>.</Note>
         <Warning>
             Nommez toujours un dossier. Avec <code>capability fs</code> tout seul, le programme peut aussi
             modifier <code>project.pad</code>, et s’ouvrir tout le disque pour la prochaine fois que vous le lancerez

@@ -11,11 +11,7 @@
 // it. Both are skipped unless the workspace is trusted, and both come back marked `folderChosen`, so the client asks
 // the user once before starting them.
 //
-// Out of the box the extension carries its own server: `npm run package` publishes Tools/FrogletLanguageServer into
-// `server/` (a portable, framework-dependent build that `dotnet` runs on every OS). It is the last candidate, after
-// everything the user installed or the checkout built, so it never hides them. What a start needs (the file, `dotnet`,
-// a .NET runtime the server accepts) is checked before starting, so that a missing piece is said in words with a way
-// out, never as a raw `spawn froglet-lsp ENOENT`.
+// A native frog supplies its own server. Older packages may still carry a .NET server as a final fallback.
 
 const fs = require("fs");
 const path = require("path");
@@ -32,7 +28,7 @@ const SERVER_NAMES = ["froglet-lsp", "FrogletLanguageServer"];
 /** The server's assembly, which `dotnet` runs. */
 const SERVER_DLL = "FrogletLanguageServer.dll";
 
-/** Where `npm run package` puts the server inside the extension. */
+/** Where older packages kept their server. */
 const BUNDLED_FOLDER = "server";
 
 /** Where to get the .NET runtime the server needs. */
@@ -64,10 +60,10 @@ function isDirectory(file) {
  * @returns {string|null}
  */
 function serverInDirectory(directory) {
-  for (const name of SERVER_NAMES) {
+  for (const name of ["frog", ...SERVER_NAMES]) {
     for (const suffix of executableSuffixes()) {
       // A Windows launcher has an extension; a bare file of that name there is not one.
-      if (suffix === "" && process.platform === "win32") {
+      if (process.platform === "win32" && (suffix === "" || (name === "frog" && suffix !== ".exe"))) {
         continue;
       }
       const candidate = path.join(directory, name + suffix);
@@ -81,21 +77,18 @@ function serverInDirectory(directory) {
 }
 
 /**
- * Whether a path names the native `frog` (`frog`, `frog.exe`), whose language server is its `lsp` command.
+ * Whether a path names the native `frog` (`frog` or the self-build output `frog-next`), whose language server is its `lsp` command.
  * @param {string} target
  */
 function isFrog(target) {
   const name = target.split(/[\\/]/u).pop().toLowerCase();
-  return name === "frog" || name === "frog.exe";
+  return /^frog(?:-next)?(?:\.exe)?$/u.test(name);
 }
 
 /**
  * Builds the command for a path the user gave.
  *
- * `dotnet build` produces no native launcher here: what the user has after following the README is a `.dll`.
- * Accepting both spellings costs one branch and removes "it says the server is missing" when it is right there. A
- * folder holding the server is accepted too: it is what `dotnet publish -o` leaves. A native `frog` runs as
- * `frog lsp`: the server written in Froglet, which checks with the same compiler as `frog check`.
+ * The native CLI accepts the lsp command. Explicit legacy launchers and assemblies remain supported.
  * @param {string} target
  */
 function commandFor(target) {
@@ -176,7 +169,7 @@ function startFailureAdvice(workspacePath, resolved) {
     return "No language server is built in this checkout: run `dotnet build Tools/FrogletLanguageServer -c Release` "
       + `in ${repository}, then reload the window. Or install froglet-lsp on the PATH, or set ${settings}.${notUsed}`;
   }
-  return `Install froglet-lsp on the PATH, or set ${settings}.${notUsed}`;
+  return `Put the native frog on the PATH, or set ${settings}.${notUsed}`;
 }
 
 /**
@@ -194,7 +187,7 @@ function settingValues(configured) {
 
 /**
  * Finds the server. The order matches the Neovim plugin's: an explicit setting, the environment variable, the PATH
- * (`froglet-lsp`, then `FrogletLanguageServer`), then a build inside the repository, so it can never silently hide an
+ * (`frog`, then `froglet-lsp` or `FrogletLanguageServer`), then a build inside the repository, so it can never silently hide an
  * installed server; then, last, the server bundled with the extension.
  *
  * @param {string} workspacePath
@@ -237,7 +230,7 @@ function resolveServer(workspacePath, configured, environment, loginPath = "", p
   // is returned: a bare name would be searched again at start, and on Windows that search includes the current folder.
   const onPath = findServerOnPath(environment);
   if (onPath) {
-    return found({ command: onPath, args: ["--stdio"] }, "$PATH");
+    return found(commandFor(onPath), "$PATH");
   }
 
   // Started from the Dock or the Finder, VS Code does not inherit the login shell's PATH: a server installed by
@@ -247,7 +240,7 @@ function resolveServer(workspacePath, configured, environment, loginPath = "", p
     ? findServerOnPath({ PATH: loginPath })
     : null;
   if (fromLoginShell) {
-    return found({ command: fromLoginShell, args: ["--stdio"] }, "login shell PATH");
+    return found(commandFor(fromLoginShell), "login shell PATH");
   }
 
   const built = findRepositoryBuild(workspacePath);
@@ -287,7 +280,7 @@ function consentKey(workspacePath, resolved) {
  */
 function findOnPath(name, environment) {
   const separator = process.platform === "win32" ? ";" : ":";
-  const suffixes = executableSuffixes();
+  const suffixes = name === "frog" && process.platform === "win32" ? [".exe"] : executableSuffixes();
 
   for (const directory of (environment.PATH || "").split(separator)) {
     // An empty entry or "." means the current directory: never a place to find a program, since it may be the opened
@@ -298,9 +291,10 @@ function findOnPath(name, environment) {
 
     for (const suffix of suffixes) {
       try {
-        if (fs.existsSync(path.join(directory, name + suffix))) {
-          return path.join(directory, name + suffix);
-        }
+        const file = path.join(directory, name + suffix);
+        if (!isFile(file)) continue;
+        if (name === "frog" && process.platform !== "win32") fs.accessSync(file, fs.constants.X_OK);
+        return file;
       } catch {
         // An unreadable PATH folder is a folder, not the search.
       }
@@ -311,11 +305,15 @@ function findOnPath(name, environment) {
 }
 
 /**
- * A server on the PATH, under either of its names.
+ * Prefer a native CLI to the older standalone launchers.
  * @param {Record<string, string|undefined>} environment
  * @returns {string|null}
  */
 function findServerOnPath(environment) {
+  const frog = findOnPath("frog", environment);
+  if (frog && isFrog(frog) && isFile(frog)) {
+    return frog;
+  }
   for (const name of SERVER_NAMES) {
     const found = findOnPath(name, environment);
     if (found) {
@@ -445,7 +443,7 @@ function launchProblem(workspacePath, resolved, facts = {}) {
   const program = viaDotnet ? resolved.args[0] : resolved.command;
   if (program && path.isAbsolute(program) && !isFile(program)) {
     const what = isDirectory(program)
-      ? `the folder ${program}, which holds no ${SERVER_NAMES.join(", ")} or ${SERVER_DLL}`
+      ? `the folder ${program}, which holds no frog, ${SERVER_NAMES.join(", ")} or ${SERVER_DLL}`
       : `${program}, which does not exist`;
     return {
       message: `The Froglet language server from the ${resolved.origin} is ${what}.${notUsed}`,

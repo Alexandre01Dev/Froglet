@@ -1,4 +1,4 @@
-// from: 265aea6f
+// from: 6288c0f5
 // covers: docs-tooling.collections-page perf-memory.allocator perf-memory.allocator-linux perf-memory.allocator-windows
 // covers: perf-memory.buffer-pool perf-memory.collection-costs perf-memory.froglet-memory-optimizations
 // covers: perf-memory.native-collector-leaks perf-memory.native-memory perf-memory.native-worlds-allocator
@@ -14,12 +14,9 @@ export fun App(): Node {
             même travail, et regardez ce qu’il occupe après chaque tour.
         </p>
         <Example id="perf/memory/grows"/>
-        <p>
-            Trois fois la même journée, et plus de mémoire à chaque fois : quelque chose tient encore ce que la veille a
-            laissé. Ici, c’est <code>visits</code>, une liste qui ne fait que s’allonger. Ajoutez cette première ligne
-            à <code>visit</code>, et les trois jours donnent le même nombre :
-        </p>
-        <Code text={"if (visits.length == 1000) { visits.clear(); }"}/>
+        <p>La liste conserve les entrées des jours précédents. Sa taille passe de 3 à 6, puis à 9. Pour garder trois entrées à la fin de chaque journée, ajoutez cette ligne au début de <code>visit</code>.</p>
+        <Code text={"if (visits.length == 3) { visits.clear(); }"}/>
+        <p>Pour observer la mémoire en natif, importez <code>include std.memory as memory;</code>. Après chaque journée, appelez <code>memory.collect();</code> puis <code>print(memory.bytes());</code>. Le nombre d’octets varie. La VM peut afficher zéro même si la liste grandit.</p>
         <p>
             Dans votre programme, cherchez les listes et les dictionnaires qui vivent aussi longtemps que lui, et donnez une
             limite à chacun. Vous en trouverez de tout prêts à copier dans <Xref page="notes/caching">Caches bornés et

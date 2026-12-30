@@ -1,14 +1,14 @@
-fun total(jumps: List<Int>): Int {
+fun total(values: List<Int>): Int {
     var sum = 0;
-    for (jump in jumps) { sum += jump; }
+    for (jump in values) { sum += jump; }
     return sum;
 }
 
 fun evening() {
-    const jumps = [210, 180, 40];
-    const judge = Worker.spawn(total, jumps);
-    jumps.add(95);
-    print("Lily:", await judge.join());
+    const values = [210, 180, 40];
+    const judge = Worker.spawn(total, values);
+    values.add(95);
+    print("total:", await judge.join());
 }
 
 evening().detach();

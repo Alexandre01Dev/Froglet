@@ -1,4 +1,4 @@
 // The words of the page. The page itself is in main.fletx.
-export fun label(flies: Int): String {
-    return if (flies == 1) "1 fly" else "${flies} flies";
+export fun label(count: Int): String {
+    return if (count == 1) "1 item" else "${count} items";
 }

@@ -1,4 +1,4 @@
-// from: 3c94ab4a
+// from: 74404e00
 // covers:
 include std.dom;
 import site.{Page, Example, Code, Diag, Note, Xref};
@@ -38,13 +38,7 @@ export fun App(): Node {
 
         <h2>Enchaîner des étapes et s’arrêter au premier échec</h2>
         <Example id="notes/processes/steps"/>
-        <p>
-            Chaque étape est un record, et la liste se lit comme le plan de la construction. Une étape échoue quand elle sort
-            avec un code différent de 0, et rien de ce qui suit ne s’exécute. Ce qu’elle affiche va dans le terminal : la
-            ligne <code>OK main.flet</code> vient de <code>frog check</code>. Pour un programme qui n’est pas
-            installé, <code>run</code> rend 127 sous macOS et Linux, et lève <Diag code="FLET3005"/> sous Windows : la
-            fonction traite les deux cas.
-        </p>
+        <p>Partez d’un dépôt Git sans changement local. Chaque étape est un record. La première vérifie l’état des fichiers, la deuxième lance <code>frog check</code>. La dernière appelle un outil absent. Sur macOS, le CLI natif lève <Diag code="FLET3005"/>. Le gestionnaire affiche le nom de l’outil et renvoie false. Si un outil démarre puis renvoie un code non nul, la fonction affiche ce code et s’arrête.</p>
 
         <h2>Vérifier la version d’un outil</h2>
         <Example id="notes/processes/version"/>

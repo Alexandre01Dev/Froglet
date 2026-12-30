@@ -1,4 +1,4 @@
-// from: 1dfd1b11
+// from: 0b250923
 // covers: installers.zero-config
 include std.dom;
 import site.{Page, Code, Xref};
@@ -6,7 +6,7 @@ import site.{Page, Code, Xref};
 export fun App(): Node {
     return <Page>
         <p>
-            La préversion native de frog est disponible sur la page d’installation pour Mac avec puce Apple et Linux x86-64.
+            Lancez <code>frog --version</code> puis <code>frog doctor --toolchain</code> pour vérifier le compilateur avant de créer un projet.
         </p>
         <p>
             Cette page s’adresse à un agent de code IA : Claude Code, Codex, Cursor ou un autre. Elle dit comment un projet

@@ -1,0 +1,8 @@
+project local.trip {
+    version = "0.1.0"
+    include std
+    dependencies {
+        sample.bag { path = "bag" }
+        sample.lamp { path = "lamp" }
+    }
+}

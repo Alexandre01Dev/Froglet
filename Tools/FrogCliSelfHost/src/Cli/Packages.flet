@@ -1,22 +1,27 @@
+import Cli.CapabilityOptions.{AllowedCapabilities};
+import Cli.RegistryInstall.{RegistryInstall};
 // The packages of other languages in a project: `frog add rust regex`, `frog remove`, `frog update`, and their part of `frog install`.
 // project.pad says which and in what versions, frog.lock pins every one with its hash, and each language's own tool, in its own file
 // (PackagesRust.flet and its like), chooses the versions and downloads them. These commands, and `frog search`, are the only ones that
 // reach the network: a check or a build that misses a package says `frog install`.
+import Cli.RegistryBrowse.{field, indexOfPackage, latestOf, locationOf, remoteRegistry};
+import Cli.Json.{JsonValue};
+import Cli.Said.{sayRefused, sayUsage};
 import Cli.CliArgs.{CliArguments};
 import Cli.PackageJob.{PackageJob};
 import Cli.PackageInstall.{ForeignInstall};
 import Cli.PackagesC.{SystemLibrary};
 import Cli.PackageSearch.{crateSpelling};
-import Cli.Install.{Installer, InstallOutcome, InstallProject, AllowedCapabilities, printRefusal, plural};
+import Cli.Install.{Installer, InstallOutcome, InstallProject, printRefusal, plural};
 import Cli.ManifestEdit.{ManifestEdit, newManifest};
 import Cli.ProjectManifest.{findProjectRoot};
 import ProjectSystem.FletForeignPackages.{FletForeignDependency, FletLockedForeign, foreignKey, foreignLanguageIn, foreignWordRefusal, foreignNameRefusal, foreignRangeRefusal, isSameForeign, packageLanguages};
-import ProjectSystem.FletProjectManifest.{FletProjectManifest, FletPackageMetadata, FletForbid, FletProjectForbids};
+import ProjectSystem.FletProjectManifest.{FletProjectManifest, FletProjectDependency, FletPackageMetadata, FletForbid, FletProjectForbids};
 import ProjectSystem.FletProjectManifestLoader.{FletProjectManifestLoader, FletProjectManifestResult};
 import ProjectSystem.FletDependencyLock.{FletDependencyLock};
 import ProjectSystem.FletPackageNaming.{FletPackageNaming};
 import ProjectSystem.FletCapabilities.{FletCapabilities};
-import ProjectSystem.FletVersions.{splitText};
+import ProjectSystem.FletVersions.{splitText, FletSemanticVersion};
 import Foreign.ForeignModel.{ForeignLanguage, foreignLanguageNamed, foreignC, foreignRust, foreignPython, foreignJava};
 import Foreign.PythonHome.{PythonHome, environmentIn};
 import Foreign.PythonPackages.{projectEnvironment, modulesOf};
@@ -218,6 +223,7 @@ class PackageChange {
         }
         Installer installer = Installer(manifest, this.project.root, allowed.names, false);
         installer.foreign = this.foreign;
+        installer.registry.configure(args);
         InstallOutcome outcome = installer.run();
         if (outcome.error != null) {
             printRefusal(outcome.title, outcome.error as String, outcome.hint);
@@ -286,7 +292,50 @@ fun addLibrary(name: String): Int {
 }
 
 /// `frog add <language> <package>[@<version>]... [--features a,b] [--allow-build <package>] [--offline]`.
+fun frogPackages(args: CliArguments): Bool {
+    String first = args.firstPositional() ?? "";
+    return first != "" && !first.contains(":") && foreignLanguageNamed(first) == null;
+}
+
+fun changePackages(args: CliArguments): Int {
+    EditedProject project = EditedProject(args.command == "add");
+    FletProjectManifest? before = project.manifest();
+    if (before == null) { return 1; }
+    for (spec in args.positionals) {
+        List<String> parts = splitText(spec, "@");
+        String name = parts[0];
+        if (!FletPackageNaming.isValid(name) || parts.length > 2 || (parts.length > 1 && (args.command == "remove" || parts[1] == "" || (args.command == "update" && FletSemanticVersion.full(parts[1]) == null)))) {
+            return sayUsage(args.command, "Expected a package name, got '${spec}'.");
+        }
+        if (args.command == "add") {
+            if (name == before.package.name) { return sayRefused("A project cannot depend on itself."); }
+            JsonValue? index = indexOfPackage(locationOf(args), name);
+            if (index == null) { return sayRefused("No package '${name}' in the registry."); }
+            var range = "";
+            if (parts.length == 2) { range = parts[1]; }
+            else {
+                JsonValue? latest = latestOf(index, true, remoteRegistry(locationOf(args)) && !args.hasFlag("allow-new"));
+                if (latest == null) { return sayRefused("No stable release of '${name}' outside the cooldown."); }
+                range = "^" + field(latest, "version");
+            }
+            project.edit.setDependency(name, range, []);
+        } else if (args.command == "remove") {
+            if (!project.edit.removeDependency(name)) { return sayRefused("No dependency named '${name}'."); }
+        } else {
+            var known = false;
+            for (dep in before.package.dependencies) { if (dep.name == name) { known = true; } }
+            if (!known) { return sayRefused("No dependency named '${name}'."); }
+        }
+    }
+    PackageChange change = PackageChange(project, ForeignInstall(args));
+    if (!change.install(args)) { return 1; }
+    if (args.command != "update" && !change.save()) { return 1; }
+    printChanges(change.outcome as InstallOutcome, []);
+    return 0;
+}
+
 export fun runAdd(args: CliArguments): Int {
+    if (frogPackages(args)) { return changePackages(args); }
     PackageWords words = PackageWords("add", args.positionals);
     if (words.error == null && words.language == foreignC && words.specs.length > 0) {
         for (spec in words.specs) {
@@ -397,6 +446,7 @@ export fun runAdd(args: CliArguments): Int {
 
 /// `frog remove <language> <package>...`.
 export fun runRemove(args: CliArguments): Int {
+    if (frogPackages(args)) { return changePackages(args); }
     PackageWords words = PackageWords("remove", args.positionals);
     if (words.error == null && words.language == foreignC) {
         cli.eprint("frog remove: a library of C is the system's, and project.pad only names it, `native <library>`: take that line out.");
@@ -446,6 +496,7 @@ fun printChanges(outcome: InstallOutcome, said: List<String>) {
 
 /// `frog update [<language> [<package>...]]`: the newest versions that project.pad allows.
 export fun runUpdate(args: CliArguments): Int {
+    if (frogPackages(args)) { return changePackages(args); }
     ForeignInstall foreign = ForeignInstall(args);
     if (args.positionals.length == 0) {
         foreign.fresh.add("*");

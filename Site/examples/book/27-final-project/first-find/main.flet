@@ -1,7 +1,7 @@
 import seek.{search};
 
-const diary = "Rain all day.\nA frog sang.\nMoss slept.\nFrogs everywhere!";
+const text = "Rain all day.\nA blue line.\nClouds.\nBlue sky.";
 
-for (hit in search(diary, "frog")) {
+for (hit in search(text, "blue")) {
     print("${hit.number}: ${hit.text}");
 }

@@ -53,6 +53,9 @@ export fun App(): Node {
         </Warning>
 
         <h2>A text that arrives while the program runs</h2>
+        <p>Run <code>frog run --native main.flet</code>. The <code>parse</code> function reads two lines. Then <code>stringify</code> writes the table back. Try a different name.</p>
+        <Example id="std/data/no-csv"/>
+        <p>An older Linux host without <code>std.csv</code> could report <code>FLET1725</code> for this import. Check that the host provides the module before changing the data.</p>
         <p>
             When the table comes from a user or from the network, each format has a module.
             Its <code>parse</code> gives a <code>Json</code>, and from there everything

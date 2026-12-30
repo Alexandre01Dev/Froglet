@@ -1,0 +1,22 @@
+import Text.SourceText.{SourceText};
+import Moss.MossText.{MossDiagnosticBag, MossDiagnostic};
+import Moss.MossParser.{mossParse};
+import Moss.MossResolver.{mossResolve};
+import Moss.MossCss.{mossCss};
+
+/// Compile a standalone stylesheet: compileCss("style note { padding: 8px }").
+export fun compileCss(text: String): String {
+    MossDiagnosticBag issues = MossDiagnosticBag();
+    var sheet = mossResolve(mossParse(SourceText.from(text, "input.moss"), issues), issues);
+    for (issue in issues.items) {
+        if (issue.isError) { throw Error(issue.code, issue.message); }
+    }
+    return mossCss(sheet);
+}
+
+/// Run with frog x moss 'style note { padding: 8px }'.
+export fun main(args: List<String>): Int {
+    if (args.length != 1) { print("Usage: frog x moss <source>"); return 64; }
+    print(compileCss(args[0]));
+    return 0;
+}

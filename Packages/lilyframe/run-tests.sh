@@ -6,7 +6,7 @@
 #
 #   Packages/lilyframe/run-tests.sh                   # every package
 #   Packages/lilyframe/run-tests.sh jsbridge host     # the named ones
-#   TIERS="vm il" Packages/lilyframe/run-tests.sh     # the tiers the examples run on (default: vm il native)
+#   TIERS="native" Packages/lilyframe/run-tests.sh     # the tiers the examples run on (default: native)
 #   FROG=/path/to/frog KEEP=1 Packages/lilyframe/run-tests.sh
 #
 # The libraries come from Packages/lilyframe/build-natives.sh: <package>/native/<platform>/, and for cronet, whose real
@@ -17,9 +17,11 @@ set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO="$(cd "$HERE/../.." && pwd)"
-FROG="${FROG:-$REPO/Tools/FrogCli/bin/Release/net10.0/frog}"
+: "${FROG:?Set FROG to the full path of a native frog}"
+[[ "$FROG" = /* && $("$FROG" --version) = *"native Froglet"* ]] || exit 64
+export FROG_REPO_ROOT="${FROG_REPO_ROOT:-$REPO}"
 [[ -x "$FROG" ]] || { echo "frog not found at $FROG (set FROG=…)" >&2; exit 64; }
-TIERS="${TIERS:-vm il native}"
+TIERS="${TIERS:-native}"
 
 case "$(uname -s)-$(uname -m)" in
     Linux-x86_64) RID=linux-x64; LIBPATH_VAR=LD_LIBRARY_PATH ;;
@@ -32,7 +34,8 @@ ALL=(jsbridge compiler ui webview host cronet)
 WANTED=("$@")
 [[ ${#WANTED[@]} -gt 0 ]] || WANTED=("${ALL[@]}")
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/lilyframe-packages.XXXXXX")"
-export FROG_HOME="$WORK/home"
+mkdir "$WORK/home"
+export FROG_HOME="$WORK/home" HOME="$WORK/home" USERPROFILE="$WORK/home"
 unset FROG_REGISTRY FROG_TOKEN
 trap '[[ "${KEEP:-0}" == "1" ]] && echo "kept: $WORK" || rm -rf "$WORK"' EXIT
 

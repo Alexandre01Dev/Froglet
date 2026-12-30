@@ -12,6 +12,7 @@
 #
 #   Examples/FrogForeignLibraries/run-sample.sh
 set -euo pipefail
+: "${FROG:?Set FROG to a CLI with publication support. See HANDOVER-native.md}"
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO="$(cd "$HERE/../.." && pwd)"
@@ -25,9 +26,7 @@ case "$(uname -s)-$(uname -m)" in
     *) echo "This sample runs on macOS and Linux." >&2; exit 1 ;;
 esac
 
-echo "Building frog…"
-MSBUILDDISABLENODEREUSE=1 dotnet build "$REPO/Tools/FrogCli/FrogCli.csproj" -c Debug -p:SkipNativeEngineBuild=true -nologo -v q >/dev/null
-FROG="$REPO/Tools/FrogCli/bin/Debug/net10.0/frog"
+
 
 export FROG_HOME="$WORK/home"
 export FROG_REGISTRY="$WORK/registry"

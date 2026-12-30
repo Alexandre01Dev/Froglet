@@ -1,4 +1,4 @@
-[Lily, Mint, Moss]
-Lily came first
-Moss came last
+[Alex, Robin, Sam]
+Alex came first
+Sam came last
 3 guests

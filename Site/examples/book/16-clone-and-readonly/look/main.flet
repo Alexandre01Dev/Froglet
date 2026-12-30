@@ -1,13 +1,9 @@
-class Frog {
-    var name: String = "Moss";
-    var naps: Int = 2;
-
-    fun sleep() { this.naps += 1; }
-    fun mood(): String { return if (this.naps > 1) "rested" else "tired"; }
+class Counter {
+    var value: Int = 2;
+    fun add() { this.value += 1; }
+    fun positive(): Bool { return this.value > 0; }
 }
-
-fun show(readonly frog: Frog) {
-    print(frog.name, "is", frog.mood());
+fun show(readonly counter: Counter) {
+    print(counter.value, counter.positive());
 }
-
-show(Frog());
+show(Counter());

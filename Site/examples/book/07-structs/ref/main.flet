@@ -7,7 +7,7 @@ fun drift(ref spot: Spot, meters: Int) {
     spot.x += meters;
 }
 
-var moss = Spot();
-drift(ref moss, 2);
-drift(ref moss, 3);
-print(moss);
+var p = Spot();
+drift(ref p, 2);
+drift(ref p, 3);
+print(p);

@@ -1,0 +1,8 @@
+error FLET1306: Module 'numbers' does not export 'add'.
+  --> main.flet:1:1
+  |
+1 | import numbers.{twice, add};
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: Compilation failed: 1 error(s)
+help: Froglet's rules in one page: frog brief

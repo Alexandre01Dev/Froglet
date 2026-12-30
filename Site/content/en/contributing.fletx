@@ -7,8 +7,13 @@ import site.{Page, Example, Code, Xref};
 export fun App(): Node {
     return <Page>
         <p>
-            The native preview of frog is available on the installation page for Apple Silicon Macs and x86-64 Linux. This page says how frog and this site are built
-            from their sources, and what to put in a change.
+            The native preview of frog is available on the installation page. This page says how frog and this site are built
+            from their sources, and what a change contains.
+        </p>
+        <p>
+            Froglet is still young, and its code is not open to outside contributions for now. You can read it, build it and
+            change your own copy. <a href="mailto:ata@taillet.net">Send your ideas and the problems that you meet</a>: they are
+            welcome from the first day. To add something of your own to Froglet, <Xref page="tools/frogpkg/publishing">make a package</Xref>.
         </p>
         <p>
             A good first change is a word. Somebody who knows JavaScript writes this:
@@ -72,8 +77,8 @@ export fun App(): Node {
             <li>One sentence that says what changed and why.</li>
         </ul>
         <p>
-            Code, comments, messages and documentation are in English. Once the sources are on GitHub, a change is sent there as
-            a pull request.
+            Code, comments, messages and documentation are in English. Once Froglet opens to contributions, a change will be sent on
+            GitHub as a pull request.
         </p>
 
         <h2>Change this site</h2>

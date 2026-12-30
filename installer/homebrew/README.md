@@ -1,5 +1,7 @@
 # Homebrew tap for frog
 
+> The formula needs a matching native archive with VM companion libraries. No tap is published by this branch. See [native branch instructions](../../HANDOVER-native.md) first.
+
 `frog.rb.in` is the template of the formula; `installer/release/build-release.sh` fills in the version and the
 checksums of a release and writes `frog.rb` beside the release's files. The tap is the forge repository
 `alexandre/homebrew-frog`, which holds `Formula/frog.rb`.

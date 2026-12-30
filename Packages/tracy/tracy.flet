@@ -1,0 +1,34 @@
+// The native client is linked only by the explicit profiling project.
+extern "frog_tracy" {
+    fun frog_trace_start(label: String): Int
+    fun frog_trace_finish(): Bool
+    fun frog_trace_mark(label: String): Void
+    fun frog_trace_frame(): Void
+    fun frog_trace_finish_capture(): Void
+    fun frog_trace_wait(milliseconds: Int): Bool
+}
+
+/// Wait for a local viewer for at most 5 seconds: waitForViewer(5000).
+export fun waitForViewer(milliseconds: Int): Bool {
+    if (milliseconds < 0 || milliseconds > 60000) { throw Error("TraceTimeout", "Use a timeout from 0 to 60000 ms."); }
+    return frog_trace_wait(milliseconds);
+}
+
+/// Mark a section in the trace: measure("sum", fun() { print(6 + 7); });
+export fun measure(label: String, work: fun(): Void) {
+    if (frog_trace_start(label) == 0) { throw Error("TraceDepth", "Too many nested zones."); }
+    try {
+        work();
+    } finally {
+        if (!frog_trace_finish()) { throw Error("TraceZone", "No active zone."); }
+    }
+}
+
+/// Add a timestamped message: mark("Input loaded").
+export fun mark(label: String) { frog_trace_mark(label); }
+
+/// End a frame: frame().
+export fun frame() { frog_trace_frame(); }
+
+/// Give a connected viewer time to read a short sample before exit: finishCapture().
+export fun finishCapture() { frog_trace_finish_capture(); }

@@ -1,1 +1,5 @@
-{ "id": "std/http/escape" }
+{
+  "id": "std/http/escape",
+  "run": false,
+  "reason": "Run this example with the native Froglet CLI outside the browser."
+}

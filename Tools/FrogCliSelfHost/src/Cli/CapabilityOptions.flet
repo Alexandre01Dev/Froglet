@@ -1,0 +1,34 @@
+import Cli.CliArgs.{CliArguments};
+import ProjectSystem.FletCapabilities.{FletCapabilities};
+
+export class AllowedCapabilities {
+    var names: List<String> = [];
+    var error: String? = null;
+
+    init(args: CliArguments) {
+        for (value in args.getValues("allow-capability")) {
+            for (name in commaSeparated(value)) {
+                if (!FletCapabilities.isKnown(name)) {
+                    this.error = "unknown capability '${name}' for --allow-capability; expected one of ${FletCapabilities.all().join(", ")}.";
+                    return;
+                }
+                this.names.add(name);
+            }
+        }
+    }
+}
+
+fun commaSeparated(text: String): List<String> {
+    List<String> parts = [];
+    var rest = text + ",";
+    var at = rest.indexOf(",");
+    while (at >= 0) {
+        String part = rest.substring(0, at).trim();
+        if (part.length > 0) {
+            parts.add(part);
+        }
+        rest = rest.substring(at + 1);
+        at = rest.indexOf(",");
+    }
+    return parts;
+}

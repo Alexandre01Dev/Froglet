@@ -1,5 +1,3 @@
-// The pond, early in the morning.
-print("Good morning, pond!");
-print("Lily jumps", 3, "times.");
-print("Mint eats", 6 * 7, "flies.");
-print("Moss goes back to bed.");
+print("First");
+// This line is a comment.
+print("Next", 2);

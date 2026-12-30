@@ -1,13 +1,13 @@
-fun makeTea(): String {
-    print("Moss puts the kettle on");
+fun load(): String {
+    print("start");
     await sleep(1s);
-    return "mint tea";
+    return "ready";
 }
 
-fun afternoon() {
-    const tea = await makeTea();
-    print("Moss drinks his ${tea}");
+fun main() {
+    const data = await load();
+    print("result: ${data}");
 }
 
-afternoon().detach();
-print("Mint catches a fly");
+main().detach();
+print("working");

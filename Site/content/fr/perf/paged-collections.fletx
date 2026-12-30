@@ -1,4 +1,4 @@
-// from: 48fb0927
+// from: acedf796
 // covers: packages.append_log packages.append_log.format packages.append_log.guarantees packages.block_storage
 // covers: packages.bounded_cache packages.byte_buffer packages.family-guide packages.file_storage packages.lz4_block
 // covers: packages.measurements packages.overview packages.paged_list packages.paged_list.codecs
@@ -22,8 +22,7 @@ export fun App(): Node {
             le dossier <code>history</code>.
         </p>
         <Note>
-            <code>PagedList</code> vient d’un paquet, et les paquets d’un registre ne sont pas encore dans <code>frog</code>.
-            Les programmes de cette page ont été lancés avec des copies des paquets, dans des dossiers.
+            <code>PagedList</code> vient d’un paquet. Indiquez son chemin local ou choisissez un registre qui contient ce paquet avant de lancer les exemples.
         </Note>
 
         <h2>Quel paquet</h2>

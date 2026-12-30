@@ -1,4 +1,4 @@
-// from: dfa23c80
+// from: 53e483f8
 // covers:
 include std.dom;
 import site.{Page, Xref};
@@ -88,7 +88,7 @@ export fun App(): Node {
 
         <h2>L’installation</h2>
         <p>
-            La préversion native de frog est disponible sur la page d’installation pour Mac avec puce Apple et Linux x86-64. La page <Xref page="tools/installers">Installer</Xref> dit ce dont <code>frog</code> aura besoin sur votre machine.
+            La préversion native de frog est disponible sur la page d’installation. La page <Xref page="tools/installers">Installer</Xref> dit ce dont <code>frog</code> aura besoin sur votre machine.
         </p>
 
         <h2>Les autres outils</h2>

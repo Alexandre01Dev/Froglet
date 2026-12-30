@@ -1,0 +1,8 @@
+fun give(a: Int, b: Int, amount: Int) {
+    a -= amount;
+    b += amount;
+}
+var x = 12;
+var y = 3;
+give(x, y, 4);
+print(x, y);

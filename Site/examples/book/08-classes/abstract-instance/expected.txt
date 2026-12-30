@@ -1,8 +1,8 @@
-error FLET1428: Abstract class 'Shape' cannot be instantiated.
-  --> main.flet:5:11
+error FLET1428: Abstract class 'Line' cannot be instantiated.
+  --> main.flet:5:14
   |
-5 | const s = Shape()
-  |           ^^^^^^^
+5 | const line = Line();
+  |              ^^^^^^
 
 error: Compilation failed: 1 error(s)
 help: Froglet's rules in one page: frog brief

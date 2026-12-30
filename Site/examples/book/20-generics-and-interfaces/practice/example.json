@@ -1,0 +1,7 @@
+{
+    "id": "book/20-generics-and-interfaces/practice",
+    "exercise": {
+        "add": "print(count([\"Alex\", \"Sam\", \"Jo\", \"Kate\"], name -> name.length == 4));",
+        "prints": "2"
+    }
+}

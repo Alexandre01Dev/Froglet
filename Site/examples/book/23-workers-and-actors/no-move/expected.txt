@@ -1,8 +1,8 @@
 error FLET1980: Argument 1 of Worker.spawn is 'List<Int>': a mutable List, which cannot cross to another worker. Give it up with 'move' (the worker then owns it, without a copy), or send an immutable copy.
   --> main.flet:9:39
   |
-9 |     const judge = Worker.spawn(total, jumps);
-  |                                       ^^^^^
+9 |     const judge = Worker.spawn(total, values);
+  |                                       ^^^^^^
 
 error: Compilation failed: 1 error(s)
 help: Froglet's rules in one page: frog brief

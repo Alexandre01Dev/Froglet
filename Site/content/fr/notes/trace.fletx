@@ -1,4 +1,4 @@
-// from: 21efc758
+// from: 6995f228
 // covers:
 include std.dom;
 import site.{Page, Example, Diag, Code, Note, Xref};
@@ -11,11 +11,7 @@ export fun App(): Node {
             boîte noire, qui garde les 30 dernières secondes de chaque thread et écrit un rapport sur une image lente, un
             plantage ou à la demande.
         </p>
-        <p>
-            <code>frog diagnose main.flet</code> les enregistre avec le profileur Tracy, dans une construction faite pour cela.
-            Dans tout autre programme natif, ils n’enregistrent rien, et vous pouvez les laisser : <code>measure</code> exécute
-            son corps, et <code>report</code> répond false, comme dans une page, qui n’a pas de boîte noire.
-        </p>
+        <p>Pour mesurer les appels de fonctions natives, lancez <Xref page="perf/profiling">frog diagnose main.flet</Xref>. Tracy est facultatif. Ces mesures automatiques sont indépendantes des repères que vous ajoutez avec <code>std.trace</code>. Sans enregistreur, <code>measure</code> exécute son bloc et <code>report</code> renvoie false.</p>
 
         <h2>Des phases imbriquées</h2>
         <Example id="notes/trace/phases"/>

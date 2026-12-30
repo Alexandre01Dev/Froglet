@@ -1,119 +1,46 @@
 // covers:
 include std.dom;
-import site.{Page, Lead, Example, Margin, Recap, Exercise, Diag, Xref};
+import site.{Page, Example, Code, Exercise, Xref, Diag};
 
 export fun App(): Node {
     return <Page needs={["book/12-lambdas"]}>
-        <Lead>
-            Take Lily's jumps, keep the long ones, count ten points per centimeter, add it all up. That is how you would tell
-            a friend. With a loop you also have to say how to walk through the list and where to keep the total. In Froglet
-            you can write it almost as you say it.
-        </Lead>
-
-        <h2>Keep, turn, add</h2>
-        <p>
-            This program counts the points twice: first with the loop you know, then in one line. Read the last line from
-            left to right.
-        </p>
+        <h2 id="keep-turn-add">Filter, transform and sum</h2>
+        <p>Change both thresholds from 30 to 35.</p>
         <Example id="book/13-iterators/same-loop"/>
-        <p>
-            <code>filter</code> keeps the jumps for which its <Xref page="book/12-lambdas">lambda</Xref> answers
-            true, <code>map</code> turns each one into something else, <code>sum</code> adds them up. Such a line is called a
-            chain. The list knows what it holds, so <code>jump</code> needs no type. Take <code>filter(…)</code> out, and every
-            jump counts.
-        </p>
-
-        <h2>Break a long line</h2>
-        <p>
-            A chain soon gets long, and one would like to go to the next line before a dot. frog refuses.
-        </p>
+        <p>Both calculations give the same total. In the chain <code>filter</code> selects values, <code>map</code> transforms them and <code>sum</code> adds them. The original list stays intact.</p>
+        <h2 id="break-a-long-line">Split a long line</h2>
         <Example id="book/13-iterators/next-line"/>
-        <p>
-            For frog, the chain ends with the line, and the dot that starts the next one announces a case of an enum. Keep the
-            first half under a name, with <code>{"const long = jumps.filter(jump -> jump > 30);"}</code>, then
-            write <code>{"const points = long.map(jump -> jump * 10);"}</code>.
-        </p>
-
-        <h2>End with a question</h2>
-        <p>
-            The last word says what you want to know: how many, is there one, are they all, which is the first, which is the
-            longest.
-        </p>
+        <p>A leading dot on the next line can start an enum case (<Diag code="FLET1253"/>). Move <code>.map</code> up one line or store the first result and continue from its name.</p>
+        <h2 id="end-with-a-question">Find an answer</h2>
         <Example id="book/13-iterators/answers"/>
-        <p>
-            <code>find</code> may find nothing, and an empty list has no longest jump. Both then
-            give <Xref page="book/10-null-and-optional">null</Xref>, and frog asks you to think of it: <code>?? 0</code> is the
-            answer for that case. Ask <code>find</code> for a jump over 100, and you get the 0.
-        </p>
-        <p>
-            Without such a word at the end, a chain gives a list. <code>{"jumps.map(jump -> jump * 10)"}</code> is a new list,
-            and <code>jumps</code> stays as it was.
-        </p>
-        <Margin kind="rust">
-            There is no <code>.iter()</code> to begin with, and <code>.collect()</code> at the end is optional.
-        </Margin>
-
-        <h2>One jump at a time</h2>
-        <p>
-            Does <code>map</code> go through the whole list before <code>find</code> begins? Let it say what it measures.
-        </p>
+        <p><code>count</code> counts, <code>any</code> asks if at least one test passes and <code>all</code> requires every test to pass. <code>find</code> returns the first match. Like <code>min</code> and <code>max</code> it can give <code>null</code>. Try an empty list. Then <code>sum</code> and <code>count</code> give zero.</p>
+        <h2 id="one-jump-at-a-time">Stop at the first result</h2>
         <Example id="book/13-iterators/stops-early"/>
-        <p>
-            Each jump goes through the whole chain before the next one starts, and <code>find</code> stops at the first
-            that fits. The other two are never measured. frog makes one loop of the chain, and builds no list between
-            two words. Write <code>max()</code> in place of <code>find(…)</code>: to know the longest, all four have to
-            be measured.
-        </p>
-
-        <h2>Two values in each step</h2>
-        <p>
-            <code>enumerate</code> adds the place of each item, counted from 0. A map gives its key and its value. The next
-            lambda then has two parameters.
-        </p>
+        <p>Watch which values print. Each item travels through the chain before the next starts. Froglet can combine the stages into one loop without intermediate lists. <code>find</code> stops as soon as the test succeeds.</p>
+        <h2 id="two-values-in-each-step">Work with pairs</h2>
         <Example id="book/13-iterators/two-values"/>
-        <p>
-            Moss caught nothing, so he is not in the second line. Print the number of flies beside each name,
-            with <code>{"\"\${name} \${caught}\""}</code>.
-        </p>
-
-        <h2>Carry something along</h2>
-        <p>
-            Sometimes no word answers your question. <code>fold</code> takes a value to start with, and hands it from one item
-            to the next. The lambda receives what came so far and the item, and gives back what goes on to the next one.
-        </p>
+        <p><code>enumerate</code> pairs each item with its zero-based index. A map already gives two values, key then value. <code>zip</code> pairs two lists and stops with the shorter one.</p>
+        <h2 id="carry-something-along">Build a result with fold</h2>
         <Example id="book/13-iterators/fold"/>
-        <p>
-            The first line starts with <code>"pond"</code> and gets longer with each frog. The second starts with 0 and counts
-            letters. Start it with 100, and the answer is 112.
-        </p>
-
-        <h2>Change the list itself</h2>
-        <p>
-            A chain leaves its list alone. Two words change it on purpose: <code>retain</code> keeps only the items that fit
-            and throws the others away, <code>replaceAll</code> puts a new value in the place of each one.
-        </p>
+        <p><code>fold</code> starts with the first argument and updates that running result at every step. Try 10 instead of zero. <code>reduce</code> starts with the first item and gives <code>null</code> for an empty list.</p>
+        <h2 id="change-the-list-itself">Change items in place</h2>
         <Example id="book/13-iterators/in-place"/>
-        <p>
-            They work on a list, straight after its name. After <code>filter</code> or another word of a chain, they are
-            refused (<Diag code="FLET1352"/>). And as in a <code>for</code>, a lambda cannot add to the list that is
-            being walked through (<Diag code="FLET2504"/>).
-        </p>
-
-        <h2>All the words</h2>
-        <p>These stand in the middle of a chain. Each hands something to the next word.</p>
+        <p><code>retain</code> discards items that fail the test. <code>replaceAll</code> rewrites the survivors. Call these directly on the list, never after <code>filter</code> (<Diag code="FLET1352"/>). The lambda cannot grow the list it is visiting.</p>
+        <p>With <code>{"values.forEach(n -> values.add(n))"}</code>, the list grows during traversal (<Diag code="FLET2504"/>). Write to a separate list.</p>
+        <h2 id="all-the-words">Choose the stages</h2>
+        <p>Start with a list, set, map or <code>range(1, 5)</code> which counts from 1 to 4. The first table shows intermediate stages. The second lists possible results. For <code>Float</code> values, <code>sum</code> uses a fixed order that can give slightly different final digits from a hand-written loop.</p>
         <table>
             <thead><tr><th>Word</th><th>What goes on</th></tr></thead>
             <tbody>
                 <tr><td><code>map(f)</code></td><td>what <code>f</code> gives for each item</td></tr>
                 <tr><td><code>filter(f)</code></td><td>the items for which <code>f</code> is true</td></tr>
-                <tr><td><code>take(n)</code>, <code>skip(n)</code></td><td>the first <code>n</code> items; all but them</td></tr>
-                <tr><td><code>takeWhile(f)</code>, <code>skipWhile(f)</code></td><td>the items before the first for which <code>f</code> is false; that one and all after it</td></tr>
+                <tr><td><code>take(n)</code>, <code>skip(n)</code></td><td>the first <code>n</code> items, or the remaining items</td></tr>
+                <tr><td><code>takeWhile(f)</code>, <code>skipWhile(f)</code></td><td>the items before the first for which <code>f</code> is false, or that one and all after it</td></tr>
                 <tr><td><code>enumerate()</code></td><td>two values: the place and the item</td></tr>
                 <tr><td><code>zip(other)</code></td><td>two values, one from each list, until the shorter one ends</td></tr>
-                <tr><td><code>flatMap(f)</code></td><td><code>f</code> gives a list for each item; all their items, one after the other</td></tr>
+                <tr><td><code>flatMap(f)</code></td><td><code>f</code> gives a list for each item, then all their items, one after the other</td></tr>
             </tbody>
         </table>
-        <p>These end it.</p>
         <table>
             <thead><tr><th>Word</th><th>Answer</th></tr></thead>
             <tbody>
@@ -121,30 +48,23 @@ export fun App(): Node {
                 <tr><td><code>min()</code>, <code>max()</code>, <code>find(f)</code></td><td>an item, or null</td></tr>
                 <tr><td><code>any(f)</code>, <code>all(f)</code></td><td>true or false</td></tr>
                 <tr><td><code>fold(start, f)</code></td><td>the value carried along</td></tr>
-                <tr><td><code>reduce(f)</code></td><td>the same, starting with the first item; null when there is none</td></tr>
+                <tr><td><code>reduce(f)</code></td><td>the same, starting with the first item, or null when there is none</td></tr>
                 <tr><td><code>collect()</code>, <code>toList()</code>, <code>toSet()</code></td><td>a list (a map when there are two values in each step), a list, a set</td></tr>
-                <tr><td><code>forEach(f)</code></td><td>nothing; <code>f</code> runs for each item</td></tr>
+                <tr><td><code>forEach(f)</code></td><td>nothing. <code>f</code> runs for each item</td></tr>
             </tbody>
         </table>
-        <p>
-            A chain starts from a list, a map, a set or a <code>range(1, 5)</code>, which counts from 1 to 4. With
-            a <code>Float</code>, <code>sum</code> adds in an order of its own, the same everywhere, so its last digits may differ
-            from those of a loop that you write. The page on <Xref page="reference/expressions/iterators">iterator
-            chains</Xref> has the details.
-        </p>
-
-        <Recap>
-            <ul>
-                <li>A chain says what to keep, what to make of it and what you want to know.</li>
-                <li>Each item goes through the whole chain before the next one starts.</li>
-                <li><code>find</code>, <code>min</code> and <code>max</code> may answer null.</li>
-                <li>To change the list itself: <code>retain</code> and <code>replaceAll</code>.</li>
-                <li>To break a long chain, keep its first half in a <code>const</code>.</li>
-            </ul>
-        </Recap>
-        <Exercise id="book/13-iterators/try-points">
-            The judge gives points only to jumps over 30, one for each centimeter above. A jump of 35 gets 5, a jump of 8 gets
-            nothing. <code>points</code> adds up every centimeter: put the right words before <code>sum</code>.
-        </Exercise>
+        <h2 id="practice">Exercise · Sum the excess</h2>
+        <Exercise id="book/13-iterators/practice">For each value above 30, subtract 30. Add the differences.</Exercise>
+        <p>The editor checks your answer in a second run with this code appended. The console shows only the first run.</p>
+        <Code text={"print(points([35, 8, 31, 40]));"}/>
+        <p>Expected last line of the test</p>
+        <Code text={"16"}/>
+        <details><summary>Hint</summary><p>Keep 35, then turn it into 5. Repeat for each qualifying value.</p></details>
+        <details><summary>Solution</summary><Example id="book/13-iterators/solution"/></details>
+        <details><summary>Related pages</summary><ul>
+        <li><Xref page="book/12-lambdas">Lambdas: s -> s * 2</Xref></li>
+        <li><Xref page="book/10-null-and-optional">Null: when there is nothing there</Xref></li>
+        <li><Xref page="reference/expressions/iterators">Iterator chains</Xref></li>
+        </ul></details>
     </Page>;
 }

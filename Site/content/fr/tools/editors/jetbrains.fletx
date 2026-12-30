@@ -1,4 +1,4 @@
-// from: 4e12cc17
+// from: 6a382cc0
 // covers: editors.jetbrains editors.jetbrains.csharp-binding-navigation editors.jetbrains.debugging
 // covers: editors.jetbrains.editing-basics editors.jetbrains.file-types editors.jetbrains.formatting
 // covers: editors.jetbrains.generate editors.jetbrains.highlighting editors.jetbrains.intentions
@@ -17,7 +17,7 @@ export fun App(): Node {
             Android Studio ne peuvent donc pas le charger.
         </p>
         <Note>
-            La préversion native de frog est disponible sur la page d’installation pour Mac avec puce Apple et Linux x86-64.
+            La préversion native de frog est disponible sur la page d’installation.
         </Note>
 
         <h2>Le serveur de langage</h2>

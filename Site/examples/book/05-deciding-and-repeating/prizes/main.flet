@@ -1,11 +1,11 @@
-fun prize(place: Int): String {
+fun rank(place: Int): String {
     return match (place) {
-        1 => "three flies",
-        2 => "two flies",
-        3 => "one fly",
-        _ => "a nap",
+        1 => "first",
+        2 => "second",
+        3 => "third",
+        _ => "other",
     };
 }
 
-print(prize(1));
-print(prize(8));
+print(rank(1));
+print(rank(8));

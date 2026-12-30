@@ -1,152 +1,51 @@
-// from: e91b05d7
+// from: 34ac0b70
 include std.dom;
-import site.{Page, Lead, Example, Code, Margin, Recap, Exercise, Diag, Xref, Term};
+import site.{Page, Example, Code, Exercise, Xref, Diag};
 
 export fun App(): Node {
     return <Page needs={["book/12-lambdas", "book/21-frog-and-frogpkg"]}>
-        <Lead>
-            Mint compte les mouches qu’elle mange. Sur une feuille, elle barre l’ancien nombre et écrit le nouveau, à
-            chaque fois. Une page web doit faire la même chose après chaque clic. En Froglet, vous dites une seule fois
-            ce que la page montre, et elle barre et réécrit toute seule.
-        </Lead>
-
-        <h2>Un bouton qui compte</h2>
-        <p>
-            Appuyez sur <strong>Lancer</strong> : la page de ce programme apparaît sous le code. Cliquez ensuite sur son
-            bouton. La page est écrite dans <code>main.fletx</code>. L’autre
-            fichier, <code>main.flet</code>, sait seulement dire « 1 fly » ou « 2 flies ».
-        </p>
+        <h2 id="a-button-that-counts">Faire réagir un bouton</h2>
+        <p>Exécutez <code>main.fletx</code> puis cliquez deux fois sur <code>Add one</code>.</p>
         <Example id="book/24-web-and-compute/lunch"/>
-        <p>
-            Un fichier <code>.fletx</code>, c’est du Froglet avec une chose en plus : une fonction peut rendre un
-            morceau de page, écrit avec des balises comme en HTML. Son type est <code>Node</code>. Entre accolades, on
-            revient à Froglet : <code>{"{label(flies)}"}</code> met à cet endroit le résultat de la fonction.
-        </p>
-        <p>
-            La fonction nommée <code>App</code> est la page elle-même. Grâce au mot <code>export</code> placé devant,
-            frog la trouve. Sans ce mot, aucune page n’est écrite (<Diag code="FLET1936"/>). Changez le titre, ou les
-            mots du bouton, et relancez.
-        </p>
-
-        <h2>La page suit un état</h2>
-        <p>
-            Dans ce programme, <code>flies</code> est un <Term id="state">état</Term>, « state » en anglais. La page
-            surveille ses états, et réécrit chaque endroit qui en montre un. Voici la même page avec une variable
-            ordinaire. Cliquez plusieurs fois sur le bouton.
-        </p>
+        <p><code>App</code> renvoie un <code>Node</code>, un morceau de page. <code>export</code> rend cette entrée visible (<Diag code="FLET1936"/>). Les balises décrivent les éléments. Entre accolades, <code>label(count)</code> fournit le texte. <code>onClick</code> exécute la fonction du bouton. Modifiez le titre et relancez.</p>
+        <h2 id="the-page-follows-a-state">Relier le compteur à la page</h2>
         <Example id="book/24-web-and-compute/stuck"/>
-        <p>
-            Rien ne bouge. La variable change bien, mais personne n’a dit à la page de la surveiller.
-            Dans <code>main.fletx</code>, écrivez <code>state flies = 0;</code> à la place
-            de <code>var flies: Int = 0;</code>, et le compte monte.
-        </p>
-
-        <h2>Montrer ce qui est là</h2>
-        <p>
-            Entre accolades, un <code>if</code> ne montre quelque chose que si sa condition est vraie, et
-            un <code>for</code> montre quelque chose pour chaque élément d’une liste. Il y a trois mouches dans ce
-            bocal. Mangez-les toutes.
-        </p>
+        <p>Cliquez. Le nombre change en mémoire mais l’écran reste à zéro. Remplacez <code>var count: Int = 0;</code> par <code>state count = 0;</code>. Les parties qui lisent cet état se mettent à jour sans rappeler toute la fonction <code>App</code>.</p>
+        <h2 id="show-it-when-it-is-there">Afficher une liste et son état vide</h2>
         <Example id="book/24-web-and-compute/jar"/>
-        <p>
-            <code>key(fly)</code> dit à quoi on reconnaît chaque élément. Quand une mouche s’en va, la page enlève son
-            bouton et ne touche pas aux autres. Toutes les clés doivent être différentes : avec deux mouches du même
-            nom, il faudrait se servir d’un numéro.
-        </p>
-        <Margin kind="careful">
-            Donnez à l’état une nouvelle liste, comme le fait ici <code>without</code>. Si vous
-            appelez <code>jar.add("Fizz")</code>, la liste change et la page ne le voit pas.
-        </Margin>
-
-        <h2>Une balise à vous</h2>
-        <p>
-            Trois grenouilles ont sauté, et chacune a droit à la même ligne au tableau. Écrivez cette ligne une seule
-            fois, dans une fonction qui rend un <code>Node</code>, et servez-vous de son nom comme d’une balise. Une
-            telle fonction s’appelle un <Term id="component">composant</Term>.
-        </p>
+        <p>Supprimez les trois éléments. <code>for</code> crée un bouton par élément et <code>if</code> affiche le message final. Chaque <code>key</code> doit être unique. Réaffectez une nouvelle liste pour actualiser l’état. <code>items.add("New")</code> seul ne le signale pas.</p>
+        <h2 id="a-tag-of-your-own">Créer un composant</h2>
         <Example id="book/24-web-and-compute/race"/>
-        <p>
-            Ce que vous écrivez dans la balise, ce sont les arguments de la fonction, avec leur nom. Ils sont vérifiés
-            comme les autres : avec <code>cm="far"</code>, frog refuse le programme (<Diag code="FLET1216"/>). Ajoutez
-            une ligne pour une quatrième grenouille.
-        </p>
-        <Margin kind="js">
-            Cela ressemble à React. Ici, le corps de <code>App</code> s’exécute une seule fois ; ensuite, seuls les
-            endroits qui montrent un état sont réécrits. Il n’y a donc pas de hooks, et pas de dépendances d’effet à
-            énumérer.
-        </Margin>
-
-        <h2>Garder les règles hors de la page</h2>
-        <p>
-            Tous ces programmes ont deux fichiers. La page est dans l’un, les règles sur les mouches et les sauts sont
-            dans l’autre. Ce second fichier ne sait rien des boutons : un <Xref page="book/18-testing">test</Xref> peut
-            le vérifier sans ouvrir de page. Celui-ci se met dans <code>main_test.flet</code> :
-        </p>
-        <Code text={"import main.{label};\n\nfun testOneFly() {\n    assert(label(1) == \"1 fly\", \"got \${label(1)}\");\n}"}/>
-        <Code text={"frog test\nok    main_test.flet › testOneFly (9 ms)\n1 test passed\n  1 file · 889 ms"}/>
-
-        <h2>Fabriquer les fichiers de la page</h2>
-        <p>
-            Sur votre propre machine, frog écrit la page sous forme de fichiers que tous les navigateurs savent lire :
-        </p>
-        <Code text={"frog build --target web main.fletx\nBuilt the screens for the web: build/web\n  main.html, main.js, froglet-vm.js, and main.css when it includes a .moss file"}/>
-        <p>
-            <code>main.html</code> est la page, <code>main.js</code> votre programme, et <code>froglet-vm.js</code> la
-            petite machine qui le fait tourner. Mettez ces fichiers sur n’importe quel serveur web. Si vous
-            ouvrez <code>main.html</code> d’un double-clic, la page reste vide, car un navigateur ne charge pas ce genre
-            de script depuis votre disque.
-        </p>
-        <p>
-            Pour les couleurs et les tailles, une page peut inclure une feuille de style écrite
-            en <Xref page="web/moss">MOSS</Xref>.
-        </p>
-
-        <h2>Quand la page existe déjà</h2>
-        <p>
-            Quelqu’un a peut-être écrit le HTML avant vous. Laissez-le comme il est, et mettez-y le nom de votre
-            programme :
-        </p>
-        <Code text={"<p id=\"count\">0 flies</p>\n<button id=\"catch\">Catch a fly</button>\n<script type=\"application/froglet\" src=\"logic.flet\"></script>"}/>
-        <p>
-            Le programme cherche les éléments par leur <code>id</code> et les modifie. Sa
-            fonction <code>start</code> est appelée quand la page est prête.
-        </p>
-        <Code text={"include std.dom;\n\nvar flies = 0;\n\nexport fun start() {\n    document.getElementById(\"catch\").addEventListener(\"click\", fun() {\n        flies += 1;\n        document.getElementById(\"count\").textContent = \"\${flies} flies\";\n    });\n}"}/>
-        <p>
-            Dans le dossier de cette page, <code>frog build --target web .</code> écrit le tout
-            dans <code>build/web</code>. Ici, personne ne surveille <code>flies</code> : c’est le programme qui écrit
-            lui-même le nouveau texte. Il y a d’autres programmes de ce genre dans <Xref page="notes/dom">Le DOM</Xref>.
-        </p>
-
-        <h2>Ce qu’une page ne peut pas faire</h2>
-        <p>
-            Une page tourne dans le navigateur de quelqu’un d’autre, et ce navigateur la tient à l’écart de la machine.
-            Un programme qui inclut <code>std.fs</code>, pour lire des fichiers, est refusé quand vous le construisez
-            pour le web :
-        </p>
-        <Code text={"frog build --target web main.flet\nerror FLET1725: Module 'std.fs' ships with Froglet in package 'std.fs', but the host compiling this program does not provide it (a web build for web). It runs on windows, macos, linux, android.\n  --> main.flet:1:9\n  |\n1 | include std.fs as fs;\n  |         ^^^^^^"}/>
-        <p>
-            C’est pareil pour lancer un autre programme avec <code>std.process</code>.
-        </p>
-        <p>
-            Une page n’a ni <Xref page="book/25-calling-c">fonctions de C</Xref>,
-            ni <Xref page="book/23-workers-and-actors">workers</Xref> pour l’instant, mais un écran qui s’en sert est construit
-            quand même. Il s’arrête avec <Diag code="FLET3301"/> quand il arrive à cette ligne. Pour un worker, frog vous
-            prévient à la construction ; pour une fonction de C, il ne dit rien. Essayez donc tous les boutons avant de donner
-            la page à quelqu’un.
-        </p>
-
-        <Recap>
-            <ul>
-                <li>Dans un fichier <code>.fletx</code>, une fonction peut rendre un morceau de page. La fonction <code>App</code>, exportée, est la page entière.</li>
-                <li>La page suit un <code>state</code>. Elle ne suit pas une <code>var</code>.</li>
-                <li>Une fonction qui rend un <code>Node</code> peut servir de balise.</li>
-                <li><code>frog build --target web</code> écrit les fichiers, et un serveur web les montre.</li>
-            </ul>
-        </Recap>
-        <Exercise id="book/24-web-and-compute/try-words">
-            Mint a mangé une mouche, et cette page dirait « 1 flies ». Réparez <code>label</code> pour qu’une seule
-            mouche donne <code>1 fly</code>, sans rien changer pour les autres nombres.
-        </Exercise>
+        <p>Un composant est une fonction qui renvoie un élément. Utilisez son nom comme balise. Ajoutez <code>{"<Row name=\"D\" cm={50}/>"}</code>. Les attributs fournissent des arguments nommés. <code>cm="far"</code> provoque <Diag code="FLET1216"/>.</p>
+        <h2 id="keep-the-rules-out-of-the-page">Tester la règle sans navigateur</h2>
+        <p>Placez ce test dans <code>main_test.flet</code> à côté du premier exemple. Lancez <code>frog test</code>. La fonction de <code>main.flet</code> permet de vérifier le singulier sans cliquer.</p>
+        <Code text={"import main.{label};\nfun testOne() { assert(label(1) == \"1 item\"); }"}/>
+        <h2 id="make-the-files-of-the-page">Construire la page</h2>
+        <p>Avec un <code>frog</code> qui prend en charge les écrans, lancez ces commandes dans le dossier du premier exemple. La seconde nécessite Python 3.</p>
+        <Code text={"frog build --target web main.fletx\npython3 -m http.server 8000 --bind 127.0.0.1 --directory build/web"}/>
+        <p>Ouvrez <code>http://127.0.0.1:8000/main.html</code>. Le serveur charge aussi <code>main.js</code> et <code>froglet-vm.js</code>. Un double clic sur le fichier local peut bloquer les scripts. Une feuille MOSS peut fournir les styles.</p>
+        <h2 id="when-the-page-exists-already">Brancher une page HTML existante</h2>
+        <p>Créez <code>index.html</code> puis <code>logic.flet</code> dans un autre dossier. Le navigateur identifie les éléments par <code>id</code>. La fonction <code>start</code> installe la réaction et met le texte à jour explicitement.</p>
+        <Code text={"<p id=\"count\">0</p>\n<button id=\"add\">Add one</button>\n<script type=\"application/froglet\" src=\"logic.flet\"></script>"}/>
+        <Code text={"include std.dom;\nvar count = 0;\nexport fun start() {\n    document.getElementById(\"add\").addEventListener(\"click\", fun() {\n        count += 1;\n        document.getElementById(\"count\").textContent = str(count);\n    });\n}"}/>
+        <Code text={"frog build --target web ."}/>
+        <p>Arrêtez le premier serveur avec <code>Ctrl+C</code>. Dans ce nouveau dossier, relancez la commande Python précédente, puis ouvrez <code>http://127.0.0.1:8000/index.html</code>. Deux clics sur <code>Add one</code> font passer le compteur de 0 à 2.</p>
+        <h2 id="what-a-page-cannot-do">Reconnaître les limites du navigateur</h2>
+        <p><code>std.fs</code> et <code>std.process</code> ne sont pas fournis pour cette cible (<Diag code="FLET1725"/>). Un appel C ou un worker natif peut encore échouer à l’exécution (<Diag code="FLET3301"/>), même si la page se construit. Testez chaque bouton.</p>
+        <h2 id="practice">Exercice · Corriger le singulier</h2>
+        <Exercise id="book/24-web-and-compute/practice">Affichez <code>1 item</code> pour une unité et gardez le pluriel ailleurs.</Exercise>
+        <p>Pour vérifier votre réponse, l’éditeur lance un second essai avec ce code ajouté à la fin. La console montre seulement le premier essai.</p>
+        <Code text={"print(label(3), label(1));"}/>
+        <p>Dernière ligne attendue pour ce test</p>
+        <Code text={"3 items 1 item"}/>
+        <details><summary>Indice</summary><p>Renvoyez le singulier quand <code>count == 1</code>.</p></details>
+        <details><summary>Correction</summary><Example id="book/24-web-and-compute/solution"/></details>
+        <details><summary>Pages liées</summary><ul>
+        <li><Xref page="book/18-testing">Tester</Xref></li>
+        <li><Xref page="web/moss">Des styles avec MOSS</Xref></li>
+        <li><Xref page="notes/dom">Le DOM</Xref></li>
+        <li><Xref page="book/25-calling-c">Appeler du C</Xref></li>
+        <li><Xref page="book/23-workers-and-actors">Workers et acteurs</Xref></li>
+        </ul></details>
     </Page>;
 }

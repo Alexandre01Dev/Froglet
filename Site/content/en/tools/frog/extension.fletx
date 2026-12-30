@@ -9,12 +9,12 @@ export fun App(): Node {
             settings for <code>frog config</code>. A kit for making games can bring its "arcade game" this way. For a library
             that your program imports, see <Xref page="tools/packages/overview">packages</Xref>.
         </p>
-        <Note>Not in <code>frog</code> yet.</Note>
-        <Code text={"frog extension install gamekit.frogpkg\nfrog new snake --template ext:gamekit/arcade"}/>
-        <p>
-            Before it installs, frog shows who publishes the extension, its fingerprint and what it adds, and asks whether
-            you trust it.
-        </p>
+        <p>In the folder containing the kit, check its identity, version and fingerprint first.</p>
+        <Code text={"frog extension inspect gamekit.frogpkg --json"}/>
+        <p>If you have verified the archive’s origin and approve its contents, confirm the installation. Then check that the list includes <code>gamekit</code>.</p>
+        <Code text={"frog extension install gamekit.frogpkg --yes\nfrog extension list"}/>
+        <Note>The native CLI can show <code>enabled=true</code> and still reject <code>ext:gamekit/arcade</code> with exit code 64. The next command requires a version that supports this extension’s templates.</Note>
+        <Code text={"frog new snake --template ext:gamekit/arcade"}/>
         <table>
             <thead><tr><th>Command</th><th>What it does</th></tr></thead>
             <tbody>

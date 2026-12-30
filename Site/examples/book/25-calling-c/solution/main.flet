@@ -1,0 +1,2 @@
+extern "m" fun hypot(x: Float, y: Float): Float;
+print(hypot(3.0, 4.0));

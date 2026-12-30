@@ -1,2 +1,7 @@
 3
-FLET2006: Function 'depth' expects return type 'Int', but returned 'Null'.
+error FLET2006: Function 'depth' expects return type 'Int', but returned 'Null'.
+  --> main.flet:5:1
+  |
+5 | }
+  | ^
+error: Runtime error

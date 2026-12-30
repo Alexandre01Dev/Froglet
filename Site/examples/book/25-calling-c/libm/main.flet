@@ -7,7 +7,7 @@ print(cos(0.0))
 print(pow(2.0, 10.0))
 print(pow(12.0))
 print(root(16.0))
-print(strlen("frogs"))
+print(strlen("hello"))
 
 var f: fun(Float): Float = root
 print(f(2.0))

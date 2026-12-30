@@ -1,0 +1,6 @@
+interface Named { fun text(): String; }
+class Label : Named {
+    fun text(): String { return "A"; }
+}
+fun show(item: Named) { print(item.text()); }
+show(Label());

@@ -1,0 +1,7 @@
+{
+    "id": "book/23-workers-and-actors/practice",
+    "exercise": {
+        "add": "keep(12, Change.Reset).detach();",
+        "prints": "count: 0"
+    }
+}

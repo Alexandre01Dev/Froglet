@@ -1,0 +1,8 @@
+// Input values are nonnegative.
+export fun best(values: List<Int>): Int {
+    var largest = 0;
+    for (n in values) {
+        if (n > largest) { largest = n; }
+    }
+    return largest;
+}

@@ -1,0 +1,7 @@
+{
+    "id": "book/05-deciding-and-repeating/practice",
+    "exercise": {
+        "add": "print(sum(5));",
+        "prints": "12"
+    }
+}

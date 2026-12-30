@@ -8,7 +8,7 @@ export fun App(): Node {
         <section>
             <div>
                 <h1>Who am I?</h1>
-                <p>Alexandre Taillet, 22, from Belgium. Student, with a bachelor’s degree in computer science, and creator of Froglet.</p>
+                <p>Alexandre Taillet, 22. Student, with a bachelor’s degree in computer science, and creator of Froglet.</p>
                 <p>I have been coding since I was very young. I started with HTML and CSS, then taught myself Java and plenty of other languages. I have also taught young people their first steps in programming, at a non-profit. I love building systems, creating interactions and <b>making people feel something</b>, with ideas and <b>a touch of my own</b>. Then I began to combine it with AI, to unfold that creativity and make the things I care about. I believe it can create <b>a better future</b>. That is what Froglet is: test, innovate, change the game.</p>
                 <p class="signed"><svg viewBox="0 0 48 48" aria-hidden="true"><path d="M24 40L9 18M24 40V11M24 40l15-22" fill="none" stroke="#86C440" stroke-width="6" stroke-linecap="round"/><path d="M24 44l-9-14q9 6 18 0z" fill="#86C440"/><circle cx="9" cy="16" r="6" fill="#86C440"/><circle cx="24" cy="9" r="6" fill="#86C440"/><circle cx="39" cy="16" r="6" fill="#86C440"/></svg>Alexandre</p>
                 <p class="ask">A question, a suggestion? Contact me: <a href="mailto:ata@taillet.net">ata@taillet.net</a></p>

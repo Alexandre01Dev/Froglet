@@ -1,7 +1,7 @@
-Lily says 50
-Lily says 25
-Lily says 37
-Lily says 43
-Lily says 40
-Lily says 41
-Moss was under 42
+Check 50
+Check 25
+Check 37
+Check 43
+Check 40
+Check 41
+Found 42

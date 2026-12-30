@@ -1,0 +1,1 @@
+export fun multiply(left: Int, right: Int): Int { return left * right; }

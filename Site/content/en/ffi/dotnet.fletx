@@ -43,7 +43,7 @@ export fun App(): Node {
             Froglet</Xref>.
         </p>
         <Note>
-            A web page cannot run the programs of this page. They need the .NET SDK, and Froglet on your machine. The native preview of frog is available on the installation page for Apple Silicon Macs and x86-64 Linux.
+            A web page cannot run the programs of this page. They need the .NET SDK, and Froglet on your machine. The native preview of frog is available on the installation page.
         </Note>
 
         <h2>Objects, events and tasks</h2>

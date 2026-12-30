@@ -19,24 +19,30 @@ if not (lily / "src/LilyFrame.Style/LilyFrame.Style.csproj").is_file():
 if dest.exists():
     sys.exit("Use a new output directory.")
 os.environ.update(LILYFRAME_ROOT=str(lily), DOTNET_CLI_TELEMETRY_OPTOUT="1")
-os.chdir(frog)
-args = ["-c", "Release", "--nologo", "-v", "minimal", "-m:2", "-p:UseAppHost=false",
-        "-p:SkipNativeEngineBuild=true", "-p:DebugType=None", "-p:WarningsAsErrors=NU1903%3BNU1904"]
-refs = ET.parse(frog / "Froglet/Froglet.csproj")
-if refs.find(".//PackageReference[@Include='YamlDotNet'][@Version='18.1.1']") is not None:
-    args.append("-p:CustomAfterMicrosoftCommonTargets=" + str(kit / "registry.targets"))
-
 def revision(path):
     return subprocess.check_output(["git", "-C", str(path), "rev-parse", "HEAD"], text=True).strip()
 
 with tempfile.TemporaryDirectory(dir=dest.parent) as temp:
     tmp = Path(temp)
+    checkout = frog
+    source = revision(checkout)
+    if not (checkout / "Froglet.Registry/Froglet.Registry.csproj").is_file():
+        # This server and its administrative client still use the last managed release.
+        # Extract it without switching the caller's branch or invoking a network service.
+        source = (checkout / "Tools/FrogCliSelfHost/bootstrap/managed.rev").read_text().strip()
+        frog = tmp / "managed"
+        subprocess.run(["bash", str(checkout / "scripts/recover-managed.sh"), str(frog), "full"], check=True)
+    args = ["-c", "Release", "--nologo", "-v", "minimal", "-m:2", "-p:UseAppHost=false",
+            "-p:SkipNativeEngineBuild=true", "-p:DebugType=None", "-p:WarningsAsErrors=NU1903%3BNU1904"]
+    refs = ET.parse(frog / "Froglet/Froglet.csproj")
+    if refs.find(".//PackageReference[@Include='YamlDotNet'][@Version='18.1.1']") is not None:
+        args.append("-p:CustomAfterMicrosoftCommonTargets=" + str(kit / "registry.targets"))
     stage = tmp / "bundle"
     stage.mkdir()
     for project, name, dll in [("Froglet.Registry", "server", "frogpkg"), ("Tools/FrogCli", "client", "frog")]:
         out = stage / name
         subprocess.run(["dotnet", "publish", project, "--artifacts-path", str(tmp / "obj"),
-                        *args, "-o", str(out)], check=True)
+                        *args, "-o", str(out)], cwd=frog, check=True)
         deps = json.loads((out / (dll + ".deps.json")).read_text())["libraries"]
         if [k for k in deps if k.startswith("YamlDotNet/")] != ["YamlDotNet/18.1.2"] or not (out / (dll + ".dll")).is_file():
             sys.exit("Unexpected publish output for " + name)
@@ -46,18 +52,18 @@ with tempfile.TemporaryDirectory(dir=dest.parent) as temp:
             sys.exit("Missing runtime file " + required)
     for name in ("libraries", "weather"):
         origin = frog / "Examples/FrogPackages" / name
-        for line in subprocess.check_output(["git", "ls-files", str(origin.relative_to(frog))], text=True).splitlines():
+        for line in subprocess.check_output(["git", "-C", str(checkout), "ls-tree", "-r", "--name-only", source, "--", str(origin.relative_to(frog))], text=True).splitlines():
             target = stage / "examples" / Path(line).relative_to("Examples/FrogPackages")
             target.parent.mkdir(exist_ok=True, parents=True)
-            shutil.copyfile(line, target)
+            shutil.copyfile(frog / line, target)
     for name in ("LICENSE", "LICENSE-APACHE", "LICENSE-MIT", "LICENSE-MPL", "Froglet.Registry/LICENSE",
                  "Froglet.Registry/Web/Grammars/THIRD-PARTY-NOTICES.txt"):
         target = stage / "licenses" / name
         target.parent.mkdir(exist_ok=True, parents=True)
-        shutil.copyfile(name, target)
+        shutil.copyfile(frog / name, target)
     shutil.copyfile(lily / "LICENSE", stage / "licenses/LilyFrame-LICENSE")
-    (stage / "versions.json").write_text(json.dumps({"froglet": revision(frog), "lilyframe": revision(lily),
-        "sdk": subprocess.check_output(["dotnet", "--version"], text=True).strip(),
+    (stage / "versions.json").write_text(json.dumps({"froglet": source, "lilyframe": revision(lily),
+        "sdk": subprocess.check_output(["dotnet", "--version"], cwd=frog, text=True).strip(),
         "yaml": [k for k in deps if k.startswith("YamlDotNet/")]}, indent=2) + "\n")
     for file in ("Caddyfile", "compose.yaml", "frogpkg", "snapshot.py", "check.py", "example.py", "essai.py",
                  "build.py", "registry.targets", "deploy", "controls.py", "archive.py", "tests_ops.py", "TESTEURS.md", "SERVEUR.md",

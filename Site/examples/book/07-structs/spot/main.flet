@@ -3,8 +3,8 @@ struct Spot {
     var y: Int = 0;
 }
 
-var mint = Spot();
-mint.x = 3;
-mint.y += 2;
-print(mint);
-print(mint.x);
+var a = Spot();
+a.x = 3;
+a.y += 2;
+print(a);
+print(a.x);

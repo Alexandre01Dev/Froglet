@@ -1,9 +1,14 @@
 // covers: std.http std.http-server std.http~d
 include std.dom;
-import site.{Page, Example, Code, Warning, Xref};
+import site.{Page, Note, Example, Code, Warning, Xref};
 
 export fun App(): Node {
     return <Page needs={["std/index"]}>
+        <Note>
+            Use the native Froglet CLI. Run <code>frog run --native --dev main.flet</code> in the example folder.
+            A server needs the <code>net</code> capability for its local address in <code>project.pad</code>.
+            Keep the terminal open and use another terminal for curl. Press Ctrl+C to stop the server.
+        </Note>
         <p>
             <code>std.http</code> is an HTTP/1.1 server whose routes are Froglet functions. A file brings it in
             with <code>include std.http;</code>, and its names are then unqualified. The short form <code>include

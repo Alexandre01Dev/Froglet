@@ -1,0 +1,7 @@
+{
+    "id": "book/13-iterators/practice",
+    "exercise": {
+        "add": "print(points([35, 8, 31, 40]));",
+        "prints": "16"
+    }
+}

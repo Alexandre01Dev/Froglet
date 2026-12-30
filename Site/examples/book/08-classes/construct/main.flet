@@ -1,0 +1,5 @@
+class Counter {
+    var value: Int;
+    init(start: Int) { this.value = start; }
+}
+print(Counter(5).value);

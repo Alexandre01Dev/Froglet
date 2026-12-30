@@ -1,138 +1,54 @@
 // covers:
 include std.dom;
-import site.{Page, Lead, Example, Margin, Note, Recap, Exercise, Diag, Xref};
+import site.{Page, Example, Code, Exercise, Xref, Diag};
 
 export fun App(): Node {
     return <Page needs={["book/11-collections"]}>
-        <Lead>
-            There are five flies in the jar, and Mint wants nine. A program meets that kind of thing all day. It can stop and
-            call for help, or it can answer no and say why.
-        </Lead>
-
-        <h2>Call for help</h2>
-        <p>
-            <code>throw</code> stops the function on the spot, with an error: a short code for the program, and a message for
-            people. The program then jumps to the nearest <code>catch</code>.
-        </p>
+        <h2 id="call-for-help">Catch an error</h2>
+        <p>Change 9 to 4 and look for <code>done</code>.</p>
         <Example id="book/17-errors/jar"/>
-        <p>
-            Mint never gets to be full: the rest of the <code>try</code> block is skipped, and the program goes on after
-            the <code>catch</code>. Change <code>9</code> to <code>4</code>, and nothing goes wrong any more.
-        </p>
-        <p>
-            A variable made in the <code>try</code> block stays in it (<Diag code="FLET1202"/>), unless every <code>catch</code> leaves
-            with <code>return</code> or <code>throw</code>. If you need it afterwards, declare it before.
-        </p>
-
-        <h2>When nobody catches</h2>
-        <p>
-            Froglet throws errors too, when it cannot do what you ask. This list has three jumps, and somebody wants the eighth.
-        </p>
+        <p><code>throw</code> interrupts the function. <code>Error</code> carries a code and a message. <code>catch</code> receives the error and the rest of <code>try</code> is skipped. Declare values needed later before <code>try</code> unless every <code>catch</code> exits with <code>throw</code> or <code>return</code>.</p>
+        <p>If a <code>catch</code> continues, a name declared only in <code>try</code> may be unknown after the block (<Diag code="FLET1202"/>).</p>
+        <h2 id="when-nobody-catches">Read an uncaught error</h2>
         <Example id="book/17-errors/stopped"/>
-        <p>
-            Nothing catches the error, so the program stops there. What it printed before stays. A <code>try</code> around the
-            line would catch this one like any other, with <code>FLET2501</code> as its <code>error.code</code>.
-        </p>
-        <Note>
-            <strong>Test the code, not the message.</strong> The words of a message can change. A code keeps its
-            meaning: <Diag code="FLET2501"/> is a place that the list does not have.
-        </Note>
-
-        <h2>Close the shop behind you</h2>
-        <p>
-            Some things have to be done whatever happens. <code>defer</code> keeps a line for the end of the block, and that
-            line runs even when an error is on its way out.
-        </p>
+        <p>Index 7 exceeds the list bounds. Earlier output remains visible. Replace it with 2 and change <code>"eighth item:"</code> to <code>"third item:"</code>, then run again. In <code>catch</code> test <code>error.code</code> (here <code>"<Diag code="FLET2501"/>"</code>). The message can change.</p>
+        <h2 id="close-the-shop-behind-you">Guarantee cleanup</h2>
         <Example id="book/17-errors/shop"/>
-        <p>
-            Write it right after what it undoes, so that you see both together. Several <code>defer</code> run from the last to the
-            first. A <code>try</code> can also end with a <code>finally</code> block, which does the same for the whole statement,
-            and <Xref page="reference/statements/using">using</Xref> closes an object for you at the end of a block.
-        </p>
-
-        <h2>An error with a name</h2>
-        <p>
-            A <Xref page="book/08-classes">class</Xref> that extends <code>Error</code> is an error with a name, and it can carry
-            what you want to know about it. A <code>catch</code> can then ask for that one.
-        </p>
+        <p><code>defer</code> schedules an action for block exit, even on failure or return. Register it as soon as you open a resource. Multiple actions run in reverse order. <code>finally</code> covers the whole <code>try</code>.</p>
+        <h2 id="close-a-resource">Close a resource</h2>
+        <Example id="book/17-errors/using"/>
+        <p><code>using</code> calls <code>dispose()</code> on a <code>Disposable</code> when leaving the block. Find the disconnect line before the message from <code>catch</code>.</p>
+        <h2 id="an-error-with-a-name">Distinguish error types</h2>
         <Example id="book/17-errors/own-error"/>
-        <p>
-            Throw <code>Error("RAIN", "it is raining")</code> in its place, and the second <code>catch</code> gets it. They are
-            tried from the top, so the most precise one goes first. An error that no <code>catch</code> wants goes on to
-            the <code>try</code> around this one, or stops the program. To look at an error and let it go on, end
-            the <code>catch</code> with <code>throw;</code> alone.
-        </p>
-
-        <h2>No is an answer too</h2>
-        <p>
-            Often a failure is no surprise. Somebody types a wrong number, or there is nobody to feed. The function then returns
-            a <code>Result</code>: <code>Ok</code> with the value, or <code>Err</code> with the reason.
-        </p>
+        <p>Extending <code>Error</code> lets you attach data. Put specific <code>catch</code> handlers first. An unmatched error travels outward. Use <code>throw;</code> to rethrow it.</p>
+        <h2 id="no-is-an-answer-too">Return a value or a reason</h2>
         <Example id="book/17-errors/share"/>
-        <p>
-            <code>{"Result<Int, String>"}</code> is a number if it works, and a text if it does not. It is
-            an <Xref page="book/09-enums-and-match">enum</Xref> with two cases, so the <code>match</code> must handle both. Take
-            the <code>Err</code> line away, and frog refuses the program (<Diag code="FLET1254"/>).
-        </p>
-        <p>
-            The reason can be of any type. With an enum of your own, the caller can answer each reason in its own way. Keep one
-            line for <code>Err(why)</code>, and open <code>why</code> with a second <code>match</code>. If you write
-            one <code>Err</code> line for each reason, frog believes that some are missing, even when they are all there.
-        </p>
-        <Margin kind="careful">
-            A call such as <code>share(12, 0);</code> drops the answer, and the failure goes unseen. In a project made
-            by <code>frog new</code>, frog refuses it (<Diag code="FLINT1006"/>): read the answer with a <code>match</code>, or
-            write <code>var _ = share(12, 0);</code> to drop it on purpose. A file alone gets no such check.
-        </Margin>
-
-        <h2>Pass it on with ?</h2>
-        <p>
-            To take a quarter of the flies, take half, twice. Each half can fail. The <code>?</code> after a call takes the value out
-            of <code>Ok</code>. On an <code>Err</code>, it makes the function return that <code>Err</code> at once.
-        </p>
+        <p><code>{"Result<Int, String>"}</code> means <code>Ok</code> with an integer or <code>Err</code> with text. Delete the error branch to see <Diag code="FLET1254"/>. For an enum reason use a second <code>match</code> inside <code>Err</code>. Ignored results can go unnoticed. Flint offers <code>must-use-result</code>.</p>
+        <h2 id="pass-it-on-with">Propagate with ?</h2>
         <Example id="book/17-errors/pass-on"/>
-        <p>
-            With 7 flies, the first half already fails, and the second one is never tried. With 6, it is the second that fails.
-        </p>
-
-        <h2>Where ? is refused</h2>
-        <p>
-            Because <code>?</code> may return an <code>Err</code>, the function around it has to be able to return one. This one
-            promises a plain number.
-        </p>
+        <p>After a call <code>?</code> extracts success or immediately returns the error. The first division fails for 7 and the second for 6. Cleanup still runs.</p>
+        <h2 id="where-is-refused">Fix the return type</h2>
         <Example id="book/17-errors/nowhere-to-go"/>
-        <p>
-            Change its type to <code>{"Result<Int, String>"}</code>, and its line to <code>return Ok(half(flies)? + 1);</code>. It
-            then prints <code>Ok(7)</code>. At the top of a file there is no function to return from, so
-            a <code>match</code> does the work there. The type of the reason must fit as well (<Diag code="FLET1269"/>).
-        </p>
-        <Margin kind="rust">
-            <code>Result</code> has no methods here, so no <code>unwrap</code> and no <code>map</code>. And <code>?</code> does not
-            convert the error, because there is no <code>From</code>.
-        </Margin>
-
-        <h2>Which one to choose</h2>
-        <p>
-            If the caller can do something about it, return a <code>Result</code>. If something is broken and the code nearby cannot
-            repair it, throw. And if a value is simply missing, with nothing to explain, <code>T?</code> and
-            its <Xref page="book/10-null-and-optional">null</Xref> are enough.
-        </p>
-        <p>
-            Every rule is in the reference: <Xref page="reference/statements/try">try and throw</Xref>, <Xref page="reference/runtime/errors">the errors of a running program</Xref> and <Xref page="reference/types/optional-result">Result</Xref>.
-        </p>
-
-        <Recap>
-            <ul>
-                <li><code>throw</code> stops, and the nearest <code>catch</code> that fits takes over.</li>
-                <li>An error that nobody catches stops the program.</li>
-                <li><code>defer</code> does its work at the end of the block, error or not.</li>
-                <li>A <code>Result</code> is <code>Ok</code> with a value or <code>Err</code> with a reason.</li>
-                <li><code>?</code> takes the value, or passes the <code>Err</code> on.</li>
-            </ul>
-        </Recap>
-        <Exercise id="book/17-errors/try-splash">
-            Lily can jump over 80 cm of water, and no more. Make <code>jump</code> answer <code>Err("splash")</code> when the gap is
-            wider than that.
-        </Exercise>
+        <p><Diag code="FLET1268"/> points to <code>?</code>. Declare <code>{"Result<Int, String>"}</code> on <code>nextHalf</code> and use <code>return Ok(half(total)? + 1);</code> to get <code>Ok(7)</code>. Error types must be compatible (<Diag code="FLET1269"/>). Use <code>match</code> at file level. Here <code>Result</code> has no <code>unwrap</code> or <code>map</code>. The <code>?</code> operator performs no automatic error conversion via <code>From</code>.</p>
+        <h2 id="which-one-to-choose">Choose how to report failure</h2>
+        <p>Use <code>T?</code> for a missing value. Choose <code>Result</code> for an expected failure the caller can handle. Throw when the operation cannot proceed.</p>
+        <h2 id="practice">Exercise · Explain a rejection</h2>
+        <Exercise id="book/17-errors/practice">Reject numbers above 80 with <code>Err("too large")</code>.</Exercise>
+        <p>The editor checks your answer in a second run with this code appended. The console shows only the first run.</p>
+        <Code text={"print(check(81), check(80));"}/>
+        <p>Expected last line of the test</p>
+        <Code text={"Err(too large) Ok(valid)"}/>
+        <details><summary>Hint</summary><p>Check the limit before <code>Ok</code>. Keep 80 valid.</p></details>
+        <details><summary>Solution</summary><Example id="book/17-errors/solution"/></details>
+        <details><summary>Related pages</summary><ul>
+        <li><Xref page="reference/statements/using">using</Xref></li>
+        <li><Xref page="book/08-classes">Classes and objects</Xref></li>
+        <li><Xref page="book/09-enums-and-match">Enums and match: one value among several cases</Xref></li>
+        <li><Xref page="reference/diagnostics/flint">FLINT: rules a project turns on</Xref></li>
+        <li><Xref page="book/10-null-and-optional">Null: when there is nothing there</Xref></li>
+        <li><Xref page="reference/statements/try">try, catch, finally and throw</Xref></li>
+        <li><Xref page="reference/runtime/errors">Runtime errors and panics</Xref></li>
+        <li><Xref page="reference/types/optional-result">Optional and Result</Xref></li>
+        </ul></details>
     </Page>;
 }

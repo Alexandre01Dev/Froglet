@@ -1,4 +1,4 @@
-List<Int> jumps = [];
-jumps.add(180);
-jumps.add(210);
-print(jumps, jumps.length);
+List<Int> values = [];
+values.add(180);
+values.add(210);
+print(values, values.length);

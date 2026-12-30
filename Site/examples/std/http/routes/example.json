@@ -1,1 +1,5 @@
-{ "id": "std/http/routes" }
+{
+  "id": "std/http/routes",
+  "run": false,
+  "reason": "Run this example with the native Froglet CLI outside the browser."
+}

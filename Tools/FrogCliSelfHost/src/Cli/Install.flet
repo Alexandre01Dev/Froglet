@@ -1,15 +1,15 @@
+import Cli.ToolCommands.{installProjectTools, linkProjectCommands};
+import Cli.CapabilityOptions.{AllowedCapabilities};
+import Cli.RegistryInstall.{RegistryInstall};
+import Cli.RegistryBrowse.{field, fields};
+import Cli.Json.{JsonValue};
 // `frog install`, and the install `frog run`, `build`, `check` and `test` make first when a project needs it: port of
 // Froglet.Packages/FrogInstaller.cs, FrogSourceRouter.cs (PreparePaths) and the paths' side of FrogResolver.cs, for a
 // project whose dependencies are all folders (`mylib { path = "../mylib" }`), its own and those of the folders it
 // reaches. It writes the frog.lock the C# frog writes, byte for byte, and grants a package a capability only when
 // frog.lock granted it already or --allow-capability names it.
 //
-// A Froglet dependency from a registry or a Git repository, or a tool, is refused before anything is written: this frog
-// downloads none. Such a project is installed by a frog that does; this one then compiles it from its frog.lock and
-// its .frog/packages (ProjectSystem/FletInstalledPackages.flet). The packages of other languages, `"rust:regex" = "1.13"`, are
-// installed by those languages' own tools (PackageInstall.flet), by `frog install` and the commands of Packages.flet only: what
-// runs before a compile leaves them as frog.lock has them.
-//
+// Registry packages are verified and staged before grant checks. Git dependencies are refused.
 // Two things differ from the C# frog, which is stuck in both cases until its lock is deleted or the folder is edited:
 // - a folder whose manifest changed (its version, its dependencies) is resolved again, where C# keeps the lock's entry
 //   and the compiler then refuses the folder (FLET1733);
@@ -17,7 +17,7 @@
 //   any other; C# compares two readings of the folder's manifest, one without the `?`, and refuses the package.
 import ProjectSystem.FletProjectManifest.{FletProjectManifest, FletPackageMetadata, FletProjectDependency, FletProjectForbids, FletForbid, FletForbidKind};
 import ProjectSystem.FletProjectManifestLoader.{FletProjectManifestLoader, FletProjectManifestResult};
-import ProjectSystem.FletDependencyLock.{FletDependencyLock, FletDependencyLockResult, FletLockedLibrary, FletPathDependencies};
+import ProjectSystem.FletDependencyLock.{FletDependencyLock, FletDependencyLockResult, FletLockedLibrary, FletPathDependencies, LockJson};
 import ProjectSystem.FletCapabilities.{FletCapabilities};
 import ProjectSystem.FletForeignPackages.{FletForeignAsked, FletForeignDependency, FletLockedForeign, foreignKey, isSameForeign};
 import Cli.PackageInstall.{ForeignInstall, isPackageHere};
@@ -30,7 +30,7 @@ import Host.FileSystem.{combine, getFullPath, getFileName, fileExists, isDirecto
 import Host.Ordinal.{orderByOrdinal};
 import Cli.CliArgs.{CliArguments};
 import Cli.ProjectManifest.{entryManifestProblem, entryProblemText};
-import Cli.Tools.{runTool};
+import Cli.Tools.{runTool, toolOutput};
 include std.cli as cli;
 
 /// What an install did, or why it was refused (`error`, with `hint` for what to do). A refusal wrote nothing.
@@ -83,38 +83,6 @@ export fun plural(count: Int, one: String, many: String): String {
 }
 
 /// The capabilities --allow-capability allows (repeatable, or comma-separated); `error` set for an unknown one.
-export class AllowedCapabilities {
-    var names: List<String> = [];
-    var error: String? = null;
-
-    init(args: CliArguments) {
-        for (value in args.getValues("allow-capability")) {
-            for (name in commaSeparated(value)) {
-                if (!FletCapabilities.isKnown(name)) {
-                    this.error = "unknown capability '${name}' for --allow-capability; expected one of ${FletCapabilities.all().join(", ")}.";
-                    return;
-                }
-                this.names.add(name);
-            }
-        }
-    }
-}
-
-fun commaSeparated(text: String): List<String> {
-    List<String> parts = [];
-    var rest = text + ",";
-    var at = rest.indexOf(",");
-    while (at >= 0) {
-        String part = rest.substring(0, at).trim();
-        if (part.length > 0) {
-            parts.add(part);
-        }
-        rest = rest.substring(at + 1);
-        at = rest.indexOf(",");
-    }
-    return parts;
-}
-
 /// Where a dependency comes from when it is not a folder, for the refusal; null for a folder.
 fun remoteOrigin(dependency: FletProjectDependency): String? {
     if (dependency.path != null) {
@@ -136,6 +104,8 @@ export class Installer {
     var order: List<String> = [];
     /// Whether the refusal is that a dependency or a tool comes from elsewhere than a folder.
     var remote: Bool = false;
+    var registry: RegistryInstall;
+    var downloading: Bool = false;
     /// Nothing is written: the lock is for the check that asks it.
     var isInMemory: Bool = false;
     /// How the packages of other languages are installed; null: they stay as frog.lock has them.
@@ -148,6 +118,7 @@ export class Installer {
         this.allowed = allowed;
         this.frozen = frozen;
         this.outcome = InstallOutcome();
+        this.registry = RegistryInstall();
     }
 
     fun refused(): Bool {
@@ -167,6 +138,13 @@ export class Installer {
     }
 
     fun run(): InstallOutcome {
+        this.downloading = !this.isInMemory;
+        InstallOutcome result = this.prepare();
+        this.registry.clean();
+        return result;
+    }
+
+    fun prepare(): InstallOutcome {
         FletPackageMetadata own = this.manifest.package;
         // Everything this frog cannot do is found before anything is written.
         this.readFolders();
@@ -193,6 +171,9 @@ export class Installer {
                 return this.outcome.refuse(foreign.error as String, foreign.hint, "Not installed");
             }
         }
+        if (own.tools.length > 0 && !installProjectTools(this.registry.args, this.projectDirectory, own.tools, current, target)) {
+            return this.outcome.refuse("Cannot verify and install the project tools.");
+        }
         String text = target.toText();
         // Compared with the lock as it would be written, as in C#: a lock written by hand in another layout is current.
         Bool changes = current == null || text != current.toText();
@@ -212,7 +193,9 @@ export class Installer {
             this.outcome.warnings.add("this project downloads native code or builds it from a crate (${left.join(", ")}), which this frog does not put in place.");
         }
         if (!this.isInMemory) {
+            if (!this.registry.place(this.projectDirectory)) { return this.outcome.refuse("Cannot put the verified packages in place."); }
             this.write(text, changes);
+            if (this.refused()) { this.registry.rollback(this.projectDirectory); }
         }
         return this.outcome;
     }
@@ -251,10 +234,9 @@ export class Installer {
     /// dependency's name: a folder is never taken for another package.
     fun readFolders() {
         List<FletProjectDependency> tools = this.manifest.package.tools;
-        if (tools.length > 0) {
+        if (tools.length > 0 && !this.downloading) {
             this.remote = true;
-            this.outcome.refuse("The project declares the tool '${tools[0].name}', which comes from a registry: this frog installs folder dependencies only.",
-                "Nothing was changed. Install this project with a frog that downloads packages, then use this one.");
+            this.outcome.refuse("Run frog install to verify the project tools.");
             return;
         }
         List<FletProjectDependency> pending = [];
@@ -272,14 +254,20 @@ export class Installer {
             String requiredBy = requirers[next];
             next += 1;
             String? remote = remoteOrigin(dependency);
+            var folder = "";
             if (remote != null) {
                 this.remote = true;
-                this.outcome.refuse("'${dependency.name}' (required by ${requiredBy}) comes from ${remote}: this frog installs folder dependencies only.",
-                    "Nothing was changed. Install this project with a frog that downloads packages, then use this one, or point '${dependency.name}' at a folder: " +
-                    "${dependency.name} { path = \"../folder\" }.");
-                return;
+                if (!this.downloading || dependency.git != null) {
+                    this.outcome.refuse("'${dependency.name}' needs ${remote}. Run frog install with a supported registry.");
+                    return;
+                }
+                String? fetched = this.registry.fetch(this.projectDirectory, dependency, this.currentLock(), requiredBy == "your project");
+                if (fetched == null) { this.outcome.refuse(this.registry.error); return; }
+                folder = FletPathDependencies.relative(this.projectDirectory, this.projectDirectory, fetched);
+            } else {
+                if (this.registry.chosen.containsKey(requiredBy)) { this.outcome.refuse("Registry packages cannot name local paths."); return; }
+                folder = FletPathDependencies.relative(this.projectDirectory, base, dependency.path as String);
             }
-            String folder = FletPathDependencies.relative(this.projectDirectory, base, dependency.path as String);
             FolderPackage? known = this.packages.get(dependency.name);
             if (known != null) {
                 if (known.folder != folder) {
@@ -333,7 +321,7 @@ export class Installer {
             return null;
         }
         FletSemanticVersion? version = FletSemanticVersion.tryParse(metadata.version ?? "");
-        if (version != null && version.prerelease != null) {
+        if (version != null && version.prerelease != null && !this.registry.chosen.containsKey(name)) {
             // `*`, what a folder dependency asks for, takes no pre-release.
             this.outcome.refuse("No version of '${name}' satisfies this requirement:\n  • ${name} path:${folder}   ← required by ${requiredBy}\n" +
                 "The folder holds ${metadata.version}, a pre-release, which only a requirement that names one takes.",
@@ -344,6 +332,17 @@ export class Installer {
             this.outcome.refuse("'${name}' (required by ${requiredBy}) is a pack, in the folder ${folder}: a pack is installed from a registry, not from a folder.",
                 "Depend on the packages it brings, each by its own folder.");
             return null;
+        }
+        if (this.registry.chosen.containsKey(name)) {
+            JsonValue row = this.registry.chosen[name];
+            JsonValue? deps = row.get("dependencies");
+            Bool ok = metadata.version == field(row, "version") && metadata.dependencies.length == (if (deps == null) 0 else deps.keys.length);
+            for (dep in metadata.dependencies) {
+                if (deps == null || dep.path != null || dep.git != null || dep.registry != null || field(deps, dep.name) != dep.range) { ok = false; }
+            }
+            List<String> caps = fields(row, "capabilities");
+            for (cap in metadata.capabilities) { if (!caps.contains(cap)) { ok = false; } }
+            if (!ok) { this.outcome.refuse("The contents of ${name} do not match the registry index."); return null; }
         }
         if (metadata.ownLibraries.length > 0) {
             this.outcome.refuse("${name} is a path dependency (${folder}) with native code, which frog does not build in place.",
@@ -368,14 +367,24 @@ export class Installer {
         for (name in this.order) {
             FolderPackage package = this.packages[name];
             FletLockedLibrary entry = FletLockedLibrary(name, package.version());
-            entry.path = package.folder;
+            if (this.registry.chosen.containsKey(name)) {
+                entry.integrity = field(this.registry.chosen[name], "integrity");
+            } else { entry.path = package.folder; }
             entry.froglet = package.metadata.frogletVersion;
             for (dependency in package.metadata.dependencies) {
                 entry.dependencies[dependency.name] = this.packages[dependency.name].version();
             }
             FletLockedLibrary? before = if (current == null) null else current.find(name);
-            if (before != null && before.path == entry.path) {
+            if (before != null && before.path == entry.path && before.integrity == entry.integrity) {
                 entry.written = before.written;
+            }
+            if (this.registry.chosen.containsKey(name)) {
+                JsonValue? signature = this.registry.chosen[name].get("signature");
+                if (signature != null) {
+                    LockJson written = LockJson("object");
+                    FletDependencyLock.put(written, "signer", FletDependencyLock.literal("string", field(signature, "keyId")));
+                    entry.written = written;
+                }
             }
             locked.add(entry);
         }
@@ -541,14 +550,13 @@ export class Installer {
             return;
         }
         String path = FletDependencyLock.lockPath(this.projectDirectory);
-        if (separator() == "/" && writeAllText(path + ".tmp", text)) {
-            try {
-                if (runTool("mv", ["-f", path + ".tmp", path]) == 0) {
-                    return;
-                }
-            } catch (error: Error) {
-                // Written in place below.
+        if (separator() == "/") {
+            String tmp = toolOutput("mktemp", [path + ".XXXXXXXX"]).trim();
+            if (tmp == "" || !writeAllText(tmp, text) || runTool("mv", ["-f", tmp, path]) != 0) {
+                if (tmp != "") { runTool("rm", ["-f", tmp]); }
+                this.outcome.refuse("Cannot write ${path}.");
             }
+            return;
         }
         if (!writeAllText(path, text)) {
             this.outcome.refuse("Cannot write ${path}.");
@@ -605,6 +613,7 @@ export fun runInstall(args: CliArguments, root: String): Int {
         return 1;
     }
     Installer installer = Installer(manifest, project.directory, allowed.names, args.hasFlag("frozen"));
+    installer.registry.configure(args);
     ForeignInstall foreign = ForeignInstall(args);
     installer.foreign = foreign;
     InstallOutcome outcome = installer.run();
@@ -614,6 +623,7 @@ export fun runInstall(args: CliArguments, root: String): Int {
         }
         return 1;
     }
+    if (manifest.package.tools.length > 0) { linkProjectCommands(project.directory, manifest.package.tools, outcome.lock); }
     Int total = outcome.lock.packages.length + outcome.lock.foreign.length;
     // What frog.lock pinned already and this machine lacked, a project just cloned.
     List<String> placed = foreign.placed.filter(fun(key: String): Bool => !outcome.changes.contains("+ ${key}"));
@@ -672,10 +682,22 @@ export fun installIfNeeded(args: CliArguments, root: String, forEntry: Bool = fa
         return false;
     }
     Installer probe = Installer(manifest, getFullPath(root), allowed.names, false);
-    if (probe.isCurrent() || probe.remote) {
+    if (probe.isCurrent()) { return true; }
+    if (probe.remote) {
+        FletDependencyLock? pinned = FletDependencyLock.of(root);
+        var ready = pinned != null && pinned.matchesManifest(manifest.package);
+        if (pinned != null) {
+            for (lib in pinned.packages) {
+                if (!fileExists(combine(FletDependencyLock.packageRoot(root, lib), "project.pad"))) { ready = false; break; }
+            }
+        }
+        if (ready || isCheck) { return true; }
+    }
+    if (args.hasFlag("no-install")) {
         return true;
     }
     Installer installer = Installer(manifest, getFullPath(root), allowed.names, false);
+    installer.registry.configure(args);
     installer.isInMemory = isCheck;
     InstallOutcome outcome = installer.run();
     if (outcome.error != null) {

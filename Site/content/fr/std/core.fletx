@@ -1,4 +1,4 @@
-// from: 7802ef4d
+// from: 9cba3226
 // covers: lang.strings.members std.conversions std.min-max-clamp std.number.tofixed std.strings.repeat-pad
 include std.dom;
 import site.{Page, Example, Code, Note, Warning, Xref};
@@ -101,7 +101,7 @@ export fun App(): Node {
         <Example id="std/core/min-max"/>
         <p>
             Avec un seul argument, <code>min(values)</code> et <code>max(values)</code> donnent le plus petit et le plus grand
-            nombre d’une List. Un Set et une Deque marchent aussi. Une collection vide échoue
+            nombre d’une List. Un Set et une Deque fonctionnent dans une page. Le moteur natif peut les refuser avec <code>FLET3001</code>. Une collection vide échoue
             avec <code>FLET2507</code> : regardez d’abord sa longueur. Une Map, une PriorityQueue ou un seul nombre
             donnent <code>FLET1216</code> à la compilation.
         </p>
@@ -109,7 +109,7 @@ export fun App(): Node {
         <Example id="std/core/min-empty"/>
         <p>
             <code>clamp(value, minimum, maximum)</code> vaut <code>min(max(value, minimum), maximum)</code>. Donnez les bornes
-            dans cet ordre, et pas de NaN : tout le reste donne <code>FLET3002</code> à l’exécution. Un argument qui n’est pas
+            dans cet ordre, et pas de NaN : des bornes inversées donnent <code>FLET3002</code> dans la page et en natif. Un argument qui n’est pas
             un nombre donne <code>FLET1216</code>. Les trois sont sûres en temps réel et n’allouent rien.
         </p>
         <Example id="std/core/clamp"/>

@@ -56,8 +56,9 @@ function checkout(prefix, builds = {}) {
 
 function folderWithFrog(prefix) {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), prefix));
-  fs.writeFileSync(path.join(directory, "frog"), "");
-  return { directory, frog: path.join(directory, "frog") };
+  const frog = path.join(directory, process.platform === "win32" ? "frog.exe" : "frog");
+  fs.writeFileSync(frog, "", { mode: 0o755 });
+  return { directory, frog };
 }
 
 function remove(...directories) {
@@ -161,7 +162,7 @@ test("an untrusted folder with no frog installed finds nothing, and says why", (
     const resolved = resolveCli(file, root, "", noPath, "", { trusted: false });
     assert.equal(resolved.command, null);
     const message = missingRunnerMessage(resolved);
-    assert.match(message, /dotnet build Tools\/FrogCli -c Release/u);
+    assert.match(message, /native `frog` on the PATH/u);
     assert.match(message, /froglet\.cli\.path/u);
     assert.match(message, /Not used: the Tools\/FrogCli project of this folder .*not trusted/u);
   } finally {

@@ -78,7 +78,7 @@ export fun App(): Node {
         </table>
         <Code text={"$ frog dew noise.dew\nvalue     Noise(p: Vec2, scale: Float = ...): Float\nvalue     hash(p: Vec2): Float"}/>
         <p>
-            The native preview of frog is available on the installation page for Apple Silicon Macs and x86-64 Linux. The examples of these pages run in your browser.
+            The native preview of frog is available on the installation page. The examples of these pages run in your browser.
         </p>
 
         <h2>What DEW does not do</h2>

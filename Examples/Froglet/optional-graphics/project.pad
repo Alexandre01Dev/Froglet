@@ -1,0 +1,8 @@
+project demo.graphics {
+    version = "1.0.0"
+    include std
+    dependencies {
+        lilyframe.moss { path = "modules/lilyframe.moss" }
+        graphic.dew { path = "modules/graphic.dew" }
+    }
+}

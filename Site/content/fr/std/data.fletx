@@ -1,4 +1,4 @@
-// from: f259a82d
+// from: 554027b7
 // covers: std.data std.dataset language.modules.data-files
 include std.dom;
 import site.{Page, Example, Warning, Xref, Diag};
@@ -55,6 +55,9 @@ export fun App(): Node {
         </Warning>
 
         <h2>Un texte qui arrive pendant que le programme tourne</h2>
+        <p>Avec le CLI natif, exécutez <code>frog run --native main.flet</code>. La fonction <code>parse</code> lit les deux lignes. La fonction <code>stringify</code> reconstitue le tableau. Essayez un autre prénom.</p>
+        <Example id="std/data/no-csv"/>
+        <p>Sur un ancien hôte Linux sans <code>std.csv</code>, cet import pouvait produire <code>FLET1725</code>. Vérifiez que le module est fourni avec votre installation avant de modifier les données.</p>
         <p>
             Quand le tableau vient d’un utilisateur ou du réseau, chaque format a son module. Sa
             fonction <code>parse</code> donne un <code>Json</code>, et tout ce que sait

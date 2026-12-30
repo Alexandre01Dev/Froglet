@@ -83,8 +83,7 @@ export fun App(): Node {
                 ignoring those that return <code>null</code> or nothing: equal types stay, numbers promote, and
                 anything else gives <code>Any</code>.</li>
             <li>A function that returns an Int on one path and <code>null</code> on another needs the result
-                type <code>Int?</code>. Without it, the program stops on the null
-                (<Diag code="FLET2006"/>).</li>
+                type <code>Int?</code>. Without it, the function promises an integer. The compiled program and the page both stop on the null with <Diag code="FLET2006"/>.</li>
             <li>A caller treats the result as dynamic: assigning it to a typed variable is checked when that line
                 runs (<Diag code="FLET2005"/>).</li>
             <li>A parameter without a type is an <code>Any?</code>.</li>

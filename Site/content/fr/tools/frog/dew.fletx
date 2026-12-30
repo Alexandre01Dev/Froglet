@@ -1,15 +1,11 @@
-// from: c07f2da6
+// from: 1970f1d9
 include std.dom;
 import site.{Page, Code, Note, Warning, Xref, Diag};
 
 export fun App(): Node {
     return <Page needs={["shaders/index"]}>
-        <p>
-            Un shader est un petit programme que la carte graphique exécute pour chaque point d’une image. En Froglet, on
-            l’écrit dans un fichier <code>.dew</code>, en <Xref page="shaders/index">langage DEW</Xref>. <code>frog dew</code> affiche
-            le texte que la carte reçoit, et que vous pouvez aussi mettre dans un autre programme. Il dit encore sur quelles
-            cartes un shader marche. Prenez ce fichier, <code>pond.dew</code> :
-        </p>
+        <p><Xref page="shaders/index">DEW</Xref> est le langage des fichiers <code>.dew</code>. Un shader est un petit programme qui s’exécute sur la carte graphique. Vous pouvez écrire un programme Froglet sans utiliser DEW.</p>
+        <p>La commande <code>frog dew</code> analyse le fichier et produit le code du shader. La bibliothèque <code>graphic.shader</code> fournit les types utilisés dans votre programme. Pour vérifier les cibles prises en charge, enregistrez cet exemple dans <code>pond.dew</code>.</p>
         <Code text={"/// Rings that spread around a point.\nexport shader Ripples(p: Vec2, time: Float): Float {\n    return sin(length(p - vec2(0.5, 0.5)) * 40.0 - time * 3.0) * 0.5 + 0.5\n}\n\nexport shader Pond(time: Float) {\n    pixel { color = mix(#3af, #024, uv.y) + white * Ripples(uv, time: time) * 0.2 }\n}\n\nexport shader Mask(amount: Float, below: shader, above: shader) {\n    pixel { color = mix(below.color, above.color, amount) }\n}"}/>
 
         <h2>Ce qu’il y a dans le fichier</h2>

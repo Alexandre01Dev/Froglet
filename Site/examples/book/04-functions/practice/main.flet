@@ -1,0 +1,5 @@
+fun total(rows: Int, columns: Int): Int {
+    return rows * columns * 3;
+}
+
+print(total(3, 7));

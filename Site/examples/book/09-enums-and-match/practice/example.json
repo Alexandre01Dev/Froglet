@@ -1,0 +1,7 @@
+{
+    "id": "book/09-enums-and-match/practice",
+    "exercise": {
+        "add": "print(plan(Weather.Snow));",
+        "prints": "cold"
+    }
+}

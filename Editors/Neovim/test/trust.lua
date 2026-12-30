@@ -64,6 +64,14 @@ vim.env.PATH = installed .. ':/usr/bin:/bin'
 cmd, origin = server.resolve(root .. '/Scripts/game.flet')
 check(cmd ~= nil and cmd[1] == installed .. '/froglet-lsp', 'an installed server is found by its absolute path, before any build')
 
+write(installed .. '/frog', '#!/bin/sh\n')
+vim.fn.setfperm(installed .. '/frog', 'rwx------')
+cmd, origin = server.resolve(root .. '/Scripts/game.flet')
+check(vim.deep_equal(cmd, { installed .. '/frog', 'lsp', '--stdio' }), 'native frog takes precedence on PATH')
+vim.env.FROGLET_LSP = '/opt/frog-next'
+cmd, origin = server.resolve(root .. '/Scripts/game.flet')
+check(vim.deep_equal(cmd, { '/opt/frog-next', 'lsp', '--stdio' }), 'an explicit self-build takes precedence')
+
 check(server.working_directory() == (vim.uv or vim.loop).os_homedir(), 'the server starts in the home folder, not the opened one')
 check(vim.fn.filereadable(root .. '/marker') == 0, 'nothing the folder planted ran')
 

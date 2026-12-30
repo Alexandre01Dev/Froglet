@@ -152,6 +152,8 @@ html[data-light] :is([data-theme-turn], .theme-choice) { display: none; }
 
 /* The choice of the theme, in the footer. */
 .theme-choice { display: inline-flex; gap: 14px; }
+/* the home says it itself, just above, with the two logos */
+body:has(.fait-avec) .made-with { display: none; }
 .theme-choice button { padding: 0; border: 0; background: none; color: inherit; font: inherit; cursor: pointer; }
 .theme-choice button:hover { color: var(--lf-ink); }
 .theme-choice button[aria-pressed="true"] { color: var(--lf-ink); font-weight: 800; }

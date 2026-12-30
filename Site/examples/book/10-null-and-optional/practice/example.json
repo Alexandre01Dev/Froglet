@@ -1,0 +1,7 @@
+{
+    "id": "book/10-null-and-optional/practice",
+    "exercise": {
+        "add": "print(greet(\"Alex\"), \"and\", greet(null));",
+        "prints": "hello, Alex and hello, you"
+    }
+}

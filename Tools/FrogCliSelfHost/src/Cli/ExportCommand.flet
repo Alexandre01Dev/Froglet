@@ -1,0 +1,295 @@
+// Application packaging is a separate step. The ordinary build still owns compilation and dependency resolution.
+import Cli.CliArgs.{CliArguments};
+import Cli.ProjectManifest.{findProjectRoot, loadProjectManifest, ProjectManifest};
+import Cli.Json.{parseJson, JsonValue};
+import Cli.RegistryBrowse.{field, fields};
+import Cli.Said.{sayRefused, sayUsage};
+import Cli.Tools.{runTool, toolOutput};
+import Cli.NativeToolchain.{isWindowsHost};
+import Cli.PublishCommand.{archiveFiles};
+import Cli.BuildCache.{copyFile};
+import Cli.ForeignTools.{programIn};
+import ProjectSystem.FletVersions.{asciiLetters, asciiDigits, madeOf, splitText};
+import Host.FileSystem.{currentDirectory, getFullPath, getDirectoryName, getFileName, fileExists, isDirectory, combine};
+import Host.Files.{readTextAlone, writeAllText, createFolder, listDir, environmentVariable};
+include std.platform as platform;
+
+fun labelOk(value: String): Bool {
+    return value != "" && value.length <= 96 && madeOf(value, asciiLetters() + asciiDigits() + " ._-") &&
+        value == value.trim() && !value.startsWith(".") && !value.startsWith("-") && !value.endsWith(".");
+}
+
+fun versionOk(value: String): Bool {
+    if (value == "" || value.length > 40) { return false; }
+    for (part in splitText(value, ".")) {
+        if (part == "" || !madeOf(part, asciiDigits())) { return false; }
+    }
+    return true;
+}
+
+fun cleanPath(value: String): Bool {
+    if (value == "") { return false; }
+    for (part in splitText(value, "/")) {
+        if (!labelOk(part)) { return false; }
+    }
+    return true;
+}
+
+fun plainPath(path: String): Bool {
+    if (!isWindowsHost()) { return runTool("test", ["-L", path]) == 1; }
+    return runTool("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command",
+        "if ((Get-Item -LiteralPath '" + path.replace("'", "''") + "' -Force -ErrorAction Stop).Attributes -band [IO.FileAttributes]::ReparsePoint) {exit 1}"]) == 0;
+}
+
+// Collect the entire list before creating any output. Never follow a resource through a link.
+fun gather(root: String, relative: String, files: List<String>, depth: Int = 0): Bool {
+    if (depth > 32 || !cleanPath(relative)) { return false; }
+    var path = root;
+    for (part in splitText(relative, "/")) {
+        path = combine(path, part);
+        if (!plainPath(path)) { return false; }
+    }
+    if (isDirectory(path)) {
+        List<String>? names = listDir(path);
+        if (names == null) { return false; }
+        for (name in names) {
+            if (name == ".DS_Store") { continue; }
+            if (!gather(root, relative + "/" + name, files, depth + 1)) { return false; }
+        }
+        return true;
+    }
+    String lower = relative.toLower();
+    if (!fileExists(path) || files.contains(relative) || lower.endsWith(".pem") || lower.endsWith(".p12") ||
+        lower.endsWith(".key") || lower.endsWith(".ed25519") || lower.endsWith(".profraw")) { return false; }
+    files.add(relative);
+    return true;
+}
+
+fun settingError(row: JsonValue): String? {
+    List<String> seen = [];
+    for (key in row.keys) {
+        if (seen.contains(key)) { return "Duplicate setting: " + key; }
+        seen.add(key);
+        JsonValue? item = row.get(key);
+        if (item == null) { return "Missing value: " + key; }
+        if (key == "resources" || key == "libraries") {
+            if (item.kind != 4) { return key + " needs a list of relative paths."; }
+            for (file in item.items) {
+                if (file.kind != 3 || !cleanPath(file.text)) { return "Invalid relative path in " + key; }
+            }
+        } else if (key == "strip") {
+            if (item.kind != 1) { return "strip needs true or false."; }
+        } else if (!["name", "id", "format", "version", "icon", "entry", "role", "variant", "platform", "pgoUse"].contains(key)) {
+            return "Unknown export setting: " + key;
+        } else if (item.kind != 3 || item.text == "") { return key + " needs a nonempty string."; }
+    }
+    return null;
+}
+
+fun macIcon(input: String, output: String, folder: String): Bool {
+    if (input.endsWith(".icns")) { return copyFile(input, output, false); }
+    if (!input.endsWith(".png")) { return false; }
+    String set = combine(folder, "App.iconset");
+    if (!createFolder(set)) { return false; }
+    for (n in [16, 32, 128, 256, 512]) {
+        for (scale in [1, 2]) {
+            String size = "${n * scale}";
+            String suffix = if (scale == 1) "" else "@2x";
+            String path = combine(set, "icon_${n}x${n}${suffix}.png");
+            if (runTool("/usr/bin/sips", ["-z", size, size, input, "--out", path]) != 0) { return false; }
+        }
+    }
+    return runTool("/usr/bin/iconutil", ["-c", "icns", set, "-o", output]) == 0;
+}
+
+fun macApp(folder: String, name: String, id: String, version: String, icon: String, scratch: String): Bool {
+    String contents = combine(folder, "Contents");
+    String resources = combine(contents, "Resources");
+    if (!createFolder(resources)) { return false; }
+    String picture = "";
+    if (icon != "") {
+        if (!macIcon(icon, combine(resources, "App.icns"), scratch)) { return false; }
+        picture = "<key>CFBundleIconFile</key><string>App.icns</string>";
+    }
+    String plist = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<plist version=\"1.0\"><dict>\n" +
+        "<key>CFBundleName</key><string>${name}</string>\n<key>CFBundleExecutable</key><string>${name}</string>\n" +
+        "<key>CFBundleIdentifier</key><string>${id}</string>\n<key>CFBundlePackageType</key><string>APPL</string>\n" +
+        "<key>CFBundleVersion</key><string>${version}</string>\n<key>CFBundleShortVersionString</key><string>${version}</string>\n" +
+        picture + "</dict></plist>\n";
+    String path = combine(contents, "Info.plist");
+    return writeAllText(path, plist) && runTool("/usr/bin/plutil", ["-lint", path]) == 0 &&
+        runTool("/usr/bin/codesign", ["--force", "--sign", "-", folder]) == 0 &&
+        runTool("/usr/bin/codesign", ["--verify", "--strict", folder]) == 0;
+}
+
+// All paths in this script are relative to its own directory. Do not remove unrelated user files on uninstall.
+fun windowsSetup(out: String, name: String, version: String, icon: String, paths: List<String>): Bool {
+    String? compiler = programIn("makensis", [combine(environmentVariable("ProgramFiles(x86)") ?? "C:\\Program Files (x86)", "NSIS")]);
+    if (compiler == null) { return false; }
+    List<String> lines = ["Unicode true", "RequestExecutionLevel user", "Name \"${name} ${version}\"",
+        "OutFile \"${name}-${version}-Setup.exe\"", "InstallDir \"\$LOCALAPPDATA\\Programs\\${name}\"",
+        "Page directory", "Page instfiles", "UninstPage uninstConfirm", "UninstPage instfiles"];
+    if (icon != "") {
+        if (!icon.endsWith(".ico") || !copyFile(icon, combine(out, "setup.ico"), false)) { return false; }
+        lines.add("Icon \"setup.ico\"");
+    }
+    lines.add("Section");
+    lines.add("SetOutPath \"\$INSTDIR\"");
+    lines.add("File /r \"payload\\*\"");
+    lines.add("WriteUninstaller \"\$INSTDIR\\Uninstall.exe\"");
+    lines.add("CreateShortcut \"\$SMPROGRAMS\\${name}.lnk\" \"\$INSTDIR\\${name}.exe\"");
+    lines.add("SectionEnd");
+    lines.add("Section \"Uninstall\"");
+    lines.add("Delete \"\$SMPROGRAMS\\${name}.lnk\"");
+    List<String> dirs = [];
+    for (relative in paths) {
+        if (!cleanPath(relative)) { return false; }
+        lines.add("Delete \"\$INSTDIR\\" + relative.replace("/", "\\") + "\"");
+        List<String> parts = splitText(relative, "/");
+        for (i in 1..parts.length) {
+            String parent = parts[:i].join("\\");
+            if (!dirs.contains(parent)) { dirs.add(parent); }
+        }
+    }
+    dirs.sort();
+    while (dirs.length > 0) { lines.add("RMDir \"\$INSTDIR\\" + dirs.pop() + "\""); }
+    lines.add("Delete \"\$INSTDIR\\Uninstall.exe\"");
+    lines.add("RMDir \"\$INSTDIR\"");
+    lines.add("SectionEnd");
+    String script = combine(out, "setup.nsi");
+    return writeAllText(script, lines.join("\r\n") + "\r\n") && runTool(compiler, [script]) == 0 &&
+        fileExists(combine(out, "${name}-${version}-Setup.exe"));
+}
+
+fun ship(args: CliArguments, build: fun(List<String>, String): Int, root: String, project: ProjectManifest, profile: String, cfg: JsonValue): Int {
+    String? issue = settingError(cfg);
+    if (issue != null) { return sayUsage("export", issue); }
+    String format = args.getValue("format") ?? field(cfg, "format", "folder");
+    if (!["single", "folder", "zip", "app", "dmg", "setup"].contains(format)) {
+        return sayUsage("export", "Use single, folder, zip, app, dmg or setup.");
+    }
+    Bool mac = format == "app" || format == "dmg";
+    if (mac && platform.name() != "macos") { return sayRefused("Build an app or DMG on macOS."); }
+    if (format == "setup" && !isWindowsHost()) { return sayRefused("Build a Windows setup on Windows with NSIS installed."); }
+    String name = args.getValue("name") ?? field(cfg, "name", project.app.get("title") ?? project.name);
+    String version = field(cfg, "version", project.version);
+    String id = field(cfg, "id", project.app.get("id") ?? ("local." + name.replace(" ", "-").replace("_", "-")));
+    if (!labelOk(name) || !versionOk(version) || name.toLower() == "uninstall") {
+        return sayUsage("export", "Set a portable application name and numeric version in export.json.");
+    }
+    if (mac && (!labelOk(id) || !madeOf(id, asciiLetters() + asciiDigits() + ".-") || !id.contains(".") || id.contains(".."))) {
+        return sayUsage("export", "Set an application id, for example org.example.notes.");
+    }
+    String icon = if (mac || format == "setup") field(cfg, "icon", project.app.get("icon") ?? "") else "";
+    List<String> resources = [];
+    List<String> libraries = [];
+    if (icon != "") {
+        List<String> icons = [];
+        if (!gather(root, icon, icons) || icons.length != 1 || icons[0] != icon) { return sayRefused("Invalid icon: " + icon); }
+        icon = combine(root, icon);
+    }
+    for (path in fields(cfg, "resources")) {
+        if (!gather(root, path, resources)) { return sayRefused("Cannot include resource: " + path); }
+    }
+    for (path in fields(cfg, "libraries")) {
+        if (!gather(root, path, libraries) || isDirectory(combine(root, path))) { return sayRefused("Expected a library file: " + path); }
+    }
+    if (format == "single" && (resources.length > 0 || libraries.length > 0)) {
+        return sayUsage("export", "A single executable cannot ship side files. Use folder or an installer.");
+    }
+    String out = getFullPath(args.getValue("output") ?? combine(combine(root, "build/exports"), profile));
+    if (isDirectory(out) || fileExists(out)) { return sayRefused("Output already exists. Choose a new folder with -o: " + out); }
+    if (!isWindowsHost() && !plainPath(out)) { return sayRefused("Choose a fresh output directory."); }
+    String image = if (format == "dmg") combine(out, "image") else out;
+    String bundle = combine(image, name + ".app");
+    String payload = if (mac) combine(bundle, "Contents/MacOS") else if (format == "single") out else combine(out, "payload");
+    String bin = combine(payload, name + (if (isWindowsHost()) ".exe" else ""));
+    List<String> words = ["build", "--native", root, "-o", bin];
+    for (option in ["entry", "role", "platform", "variant"]) {
+        String value = field(cfg, option);
+        if (value != "") { words.add("--" + option); words.add(value); }
+    }
+    if (field(cfg, "strip") == "true") { words.add("--strip"); }
+    if (field(cfg, "pgoUse") != "") {
+        String input = field(cfg, "pgoUse");
+        if (!cleanPath(input)) { return sayUsage("export", "pgoUse needs a project-relative profile."); }
+        words.add("--pgo-use"); words.add(combine(root, input));
+    }
+    if (!createFolder(payload)) { return sayRefused("Cannot create " + payload); }
+    Int result = build(words, format);
+    if (result != 0) { return result; }
+    if (!fileExists(bin)) { return sayRefused("The build produced no native executable."); }
+    List<String>? found = listDir(payload);
+    if (found == null) { return sayRefused("Cannot list " + payload); }
+    List<String> paths = [];
+    for (file in found) {
+        paths.add(file);
+    }
+    if (format == "single" && paths.length != 1) { return sayRefused("The program needs external libraries. Use folder or an installer."); }
+    for (file in libraries) {
+        String leaf = getFileName(file);
+        String dst = combine(payload, leaf);
+        if (leaf.toLower().contains("frog_tracy") || fileExists(dst) || !copyFile(combine(root, file), dst, false)) { return sayRefused("Cannot add library: " + file); }
+        paths.add(leaf);
+    }
+    for (file in resources) {
+        String dst = combine(if (mac) combine(bundle, "Contents/Resources") else payload, file);
+        if (file.toLower().contains("frog_tracy") || fileExists(dst) || !createFolder(getDirectoryName(dst) ?? "") || !copyFile(combine(root, file), dst, false)) { return sayRefused("Cannot copy " + file); }
+        paths.add(file);
+    }
+    var product = if (format == "single") bin else payload;
+    if (mac) {
+        if (!macApp(bundle, name, id, version, icon, out)) { return sayRefused("Could not assemble or sign the macOS app. Use a square PNG or ICNS icon."); }
+        product = bundle;
+        if (format == "dmg") {
+            product = combine(out, "${name}-${version}.dmg");
+            if (runTool("/bin/ln", ["-s", "/Applications", combine(image, "Applications")]) != 0 ||
+                runTool("/usr/bin/hdiutil", ["create", "-format", "UDZO", "-volname", name, "-srcfolder", image, product]) != 0 ||
+                runTool("/usr/bin/hdiutil", ["verify", product]) != 0) { return sayRefused("Failed to create a verified DMG."); }
+        }
+    }
+    if (format == "zip") {
+        product = combine(out, "${name}-${version}.zip");
+        Bool zipped = if (isWindowsHost()) runTool("tar.exe", ["-a", "-cf", product, "-C", payload, "."]) == 0 else archiveFiles(payload, product, paths);
+        if (!zipped || !fileExists(product)) { return sayRefused("Cannot create the ZIP archive."); }
+    }
+    if (format == "setup") {
+        if (!windowsSetup(out, name, version, icon, paths)) { return sayRefused("Cannot build the installer. Install NSIS and use an ICO icon."); }
+        product = combine(out, "${name}-${version}-Setup.exe");
+    }
+    print("Exported " + product);
+    return 0;
+}
+
+/// Only named, declarative profiles are read. No project-provided commands are executed.
+export fun exportApplication(args: CliArguments, build: fun(List<String>, String): Int): Int {
+    try {
+        for (flag in args.flags) {
+            if (!["list", "plain", "no-color"].contains(flag)) { return sayUsage("export", "Unsupported flag: --" + flag); }
+        }
+        for (key in args.values) {
+            if (!["format", "name", "output"].contains(key)) { return sayUsage("export", "Unsupported option: --" + key); }
+        }
+        if (args.positionals.length > 1 || args.passthrough.length > 0) { return sayUsage("export", "Select one export profile."); }
+        String? root = findProjectRoot(currentDirectory());
+        if (root == null) { return sayRefused("Run frog export in a project."); }
+        ProjectManifest? project = loadProjectManifest(root, true);
+        if (project == null || project.expressionProblem != null) { return sayRefused("Cannot read project.pad."); }
+        String path = combine(root, "export.json");
+        JsonValue? profiles = parseJson(readTextAlone(path) ?? (if (fileExists(path)) "" else "{\"default\":{}}"));
+        if (profiles == null || profiles.kind != 5 || profiles.keys.length == 0) { return sayUsage("export", "Expected named profiles in export.json."); }
+        List<String> names = [];
+        for (key in profiles.keys) {
+            if (!labelOk(key) || names.contains(key) || profiles.get(key)?.kind != 5) { return sayUsage("export", "Invalid or duplicate profile: " + key); }
+            names.add(key);
+            if (args.hasFlag("list")) { print(key); }
+        }
+        if (args.hasFlag("list")) { return 0; }
+        String selected = args.firstPositional() ?? "default";
+        JsonValue? cfg = profiles.get(selected);
+        if (cfg == null) { return sayUsage("export", "Unknown profile. Choose " + names.join(", ")); }
+        return ship(args, build, root, project, selected, cfg);
+    } catch (e: Error) {
+        return sayRefused("Export failed: " + e.message);
+    }
+}

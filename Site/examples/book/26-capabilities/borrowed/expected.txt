@@ -1,4 +1,5 @@
-error FLET1736: Package 'moss.clock' 0.2.0 reaches module 'std.fs', which needs the 'fs' capability (reading and writing files), but the package does not declare it, so it cannot be compiled into this project. Its project.pad must list it ('capabilities fs'); if you did not write 'moss.clock', remove it or report it to its author.
+  1 dependency installed
+error FLET1736: Package 'sample.clock' 0.2.0 reaches module 'std.fs', which needs the 'fs' capability (reading and writing files), but the package does not declare it, so it cannot be compiled into this project. Its project.pad must list it ('capabilities fs'); if you did not write 'sample.clock', remove it or report it to its author.
   --> clock/clock.flet:1:1
   |
 1 | include std.fs as fs;

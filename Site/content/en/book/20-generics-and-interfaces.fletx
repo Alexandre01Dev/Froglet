@@ -1,153 +1,54 @@
 // covers:
 include std.dom;
-import site.{Page, Lead, Example, Margin, Recap, Exercise, Diag, Xref, Term};
+import site.{Page, Example, Code, Exercise, Xref, Diag};
 
 export fun App(): Node {
     return <Page needs={["book/08-classes", "book/12-lambdas"]}>
-        <Lead>
-            On the shore there is a box for lost things. It has held a hat, a boot and twelve coins, and nobody built a new box
-            each time. Code can work like that too: written once, for a hat as for a coin, and frog still knows which of the two
-            is inside.
-        </Lead>
-
-        <h2>One function for every list</h2>
-        <p>
-            Who stands in the middle of the line? You find out in the same way for frogs, for jumps or for boats. So this
-            function names no type. It says <code>T</code>, which stands for any type, and announces it between angle brackets
-            after its own name.
-        </p>
+        <h2 id="one-function-for-every-list">Use a type parameter</h2>
+        <p>Replace the middle word.</p>
         <Example id="book/20-generics-and-interfaces/middle"/>
-        <p>
-            Each call decides what <code>T</code> is. With the frogs it is <code>String</code>, so a text comes back,
-            and <code>toUpper</code> works on it. With the jumps it is <code>Int</code>, and you can add 5.
-            Try <code>middle(frogs) + 5</code>: frog knows that it is a text, and refuses (<Diag code="FLET1224"/>).
-        </p>
-        <p>
-            Such a function is called generic, and <code>T</code> is its <Term id="type-parameter">type parameter</Term>. The
-            letter is only a habit, you can choose another name.
-        </p>
-
-        <h2>T could be anything</h2>
-        <p>
-            Now the best one of a list. This function wants to know which of two things is greater.
-        </p>
+        <p><code>T</code> stands for a type chosen at each call. The result remains a string or integer according to the list. An empty list has no middle. With an even length division selects the second of the central items.</p>
+        <h2 id="t-could-be-anything">Spot an assumption about T</h2>
         <Example id="book/20-generics-and-interfaces/which-is-best"/>
-        <p>
-            The list holds numbers today. But <code>T</code> could be a boat, and <code>{">"}</code> says nothing about two
-            boats. With a <code>T</code> you can keep it, hand it on, give it back, print it, and ask
-            with <code>==</code> whether two are equal. For more than that, frog would have to know what it is.
-        </p>
-
-        <h2>Let the caller say</h2>
-        <p>
-            Whoever calls <code>best</code> knows what is in the list. So let them bring the rule, as
-            a <Xref page="book/12-lambdas">lambda</Xref>.
-        </p>
+        <p><Diag code="FLET1224"/> flags <code>{">"}</code>. You can store, print, pass, return and test arbitrary <code>T</code> values for equality. Ordering is not guaranteed.</p>
+        <h2 id="let-the-caller-say">Pass a comparison rule</h2>
         <Example id="book/20-generics-and-interfaces/best"/>
-        <p>
-            <code>beats</code> takes two things and answers whether the first one wins. The same function finds the longest jump
-            and the longest name. Write <code>{"a < b"}</code> in the first call, and the shortest jump wins.
-        </p>
-        <Margin kind="rust">
-            There is no bound to write, no <code>T: Ord</code> and no <code>where</code>. What the function needs, it asks for
-            as a parameter.
-        </Margin>
-
-        <h2>A record for any thing</h2>
-        <p>
-            The keeper of the box writes down what was found, and where. What was found can be of any type, so
-            the <Xref page="book/06-records">record</Xref> takes a <code>T</code> as well.
-        </p>
+        <p><code>beats</code> takes two items and tells whether the first wins. Reverse the first comparison to find the minimum. Pass the rule as a parameter. There is no <code>where</code> clause or <code>T: Ord</code> bound here.</p>
+        <h2 id="a-record-for-any-thing">Preserve a field’s type</h2>
         <Example id="book/20-generics-and-interfaces/found"/>
-        <p>
-            Froglet reads the type in the values. <code>hat</code> is a <code>{"Found<String>"}</code> and <code>coins</code> is
-            a <code>{"Found<Int>"}</code>, so 1 can be added to its <code>thing</code>. You can also write the type
-            yourself: <code>{"Found<Int>(thing: 12, place: \"the old boat\")"}</code>.
-        </p>
-        <p>
-            An enum can take a <code>T</code> too. You have already used one,
-            the <code>{"Result<Int, String>"}</code> of the <Xref page="book/17-errors">chapter on errors</Xref>. Classes and
-            their methods cannot. The page on <Xref page="reference/types/generics">generics</Xref> has all the rules.
-        </p>
-
-        <h2>Frogs and ducks in one race</h2>
-        <p>
-            In the <Xref page="book/08-classes">chapter on classes</Xref>, an <Term id="interface">interface</Term> said that one
-            has to swim to cross the pond. It also lets one list hold several kinds of animals, as long as all of them swim.
-        </p>
+        <p>Froglet infers <code>{"Found<String>"}</code> and <code>{"Found<Int>"}</code>. You can spell out <code>{"Found<Int>(value: 12, index: 1)"}</code>. Enums such as <code>Result</code> also take type parameters. This syntax does not extend to classes and methods.</p>
+        <h2 id="frogs-and-ducks-in-one-race">Group different classes</h2>
         <Example id="book/20-generics-and-interfaces/race"/>
-        <p>
-            Put <code>var</code> in place of <code>{"List<Swimmer>"}</code>. frog sees a frog and a duck, takes it for a list of
-            anything, and refuses <code>swim</code> (<Diag code="FLET1213"/>). It does not guess that swimming is what they have
-            in common, so you write it.
-        </p>
-        <Margin kind="careful">
-            A <Xref page="book/07-structs">struct</Xref> can be a <code>Swimmer</code> too. But when it is handed over as
-            a <code>Swimmer</code>, it is not copied: a method that changes it changes yours. Hand over a copy if you want
-            to keep it as it is.
-        </Margin>
-
-        <h2>Ask what else it can do</h2>
-        <p>
-            The pond is wide, and whoever has wings would rather fly. With <code>is</code> you ask an animal whether it is
-            a <code>Flyer</code> as well, and give it a name for the lines between the braces.
-        </p>
+        <p><code>{"List<Named>"}</code> lets every item answer <code>name</code>. Replace the type with <code>var</code>. The compiler can lose the common interface. A struct passed as an interface can expose the original to a mutating method.</p>
+        <p>If <code>name</code> cannot be found (<Diag code="FLET1213"/>), restore <code>{"List<Named>"}</code>.</p>
+        <h2 id="ask-what-else-it-can-do">Test for another interface</h2>
         <Example id="book/20-generics-and-interfaces/cross"/>
-        <p>
-            <code>animal</code> is a <code>Swimmer</code>, and <code>animal.fly()</code> would be refused. <code>bird</code> is
-            the same animal, known as a <code>Flyer</code>. Give the frog the interface <code>Flyer</code> and
-            a <code>fly</code> of its own, and it stops swimming.
-        </p>
-        <p>
-            When you need one method and nothing else, a function is often enough, like <code>beats</code> above. An interface
-            is worth writing when several methods belong together, or when you want to ask with <code>is</code>. An interface can
-            also build on another one, and the <Xref page="reference/items/interfaces">reference</Xref> shows how.
-        </p>
-
-        <h2>Points are not flies</h2>
-        <p>
-            Points and flies are both whole numbers, so it is easy to hand over one in place of the other. Give each of them a
-            type of its own, and frog keeps them apart.
-        </p>
+        <p><code>is Numbered n</code> makes the extra method available on <code>n</code> within the block. An interface can extend another. Prefer a function for a single operation.</p>
+        <h2 id="points-are-not-flies">Distinguish integer meanings</h2>
         <Example id="book/20-generics-and-interfaces/score"/>
-        <p>
-            <code>Points(12)</code> makes one, and <code>.value</code> gives the number back. <code>lunch(score)</code> is
-            refused (<Diag code="FLET1216"/>), and so is <code>lunch(3)</code>: you have to say what the 3 counts. This is
-            called a <Term id="newtype">newtype</Term>. When the program runs, it is a plain number again, and costs no more.
-            The <Xref page="reference/items/type-aliases">page on newtypes</Xref> has the rest.
-        </p>
-
-        <h2>One name, three functions</h2>
-        <p>
-            You tell somebody about a jump, about a frog, or about a frog and its jump. It is telling each time, so the three
-            functions can share the name. Froglet picks the right one from what you give it.
-        </p>
+        <p>Here <code>type</code> defines a distinct type with the same underlying representation. <code>.value</code> retrieves the integer. Try <code>show(height)</code> and <code>show(3)</code>. Only a width fits.</p>
+        <p><Diag code="FLET1216"/> says the argument must have type <code>Width</code>. Try <code>show(Width(3))</code>.</p>
+        <h2 id="one-name-three-functions">Overload a function</h2>
         <Example id="book/20-generics-and-interfaces/tell"/>
-        <p>
-            Functions that share a name are <Term id="overload">overloads</Term>. No call may fit two of them.
-            Add <code>{"fun tell(jump: Float): String { return \"a jump\"; }"}</code>, and frog refuses it
-            (<Diag code="FLET1442"/>), because a whole number would fit there too. Give that one another name. Methods can share a
-            name in the same way, and the <Xref page="reference/items/functions">page on functions</Xref> says which types can be
-            told apart.
-        </p>
-        <Margin kind="careful">
-            When frog does not know the type of a value, the choice is made while the program runs. A value that fits none
-            of the functions stops the program: with <code>Any x = true;</code>, <code>tell(x)</code> ends
-            with <Diag code="FLET2005"/>.
-        </Margin>
-
-        <Recap>
-            <ul>
-                <li><code>{"fun middle<T>(…)"}</code> works for any type, and each call decides which one.</li>
-                <li>Little can be done with a <code>T</code>. What is missing comes in as a function.</li>
-                <li>A list typed with an interface holds anything that follows it, and <code>is</code> asks about another interface.</li>
-                <li><code>type Points = Int;</code> makes a type that is not mixed up with other numbers.</li>
-                <li>Functions can share a name if no call fits two of them.</li>
-            </ul>
-        </Recap>
-        <Exercise id="book/20-generics-and-interfaces/try-count">
-            This <code>count</code> says how many jumps pass a test. Make it count anything, so that you can also ask how many
-            frogs have a name of four letters.
-        </Exercise>
+        <p>Overloads share a function or method name. Argument types and count guide selection. Adding <code>tell(Float)</code> would overlap with <code>Int</code> (<Diag code="FLET1442"/>). Avoid <code>Any</code> here. Late selection can choose a surprising branch.</p>
+        <h2 id="practice">Exercise · Generalize a count</h2>
+        <Exercise id="book/20-generics-and-interfaces/practice">Let <code>count</code> take a list of strings too.</Exercise>
+        <p>The editor checks your answer in a second run with this code appended. The console shows only the first run.</p>
+        <Code text={"print(count([\"Alex\", \"Sam\", \"Jo\", \"Kate\"], name -> name.length == 4));"}/>
+        <p>Expected last line of the test</p>
+        <Code text={"2"}/>
+        <details><summary>Hint</summary><p>Declare <code>{"count<T>"}</code> and use <code>T</code> for the list element and the parameter of <code>test</code>.</p></details>
+        <details><summary>Solution</summary><Example id="book/20-generics-and-interfaces/solution"/></details>
+        <details><summary>Related pages</summary><ul>
+        <li><Xref page="book/12-lambdas">Lambdas: s -> s * 2</Xref></li>
+        <li><Xref page="book/06-records">Records and their fields</Xref></li>
+        <li><Xref page="book/17-errors">Errors, Result and ?</Xref></li>
+        <li><Xref page="reference/types/generics">Generics and constraints</Xref></li>
+        <li><Xref page="book/08-classes">Classes and objects</Xref></li>
+        <li><Xref page="book/07-structs">Structs: small values that copy</Xref></li>
+        <li><Xref page="reference/items/interfaces">Interfaces</Xref></li>
+        <li><Xref page="reference/items/type-aliases">Type aliases and newtypes</Xref></li>
+        <li><Xref page="reference/items/functions">Functions</Xref></li>
+        </ul></details>
     </Page>;
 }

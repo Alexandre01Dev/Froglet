@@ -1,0 +1,711 @@
+// Tools are resolved from the user's registry, never from the project's choice of registry.
+// The receipt and the verified archive live outside the project. Extract fresh bytes for each run.
+import Cli.CliArgs.{CliArguments};
+import Cli.CapabilityOptions.{AllowedCapabilities};
+import Host.Chars.{utf8Bytes};
+include std.cli as cli;
+import Cli.Json.{JsonValue, parseJson};
+import Cli.RegistryCommand.{saveIndex};
+import Cli.JsonTree.{jsonTextOrNull, jsonBool, jsonObject, jsonList, jsonText, jsonTexts, putJson};
+import Cli.ProjectManifest.{findProjectRoot};
+import Cli.RegistryBrowse.{field, fields, remoteRegistry};
+import Cli.RegistryIndex.{registryLocation};
+import Cli.RegistryInstall.{RegistryInstall, unpackPackage};
+import Cli.Said.{sayUsage, sayRefused, frogHome, variableOrNull};
+import Cli.Sha256.{sha256Hex};
+import Cli.Tools.{runTool, toolOutput};
+import Diagnostics.DiagnosticBag.{DiagnosticBag};
+import Host.FileSystem.{combine, combineAll, fileExists, currentDirectory};
+import Host.Files.{readAllBytes, readAllText, readTextAlone, FileText, writeAllText, writeAllBytes, createFolder, listDir};
+import ProjectSystem.FletDependencyLock.{FletDependencyLock, FletLockedLibrary, LockJson};
+import ProjectSystem.FletManifestSyntax.{FletManifestSyntax, FletManifestEntry, FletManifestWord};
+import ProjectSystem.FletPackageNaming.{FletPackageNaming};
+import ProjectSystem.FletProjectManifest.{FletProjectManifest, FletProjectDependency, FletPackageMetadata, FletCapabilityRequest};
+import ProjectSystem.FletProjectManifestLoader.{FletProjectManifestLoader, FletProjectManifestResult};
+import ProjectSystem.FletVersions.{splitText, madeOf, asciiLetters, asciiDigits};
+import ProjectSystem.FletSyntaxSettings.{FletSyntaxSettings};
+import Cli.ExternLibraries.{staysInside};
+import Text.SourceText.{SourceText};
+
+fun toolStore(): String { return combineAll([frogHome(), "tools", "selfhost"]); }
+
+fun installedTools(): List<JsonValue> {
+    List<JsonValue> tools = [];
+    for (name in listDir(toolStore()) ?? List<String>()) {
+        if (!FletPackageNaming.isValid(name)) { continue; }
+        JsonValue? row = parseJson(readTextAlone(combineAll([toolStore(), name, "receipt.json"])) ?? "");
+        if (row != null && field(row, "package") == name) { tools.add(row); }
+    }
+    return tools;
+}
+
+fun resolveShort(names: List<String>, given: String): String? {
+    if (names.contains(given)) { return given; }
+    String? found = null;
+    for (name in names) {
+        if (FletPackageNaming.isValid(name) && FletPackageNaming.shortName(name) == given) {
+            if (found != null) { return null; }
+            found = name;
+        }
+    }
+    return found;
+}
+
+fun commandsAt(folder: String): Map<String, String> {
+    Map<String, String> result = {};
+    String path = combine(folder, "project.pad");
+    FileText? pad = readAllText(path);
+    if (pad == null || FletProjectManifestLoader.read(path, true).manifest == null) { return result; }
+    for (entry in FletManifestSyntax.lower(SourceText.from(pad.text, path), DiagnosticBag())) {
+        FletManifestEntry e = entry;
+        if (e.words.length >= 3 && e.words[0].text == "command") { result[e.words[1].text] = e.words[2].text; }
+    }
+    return result;
+}
+
+fun safeCommand(word: String): Bool {
+    String letters = "abcdefghijklmnopqrstuvwxyz";
+    if (word == "" || word.length > 32 || !letters.contains(word.substring(0, 1)) ||
+        !madeOf(word, letters + asciiDigits() + "-") || word.endsWith("-") || word.contains("--") ||
+        word == "frog" || word.startsWith("frog-") || word.startsWith("froglet") ||
+        ["con", "prn", "aux", "nul", "clock"].contains(word)) { return false; }
+    return word.length != 4 || !(word.startsWith("com") || word.startsWith("lpt")) || !"123456789".contains(word.substring(3));
+}
+
+fun originalCommand(row: JsonValue, visible: String): String {
+    return row.get("originals")?.get(visible)?.text ?? visible;
+}
+
+fun installedName(tools: List<JsonValue>, spec: String): String? {
+    String? match = null;
+    for (row in tools) {
+        String name = field(row, "package");
+        if (spec == name) { return name; }
+        if (FletPackageNaming.shortName(name) == spec || fields(row, "commands").contains(spec)) {
+            if (match != null) { return null; }
+            match = name;
+        }
+    }
+    return match;
+}
+
+fun installOne(args: CliArguments, spec: String, previous: JsonValue?): Int {
+    List<String> parts = splitText(spec, "@");
+    if (parts.length > 2 || !FletPackageNaming.isValid(parts[0])) { return sayUsage("tool", "Expected one package name with an optional @range."); }
+    AllowedCapabilities allowed = AllowedCapabilities(args);
+    if (allowed.error != null) { return sayUsage("tool", allowed.error ?? ""); }
+    String location = registryLocation(frogHome(), args.getValue("registry") ?? previous?.get("registry")?.text);
+    String? resolved = if (FletPackageNaming.isQualified(parts[0])) parts[0] else resolveShort(listDir(combine(location, "packages")) ?? List<String>(), parts[0]);
+    if (resolved == null) { return sayRefused("No unique tool named '${parts[0]}'. Use owner.name."); }
+    String name = resolved;
+    String dst = combine(toolStore(), name);
+    if (previous == null && fileExists(dst)) { return sayRefused("${name} is already installed. Use frog tool update ${name}."); }
+    String range = if (parts.length == 2) parts[1] else if (previous != null) field(previous, "range") else "*";
+    if (!createFolder(toolStore())) { return sayRefused("Cannot create the tools folder."); }
+    args.values["registry"] = location;
+    RegistryInstall install = RegistryInstall();
+    install.configure(args);
+    String? folder = install.fetch(toolStore(), FletProjectDependency(name, range, 1), null);
+    if (folder == null) { install.clean(); return sayRefused(install.error); }
+    Int code = saveTool(args, allowed, install, folder, name, range, location, dst, previous);
+    install.clean();
+    return code;
+}
+
+fun saveTool(args: CliArguments, allowed: AllowedCapabilities, install: RegistryInstall, folder: String, name: String, range: String, location: String, dst: String, previous: JsonValue?): Int {
+    FletProjectManifest? project = FletProjectManifestLoader.read(combine(folder, "project.pad"), true).manifest;
+    JsonValue row = install.chosen[name];
+    String version = field(row, "version");
+    if (project == null || project.package.name != name || project.package.version != version || project.package.dependencies.length != 0 ||
+        project.package.foreign.length != 0 || project.package.tools.length != 0 || project.capabilityRequests.length > 0) {
+        return sayRefused("Invalid or unsupported tool manifest for ${name}.");
+    }
+    Map<String, String> commands = commandsAt(folder);
+    List<String> names = [];
+    var rename: Map<String, String> = {};
+    if (args.command == "tool") {
+        for (pair in args.getValues("as")) {
+            List<String> map = splitText(pair, "=");
+            if (map.length != 2 || !safeCommand(map[1]) || map[0] == "" || rename.containsKey(map[0])) {
+                return sayUsage("tool", "Expected --as command=name once per command.");
+            }
+            if (!commands.containsKey(map[0])) { return sayRefused("No such package command: " + map[0]); }
+            rename[map[0]] = map[1];
+        }
+    }
+    JsonValue originals = jsonObject();
+    for (cmd in commands) {
+        var visible = cmd;
+        if (previous != null) {
+            for (known in fields(previous, "commands")) {
+                if (originalCommand(previous, known) == cmd) { visible = known; }
+            }
+        }
+        visible = rename.get(cmd) ?? visible;
+        if (!safeCommand(visible) || names.contains(visible)) { return sayRefused("Invalid or duplicate command " + visible); }
+        if (args.command == "tool" && !launcherOwned(visible, name) && !launcherOwned(visible, "@project") &&
+            runTool("sh", ["-c", "command -v \"\$1\" >/dev/null 2>&1", "frog", visible]) == 0) {
+            return sayRefused("Command already on PATH or built into the shell. Use --as ${cmd}=${cmd}-x.");
+        }
+        names.add(visible);
+        putJson(originals, visible, jsonText(cmd));
+    }
+    if (names.length == 0) { return sayRefused("${name} declares no command."); }
+    List<String> caps = project.package.capabilities;
+    for (cap in caps) {
+        if (!fields(row, "capabilities").contains(cap)) { return sayRefused("Undeclared capability ${cap}."); }
+        if ((!allowed.names.contains(cap) || args.hasFlag("frozen")) && (previous == null || !fields(previous, "capabilities").contains(cap))) {
+            return sayRefused("${name} needs --allow-capability ${cap}.");
+        }
+    }
+    var adds = false;
+    for (cmd in names) {
+        if (previous == null || !fields(previous, "commands").contains(cmd)) { adds = true; }
+        if (args.command == "tool") {
+            for (known in installedTools()) {
+                if (field(known, "package") != name && fields(known, "commands").contains(cmd)) { return sayRefused("Command already installed: " + cmd); }
+            }
+        }
+    }
+    if (args.command == "tool" && adds && caps.length == 0 && !args.hasFlag("yes")) { return sayRefused("This adds commands. Pass --yes to accept."); }
+    if (args.command == "tool" && args.hasFlag("frozen") && adds) { return sayRefused("--frozen accepts no new command."); }
+    String hash = field(row, "integrity");
+    String signer = row.get("signature")?.get("keyId")?.text ?? "";
+    if (previous != null && field(previous, "signer") != "" && signer != field(previous, "signer") &&
+        (signer == "" || !args.hasFlag("allow-signer-change"))) { return sayRefused("The tool signer changed."); }
+    if (caps.contains("ffi")) {
+        cli.eprint("${name} runs native code with your rights. It is not sandboxed. ${hash}");
+    }
+    var consent = false;
+    for (value in args.getValues("allow-native-tool")) {
+        for (one in splitText(value, ",")) { if (one.trim() == name) { consent = true; } }
+    }
+    if ((caps.contains("ffi") || project.package.nativeLibraryNames.length > 0) &&
+        (!consent || args.hasFlag("frozen")) && (previous == null || field(previous, "integrity") != hash)) {
+        return sayRefused("Native code requires --allow-native-tool ${name} as well as --allow-capability ffi.");
+    }
+    if (project.package.nativeLibraryNames.length > 0 && !caps.contains("ffi")) { return sayRefused("A native tool must declare ffi."); }
+    for (cap in caps) { if (cap != "ffi") { return sayRefused("The tool sandbox for ${cap} is not available."); } }
+    JsonValue receipt = jsonObject();
+    putJson(receipt, "package", jsonText(name));
+    putJson(receipt, "version", jsonText(version));
+    putJson(receipt, "registry", jsonText(location));
+    putJson(receipt, "range", jsonText(if (range == "*") "^" + version else range));
+    putJson(receipt, "commands", jsonTexts(names));
+    putJson(receipt, "originals", originals);
+    putJson(receipt, "capabilities", jsonTexts(caps));
+    putJson(receipt, "integrity", jsonText(hash));
+    putJson(receipt, "signer", jsonText(signer));
+    String archive = if (remoteRegistry(location)) combine(install.stage, name + ".zip") else combineAll([location, "packages", name, version + ".zip"]);
+    List<UInt8>? bytes = readAllBytes(archive);
+    String incoming = combine(install.stage, "receipt-dir");
+    if (bytes == null || "sha256:" + sha256Hex(bytes) != hash || !createFolder(incoming) ||
+        !writeAllBytes(combine(incoming, "package.zip"), bytes) || !writeAllText(combine(incoming, "receipt.json"), receipt.encode())) {
+        return sayRefused("Could not save ${name}.");
+    }
+    String old = combine(install.stage, "old-tool");
+    if (previous != null && runTool("mv", [dst, old]) != 0) { return sayRefused("Could not update ${name}."); }
+    if (runTool("mv", [incoming, dst]) != 0) {
+        if (previous != null) { runTool("mv", [old, dst]); }
+        return sayRefused("Could not install ${name}.");
+    }
+    if (args.command == "tool") {
+        List<String> linked = [];
+        for (cmd in names) {
+            Bool existed = fileExists(launcherPath(cmd));
+            if (!linkCommand(cmd, name)) {
+                for (fresh in linked) { if (launcherOwned(fresh, name)) { runTool("rm", ["-f", launcherPath(fresh)]); } }
+                runTool("mv", [dst, incoming]);
+                if (previous != null) { runTool("mv", [old, dst]); }
+                return sayRefused("Cannot link ${cmd}. Existing programs are preserved.");
+            }
+            if (!existed) { linked.add(cmd); }
+        }
+        if (previous != null) {
+            for (cmd in fields(previous, "commands")) {
+                if (!names.contains(cmd) && launcherOwned(cmd, name)) { runTool("rm", ["-f", launcherPath(cmd)]); }
+            }
+        }
+    }
+    print("Installed ${name} ${version}");
+    for (cmd in names) { print("  + ${cmd}"); }
+    return 0;
+}
+
+fun launch(args: CliArguments, runHere: fun(List<String>): Int, root: String, name: String, target: String): Int {
+    List<String> parts = splitText(target, ".");
+    String fn = parts[parts.length - 1];
+    String module = if (parts.length == 1) name else name + "." + parts[:parts.length - 1].join(".");
+    String driver = "include std.cli as toolCli;\nimport ${module}.{${fn}};\nfun frogToolEntry(): Int { return ${fn}(toolCli.args()); }\n";
+    String source = combine(root, "invoke.flet");
+    if (!writeAllText(source, driver)) { return sayRefused("Cannot prepare the tool launcher."); }
+    List<String> words = ["run", "--native", "--entry", "frogToolEntry", source, "--"];
+    for (arg in args.passthrough) { words.add(arg); }
+    return runHere(words);
+}
+
+fun runInstalled(args: CliArguments, runHere: fun(List<String>): Int, row: JsonValue, cmd: String, temp: String, store: String): Int {
+    String name = field(row, "package");
+    String version = field(row, "version");
+    List<UInt8>? bytes = readAllBytes(combineAll([store, name, "package.zip"]));
+    String folder = FletDependencyLock.packageDirectory(temp, name);
+    if (bytes == null || "sha256:" + sha256Hex(bytes) != field(row, "integrity") || !unpackPackage(bytes, folder)) {
+        return sayRefused("The installed bytes of ${name} have changed. Reinstall the tool.");
+    }
+    Map<String, String> commands = commandsAt(folder);
+    if (!commands.containsKey(cmd)) { return sayRefused("No command ${cmd} in ${name}."); }
+    FletDependencyLock lock = FletDependencyLock();
+    FletLockedLibrary entry = FletLockedLibrary(name, version);
+    entry.integrity = field(row, "integrity");
+    entry.capabilities = fields(row, "capabilities");
+    lock.requires[name] = version;
+    lock.packages.add(entry);
+    // Forward only the platform mappings of the verified, explicitly approved archive.
+    FletSyntaxSettings settings = FletSyntaxSettings.discover(combine(folder, "project.pad"), DiagnosticBag());
+    var nativeLines = "";
+    String allowed = asciiLetters() + asciiDigits() + "_-";
+    for (lib in settings.nativeFiles) {
+        if (!entry.capabilities.contains("ffi") || !madeOf(lib, allowed)) { return sayRefused("Unapproved native library."); }
+        Map<String, String> paths = settings.nativeFiles[lib];
+        nativeLines += "    native ${lib} {\n";
+        for (rid in paths) {
+            String rel = paths[rid];
+            if (!madeOf(rid, allowed) || !staysInside(rel) || !fileExists(combine(folder, rel))) {
+                return sayRefused("Invalid native tool path for ${rid}.");
+            }
+            nativeLines += "        ${rid} = " + jsonText(".frog/packages/" + name + "/" + rel).encode() + "\n";
+        }
+        nativeLines += "    }\n";
+    }
+    if (!writeAllText(combine(temp, "project.pad"), "project {\n    include std\n    dependencies { ${name} = \"${version}\" }\n" + nativeLines + "}\n") ||
+        !writeAllText(combine(temp, "frog.lock"), lock.toText())) { return sayRefused("Cannot create a temporary tool project."); }
+    return launch(args, runHere, temp, name, commands[cmd]);
+}
+
+fun runLocal(args: CliArguments, runHere: fun(List<String>): Int, name: String, folder: String, target: String, temp: String): Int {
+    FletProjectManifest? project = FletProjectManifestLoader.read(combine(folder, "project.pad"), true).manifest;
+    if (project == null || project.package.capabilities.length > 0 || project.package.nativeLibraryNames.length > 0 ||
+        project.package.dependencies.length > 0 || project.package.foreign.length > 0 || project.capabilityRequests.length > 0) {
+        return sayRefused("A local command requiring additional permissions needs a reviewed installation.");
+    }
+    if (!writeAllText(combine(temp, "project.pad"), "project {\n    include std\n    dependencies { ${name} { path = ${jsonText(folder).encode()} } }\n}\n")) { return 1; }
+    return launch(args, runHere, temp, name, target);
+}
+
+export fun runX(args: CliArguments, runHere: fun(List<String>): Int): Int {
+    String wanted = args.firstPositional() ?? "";
+    if (wanted == "" && !args.hasFlag("list")) { return sayUsage("x", "name the command: frog x fmt [arguments]  (frog x --list shows them)"); }
+    String? root = findProjectRoot(currentDirectory());
+    JsonValue? globalTool = null;
+    String store = toolStore();
+    var matches = 0;
+    var selected = "";
+    var target = "";
+    var path = "";
+    if (root != null) {
+        FletDependencyLock? lock = FletDependencyLock.of(root);
+        FletProjectManifest? project = FletProjectManifestLoader.read(combine(root, "project.pad"), true).manifest;
+        if (project == null) { return sayRefused("Invalid project manifest."); }
+        for (dep in project.package.tools) {
+            LockJson? nested = lock?.tools?.get(dep.name);
+            if (nested == null || nested.get("requires")?.get(dep.name)?.text != dep.range) { return sayRefused("Run frog install to lock project tools."); }
+            String hash = nested.get("packages")?.get(dep.name)?.get("integrity")?.text ?? "";
+            String where = projectStore(root, hash);
+            JsonValue? row = parseJson(readTextAlone(combineAll([where, dep.name, "receipt.json"])) ?? "");
+            if (row == null || field(row, "package") != dep.name || field(row, "integrity") != hash) { return sayRefused("Run frog install to approve project tools."); }
+            for (cmd in fields(row, "commands")) {
+                if (args.hasFlag("list")) { print("  ${cmd}  ${dep.name}"); }
+                if (cmd == wanted || dep.name + ":" + cmd == wanted) { globalTool = row; store = where; target = originalCommand(row, cmd); matches += 1; }
+            }
+        }
+        for (dep in project.package.dependencies) {
+            FletLockedLibrary? pinned = lock?.find(dep.name);
+            if (pinned == null || lock == null || !lock.matchesManifest(project.package)) { return sayRefused("Run frog install before frog x."); }
+            String folder = FletDependencyLock.packageRoot(root, pinned);
+            Map<String, String> commands = commandsAt(folder);
+            for (cmd in commands) {
+                if (args.hasFlag("list")) { print("  ${cmd}  ${dep.name}"); }
+                if (cmd == wanted || dep.name + ":" + cmd == wanted) {
+                    matches += 1;
+                    selected = dep.name;
+                    target = commands[cmd];
+                    path = folder;
+                }
+            }
+        }
+    }
+    if (matches == 0) {
+        for (row in installedTools()) {
+            for (cmd in fields(row, "commands")) {
+                if (args.hasFlag("list")) { print("  ${cmd}  ${field(row, "package")}"); }
+                if (cmd == wanted || field(row, "package") + ":" + cmd == wanted) { globalTool = row; target = originalCommand(row, cmd); matches += 1; }
+            }
+        }
+    }
+    if (args.hasFlag("list")) { return 0; }
+    if (matches != 1) { return sayRefused("${wanted}: ${matches} matching commands. See frog x --list."); }
+    String temp = toolOutput("mktemp", ["-d"]).trim();
+    if (temp == "") { return sayRefused("Cannot create the temporary tool folder."); }
+    Int status = if (globalTool == null) runLocal(args, runHere, selected, path, target, temp) else runInstalled(args, runHere, globalTool, target, temp, store);
+    runTool("rm", ["-rf", temp]);
+    return status;
+}
+
+export fun runToolCommand(args: CliArguments, runHere: fun(List<String>): Int): Int {
+    String verb = args.firstPositional() ?? "";
+    List<String> rest = if (args.positionals.length == 0) List<String>() else args.positionals[1:];
+    List<JsonValue> tools = installedTools();
+    if (verb == "which" || verb == "shim") {
+        if (rest.length != 1 || !safeCommand(rest[0])) { return sayUsage("tool", "Expected one command name."); }
+        return resolveLauncher(args, rest[0], verb == "which", runHere);
+    }
+    if (args.hasFlag("shim") && ["uninstall", "remove", "rm"].contains(verb)) {
+        if (rest.length == 0) { return sayUsage("tool", "Name a project command."); }
+        List<String> indexed = projectCommands();
+        for (cmd in rest) {
+            if (!indexed.contains(cmd)) { return sayRefused("Not a project command in the shell: " + cmd); }
+        }
+        for (cmd in rest) { if (!removeProjectLink(cmd)) { return sayRefused("Cannot remove " + cmd); } }
+        return 0;
+    }
+    if (verb == "list" || verb == "ls") {
+        JsonValue report = jsonObject();
+        JsonValue rows = jsonList();
+        for (row in tools) {
+            JsonValue visible = jsonObject();
+            for (key in ["package", "version", "range", "commands", "capabilities"]) { putJson(visible, key, row.get(key) ?? jsonList()); }
+            rows.items.add(visible);
+            if (!args.hasFlag("json")) { print("${field(row, "package")} ${field(row, "version")}  ${fields(row, "commands").join(", ")}"); }
+        }
+        putJson(report, "tools", rows);
+        List<String> project = projectCommands();
+        putJson(report, "projectCommands", jsonTexts(project));
+        if (args.hasFlag("json")) { print(report.encode()); }
+        else if (project.length > 0) { print("Projects' commands in your shell: " + project.join("  ")); }
+        else if (tools.length == 0) { print("No tools installed. Install one: frog tool install <package>"); }
+        return 0;
+    }
+    if ((verb == "install" || verb == "i") && rest.length == 1) { return installOne(args, rest[0], null); }
+    if (verb == "update" || verb == "up") {
+        var wanted: Map<String, String> = {};
+        for (spec in rest) {
+            List<String> parts = splitText(spec, "@");
+            if (parts.length > 2 || (parts.length == 2 && parts[1] == "")) { return sayUsage("tool", "Expected package[@range]."); }
+            String? found = installedName(tools, parts[0]);
+            if (found == null) { return sayRefused("No unique installed tool named " + parts[0]); }
+            wanted[found] = if (parts.length == 2) found + "@" + parts[1] else found;
+        }
+        for (row in tools) {
+            String name = field(row, "package");
+            if (rest.length == 0 || args.hasFlag("all") || wanted.containsKey(name)) {
+                Int code = installOne(args, wanted.get(name) ?? name, row);
+                if (code != 0) { return code; }
+            }
+        }
+        return 0;
+    }
+    if (verb == "relink" && rest.length == 0) {
+        for (cmd in projectCommands()) {
+            if (args.hasFlag("prune") && !stillAnswers(cmd)) {
+                if (!removeProjectLink(cmd)) { return sayRefused("Cannot prune " + cmd); }
+            } else if (globalOwner(cmd) == null && !linkProject(cmd)) { return sayRefused("Cannot relink " + cmd); }
+        }
+        for (row in tools) {
+            for (cmd in fields(row, "commands")) {
+                if (!linkCommand(cmd, field(row, "package"))) { return sayRefused("Cannot relink " + cmd); }
+                print("Linked " + cmd);
+            }
+        }
+        return 0;
+    }
+    if (verb == "exec") {
+        if (rest.length != 2) { return sayUsage("tool", "frog tool exec <owner.name> <command> -- [args]"); }
+        for (row in tools) {
+            if (field(row, "package") != rest[0]) { continue; }
+            var declared = false;
+            for (cmd in fields(row, "commands")) { if (originalCommand(row, cmd) == rest[1]) { declared = true; } }
+            if (!declared) { continue; }
+            String temp = toolOutput("mktemp", ["-d"]).trim();
+            if (temp == "") { return sayRefused("Cannot create the temporary tool folder."); }
+            Int status = runInstalled(args, runHere, row, rest[1], temp, toolStore());
+            runTool("rm", ["-rf", temp]);
+            return status;
+        }
+        return sayRefused("No such installed tool command.");
+    }
+    if (rest.length == 1 && ["uninstall", "remove", "rm"].contains(verb)) {
+        String? name = installedName(tools, rest[0]);
+        if (name == null) { return sayRefused("No installed tool named " + rest[0]); }
+        String dir = combine(toolStore(), name);
+        for (row in tools) {
+            if (field(row, "package") != name) { continue; }
+            for (cmd in fields(row, "commands")) {
+                if (launcherOwned(cmd, name)) {
+                    if (runTool("rm", ["-f", launcherPath(cmd)]) != 0) { return 1; }
+                    if (projectCommands().contains(cmd) && !linkProject(cmd)) { return sayRefused("Cannot restore project launcher."); }
+                }
+            }
+        }
+        if (runTool("rm", ["-f", combine(dir, "package.zip"), combine(dir, "receipt.json")]) != 0 || runTool("rmdir", [dir]) != 0) { return 1; }
+        print("Uninstalled " + name);
+        return 0;
+    }
+    return sayUsage("tool", "frog tool install <package> | update | uninstall | list | which | exec");
+}
+
+/// A project lock alone never grants trust. Receipts belong to this user, project and digest.
+fun projectStore(root: String, digest: String): String {
+    return combineAll([frogHome(), "tools", "projects", sha256Hex(utf8Bytes(root + "\n" + digest))]);
+}
+
+export fun installProjectTools(args: CliArguments, root: String, deps: List<FletProjectDependency>, before: FletDependencyLock?, target: FletDependencyLock): Bool {
+    LockJson tools = LockJson("object");
+    AllowedCapabilities granted = AllowedCapabilities(args);
+    if (granted.error != null) { return false; }
+    for (dep in deps) {
+        String name = dep.name;
+        if (!FletPackageNaming.isQualified(name) || dep.path != null || dep.git != null || dep.registry != null) { return false; }
+        FletDependencyLock old = FletDependencyLock();
+        LockJson? nested = before?.tools?.get(name);
+        if (nested != null && old.fill(nested) != null) { return false; }
+        RegistryInstall installer = RegistryInstall();
+        installer.configure(args);
+        String? folder = installer.fetch(root, dep, old);
+        if (folder == null) { installer.clean(); sayRefused(installer.error); return false; }
+        JsonValue row = installer.chosen[name];
+        String hash = field(row, "integrity");
+        String where = projectStore(root, hash);
+        String dest = combine(where, name);
+        JsonValue? previous = parseJson(readTextAlone(combine(dest, "receipt.json")) ?? "");
+        if (previous != null && (field(previous, "package") != name || field(previous, "integrity") != hash)) { installer.clean(); return false; }
+        if (!createFolder(where) || saveTool(args, granted, installer, folder, name, dep.range, installer.location[name], dest, previous) != 0) {
+            installer.clean();
+            return false;
+        }
+        installer.clean();
+        FletLockedLibrary entry = FletLockedLibrary(name, field(row, "version"));
+        entry.integrity = hash;
+        entry.froglet = row.get("froglet")?.text;
+        entry.capabilities = fields(row, "capabilities");
+        JsonValue? signature = row.get("signature");
+        if (signature != null) {
+            LockJson written = LockJson("object");
+            FletDependencyLock.put(written, "signer", FletDependencyLock.literal("string", field(signature, "keyId")));
+            entry.written = written;
+        }
+        LockJson tool = LockJson("object");
+        LockJson requires = LockJson("object");
+        LockJson packages = LockJson("object");
+        FletDependencyLock.put(requires, name, FletDependencyLock.literal("string", dep.range));
+        FletDependencyLock.put(packages, name, FletDependencyLock.packageJson(entry));
+        FletDependencyLock.put(tool, "formatVersion", FletDependencyLock.literal("number", "1"));
+        FletDependencyLock.put(tool, "requires", requires);
+        FletDependencyLock.put(tool, "packages", packages);
+        FletDependencyLock.put(tools, name, tool);
+    }
+    target.tools = tools;
+    return true;
+}
+
+fun launcherPath(cmd: String): String { return combineAll([frogHome(), "bin", cmd]); }
+
+fun launcherTag(name: String): String { return "#!/bin/sh\n# Froglet selfhost tool " + name + "\n"; }
+
+fun launcherOwned(cmd: String, name: String): Bool {
+    if (!safeCommand(cmd)) { return false; }
+    String path = launcherPath(cmd);
+    return runTool("test", ["-L", path]) != 0 && (readTextAlone(path) ?? "").startsWith(launcherTag(name));
+}
+
+fun linkCommand(cmd: String, name: String): Bool {
+    if (!safeCommand(cmd)) { return false; }
+    String bin = combine(frogHome(), "bin");
+    if (runTool("test", ["-L", bin]) == 0 || !createFolder(bin)) { return false; }
+    String path = launcherPath(cmd);
+    Bool existing = fileExists(path);
+    if (existing && !launcherOwned(cmd, name) && !launcherOwned(cmd, "@project")) { return false; }
+    // Never use a frog found on PATH. The launcher must run this very binary.
+    String frog = variableOrNull("FROGLET_PROGRAM") ?? cli.frogPath() ?? "";
+    if (!frog.startsWith("/") || !fileExists(frog)) { frog = toolOutput("sh", ["-c", "readlink /proc/\$PPID/exe 2>/dev/null || ps -o comm= -p \$PPID"]).trim(); }
+    if (!frog.startsWith("/") || !fileExists(frog) || frog.contains("\n")) { return false; }
+    String body = launcherTag(name) + "exec '" + frog.replace("'", "'\\''") + "' tool shim " + cmd + " -- \"\$@\"\n";
+    String staged = toolOutput("mktemp", [combine(bin, ".link.XXXXXXXX")]).trim();
+    if (staged == "") { return false; }
+    Bool ok = writeAllText(staged, body) && runTool("chmod", ["755", staged]) == 0 &&
+        runTool(if (existing) "mv" else "ln", [staged, path]) == 0;
+    runTool("rm", ["-f", staged]);
+    return ok;
+}
+
+/// Only the user's receipts authorize project launchers. Ordinary dependencies are available
+/// through explicit frog x only. A launcher never installs anything or requests permissions.
+fun shimFolder(): String { return combineAll([frogHome(), "tools", "project-commands"]); }
+
+fun shimIndex(cmd: String): String { return combine(shimFolder(), cmd + ".json"); }
+
+fun projectCommands(): List<String> {
+    List<String> result = [];
+    for (file in listDir(shimFolder()) ?? List<String>()) {
+        if (file.endsWith(".json") && file.length > 5) {
+            String cmd = file.substring(0, file.length - 5);
+            if (safeCommand(cmd)) { result.add(cmd); }
+        }
+    }
+    result.sort();
+    return result;
+}
+
+fun globalOwner(cmd: String): JsonValue? {
+    for (row in installedTools()) { if (fields(row, "commands").contains(cmd)) { return row; } }
+    return null;
+}
+
+fun linkProject(cmd: String): Bool {
+    if (!safeCommand(cmd)) { return false; }
+    if (!launcherOwned(cmd, "@project") && runTool("sh", ["-c", "command -v \"\$1\" >/dev/null 2>&1", "frog", cmd]) == 0) { return false; }
+    return linkCommand(cmd, "@project");
+}
+
+fun removeProjectLink(cmd: String): Bool {
+    if (!safeCommand(cmd) || !fileExists(shimIndex(cmd))) { return false; }
+    if (launcherOwned(cmd, "@project") && runTool("rm", ["-f", launcherPath(cmd)]) != 0) { return false; }
+    if (runTool("rm", ["-f", shimIndex(cmd)]) != 0) { return false; }
+    print("Removed project command " + cmd);
+    return true;
+}
+
+fun approvedTool(root: String, dep: FletProjectDependency, lock: FletDependencyLock?): JsonValue? {
+    LockJson? nested = lock?.tools?.get(dep.name);
+    if (nested == null || nested.get("requires")?.get(dep.name)?.text != dep.range) { return null; }
+    LockJson? pinned = nested.get("packages")?.get(dep.name);
+    String hash = pinned?.get("integrity")?.text ?? "";
+    if (!FletPackageNaming.isQualified(dep.name) || hash == "") { return null; }
+    String folder = combine(projectStore(root, hash), dep.name);
+    JsonValue? row = parseJson(readTextAlone(combine(folder, "receipt.json")) ?? "");
+    if (row == null || field(row, "package") != dep.name || field(row, "integrity") != hash ||
+        field(row, "version") != pinned?.get("version")?.text) { return null; }
+    return row;
+}
+
+fun shimRoots(cmd: String): List<String> {
+    JsonValue? stored = parseJson(readTextAlone(shimIndex(cmd)) ?? "");
+    return fields(stored ?? jsonObject(), "projects");
+}
+
+fun stillAnswers(cmd: String): Bool {
+    for (root in shimRoots(cmd)) {
+        if (!root.startsWith("/") || !fileExists(combine(root, "project.pad"))) { continue; }
+        FletProjectManifest? project = FletProjectManifestLoader.read(combine(root, "project.pad"), true).manifest;
+        if (project == null) { continue; }
+        FletDependencyLock? lock = FletDependencyLock.of(root);
+        for (dep in project.package.tools) {
+            JsonValue? row = approvedTool(root, dep, lock);
+            if (row != null && fields(row, "commands").contains(cmd)) { return true; }
+        }
+    }
+    return false;
+}
+
+export fun linkProjectCommands(root: String, deps: List<FletProjectDependency>, lock: FletDependencyLock) {
+    for (dep in deps) {
+        JsonValue? row = approvedTool(root, dep, lock);
+        if (row == null) { continue; }
+        for (cmd in fields(row, "commands")) {
+            if (!safeCommand(cmd)) { continue; }
+            List<String> roots = shimRoots(cmd);
+            Bool wasLinked = launcherOwned(cmd, "@project");
+            if (globalOwner(cmd) == null && !linkProject(cmd)) {
+                cli.eprint("Not linked in your shell. Use frog x " + cmd);
+                continue;
+            }
+            if (!roots.contains(root)) { roots.add(root); }
+            JsonValue index = jsonObject();
+            putJson(index, "projects", jsonTexts(roots));
+            if (!saveIndex(shimIndex(cmd), index)) {
+                if (!wasLinked && launcherOwned(cmd, "@project")) { runTool("rm", ["-f", launcherPath(cmd)]); }
+                cli.eprint("Cannot register project command " + cmd);
+            }
+        }
+    }
+}
+
+fun resolveLauncher(args: CliArguments, cmd: String, describe: Bool, runHere: fun(List<String>): Int): Int {
+    String? root = findProjectRoot(currentDirectory());
+    JsonValue? chosen = null;
+    String store = toolStore();
+    String? problem = null;
+    List<String> steps = [];
+    var kind = "nothing";
+    if (root != null) {
+        steps.add("project: " + root);
+        FletProjectManifest? project = FletProjectManifestLoader.read(combine(root, "project.pad"), true).manifest;
+        if (project == null) { problem = "Invalid project manifest."; }
+        else {
+            FletDependencyLock? lock = FletDependencyLock.of(root);
+            for (dep in project.package.tools) {
+                JsonValue? row = approvedTool(root, dep, lock);
+                if (row == null) {
+                    if (FletPackageNaming.shortName(dep.name) == cmd || shimRoots(cmd).contains(root)) {
+                        problem = "Project tool is not locked or approved. Run frog install.";
+                    }
+                    continue;
+                }
+                if (!fields(row, "commands").contains(cmd)) { continue; }
+                if (chosen != null) { problem = "Ambiguous project command. Use frog x <package>:<command>."; }
+                chosen = row;
+                kind = "project";
+                store = projectStore(root, field(row, "integrity"));
+            }
+        }
+    } else { steps.add("no project around this folder"); }
+    if (chosen == null && problem == null) {
+        chosen = globalOwner(cmd);
+        if (chosen != null) { kind = "installed"; }
+    }
+    String? name = null;
+    String? version = null;
+    String? original = null;
+    if (chosen != null) {
+        name = field(chosen, "package");
+        version = field(chosen, "version");
+        original = originalCommand(chosen, cmd);
+        steps.add("${kind}: ${name} ${version}");
+        List<UInt8>? bytes = readAllBytes(combineAll([store, name as String, "package.zip"]));
+        if (bytes == null || "sha256:" + sha256Hex(bytes) != field(chosen, "integrity")) { problem = "The installed archive has changed."; }
+    }
+    if (problem != null) { kind = "refused"; }
+    else if (chosen == null) { problem = "Nothing here answers to '" + cmd + "'."; }
+    if (describe && args.hasFlag("json")) {
+        JsonValue out = jsonObject();
+        putJson(out, "name", jsonText(cmd));
+        putJson(out, "runs", jsonText(kind));
+        putJson(out, "project", jsonTextOrNull(if (kind == "project" || kind == "refused") root else null));
+        putJson(out, "tool", jsonTextOrNull(name));
+        putJson(out, "version", jsonTextOrNull(version));
+        putJson(out, "command", jsonTextOrNull(original));
+        putJson(out, "inShell", jsonBool(projectCommands().contains(cmd) || globalOwner(cmd) != null));
+        List<String> others = [];
+        for (dir in splitText(variableOrNull("PATH") ?? "", ":")) {
+            if (!dir.startsWith("/")) { continue; }
+            String path = combine(dir, cmd);
+            if (path != launcherPath(cmd) && fileExists(path) && runTool("test", ["-x", path]) == 0 && !others.contains(path)) { others.add(path); }
+        }
+        putJson(out, "otherPrograms", jsonTexts(others));
+        putJson(out, "steps", jsonTexts(steps));
+        putJson(out, "message", jsonTextOrNull(problem));
+        putJson(out, "hint", jsonTextOrNull(if (problem == null) null else "See frog tool list."));
+        print(out.encode());
+        return if (problem == null) 0 else 1;
+    }
+    if (problem != null) { return sayRefused(problem); }
+    if (chosen == null || original == null) { return 1; }
+    if (describe) {
+        for (step in steps) { print(step); }
+        return 0;
+    }
+    String temp = toolOutput("mktemp", ["-d"]).trim();
+    if (temp == "") { return sayRefused("Cannot create the temporary tool folder."); }
+    Int status = runInstalled(args, runHere, chosen, original, temp, store);
+    runTool("rm", ["-rf", temp]);
+    return status;
+}

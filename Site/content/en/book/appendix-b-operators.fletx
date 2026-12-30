@@ -1,16 +1,13 @@
 // covers:
 include std.dom;
-import site.{Page, Example, Note, Xref};
+import site.{Page, Example, Code, Xref, Diag};
 
 export fun App(): Node {
-    return <Page needs={["book/appendix-a-keywords"]}>
-        <p>
-            Every operator of Froglet, from the one that binds tightest to the one that binds loosest, as the
-            compiler applies them. Operators of one level are read left to right, except assignment, which is read
-            right to left.
-        </p>
-
-        <h2>Precedence</h2>
+    return <Page>
+        <h2 id="precedence">Find the order of operations</h2>
+        <p>The first line prints 14. Multiply 3 by 4 before adding 2. Try <code>(2 + 3) * 4</code> to get 20.</p>
+        <Example id="book/appendix-b-operators/precedence"/>
+        <p>Read down the table. Group equal priorities from left to right, except for assignment.</p>
         <table>
             <thead><tr><th>Level</th><th>Operators</th><th>Meaning</th></tr></thead>
             <tbody>
@@ -26,36 +23,18 @@ export fun App(): Node {
                 <tr><td>9 (loosest)</td><td><code>=</code> <code>+=</code> <code>-=</code> <code>*=</code> <code>/=</code> <code>%=</code> <code>??=</code></td><td>assignment, read right to left; <code>??=</code> assigns only a null variable</td></tr>
             </tbody>
         </table>
-        <Example id="book/appendix-b-operators/precedence"/>
-        <Note>
-            <code>??</code> sits on the same level as <code>||</code>: <code>a ?? b || c</code> is <code>(a ?? b) || c</code>.
-            The specification places <code>??</code> below <code>||</code>; this page follows the compiler.
-            Comparisons do not chain: <code>1 {"<"} 2 {"<"} 3</code> compares a <code>Bool</code> with an <code>Int</code> and is
-            refused (<code>FLET1224</code>).
-        </Note>
-
-        <h2>Not operators</h2>
-        <ul>
-            <li><code>..</code> is part of a <code>for</code> header only: <code>for (i in 0..10 step 2)</code>, the end
-                excluded. <code>var r = 0..5</code> does not compile.</li>
-            <li><code>throw</code> is an expression, so <code>{"value ?? throw Error(\"Missing\", \"no value\")"}</code> works.</li>
-            <li><code>=></code> separates a <code>match</code> arm from its value, and <code>${"{"}…{"}"}</code> puts a value in
-                a string. Neither is an operator.</li>
-            <li>A conditional value is an <code>if</code> expression: <code>if (n > 0) "some" else "none"</code>.</li>
-        </ul>
-
-        <h2>What Froglet does not have</h2>
-        <p>
-            No bitwise operators (<code>&amp;</code>, <code>|</code>, <code>^</code> and <code>~</code> are not even
-            characters of the language), no shifts, no <code>? :</code>, no <code>++</code> or <code>--</code>,
-            no <code>**</code>, no <code>===</code>, and no operator overloading: an operator means the same thing for
-            every type it accepts.
-        </p>
+        <p>The compiler groups <code>a ?? b || c</code> as <code>(a ?? b) || c</code>. The specification gives <code>??</code> lower priority. <code>{"1 < 2 < 3"}</code> compares a <code>Bool</code> with an <code>Int</code> (<Diag code="FLET1224"/>). Write <code>{"1 < 2 && 2 < 3"}</code>.</p>
+        <h2 id="not-operators">Identify other syntax</h2>
+        <p>In <code>for (i in 0..10 step 2)</code>, 10 is excluded. <code>var r = 0..5</code> fails because <code>..</code> belongs in the loop header. <code>throw</code> is an expression, as in <code>value ?? throw Error("Missing", "no value")</code>.</p>
+        <p><code>{"=>"}</code> separates a <code>match</code> arm from its result. <code>{"\${n}"}</code> inserts a value in a string. To pick a value write <code>{"if (n > 0) \"some\" else \"none\""}</code>.</p>
+        <h2 id="what-froglet-does-not-have">Spot unsupported operators</h2>
+        <p>Try the bitwise operation below. Froglet lacks bitwise operators, shifts and operator overloading. Avoid <code>? :</code>, <code>++</code>, <code>--</code>, <code>**</code> and <code>===</code> too.</p>
         <Example id="book/appendix-b-operators/no-bitwise"/>
-        <p>
-            The language reference describes each operator, with the types it accepts and the errors it raises,
-            in <Xref page="reference/expressions/operators">operators</Xref> and <Xref page="reference/expressions/null-operators">the
-            null operators</Xref>.
-        </p>
+        <p>The symbols below do not work as standalone operators. Combine two conditions with <code>{"&&"}</code> or <code>||</code>.</p>
+        <Code text={"&  |  ^  ~"}/>
+        <details><summary>Related pages</summary><ul>
+        <li><Xref page="reference/expressions/operators">Operators and precedence</Xref></li>
+        <li><Xref page="reference/expressions/null-operators">?. ?? and ??=</Xref></li>
+        </ul></details>
     </Page>;
 }

@@ -1,13 +1,13 @@
-fun swim(frog: String, time: Duration) {
-    print(frog, "jumps in");
+fun runJob(label: String, time: Duration) {
+    print(label, "start");
     await sleep(time);
-    print(frog, "is there");
+    print(label, "end");
 }
 
-fun race() {
-    await swim("Moss", 2s);
-    await swim("Lily", 1s);
-    await swim("Mint", 1500ms);
+fun start() {
+    await runJob("A", 2s);
+    await runJob("B", 1s);
+    await runJob("C", 1500ms);
 }
 
-race().detach();
+start().detach();

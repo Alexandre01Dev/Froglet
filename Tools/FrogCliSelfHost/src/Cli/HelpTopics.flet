@@ -1,8 +1,21 @@
-// `frog help <command>` and `frog <command> --help`: the texts of the C# frog (CommandHelp in Tools/FrogCli/Cli.Project.cs and
-// Cli.Ai.cs), word for word, then what this frog does besides. `@home` stands for frog's own folder (~/.frog).
+// Shared by frog help <command> and frog <command> --help.
+// Keep the advertised options in sync with CommandNames and the native handlers.
 import Cli.Said.{displayPath, frogHome};
 
 fun referenceHelp(name: String): List<String>? {
+    if (name == "export") {
+        return [
+            "frog export [profile] [--format single|folder|zip|app|dmg|setup] [-o folder]",
+            "frog export --list",
+            "",
+            "  Read export.json in the project root. With no file, export a native folder.",
+            "  Profiles set name, version, id, icon, resources, entry, variant, platform, role and strip.",
+            "  Output goes into a new build/exports/<profile> folder. Use -o for another destination.",
+            "  single refuses companion files. folder and zip keep them next to the executable.",
+            "  app and dmg require macOS. setup creates a per-user Windows installer with NSIS.",
+            "  Example: frog export desktop --format dmg -o build/mac"
+        ];
+    }
     if (name == "new") {
         return [
             "frog new [<name>] [--kind app|lib|game|site|pack|language] [options…]",
@@ -22,7 +35,7 @@ fun referenceHelp(name: String): List<String>? {
             "  language  a language package for editors (.froglet/languages/<name>)",
             "",
             "  Every question is also an option, for scripts and CI:",
-            "    --targets vm,il,native,web   where it runs (vm by default; web for a site)",
+            "    --targets vm,native,web,jvm   deployment targets (web for a site)",
             "    --ui                         a window: ui/app.fletx and its MOSS styles",
             "    --platforms desktop,mobile   the platforms it ships on (this machine's by default)",
             "    --forbid net,process         what neither it nor its dependencies may use",
@@ -159,7 +172,7 @@ fun referenceHelp(name: String): List<String>? {
     }
     if (name == "examples") {
         return [
-            "frog examples check [path…] [--tiers vm,il,native] [--json] [--output report.json]",
+            "frog examples check [path…] [--tiers vm,native] [--json] [--output report.json]",
             "frog examples check [path…] --pages [--json] [--output report.json]",
             "",
             "  Runs every runnable example under the paths (the current folder by default) as a",
@@ -450,32 +463,30 @@ fun referenceHelp(name: String): List<String>? {
             "  or ~/.local/state/FrogEngine/traces (Linux)."
         ];
     }
+    if (name == "profiler") {
+        return [
+            "frog profiler install <folder> --allow-capability ffi",
+            "frog profiler list",
+            "frog profiler remove <name>",
+            "",
+            "  Install a trusted local owner.name-profiler library for this user. Native code",
+            "  runs with your rights. Installation never turns a profiler on automatically.",
+            "  Use frog diagnose --profiler <name> to select it for one run."
+        ];
+    }
     if (name == "diagnose") {
         return [
-            "frog diagnose [file.flet] [--output <folder>] [--stack-depth <n>] [--seconds <n>] [--entry <function>]",
+            "frog diagnose [file.flet] [--entry name] [--output folder] [--slow-ms n] [-- args...]",
+            "frog diagnose --list",
+            "frog diagnose main.flet --profiler timeline --profiler tracy --seconds 2 --stack-depth 6",
             "",
-            "  A deep diagnosis of one run. Builds the program natively with every Froglet",
-            "  function instrumented for the Tracy profiler, runs it while Tracy's own capture",
-            "  tool records it, and writes one report folder:",
-            "    capture.tracy   the whole run, for Tracy's viewer (release 0.14.1): zones with",
-            "                    Froglet names, files and lines, plots, messages, memory events",
-            "    trace.json      the same run in the black box's format, for Scalpel and Perfetto",
-            "    resume.md       where the time and the memory went, to read first",
-            "    logs.txt        what the program wrote",
-            "  frog trace then prints that resume.md. In the program, std.trace adds named zones",
-            "  (trace.measure), messages (trace.mark), plots (trace.plot) and frames (trace.frame).",
-            "",
-            "  --output <folder>    the report folder (default: a new folder where frog trace reads).",
-            "  --stack-depth <n>    frames of call stack per allocation and free, 0 to 62 (default 16; 0: none).",
-            "  --seconds <n>        stop after n seconds (a program that never ends by itself).",
-            "",
-            "  The first use fetches Tracy v0.14.1 from its official repository (BSD 3-clause) and",
-            "  builds its capture tool and frog's export tool: git, cmake and a C++ compiler, a few",
-            "  minutes, kept in frog's cache. FROG_TRACY_DIR names a checkout to use instead.",
-            "",
-            "  To watch a program live instead: frog run --native --tracy [--tracy-wait], then",
-            "  connect Tracy's viewer to 127.0.0.1. An instrumented program is a profiling build:",
-            "  whatever connects to its port can read its memory. Never ship one."
+            "  One instrumented native run. Saves profile.json in a fresh build/diagnostics",
+            "  directory with compile and run times, memory, allocations and main-thread calls.",
+            "  --slow-ms marks functions with a call of at least this duration (default 10).",
+            "  --profiler adds an installed observer. Repeat the flag or separate names with commas.",
+            "  --seconds and --stack-depth configure observers. They do not stop the program.",
+            "  An explicit FROG_DIAGNOSE_TOOL selects a legacy adapter unless --profiler is given.",
+            "  Use --profiler builtin for the integrated report only."
         ];
     }
     if (name == "list") {
@@ -512,95 +523,52 @@ fun referenceHelp(name: String): List<String>? {
     }
     if (name == "run") {
         return [
-            "frog run [file.flet] [--native [--dev | --release]] [--entry <function>] [--port <n>]",
+            "frog run [file.flet | folder] [--entry <function>] [-- args...]",
+            "frog run [file.flet] --vm [--max-instructions <n>]",
             "",
-            "  Native by default, development profile unless --release is requested.",
-            "  Use Tools/FrogCli for --vm, --il or a VM instruction budget.",
+            "  Run a source file, the project startup file or main.flet. The default is native.",
+            "  The native build is cached. Use --release to optimize it.",
+            "  --pgo-generate <file.profraw>   record a native execution profile with Clang",
+            "  --pgo-use <file>               optimize using a raw or merged profile",
+            "  --native                request the native engine explicitly",
+            "  --vm                    run bytecode in FletVm, the Froglet VM built into this CLI",
+            "  --max-instructions <n>  select the VM and limit its instruction count",
+            "  --entry <function>      select a function without parameters",
+            "  --port <n>              override the HTTP server port (0 selects a free port)",
+            "  --                      pass the remaining arguments to the program",
             "",
-            "  --entry <function>        calls this function after initialization and prints",
-            "                            its result (like 'startup … function').",
-            "  --invoke <event> [--arg <value>]…",
-            "                            dispatches an event after initialization, with",
-            "                            arguments parsed as null, true/false, numbers or text.",
-            "  -- <word>…                the program's own arguments: canon.process.args() on",
-            "                            every tier, the native binary's argv.",
-            "",
-            "  A program that starts an http server (include http;) keeps serving until",
-            "  Ctrl+C or SIGTERM. --port <n> imposes the port of every server it starts",
-            "  (0 picks a free one), whatever the program asks for."
+            "  Examples:",
+            "    frog run main.flet",
+            "    frog run main.flet --vm --max-instructions 1000000"
         ];
     }
     if (name == "build") {
         return [
-            "frog build --lib [file.flet] [--static | --shared] [-o <folder>] [--name <name>] [--cc <compiler>] [--dev] | build --mod [--strip] | build --package [-o <folder>] | build --target web [site | file.flet] [-o <folder>] [--page-reset scoped|global] [--moss-classes stable]",
+            "frog build [file.flet] [-o <file>] [--dev]",
+            "frog build --lib [file.flet] [--static | --shared] [-o <folder>] [--name <name>]",
+            "frog build --target web [folder | file.flet] [-o <folder>]",
+            "frog build --target jvm [file.flet] [--java-release 8|17] [-o app.jar]",
+            "frog build --bytecode [file.flet] [-o <file.fletbc>] [--strip]",
             "",
-            "  Compiles a module's exported functions (export fun) through the native C backend",
-            "  into a C library that Rust, C, C++, Go, Python or Swift can call: lib<name>.a,",
-            "  lib<name>.dylib (.so on Linux, .dll on Windows) and the header <name>.h, with the",
-            "  native runtime (CCMEL) compiled in and nothing to link but libc and libm. Only the",
-            "  exported functions are visible. Without a file: the project's <name>.flet.",
-            "",
-            "  --static, --shared       only that kind of library (both by default).",
-            "  -o, --output <folder>    where to write them (default: build/ beside the module);",
-            "                           the C sources go to <folder>/src, to build elsewhere.",
-            "  --name <name>            the C prefix of every symbol (default: the project's or",
-            "                           the file's name, as a C identifier).",
-            "  --cc <compiler>          the C compiler (default: \$FROGLET_CC, \$CC, clang, gcc, cc).",
-            "  --dev                    -O1 instead of -O2: builds faster, runs a little slower.",
+            "  By default frog build creates a native executable. Use --dev for faster builds.",
+            "  --lib builds a library with a C header for the exported functions.",
+            "  --name selects the library name. Use --static or --shared for one format.",
+            "  -o, --output selects a destination. --cc selects the C compiler.",
             "",
             "  Int is int64_t, Float double, Bool bool, a String a UTF-8 pointer and length, a",
             "  record of scalars a struct, anything else an opaque handle; every function returns",
             "  a status. A signature that cannot cross is refused with FLETC1515 at build time.",
             "  Docs/froglet/c-abi.md is the full contract, with C, Python and Rust examples.",
             "",
-            "  build --package [-o <folder>]",
-            "      The library package as it ships without its sources, in build/package: its",
-            "      manifest, readme and licenses, a header for each public module (its exported",
-            "      declarations, bodies left out) and <name>.fletbc, its stripped bytecode. Run",
-            "      frog publish in that folder; programs that install it link its bytecode in.",
-            "",
-            "  build --mod [--strip] [--no-sign] [--key file] [-o <folder>]",
-            "      The project as a game mod, build/<name>-<version>.fletmod: its code compiled",
-            "      against the game's API description ('mod api game-api.json' in froglet.fletproj),",
-            "      verified as the game will verify it and written as bytecode, with the files of",
-            "      its assets folder, signed with your key (frog key generate) unless --no-sign.",
-            "      --strip leaves out the sources and debug information. 'mod game <name> <range>'",
-            "      names the game and the versions of its API the mod works with.",
-            "",
-            "  build --target web [site | file.flet] [-o <folder>]",
-            "      A site whose pages name their logic with <script type=\"application/froglet\"",
-            "      src=\"logic.flet\"> (as LilyFrame runs it natively) built into plain files any",
-            "      browser runs: each logic an ES module beside its page, the tag rewritten to load",
-            "      it through froglet-page.js (default folder: <site>-web beside the site). With a",
-            "      .flet file: that module as <name>.js, its export funs its exports (default",
-            "      folder: build/web). name.web.flet replaces name.flet in a web build, and",
-            "      name.native.flet in --lib; std.platform tells the code which target it is.",
-            "      Docs/froglet/web.md is the contract.",
-            "      --page-reset scoped: the MOSS sheets' page base resets only inside an element",
-            "      marked data-lf-root, for a site that embeds a component (a sheet can say",
-            "      `page scoped` itself); global resets the whole page whatever the sheet says.",
-            "      --moss-classes stable: MOSS classes named by where a declaration is written,",
-            "      not by its value (FROGLET_MOSS_CLASSES=stable): an edited value changes the",
-            "      style sheet alone, and FrogLight's --watch restyles the page without reloading",
-            "      its logic. For development; atomic (the default) shares identical declarations.",
-            "",
-            "    build --target jvm [file.flet] [--engine jvm|embedded] [--java-release 8|17] [-o app.jar]",
-            "        The program as a jar 'java -jar app.jar' runs (FletJvm class files and the runtime's",
-            "        core); 'frog run --target jvm file.flet [-- args]' builds it and runs it. Docs/froglet/java.md.",
-            "        --engine embedded: FletVm itself in the jar (Java 22+), the program run as frog run runs it;",
-            "        --embed-native <dir> ships fletvm_embed libraries built elsewhere (<os>-<arch> subfolders).",
-            "",
-            "    build --java [file.flet] --java-package <pkg> [--class <Name>]",
-            "                 [--engine embedded|jvm] [--java-release 8|17] [-o <dir>]",
-            "        The module's exports as typed Java classes (<dir>/src) and, for the embedded engine,",
-            "        its bytecode beside them (<dir>/resources), which a running program reloads when it",
-            "        changes. Docs/froglet/java.md; the runtime jar is Tools/FrogJava.",
-            "",
-            "    build --python [file.flet] [--python-package <name>] [--wheel-version <x.y.z>]",
-            "                 [-o <dir>]",
-            "        The module's exports as a typed Python package (<dir>/<package>: __init__.py,",
-            "        .pyi stubs, its bytecode, reloaded when it changes) and its wheel (<dir>/dist).",
-            "        Docs/froglet/python.md; the runtime wheel is Tools/FrogPython.",
+            "  --target web builds browser files. A .web.flet module takes precedence over",
+            "  the matching .flet module. Use --keep-all to retain unused functions.",
+            "  --target jvm writes Java class files in a jar. Run the program with java -jar.",
+            "  --java or --lib --target jvm exports a library for Java programs.",
+            "  --python builds bindings for Python. Use --for python for a command-line app.",
+            "  --python-package <name> and --wheel-version <x.y.z> customize the Python package.",
+            "  --pgo-generate <file.profraw> instruments a native build. Run it to collect data.",
+            "  --pgo-use <file> optimizes using a raw or merged profile. Requires llvm-profdata.",
+            "  frog export prepares a native program for distribution (frog help export).",
             "",
             "    build --bytecode [file.flet] [-o <file.fletbc>] [--strip]",
             "        The module as Froglet bytecode (.fletbc), its sources kept unless --strip, for",
@@ -728,7 +696,7 @@ fun referenceHelp(name: String): List<String>? {
     }
     if (name == "mcp") {
         return [
-            "frog mcp [folder] [--allow-native]",
+            "frog mcp [folder]",
             "",
             "  Serves the Model Context Protocol on standard input and output, for an AI agent such as",
             "  Claude Code: the client starts 'frog mcp' and talks to it; you do not run it by hand.",
@@ -747,8 +715,7 @@ fun referenceHelp(name: String): List<String>? {
             "  standard error. 'frog ai skills' registers the server in the project's .mcp.json.",
             "",
             "  Only frog_test and frog_verify_snippet run code, on the VM, under an instruction budget.",
-            "  --allow-native   let frog_test call native (extern) libraries. Off by default: an agent",
-            "                   testing a cloned repository would otherwise load the libraries it names."
+            "  Native libraries are unavailable to MCP tests in this build."
         ];
     }
     if (name == "ai") {
@@ -813,9 +780,9 @@ fun helpBesides(name: String): List<String> {
             "--warnings        print the warnings too; --verbose: where the time went; --no-cache: compile every body again"];
     }
     if (name == "run") {
-        return ["This frog runs programs natively, compiled by its own emitter: there is no virtual machine and no IL tier.",
+        return ["The VM and native modes are mutually exclusive.",
             "--platform <name> --role <name> --variant <name>   select a local platform, role and edition",
-            "--release   optimize as frog build does; --clang: have clang make the program",
+            "--clang     have clang make the native program",
             "--gc reference|auto|static  debug native graph elimination; static checks the ordinary path.",
             "--gc-warning on|off          show or hide only the possible cycle collection warning (default on).",
             "--gc-preallocate auto|on     defer buffers when proven safe, or always reserve them at startup.",
@@ -870,7 +837,7 @@ fun helpBesides(name: String): List<String> {
             "--contracts           tests drawn from the contracts (--runs <n>, --seed <n>, --engine <name>)"];
     }
     if (name == "new") {
-        return ["Without an option of the C# frog, the project is this frog's own: project.pad, main.flet and the files agents",
+        return ["Use --agent-files for the compact starter with project.pad, main.flet and the files agents",
             "read (AGENTS.md, CLAUDE.md, .mcp.json, .claude/settings.json; --no-agent-files leaves them out).",
             "--template alone lists the starters of the AI folder; --template <starter> copies one.",
             "This frog has no wizard and no window: --wizard and --gui are refused."];
@@ -897,17 +864,17 @@ fun helpBesides(name: String): List<String> {
     if (name == "ai") {
         return ["ai skills [folder] writes the skill with its sheets, AGENTS.md, CLAUDE.md, .mcp.json and the accepted skills of",
             "the packages and tools; --user: only the skill and its sheets, in ~/.claude/skills/froglet.",
-            "This frog reaches no registry over HTTP: ai enable then asks for --offline, which leaves out what one says."];
+            "AI skill approval still needs --offline for an HTTP registry."];
     }
     if (name == "config") {
         return ["Without a verb, frog config lists the settings: this frog has no menu, no window (--gui) and opens no editor."];
     }
     if (name == "examples") {
-        return ["The tier vm is the bytecode machine frog debug has, in this process. The tier il is skipped, and said: this frog has none.",
+        return ["The vm tier runs in FletVm. Native-only examples are skipped here. Use frog run to test them locally.",
             "An example that needs packages or a standard input is skipped too."];
     }
     if (name == "bind") {
-        return ["This frog does not have frog bind yet."];
+        return ["Only C functions with scalar arguments and results are supported. Use --check to verify the generated ABI."];
     }
     if (name == "fix") {
         return ["fix <file|folder> [--dry-run] [--skip|--only <category>]… [--list [--rules]] [--report <file>] | fix --hook", "",
@@ -918,7 +885,7 @@ fun helpBesides(name: String): List<String> {
     }
     if (name == "dew") {
         return ["dew <file.dew> [Name] [--target <name>] [-o <folder>] [--targets] [--slang]", "",
-            "Prints the GLSL a DEW shader becomes; --targets: the targets the file is right for."];
+            "Check a DEW file with frog dew blur.dew --targets. Name a shader to emit its GLSL."];
     }
     if (name == "embed") {
         return ["embed <file.fletx | file.flet | folder> [-o <folder>] [--release] [--json]",
@@ -942,7 +909,7 @@ fun helpBesides(name: String): List<String> {
         return ["example <word | id>", "", "The examples for a word, or one example: its code and its output."];
     }
     if (name == "brief") {
-        return ["brief [--lines]", "", "The rules to read before writing Froglet (--lines: lines for AGENTS.md)."];
+        return ["brief [--lines]", "", "Read the offline rules. Use --lines for AGENTS.md. Set FROG_AI_HOME to override the bundled catalog."];
     }
     if (name == "lsp") {
         return ["lsp [--verbose]", "", "Serves the Language Server Protocol on standard input and output, for any editor."];
@@ -954,6 +921,11 @@ fun helpBesides(name: String): List<String> {
 /// Prints the help of `name`; false when it has none.
 export fun printHelpTopic(name: String): Bool {
     List<String>? reference = referenceHelp(name);
+    if (name == "registry") { print("Native registry serve is read-only and listens on loopback only. No private registries."); }
+    if (name == "setup") { print("This build supports --only registry. It cannot install release components."); }
+    if (name == "extension") { print("Use local .frogpkg archives. Registry updates and generators are unavailable."); }
+    if (name == "publish") { print("Only pure libraries and local folder registries are supported."); }
+    if (name == "tool" || name == "x") { print("Use pure tools or explicitly approve ffi and the exact native tool. Other capabilities are refused."); }
     List<String> besides = helpBesides(name);
     if (reference == null && besides.length == 0) {
         return false;

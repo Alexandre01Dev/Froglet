@@ -1,3 +1,3 @@
-import moss.bag.pack;
+import sample.bag.pack;
 
 print(pack(["net", "lamp", "towel"]));

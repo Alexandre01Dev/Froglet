@@ -1,0 +1,104 @@
+// Files for users follow FletBytecodeWriteOptions.SourceRoot and Strip. Internal bytecode used
+// by the compiler, the debugger and the VM still uses Ccmel's normal writer with full paths.
+import Bytecode.BytecodeModule.{BytecodeModule};
+import Bytecode.FletFunction.{FletFunction, FletEventHandler};
+import Bytecode.Instruction.{Instruction};
+import Bytecode.OpCode.{OpCode};
+import Ccmel.BytecodeWriter.{BytecodeWriter, formatMajor, formatMinor, valueKindNames};
+import Ccmel.ByteSink.{ByteSink};
+import Hosting.FletHost.{FletHost};
+import Host.FileSystem.{getFileName, getFullPath, isPathRooted};
+import Text.SourceText.{SourceText};
+
+fun publicPath(root: String, path: String): String {
+    if (path.startsWith("<") || !isPathRooted(path)) { return path.replace("\\", "/"); }
+    String base = getFullPath(root).replace("\\", "/");
+    String full = getFullPath(path).replace("\\", "/");
+    String prefix = if (base.endsWith("/")) base else base + "/";
+    return if (full.startsWith(prefix)) full.substring(prefix.length) else getFileName(path);
+}
+
+// In stripped FLBC there are no span fields at all. Two zeroes would be read as the next opcode.
+fun withoutSpans(writer: BytecodeWriter, code: ByteSink) {
+    code.uint(writer.module.instructions.length);
+    Int kinds = valueKindNames().length;
+    for (op in writer.module.instructions) {
+        code.uint(writer.opCodeTag(op.opCode));
+        if (op.opCode == OpCode.CreateCollection && (op.operand < 0 || op.operand >= kinds)) {
+            throw Error("CCMEL03", "Invalid collection kind.");
+        }
+        code.int(if (op.opCode == OpCode.CallNative) writer.nativeIndex(op.operand) else op.operand);
+        code.int(op.operand2);
+        code.uint(op.sourceIndex);
+    }
+}
+
+fun eventsWithoutSpans(writer: BytecodeWriter, events: ByteSink) {
+    events.uint(writer.module.eventHandlers.length);
+    for (handler in writer.module.eventHandlers) {
+        writer.putString(events, handler.eventName);
+        events.uint(handler.functionId);
+        events.uint(handler.parameterCount);
+        events.uint(handler.sourceIndex);
+    }
+}
+
+export fun fileBytecode(module: BytecodeModule, host: FletHost, prototype: List<UInt8>, root: String, strip: Bool): List<UInt8> {
+    if (module.externs.length > 0) { throw Error("CCMEL04", "An extern cannot travel in a bytecode file."); }
+    BytecodeWriter writer = BytecodeWriter(module, host);
+    ByteSink sources = ByteSink(prototype);
+    sources.uint(module.sources.length);
+    for (source in module.sources) {
+        writer.putString(sources, publicPath(root, source.filePath));
+        if (!strip) { sources.utf8(source.toString()); }
+    }
+    ByteSink constants = ByteSink(prototype);
+    writer.writeConstants(constants);
+    ByteSink code = ByteSink(prototype);
+    ByteSink events = ByteSink(prototype);
+    if (strip) { withoutSpans(writer, code); } else { writer.writeCode(code); }
+    ByteSink natives = ByteSink(prototype);
+    writer.writeNatives(natives);
+    ByteSink globals = ByteSink(prototype);
+    writer.writeGlobals(globals);
+    ByteSink functions = ByteSink(prototype);
+    writer.writeFunctions(functions);
+    ByteSink classes = ByteSink(prototype);
+    writer.writeClasses(classes);
+    ByteSink enums = ByteSink(prototype);
+    writer.writeEnums(enums);
+    ByteSink records = ByteSink(prototype);
+    writer.writeRecords(records);
+    // Intern event names after the record section, even when spans are absent.
+    if (strip) { eventsWithoutSpans(writer, events); } else { writer.writeEvents(events); }
+    ByteSink debug = ByteSink(prototype);
+    if (!strip) { writer.writeDebug(debug); }
+    ByteSink types = ByteSink(prototype);
+    for (fn in module.functions) {
+        if ((fn.localTypeNames?.length ?? 0) > 0) { writer.writeLocalTypes(types); break; }
+    }
+    ByteSink strings = ByteSink(prototype);
+    writer.writeStrings(strings);
+    ByteSink file = ByteSink(prototype);
+    file.byte(70);
+    file.byte(76);
+    file.byte(66);
+    file.byte(67);
+    file.uint16(formatMajor());
+    file.uint16(formatMinor());
+    file.uint32(if (strip) 0 else 3);
+    file.takeSection(1, strings);
+    file.takeSection(2, sources);
+    file.takeSection(3, natives);
+    file.takeSection(4, constants);
+    file.takeSection(5, code);
+    file.takeSection(6, globals);
+    file.takeSection(7, functions);
+    file.takeSection(8, classes);
+    file.takeSection(9, enums);
+    file.takeSection(10, records);
+    file.takeSection(11, events);
+    if (!strip) { file.takeSection(129, debug); }
+    if (types.bytes.length > 0) { file.takeSection(131, types); }
+    return file.bytes;
+}

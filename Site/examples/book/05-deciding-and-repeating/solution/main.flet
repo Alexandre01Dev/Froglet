@@ -1,0 +1,11 @@
+fun sum(days: Int): Int {
+    var total = 0;
+    for (day in 1..days + 1) {
+        if (day == 3) { continue; }
+        total += day;
+    }
+    return total;
+}
+
+print(sum(2));
+print(sum(5));

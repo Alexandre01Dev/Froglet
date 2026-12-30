@@ -1,6 +1,10 @@
-error FLET2005: Parameter 'f' expects 'fun(Int): Int', but received 'Function'.
-  --> main.flet:4:7
+error FLET2005: Parameter 'f' of 'twice' expects 'fun(Int): Int', but this lambda is 'fun(Any): Any': the bytecode backend (FletVm) checks the signature of a function argument, so this call fails whenever it runs there.
+  --> main.flet:4:13
   |
-4 | print(twice(fun(x) => x * 2, 3))   // the lambda's types are not inferred from fun(Int): Int
-  |       ^^^^^^^^^^^^^^^^^^^^^^^^^
-error: Runtime error
+4 | print(twice(fun(x) => x * 2, 3))
+  |             ^^^^^^^^^^^^^^^
+  = help: A lambda given where 'fun(Int): Int' is expected declares that type: fun(x: Int): Int.
+  = write: print(twice(fun(x: Int): Int => x * 2, 3))
+
+error: Compilation failed: 1 error(s)
+help: Froglet's rules in one page: frog brief

@@ -1,0 +1,5 @@
+fun label(count: Int): String {
+    return "${count} items";
+}
+print(label(0));
+print(label(3));

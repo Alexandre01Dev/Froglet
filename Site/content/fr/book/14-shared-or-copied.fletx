@@ -1,154 +1,55 @@
-// from: 33da2cfe
+// from: bfa0d793
 include std.dom;
-import site.{Page, Lead, Example, Margin, Recap, Exercise, Diag, Xref};
+import site.{Page, Example, Code, Exercise, Xref, Diag};
 
 export fun App(): Node {
     return <Page needs={["book/13-iterators"]}>
-        <Lead>
-            Affichez une liste de noms au mur : si quelqu’un ajoute un nom, tout le monde le voit. Distribuez des photocopies,
-            et chaque grenouille gribouille sur la sienne. Un programme fait les deux. Cela dépend de la sorte de valeur.
-        </Lead>
-
-        <h2>Deux noms, une seule liste</h2>
-        <p>
-            Imaginez une liste comme une feuille punaisée au mur, et une variable comme une étiquette épinglée dessus. La
-            ligne <code>const same = pond;</code> fait une deuxième étiquette, et l’épingle sur la feuille qui est déjà là.
-        </p>
+        <h2 id="two-names-one-list">Partager une liste</h2>
+        <p>Ajoutez un élément par <code>same</code> et lisez <code>names</code>.</p>
         <Example id="book/14-shared-or-copied/two-names"/>
-        <p>
-            Moss a été ajouté par <code>same</code>, et <code>pond</code> le montre aussi, parce qu’il n’y a qu’une feuille.
-            Ajoutez une grenouille par <code>pond</code>, et regardez <code>same</code>. Les dictionnaires, les ensembles et les
-            autres <Xref page="book/11-collections">collections</Xref> qui peuvent changer se comportent pareil.
-        </p>
-
-        <h2>Les objets se partagent aussi</h2>
-        <p>
-            Un objet fait à partir d’une <Xref page="book/08-classes">classe</Xref> est au mur, comme une liste. Quand vous le
-            donnez à une fonction, elle reçoit une étiquette de plus sur le même objet.
-        </p>
+        <p>L’affectation copie la référence. Les deux noms donnent accès à la même liste. Les dictionnaires et ensembles fonctionnent de la même façon.</p>
+        <h2 id="objects-are-shared-too">Partager un objet</h2>
         <Example id="book/14-shared-or-copied/coach"/>
-        <p>
-            Lily s’entraîne deux fois, une fois sous chaque nom, et les deux séances comptent.
-            Écrivez <code>const champion = Frog();</code>, et il y a deux grenouilles : Lily n’a plus que 3 sauts.
-        </p>
-
-        <h2>Votre nombre reste à vous</h2>
-        <p>
-            Un nombre est si petit qu’on l’écrit sur l’étiquette même. Une fonction qui le reçoit l’écrit sur une étiquette à
-            elle, et peut changer celle-là comme elle veut.
-        </p>
+        <p>Les deux appels modifient le même champ. Remplacez <code>const b = a;</code> par <code>const b = Counter();</code> pour retrouver 3.</p>
+        <h2 id="your-number-stays-yours">Suivre les paramètres</h2>
         <Example id="book/14-shared-or-copied/your-number"/>
-        <p>
-            Dans <code>grow</code>, <code>size</code> est passé à 31, et <code>lily</code> vaut toujours 30. La marque sur la
-            porte est restée, car <code>marks</code> et <code>door</code> sont épinglées sur la même liste. Quand une fonction
-            doit changer votre nombre, on le dit avec <Xref page="book/15-ref"><code>ref</code></Xref>, au chapitre suivant.
-        </p>
-        <p>
-            Mettez <code>marks = [1, 2];</code> à la place de <code>marks.add(size);</code>, et <code>grow</code> ne fait que
-            déplacer sa propre étiquette sur une autre feuille. La vôtre reste où elle était.
-        </p>
-
-        <h2>Un struct est photocopié</h2>
-        <p>
-            Un <Xref page="book/07-structs">struct</Xref> est copié chaque fois qu’on lui donne une nouvelle place : une
-            autre variable, une fonction, une liste, ou la variable d’un <code>for</code>.
-        </p>
+        <p>Le nombre du départ reste 30. La fonction change sa copie et ajoute 31 à la liste partagée. Réaffecter le paramètre de liste ne remplacerait que sa référence locale.</p>
+        <h2 id="a-struct-is-photocopied">Copier une structure</h2>
         <Example id="book/14-shared-or-copied/lily-pads"/>
-        <p>
-            Déplacer <code>trip</code> laisse <code>home</code> où il est. La boucle ne change rien dans la liste, parce que
-            chaque tour travaille sur une photocopie. Pour changer les nénuphars de la liste, passez par leur
-            place : <code>{"for (i in 0..pads.length) { pads[i].x = 9; }"}</code>.
-        </p>
-        <Margin kind="python">
-            Les listes et les objets se comportent comme vous en avez l’habitude. La nouveauté est le struct : le donner à
-            une autre variable en fait une copie.
-        </Margin>
-
-        <h2>Un record ne change jamais</h2>
-        <p>
-            Mint s’est entraînée et saute plus loin. Son <Xref page="book/06-records">record</Xref> reste comme il est.
-            Avec <code>with</code>, vous en faites un nouveau à partir de lui.
-        </p>
+        <p>Une affectation et chaque tour de <code>for</code> produisent des copies. Écrivez dans <code>pads[0].x</code> pour changer le premier élément.</p>
+        <h2 id="a-record-never-changes">Remplacer un record</h2>
         <Example id="book/14-shared-or-copied/record"/>
-        <p>
-            <code>mint</code> et <code>same</code> montrent toujours 31. Comme rien ne peut changer un record, peu
-            importe que deux noms le partagent ou en aient chacun une copie. C’est pareil pour un <code>String</code> et
-            pour la valeur d’un <Xref page="book/09-enums-and-match">enum</Xref>.
-        </p>
-        <Margin kind="careful">
-            Un record peut contenir une liste. Il garde toujours la même, mais cette liste peut encore s’allonger, et tous ceux
-            qui ont le record le voient.
-        </Margin>
-
-        <h2>const épingle le nom</h2>
-        <p>
-            Avec <code>const</code>, un nom reste sur la même chose. La chose, elle, peut encore changer. Ce programme
-            contient une ligne permise et une ligne refusée.
-        </p>
+        <p><code>with</code> produit une nouvelle valeur. Les deux anciens noms conservent 31. Un texte ou une énumération se comporte aussi comme une valeur immuable.</p>
+        <h2 id="const-pins-the-name">Fixer le nom avec const</h2>
         <Example id="book/14-shared-or-copied/const-list"/>
-        <p>
-            Moss peut entrer : c’est toujours la même feuille, avec un nom de plus. Mais <code>{"pond = [\"Zoe\"];"}</code> veut épingler l’étiquette sur une autre feuille, et <code>const</code> l’interdit
-            (<Diag code="FLET1206"/>). Enlevez cette ligne, ou déclarez <code>pond</code> avec <code>var</code>.
-        </p>
-        <p>
-            Pour une liste qu’une fonction peut lire sans la changer, il y a <code>readonly</code>,
-            au <Xref page="book/16-clone-and-readonly">chapitre 16</Xref>.
-        </p>
-
-        <h2>Demander une photocopie</h2>
-        <p>
-            Vous voulez vous rappeler qui était là avant que la mare se vide. Un deuxième nom n’y changerait rien : il
-            montrerait la mare vide. Demandez une copie avec <code>clone()</code>.
-        </p>
+        <p><Diag code="FLET1206"/> désigne le remplacement de la liste. Retirez cette affectation puis relancez. <code>add</code> fonctionne toujours. <code>var</code> et <code>const</code> ne décident pas de la copie.</p>
+        <h2 id="ask-for-a-photocopy">Garder sa propre liste</h2>
         <Example id="book/14-shared-or-copied/own-copy"/>
-        <p>
-            Enlevez <code>.clone()</code>, et les deux lignes montrent une liste vide. Seule la feuille est copiée : si la liste
-            contient des objets ou d’autres listes, les deux feuilles mènent aux mêmes. Pour les copier eux aussi, voyez
-            le <Xref page="book/16-clone-and-readonly">chapitre 16</Xref>.
-        </p>
-
-        <h2>Égaux, ou le même ?</h2>
-        <p>
-            Deux records au même contenu sont égaux, comme deux textes, deux nombres ou deux structs. Deux listes ne sont égales
-            que si c’est une seule et même feuille.
-        </p>
+        <p><code>clone()</code> copie la liste avant <code>clear()</code>. Retirez <code>.clone()</code> et les deux listes affichées seront vides.</p>
+        <h2 id="equal-or-the-same-one">Comparer contenu et identité</h2>
         <Example id="book/14-shared-or-copied/equal"/>
-        <p>
-            À la dernière ligne, les noms sont les mêmes, mais la liste vient d’être faite : c’en est donc une autre. Les objets
-            se comparent comme les listes, sauf si leur classe a une méthode <Xref page="reference/items/classes"><code>equals</code></Xref>,
-            qui dit ce que veut dire « égal » pour eux.
-        </p>
-
-        <h2>Toute la règle</h2>
-        <table>
-            <thead><tr><th>Ce que c’est</th><th>Un deuxième nom, ou une fonction</th><th>Égaux quand</th></tr></thead>
-            <tbody>
-                <tr><td>une liste, un dictionnaire, un ensemble, un objet, une lambda</td><td>reçoit le même</td><td>c’est le même</td></tr>
-                <tr><td>un struct</td><td>reçoit une copie</td><td>le contenu est égal</td></tr>
-                <tr><td>un nombre, un <code>Bool</code>, un <code>String</code>, un record, un enum</td><td>reçoit une valeur qui ne peut pas changer</td><td>le contenu est égal</td></tr>
-            </tbody>
-        </table>
-        <p>
-            Que vous écriviez <code>var</code> ou <code>const</code> n’y change rien. La page
-            sur <Xref page="reference/memory/value-semantics">les valeurs et les références</Xref> passe tous les types en revue.
-        </p>
-        <p>
-            Vous n’avez jamais à décrocher une feuille vous-même. Quand il ne reste plus d’étiquette dessus, Froglet récupère sa
-            place (<Xref page="reference/memory/model">comment marche la mémoire</Xref>).
-        </p>
-
-        <Recap>
-            <ul>
-                <li>Listes, dictionnaires, ensembles et objets se partagent : un changement fait sous un nom se voit sous tous.</li>
-                <li>Un struct est copié chaque fois qu’on lui donne une nouvelle place.</li>
-                <li>Nombres, textes, records et enums ne changent pas : personne ne peut changer les vôtres.</li>
-                <li><code>const</code> retient le nom, et la liste peut encore changer.</li>
-                <li>Pour avoir une liste à vous, écrivez <code>clone()</code>.</li>
-            </ul>
-        </Recap>
-        <Exercise id="book/14-shared-or-copied/try-guest">
-            <code>withMoss</code> doit rendre la liste des invités, avec Moss dessus. Mais elle inscrit aussi Moss sur la
-            feuille de la mare, où il n’habite pas. Corrigez la fonction pour que <code>pond</code> reste comme elle était.
-        </Exercise>
+        <p>Textes, nombres, booléens, structures, records et énumérations comparent leur valeur. Pour les collections modifiables et fonctions, compte l’identité. Une classe peut personnaliser <code>equals</code>.</p>
+        <h2 id="the-whole-rule">Prévoir ce qui restera visible</h2>
+        <p>Avant de modifier une valeur, demandez-vous qui possède une référence au même objet. Les fermetures aussi peuvent le conserver. Froglet gère la récupération de mémoire lorsque les références disparaissent.</p>
+        <h2 id="practice">Exercice · Préserver la source</h2>
+        <Exercise id="book/14-shared-or-copied/practice">Ajoutez <code>"Sam"</code> au résultat sans modifier la liste originale.</Exercise>
+        <p>Pour vérifier votre réponse, l’éditeur lance un second essai avec ce code ajouté à la fin. La console montre seulement le premier essai.</p>
+        <Code text={"print(original);"}/>
+        <p>Dernière ligne attendue pour ce test</p>
+        <Code text={"[Alex, Robin]"}/>
+        <details><summary>Indice</summary><p>Faites une copie avant <code>add</code> et renvoyez cette copie.</p></details>
+        <details><summary>Correction</summary><Example id="book/14-shared-or-copied/solution"/></details>
+        <details><summary>Pages liées</summary><ul>
+        <li><Xref page="book/11-collections">Listes, dictionnaires et ensembles</Xref></li>
+        <li><Xref page="book/08-classes">Classes et objets</Xref></li>
+        <li><Xref page="book/15-ref">ref : modifier sur place</Xref></li>
+        <li><Xref page="book/07-structs">Structs : de petites valeurs qui se copient</Xref></li>
+        <li><Xref page="book/06-records">Records et champs</Xref></li>
+        <li><Xref page="book/09-enums-and-match">Enums et match : une valeur parmi plusieurs cas</Xref></li>
+        <li><Xref page="book/16-clone-and-readonly">clone, deepClone et readonly</Xref></li>
+        <li><Xref page="reference/items/classes">Classes</Xref></li>
+        <li><Xref page="reference/memory/value-semantics">Valeurs et références</Xref></li>
+        <li><Xref page="reference/memory/model">Le modèle mémoire</Xref></li>
+        </ul></details>
     </Page>;
 }

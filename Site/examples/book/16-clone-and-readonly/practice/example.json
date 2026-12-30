@@ -1,0 +1,7 @@
+{
+    "id": "book/16-clone-and-readonly/practice",
+    "exercise": {
+        "add": "const other = [\"Zoe\", \"Ada\"]; inOrder(other); print(other[0]);",
+        "prints": "Zoe"
+    }
+}

@@ -56,12 +56,13 @@ export fun App(): Node {
 
         <h2>What a native program does not have</h2>
         <p>
-            <code>std.dom</code> and <code>std.webgl</code> are for pages only. A program that uses one of them is built all the same, with a warning that gives the
-            name and the line (<Diag code="FLETC1502"/>). It runs, and stops if it gets to that line:
+            The <code>std.dom</code> and <code>std.webgl</code> modules target the browser. If the compiler flags
+            an unavailable function with <Diag code="FLETC1502"/>, find the line it points to.
+            Replace that call or handle the failure with <code>try</code>.
         </p>
-        <Code text={"FLET3001 A native program has no std.webgl.Float32Array."}/>
         <p>
-            Use something else there, or catch the failure with <code>try</code>.
+            The <Xref page="std/http">std.http</Xref> server runs natively on macOS. To listen on local port 8080,
+            add <code>capability net "127.0.0.1:8080"</code> to the project block.
         </p>
         <p>
             On macOS and Linux, a program can call libraries written in C with <code>extern</code>.
@@ -69,10 +70,7 @@ export fun App(): Node {
         </p>
 
         <h2>What may surprise you</h2>
-        <p>
-            This function promises an Int, and can end without <code>return</code>. <code>frog check</code> accepts it.
-The program stops when it comes to that end, with <Diag code="FLET2006"/>.
-        </p>
+        <p>This function promises an <code>Int</code>. The first call prints <code>3</code>. The second reaches the end without returning a value. The program stops with <code>FLET2006</code>.</p>
         <Example id="backends/native/no-return"/>
         <p>Add <code>return 1;</code> as the last line of <code>depth</code>.</p>
         <table>

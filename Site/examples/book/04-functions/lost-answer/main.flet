@@ -1,5 +1,5 @@
-fun flies(frogs: Int, days: Int): Int {
-    print(frogs * days * 3);
+fun total(rows: Int, columns: Int): Int {
+    print(rows * columns * 3);
 }
 
-print(flies(3, 7) + 10);
+print(total(3, 7) + 10);

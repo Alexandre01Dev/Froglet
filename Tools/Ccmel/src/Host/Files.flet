@@ -1,6 +1,7 @@
 // System.IO.File for CCMEL: Tools/FletSelfHost/Host/Files.flet with the C runtime replaced by std.fs and std.env, so
 // that the compiled module holds no extern function and can be written as a .fletbc file (DECISIONS.md, D3). The
 // functions keep FletSelfHost's names and contracts: a file that cannot be read is null, a failed write is false.
+import Host.FileSystem.{getFileName, getDirectoryName};
 import Host.Chars.{codeUnitsOf};
 include std.fs as fs;
 include std.env as env;
@@ -63,5 +64,46 @@ export fun writeAllBytes(path: String, bytes: List<UInt8>): Bool {
 
 /// An environment variable, or null.
 export fun environmentVariable(name: String): String? {
+    if (!name.startsWith("CCMEL_")) { return null; }
     return env.get(name);
+}
+
+/// Compiler inputs in the standalone bytecode host. Keep this adapter free of process and native calls.
+export fun readInstalledBytes(path: String): List<UInt8>? {
+    return readAllBytes(path);
+}
+
+export fun readManifestInput(path: String): String? {
+    FileText? file = readAllText(path);
+    if (file == null || file.text.length > 65536) { return null; }
+    return file.text;
+}
+
+export fun listDir(path: String): List<String>? {
+    try { return fs.list(path); } catch (error: Error) { return null; }
+}
+
+export fun fileSpelling(path: String): String {
+    String name = getFileName(path);
+    List<String>? files = listDir(getDirectoryName(path) ?? ".");
+    if (files == null) { return ""; }
+    if (files.contains(name)) { return name; }
+    for (entry in files) {
+        if (entry.toLower() == name.toLower()) { return entry; }
+    }
+    return "";
+}
+
+export fun filesNamed(folder: String, endings: List<String>): List<String> {
+    List<String> names = [];
+    for (entry in listDir(folder) ?? List<String>()) {
+        for (ending in endings) {
+            if (entry.toLower().endsWith(ending)) {
+                names.add(getFileName(entry));
+                break;
+            }
+        }
+    }
+    names.sort();
+    return names;
 }

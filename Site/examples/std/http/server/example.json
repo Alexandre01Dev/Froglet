@@ -1,1 +1,5 @@
-{ "id": "std/http/server", "run": false, "reason": "it listens to a port" }
+{
+  "id": "std/http/server",
+  "run": false,
+  "reason": "Run this example with the native Froglet CLI outside the browser."
+}

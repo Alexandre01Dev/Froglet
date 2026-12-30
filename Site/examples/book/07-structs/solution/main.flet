@@ -1,0 +1,17 @@
+struct Spot {
+    var x: Int = 0;
+    var y: Int = 0;
+
+    init(x: Int, y: Int) {
+        this.x = x;
+        this.y = y;
+    }
+    fun home() {
+        this.x = 0;
+        this.y = 0;
+    }
+}
+
+var a = Spot(3, 2);
+print(a);
+var p = Spot(4, 1); const before = p; p.home(); print(before, p);

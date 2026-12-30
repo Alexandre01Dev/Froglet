@@ -1,1 +1,6 @@
-{ "id": "tools/manifest/directives/blackbox-ignored" }
+{
+  "id": "tools/manifest/directives/blackbox-ignored",
+  "expectWarnings": [
+    "FLET1521"
+  ]
+}

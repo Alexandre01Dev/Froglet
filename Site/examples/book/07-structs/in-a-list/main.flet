@@ -3,16 +3,16 @@ struct Spot {
     var y: Int = 0;
 }
 
-var frogs = [Spot(), Spot()];
-frogs[0].x = 9;
-print(frogs);
+var points = [Spot(), Spot()];
+points[0].x = 9;
+print(points);
 
-for (frog in frogs) {
-    frog.y = 5;
+for (point in points) {
+    point.y = 5;
 }
-print(frogs);
+print(points);
 
-for (i in 0..frogs.length) {
-    frogs[i].y = 5;
+for (i in 0..points.length) {
+    points[i].y = 5;
 }
-print(frogs);
+print(points);

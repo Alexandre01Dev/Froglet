@@ -25,14 +25,14 @@ export fun App(): Node {
         <Example id="notes/process/exit-code"/>
         <p>
             The function <code>run</code> returns the exit code, whatever it is. The
-            function <code>output</code> expects success, and throws <Diag code="FLET3005"/> for any other code.
+            function <code>output</code> expects success, and throws <Diag code="FLET3005"/> for any other code. The example uses <code>sh</code> on macOS and Linux. The Windows diagnostic can name <code>cmd</code> instead.
         </p>
 
         <h2>The standard error</h2>
         <Example id="notes/process/standard-error"/>
         <p>
             The function <code>output</code> returns the standard output only. What the program writes on its
-            standard error is lost, unless a shell sends it to the same place, with <code>{"2>&1"}</code>.
+            standard error is separate. A shell can combine both streams with <code>{"2>&1"}</code>. On failure, the diagnostic may also include the program’s error output.
         </p>
 
         <h2>Arguments are not a command line</h2>

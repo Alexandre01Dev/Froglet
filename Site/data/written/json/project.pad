@@ -1,0 +1,4 @@
+project frogs {
+    include std
+    languages { json = "interop.json" }
+}

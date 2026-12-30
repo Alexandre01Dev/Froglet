@@ -1,4 +1,4 @@
-// from: 10bc6821
+// from: a0b31757
 // covers: packages.tool-commands
 include std.dom;
 import site.{Page, Code, Note, Xref};
@@ -11,12 +11,15 @@ export fun App(): Node {
             version que fige son verrou. La page <Xref page="security/tool-commands">Les commandes des outils et leurs
             droits</Xref> explique pourquoi c’est conçu ainsi.
         </p>
-        <Note>
-            Pas encore dans <code>frog</code>.
-        </Note>
+        <Note>Commencez par <code>frog tool list --json</code> et <code>frog x --list</code>. Un outil natif exige votre accord pour la permission <code>ffi</code> et pour le paquet précis. Vérifiez le contenu et l’origine du paquet avant de donner ces accords.</Note>
 
         <h2>Syntaxe</h2>
         <Code text={"frog tool install <package>[@range] [--as <command>=<name>]… [--allow-capability <c>]…\n                  [--allow-native-tool <package>] [--registry <address>]\nfrog tool update [package…] [--frozen]\nfrog tool uninstall <package> [--shim <name>]\nfrog tool list [--json]\nfrog tool relink [--prune]\nfrog tool which <name>\nfrog x [owner.name:]<command> [arguments…]\nfrog x --list"}/>
+
+        <h2>Lancer un outil depuis un registre local</h2>
+        <p>Ouvrez le dossier décompressé du kit Unbound dans un terminal. Vérifiez la présence de <code>registry/packages/frogengine.unbound/0.1.0.zip</code>. Utilisez un profil de test vierge. Continuez uniquement si vous faites confiance au code natif.</p>
+        <Code text={"frog tool install frogengine.unbound --registry ./registry --allow-capability ffi --allow-native-tool frogengine.unbound\nfrog tool list --json\nfrog x unbound test"}/>
+        <p>La première permission autorise les appels aux bibliothèques natives. La seconde précise le paquet autorisé. Sous macOS, le kit 0.1.0 réussit 11 tests et ignore un test Windows. Pour le retirer de ce profil de test, lancez <code>frog tool uninstall frogengine.unbound</code>.</p>
 
         <h2>Ce que déclare un paquet</h2>
         <p>

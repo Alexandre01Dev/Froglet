@@ -1,4 +1,4 @@
-// from: 8204ee11
+// from: 6800b52b
 // covers: toolchain-cli.overview toolchain-cli.frog-one-cli toolchain-cli.argument-syntax toolchain-cli.help
 // covers: toolchain-cli.version toolchain-cli.output-modes toolchain-cli.interactive-questions toolchain-cli.showcase
 // covers: toolchain-cli.frogletcli-alias tools.frogletcli toolchain-cli.options-that-do-nothing
@@ -41,9 +41,19 @@ export fun App(): Node {
                 <tr><td><code>debug</code></td><td>l’adaptateur de débogage que lance un éditeur</td><td><Xref page="tools/frog/debug">frog debug</Xref></td></tr>
                 <tr><td><code>trace</code></td><td>le dernier rapport de boîte noire</td><td><Xref page="tools/frog/trace">frog trace</Xref></td></tr>
                 <tr><td><code>install</code> (<code>i</code>), <code>list</code> (<code>ls</code>)</td><td>les dépendances</td><td><Xref page="tools/frog/packages">les commandes de paquets</Xref></td></tr>
+                <tr><td><code>search</code>, <code>info</code> (<code>show</code>)</td><td>chercher un paquet et examiner une version</td><td><Xref page="tools/frog/packages">recherche</Xref></td></tr>
+                <tr><td><code>add</code>, <code>update</code> (<code>up</code>), <code>remove</code> (<code>rm</code>)</td><td>modifier les dépendances du projet</td><td><Xref page="tools/frog/packages">gestion des paquets</Xref></td></tr>
+                <tr><td><code>tool</code> (<code>tools</code>), <code>x</code></td><td>installer un outil et lancer ses commandes</td><td><Xref page="tools/frog/tool">Frog Tools</Xref></td></tr>
+                <tr><td><code>registry</code>, <code>login</code>, <code>logout</code></td><td>choisir un registre et gérer une session</td><td><Xref page="tools/frog/registry">registres</Xref></td></tr>
+                <tr><td><code>publish</code>, <code>key</code>, <code>yank</code></td><td>préparer et publier une version</td><td><Xref page="tools/frog/publish">publication</Xref></td></tr>
+                <tr><td><code>extension</code> (<code>ext</code>)</td><td>examiner et gérer les archives d’extensions</td><td><Xref page="tools/frog/extension">extensions</Xref></td></tr>
+                <tr><td><code>bind</code></td><td>générer des déclarations à partir des en-têtes C</td><td><Xref page="tools/frog/bind">liaisons</Xref></td></tr>
+                <tr><td><code>diagnose</code></td><td>mesurer un programme natif</td><td><Xref page="perf/profiling">profilage</Xref></td></tr>
+                <tr><td><code>profiler</code></td><td>gérer les bibliothèques de profilage</td><td><Xref page="perf/profiling">profileurs</Xref></td></tr>
+                <tr><td><code>export</code></td><td>préparer la distribution d’une application</td><td><Xref page="tools/frog/build">exporter une application</Xref></td></tr>
                 <tr><td><code>bundled</code></td><td>les paquets fournis avec Froglet</td><td><Xref page="tools/packages/bundled">paquets fournis</Xref></td></tr>
                 <tr><td><code>mcp</code>, <code>ai</code></td><td>les outils du compilateur pour les agents IA</td><td><Xref page="tools/frog/mcp">frog mcp</Xref></td></tr>
-                <tr><td><code>doctor</code></td><td>vérifier le compilateur C et le runtime</td><td><Xref page="tools/frog/setup">frog doctor</Xref></td></tr>
+                <tr><td><code>doctor</code></td><td>vérifier l’installation ou la chaîne de compilation avec <code>--toolchain</code></td><td><Xref page="tools/frog/setup">frog doctor</Xref></td></tr>
                 <tr><td><code>bench</code></td><td>chronomètre des programmes natifs les uns contre les autres, en Froglet, C, C++, Rust ou Go</td><td><code>frog help bench</code></td></tr>
                 <tr><td><code>translate</code></td><td>écrit dans un autre langage de l’atelier un fichier écrit dans l’un d’eux</td><td><code>frog help translate</code></td></tr>
                 <tr><td><code>help</code></td><td>l’aide de frog ou d’une commande</td><td>ci-dessous</td></tr>
@@ -54,13 +64,7 @@ export fun App(): Node {
             et <code>frog examples check [path…]</code> lance les exemples exécutables de dossiers et de pages Markdown,
             et échoue quand l’un d’eux affiche autre chose.
         </p>
-        <Note>
-            <code>publish</code>, <code>yank</code>, <code>key</code>, <code>login</code>, <code>logout</code>, <code>registry</code>, <code>setup</code>, <code>tool</code>, <code>x</code>, <code>bind</code>, <code>extension</code> et <code>fmt</code> ne
-            sont pas encore
-            dans <code>frog</code>. <code>add</code>, <code>remove</code>, <code>update</code> et <code>search</code> ne
-            le sont pas non plus pour un paquet écrit en Froglet : elles servent
-            les <Xref page="ffi/foreign-files#packages-of-other-languages">paquets d’autres langages</Xref>.
-        </Note>
+        <Note>Vérifiez votre version avec <code>frog --version</code>. Le CLI natif peut installer des paquets depuis un registre et exécuter leurs outils. Certaines options décrites dans l’aide dépendent de la distribution. La commande <code>frog fmt</code> reste réservée.</Note>
         <p>
             Les mots entre parenthèses sont des alias : <code>frog ls</code> vaut <code>frog list</code>. Une commande mal
             écrite est une faute d’usage, avec la commande la plus proche quand il y en a une :

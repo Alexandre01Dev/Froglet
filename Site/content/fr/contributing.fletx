@@ -1,4 +1,4 @@
-// from: 1acca7d9
+// from: 4a0785a5
 include std.dom;
 import site.{Page, Example, Code, Xref};
 
@@ -6,7 +6,13 @@ export fun App(): Node {
     return <Page>
         <p>
             La première version installable de Froglet sera sur GitHub. Cette page dit comment construire frog et ce site à partir de
-            leurs sources, et ce qu’il faut mettre dans un changement.
+            leurs sources, et ce que contient un changement.
+        </p>
+        <p>
+            Froglet est encore jeune, et son code n’est pas ouvert aux contributions extérieures pour le moment. Vous pouvez le lire,
+            le construire et changer votre propre copie. <a href="mailto:ata@taillet.net">Envoyez vos idées et les problèmes que
+            vous rencontrez</a> : ils sont les bienvenus dès le premier jour. Pour ajouter quelque chose à vous à Froglet, <Xref page="tools/frogpkg/publishing">faites
+            un paquet</Xref>.
         </p>
         <p>
             Un bon premier changement, c’est un mot. Quelqu’un qui connaît JavaScript écrit ceci :
@@ -71,8 +77,8 @@ export fun App(): Node {
             <li>Une phrase qui dit ce qui a changé, et pourquoi.</li>
         </ul>
         <p>
-            Le code, les commentaires, les messages et la documentation sont en anglais. Quand les sources seront sur GitHub, un
-            changement s’y enverra sous la forme d’une « pull request ».
+            Le code, les commentaires, les messages et la documentation sont en anglais. Quand Froglet s’ouvrira aux contributions,
+            un changement s’enverra sur GitHub sous la forme d’une « pull request ».
         </p>
 
         <h2>Changer ce site</h2>

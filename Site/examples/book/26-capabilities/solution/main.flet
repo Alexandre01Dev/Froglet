@@ -1,0 +1,4 @@
+include std.permissions as permissions;
+
+print("camera:", permissions.status("camera"));
+print("microphone:", permissions.status("microphone"));

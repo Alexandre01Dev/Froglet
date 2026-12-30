@@ -1,3 +1,4 @@
+import Cli.RegistryBrowse.{registrySearch};
 // `frog search [<language>] <words>`: the packages of other languages, from each one's own registry, with the version `frog add` would
 // take, how much each is used where the registry says it, and a line of what it is. Only the words go out (Fetch.flet), and what comes back is
 // shown, never trusted: a name that its registry could not have given is not shown.
@@ -329,6 +330,7 @@ export fun homebrewNames(words: List<String>, most: Int): List<String> {
 
 /// `frog search [<language>] <words>`.
 export fun runSearch(args: CliArguments): Int {
+    if (!args.hasFlag("foreign") && foreignLanguageNamed(args.firstPositional() ?? "") == null) { return registrySearch(args); }
     List<String> words = [];
     for (given in args.positionals) {
         for (word in splitBlanks(given)) {

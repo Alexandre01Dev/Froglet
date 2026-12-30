@@ -16,7 +16,7 @@ export fun App(): Node {
             Code 1.90 or newer.
         </p>
         <Note>
-            The native preview of frog is available on the installation page for Apple Silicon Macs and x86-64 Linux. The Marketplace of VS Code does not have the
+            The native preview of frog is available on the installation page. The Marketplace of VS Code does not have the
             extension either.
         </Note>
 

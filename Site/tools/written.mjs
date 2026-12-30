@@ -63,6 +63,7 @@ try {
         ["count", [["count.flet", read("count", "count", "count.flet")], ["main.flet", count]], [["", two.lines]], two.prints, "", JSON.stringify([more, three.lines, three.prints])],
         ["cycle", [["main.flet", main("cycle")]], [["", added(main("cycle"), ask("cycle", "syntax", "expand", "main.flet"))]], run("cycle"), read("cycle", "cycle", "lower.flet"), ""],
         ["csv", [["frogs.csv", read("csv", "frogs.csv")], ["main.flet", main("csv")]], [["", ask("csv", "lower", "frogs.csv")]], run("csv"), "", ""],
+        ["json", [["pond.json", read("json", "pond.json")], ["main.flet", main("json")]], [["", ask("json", "lower", "pond.json")]], run("json"), "", ""],
         ["types", [["main.flet", (types.slice(0, cut).trim() + "\n\n" + types.slice(end).trim())]], [["", types.slice(cut, end).trim()]], run("types"), "", ""],
     ];
     const hidden = {};

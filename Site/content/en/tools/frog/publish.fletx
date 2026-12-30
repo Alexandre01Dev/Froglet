@@ -11,8 +11,7 @@ export fun App(): Node {
             exports.
         </p>
         <Note>
-            <code>publish</code>, <code>key</code> and <code>yank</code> are not
-            in <code>frog</code> yet. <code>frog doc --json</code> is.
+            Run <code>frog publish --dry-run</code> from the library folder to inspect the package. The native CLI can publish pure Froglet libraries to a local folder registry. Remote publication and account management depend on the registry client.
         </Note>
         <p>
             <Xref page="notes/publish">Publishing a package</Xref> takes the steps in
@@ -24,11 +23,10 @@ export fun App(): Node {
 
         <h2>frog publish</h2>
         <p>
-            Run in the folder of a library, the one <code>frog new name --kind lib</code> writes. Before anything is
-            sent, frog:
+            Run in the folder of a library, the one <code>frog new demo.units --template lib</code> writes in <code>units</code>. Use your own registered owner for a real release. The full hosted workflow has these steps:
         </p>
         <ul>
-            <li>compiles <code>name.flet</code> as its users will compile it: held to the
+            <li>compiles <code>units.flet</code> as its users will compile it: held to the
                 manifest's <code>capabilities</code>, so code that reaches more fails with <code>FLET1736</code>;</li>
             <li>makes the <Xref page="tools/packages/docs">documentation</Xref> of the package;</li>
             <li>applies <Xref page="tools/frogpkg/publishing#what-every-registry-checks">the rules of every

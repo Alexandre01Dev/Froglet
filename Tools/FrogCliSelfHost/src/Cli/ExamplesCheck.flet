@@ -1,4 +1,4 @@
-// `frog examples check [path…] [--pages | --tiers vm,il,native] [--json] [--output report.json]`: every runnable example under the paths,
+// `frog examples check [path…] [--pages | --tiers vm,native] [--json] [--output report.json]`: every runnable example under the paths,
 // run and compared with what it must give (Tools/FrogCli/Cli.Examples.cs, Froglet.CodeRun). An example on the tier vm runs on
 // the bytecode machine frog debug has, in this process, with its instruction budget and no file, process nor variable of the
 // system. This frog has no IL tier, and the C# frog checks none on native: those are reported as skipped.
@@ -283,7 +283,7 @@ fun exampleProblem(example: RunExample): String {
         if (capability != "ui" && !FletCapabilities.isKnown(capability)) { return "'${shownWord(capability)}' is not a capability."; }
     }
     for (tier in example.tiers) {
-        if (!["vm", "il", "native"].contains(tier)) { return "The tiers are vm, il and native."; }
+        if (!["vm", "il", "native"].contains(tier)) { return "Use vm or native in new examples."; }
     }
     return "";
 }
@@ -1059,7 +1059,7 @@ fun checkOne(example: RunExample, tiers: List<String>, folder: String, outcomes:
             continue;
         }
         if (tier == "il") {
-            outcomes.add(ExampleOutcome(example, tier, "skipped", "this frog has no IL tier (it is the C# frog's: .NET)"));
+            outcomes.add(ExampleOutcome(example, tier, "skipped", "legacy IL example, skipped without switching engines"));
             continue;
         }
         if (example.stdin != null) {
@@ -1156,10 +1156,10 @@ export fun runExamples(args: CliArguments): Int {
         for (part in splitText(args.getValue("tiers") as String, ",")) {
             String tier = part.trim();
             if (tier == "") { continue; }
-            if (!["vm", "il", "native"].contains(tier)) { return sayUsage("examples", "--tiers takes vm, il and native; '${tier}' is not a tier."); }
+            if (!["vm", "native"].contains(tier)) { return sayUsage("examples", "--tiers takes vm or native; '${tier}' is not a tier."); }
             tiers.add(tier);
         }
-        if (tiers.length == 0) { return sayUsage("examples", "--tiers needs at least one tier: vm, il or native."); }
+        if (tiers.length == 0) { return sayUsage("examples", "--tiers needs at least one tier: vm or native."); }
     }
     List<String> paths = if (args.positionals.length > 1) args.positionals[1:] else [currentDirectory()];
     var started = now();

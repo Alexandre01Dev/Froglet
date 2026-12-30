@@ -1,5 +1,5 @@
-# Installs `frog`, the command-line tool of Froglet, into %USERPROFILE%\.frog\bin. The binary is standalone: it
-# embeds the .NET runtime, so nothing else needs to be installed. macOS and Linux have install.sh next to this file;
+# Installs `frog`, the command-line tool of Froglet, into %USERPROFILE%\.frog\bin. The native archive includes
+# the runtime sources and fletvm. macOS and Linux have install.sh next to this file;
 # Windows also has a setup program (frog-setup-<version>-win-x64.exe) in the same release.
 # The release's ai\ folder (the language's text, starters and examples for an AI agent) goes to ~\.frog\ai.
 # PATH is the user's Path in the registry, which every new process reads. Without a console to ask (an agent, a
@@ -8,13 +8,11 @@
 #   irm <release>/install.ps1 | iex                         # download the newest release, then ask about PATH
 #   $env:FROG_YES = '1'; irm <release>/install.ps1 | iex    # add it to PATH without asking
 #   .\install.ps1 -From frog-win-x64.zip                    # a downloaded archive or frog.exe
-#   .\install.ps1 -Setup                                    # then `frog setup --yes`: language server, VS Code, ...
 #
 # Parameters (or, when piped into iex, the environment variables in brackets)
 #   -Yes            add frog to the user's PATH without asking            [FROG_YES=1]
 #   -NoModifyPath   never change PATH (only print what to do)              [FROG_NO_MODIFY_PATH=1]
 #   -From <path>    install this frog.exe or .zip instead of downloading  [FROG_FROM]
-#   -Setup          run `frog setup --yes` afterwards, without asking      [FROG_SETUP=1]
 #   -NoRegistry     do not write the package registry to ~\.frog\config   [FROG_NO_REGISTRY=1]
 #
 # Environment
@@ -52,7 +50,7 @@ function Stop-Install([string]$Message, [string]$Hint = '') {
 if ($env:FROG_YES -eq '1') { $Yes = $true }
 if ($env:FROG_NO_MODIFY_PATH -eq '1') { $NoModifyPath = $true }
 if (-not $From -and $env:FROG_FROM) { $From = $env:FROG_FROM }
-if ($env:FROG_SETUP -eq '1') { $Setup = $true }
+if ($Setup -or $env:FROG_SETUP -eq '1') { throw 'Use the built-in frog lsp. Legacy setup is available from aa94f6bcfba4.' }
 if ($env:FROG_NO_REGISTRY -eq '1') { $NoRegistry = $true }
 
 $FrogHome = if ($env:FROG_HOME) { $env:FROG_HOME } else { Join-Path $env:USERPROFILE '.frog' }
@@ -149,7 +147,7 @@ try {
     } elseif ($From -match '^http://') {
         Stop-Install "refused: $From is not encrypted." 'Use an https:// address.'
     } elseif (-not (Test-Path -LiteralPath $From -PathType Leaf)) {
-        Stop-Install "file not found: $From" 'Build frog first: Tools/FrogCli/publish.sh win-x64'
+        Stop-Install "file not found: $From" 'Use a full native archive.'
     }
 
     $unpacked = Join-Path $work 'unpacked'
@@ -169,17 +167,28 @@ try {
     # Run it before installing it, so a broken or foreign binary never replaces a working frog.
     $version = ''
     try { $version = (& $candidate --version 2>$null | Select-Object -First 1) } catch { }
-    if (-not ($version -like 'frog *')) {
+    if (-not ($version -like 'frog *native Froglet*')) {
         Stop-Install "this binary does not start, or is not frog ($rid)." "Check that it was built for $rid."
     }
 
+    foreach ($part in @('fletvm.exe', 'fletvm_tier.dll', 'fletvm_jit.dll', 'runtime\native\froglet-rt.c', 'runtime\llvm\fletllvm-full-rt.c',
+                        'runtime\llvm\fletllvm-allocator.h', 'runtime\llvm\fletllvm-froglet-rt.c', 'runtime\llvm\fletllvm-graph-world.c')) {
+        if (-not (Test-Path -LiteralPath (Join-Path $unpacked $part) -PathType Leaf)) { Stop-Install "Missing $part." }
+    }
+    foreach ($part in @('bin\frog.exe', 'bin\fletvm.exe', 'bin\fletvm_jit.dll', 'bin\fletvm_tier.dll', 'runtime', 'ai')) {
+        if (Test-Path -LiteralPath (Join-Path $FrogHome $part)) { Stop-Install 'Choose a new FROG_HOME for side-by-side installation.' }
+    }
     $target = Join-Path $Bin 'frog.exe'
     $previous = ''
     if (Test-Path -LiteralPath $target) {
         try { $previous = (& $target --version 2>$null | Select-Object -First 1) } catch { }
     }
     New-Item -ItemType Directory -Path $Bin -Force | Out-Null
-    Copy-Item -LiteralPath $candidate -Destination $target -Force
+    Copy-Item -LiteralPath (Join-Path $unpacked 'runtime') -Destination (Join-Path $FrogHome 'runtime') -Recurse
+    Copy-Item -LiteralPath (Join-Path $unpacked 'fletvm.exe') -Destination $Bin
+    Copy-Item -LiteralPath (Join-Path $unpacked 'fletvm_tier.dll') -Destination $Bin
+    Copy-Item -LiteralPath (Join-Path $unpacked 'fletvm_jit.dll') -Destination $Bin
+    Copy-Item -LiteralPath $candidate -Destination $target
 
     # The agent's folder replaces the one of an earlier install, whole: a file the new release dropped goes too.
     # Releases up to 0.1.2 have none.
@@ -292,28 +301,13 @@ try {
 
     # ---- the rest: language server, VS Code extension, FrogLight ----
 
-    # frog setup downloads them and asks for each: never run without a yes.
-    $runSetup = $Setup
-    if (-not $runSetup -and $canAsk -and -not $Yes) {
-        Write-Host ''
-        $answer = Read-Host 'Install the language server and the VS Code extension now (frog setup)? [Y/n]'
-        $runSetup = (-not $answer) -or ($answer -match '^[yYoO]')
-    }
-    if ($runSetup) {
-        Write-Host ''
-        & $target setup --yes
-    }
-    Write-Host ''
-    Write-Host 'Next:'
+    Write-Host 'Editors can use this executable with lsp, debug or mcp.'
     Write-Host '  frog new hello            a project (frog new hello --ui: with a screen, ui\app.fletx and its style)'
     Write-Host '  cd hello'
     Write-Host '  frog run                  run it; frog test runs its tests'
     Write-Host '  frog run --native         compile it with a C compiler (clang or MSVC), then run it'
     Write-Host '  frog build --target web   build it for a browser, into ..\hello-web'
     Write-Host '  frog ai skills            give an AI agent the project''s skill and .mcp.json'
-    if (-not $runSetup) {
-        Write-Host 'Not run: frog setup, which downloads the language server and the VS Code extension and asks first.'
-    }
     Write-Host 'frog doctor shows what is installed around frog.'
 } finally {
     Remove-Item -LiteralPath $work -Recurse -Force -ErrorAction SilentlyContinue

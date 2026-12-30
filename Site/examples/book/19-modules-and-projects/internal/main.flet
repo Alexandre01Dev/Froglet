@@ -1,0 +1,2 @@
+import numbers.{twice, add};
+print(twice(3), add(2, 4));

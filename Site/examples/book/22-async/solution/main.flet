@@ -1,0 +1,16 @@
+fun runJob(label: String, time: Duration) {
+    print(label, "start");
+    await sleep(time);
+    print(label, "end");
+}
+
+fun start() {
+    const a = runJob("A", 200ms);
+    const b = runJob("B", 100ms);
+    const c = runJob("C", 150ms);
+    await a; await b; await c;
+}
+
+start().detach();
+
+// Check the last start before the first wait.

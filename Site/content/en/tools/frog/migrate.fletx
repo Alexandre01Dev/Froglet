@@ -4,11 +4,11 @@ import site.{Page, Code, Xref};
 
 export fun App(): Node {
     return <Page needs={["tools/frog/overview"]}>
-        <p>
-            <code>frog migrate</code> moves a project to another <Xref page="reference/editions">edition</Xref> of the
-            language. There is one edition, 2026, so it has nothing to change yet.
-        </p>
-        <Code text={"frog migrate\nnothing to migrate: the project is in edition 2026."}/>
+        <p>From your project folder, preview the changes to <code>project.pad</code> and the source files. A preview writes nothing. Exit code 1 can mean changes are pending. Read the message before you continue.</p>
+        <Code text={"frog migrate --check"}/>
+        <p>Keep a copy of the project. If the preview succeeds and lists changes you want, apply them and check the project again.</p>
+        <Code text={"frog migrate\nfrog check"}/>
+        <p>There is one language <Xref page="reference/editions">edition</Xref>, 2026. A project can still use an older manifest or import syntax. The native CLI can rewrite a simple line-based manifest. It may refuse an older startup line such as <code>startup main.flet root</code> even when the program runs. Keep the original file if validation fails.</p>
 
         <h2>Synopsis</h2>
         <Code text={"frog migrate [folder] [--to <edition>] [--check]\nfrog migrate --list"}/>
@@ -21,7 +21,7 @@ export fun App(): Node {
                 <tr><td><code>--list</code></td><td>lists the editions and what each one changed</td><td></td></tr>
             </tbody>
         </table>
-        <Code text={"frog migrate --list\nEditions, oldest first:\n  2026  current\nA project that states no edition is in edition 2026; a file outside any project in the current one.\nChanges: none yet; no form of the language has changed."}/>
+        <Code text={"frog migrate --list\nEditions, oldest first:\n  2026  current\nA project that states no edition is in edition 2026; a file outside any project in the current one.\nChanges: none yet between editions.\n  Feature activations become 'import syntax vendor.feature', file providers become 'replace role = provider'.\n  Within edition 2026: migrate rewrites 'include module as name' as 'import module as name'."}/>
 
         <h2>How it moves a project</h2>
         <ol>

@@ -1,0 +1,5 @@
+import daily.weather.forecast;
+import daily.guests.greet;
+
+print(forecast());
+print(greet("Robin"));

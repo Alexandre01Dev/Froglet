@@ -1,15 +1,15 @@
-// from: c84dc535
+// from: f09e0f93
 // covers: toolchain-cli.migrate toolchain-cli.frog-migrate toolchain-cli.migrate.editions
 include std.dom;
 import site.{Page, Code, Xref};
 
 export fun App(): Node {
     return <Page needs={["tools/frog/overview"]}>
-        <p>
-            <code>frog migrate</code> fait passer un projet à une autre <Xref page="reference/editions">édition</Xref> du
-            langage. Il existe une seule édition, 2026 : la commande n’a donc encore rien à changer.
-        </p>
-        <Code text={"frog migrate\nnothing to migrate: the project is in edition 2026."}/>
+        <p>Dans le dossier du projet, prévisualisez les changements du manifeste et des fichiers source. Cette commande laisse vos fichiers intacts. Le code 1 peut signaler des modifications à faire. Lisez le message avant de continuer.</p>
+        <Code text={"frog migrate --check"}/>
+        <p>Gardez une copie du projet. Si la vérification aboutit et que les changements vous conviennent, appliquez-les puis vérifiez le projet.</p>
+        <Code text={"frog migrate\nfrog check"}/>
+        <p>Il existe une seule <Xref page="reference/editions">édition</Xref>, 2026. Un projet peut encore employer une ancienne syntaxe de manifeste ou d’import. Le CLI natif peut convertir un manifeste simple écrit ligne par ligne. Il peut refuser une ancienne ligne telle que <code>startup main.flet root</code> même si le programme fonctionne. Gardez le fichier d’origine si la validation échoue.</p>
 
         <h2>Syntaxe</h2>
         <Code text={"frog migrate [folder] [--to <edition>] [--check]\nfrog migrate --list"}/>
@@ -22,7 +22,7 @@ export fun App(): Node {
                 <tr><td><code>--list</code></td><td>liste les éditions et ce que chacune a changé</td><td></td></tr>
             </tbody>
         </table>
-        <Code text={"frog migrate --list\nEditions, oldest first:\n  2026  current\nA project that states no edition is in edition 2026; a file outside any project in the current one.\nChanges: none yet; no form of the language has changed."}/>
+        <Code text={"frog migrate --list\nEditions, oldest first:\n  2026  current\nA project that states no edition is in edition 2026; a file outside any project in the current one.\nChanges: none yet between editions.\n  Feature activations become 'import syntax vendor.feature', file providers become 'replace role = provider'.\n  Within edition 2026: migrate rewrites 'include module as name' as 'import module as name'."}/>
 
         <h2>Comment elle fait passer un projet</h2>
         <ol>

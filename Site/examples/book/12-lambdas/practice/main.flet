@@ -1,0 +1,11 @@
+fun makeCounter(): fun(): Int {
+    var count = 0;
+    return () -> {
+        count += 1;
+        count
+    };
+}
+
+const a = makeCounter();
+a();
+print(a());

@@ -1,7 +1,8 @@
-Mint catches a fly
-error FLET2032: A Future failed and nothing awaited it: KETTLE: the kettle is empty
+working
+warning: cycle collection may be needed (4 creation sites including closure in load).
+error FLET2032: A Future failed and nothing awaited it: EMPTY: no data
   --> main.flet:3:11
   |
-3 |     throw Error("KETTLE", "the kettle is empty");
-  |           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+3 |     throw Error("EMPTY", "no data");
+  |           ^^^^^^^^^^^^^^^^^^^^^^^^^
 error: Runtime error

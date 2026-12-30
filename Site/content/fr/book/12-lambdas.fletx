@@ -1,144 +1,46 @@
-// from: a09d7e51
+// from: 4820a22f
 include std.dom;
-import site.{Page, Lead, Example, Margin, Note, Recap, Exercise, Diag, Xref, Term};
+import site.{Page, Example, Code, Exercise, Xref, Diag};
 
 export fun App(): Node {
     return <Page needs={["book/11-collections"]}>
-        <Lead>
-            « Quand une mouche se pose, saute. » Vous le dites maintenant, et la grenouille le fera plus tard, quand la mouche
-            sera là. Un programme a besoin lui aussi de ces petites consignes : vous en écrivez une, vous la confiez, et
-            quelqu’un d’autre choisit le moment. En Froglet, cela s’appelle une lambda.
-        </Lead>
-
-        <h2>Une fonction sans nom</h2>
-        <p>
-            Une lambda est une petite fonction, qui tient souvent sur une ligne. Ce qu’elle prend se met avant la flèche, ce
-            qu’elle rend se met après. Quand elle ne prend rien, les parenthèses sont vides.
-        </p>
+        <h2 id="a-function-without-a-name">Écrire une fonction sans nom</h2>
+        <p>Remplacez 5 par 1.</p>
         <Example id="book/12-lambdas/short"/>
-        <p>
-            Rangée dans une variable, elle s’appelle comme n’importe quelle <Xref page="book/04-functions">fonction</Xref>.
-            Allongez le saut de 10 au lieu de 5, ou doublez-le avec <code>jump * 2</code>.
-        </p>
-        <Margin kind="js">
-            C’est la fonction fléchée de JavaScript, avec <code>{"->"}</code>. Froglet accepte aussi <code>{"=>"}</code>.
-        </Margin>
-
-        <h2>La confier à une fonction</h2>
-        <p>
-            Moss entraîne Lily, et chaque exercice se fait deux fois. La fonction <code>train</code> ne sait pas quel exercice
-            elle recevra, alors elle en demande un. Le type <code>{"fun(Int): Int"}</code> dit ce qui convient : une fonction
-            qui prend un <code>Int</code> et qui rend un <code>Int</code>.
-        </p>
+        <p>Une lambda est une fonction écrite sur place. Avant la flèche figurent ses paramètres, après, son résultat. <code>()</code> indique qu’elle ne prend rien.</p>
+        <h2 id="hand-it-to-a-function">Fournir une opération</h2>
         <Example id="book/12-lambdas/train"/>
-        <p>
-            Donnez-lui un troisième exercice, <code>{"(jump: Int) -> jump - 1"}</code>, pour un jour où Lily est fatiguée.
-        </p>
-        <p>
-            À la dernière ligne, <code>filter</code> appelle la lambda une fois pour chaque saut, et garde ceux pour lesquels
-            la réponse est vraie. La liste sait qu’elle contient des nombres : <code>jump</code> n’y a donc pas besoin de type,
-            et sans type, pas besoin non plus de parenthèses. Pour vos propres fonctions, écrivez le type : frog vérifie alors,
-            avant que le programme démarre, ce que la lambda fait de <code>jump</code>.
-        </p>
-        <Note>
-            <strong>À vérifier vous-même.</strong> frog ne compare pas une lambda écrite avec une flèche au type que
-            la fonction demande. <code>{"(jump: Int) -> \"far\""}</code> passe, et <code>train</code> rend un texte alors
-            qu’elle promettait un nombre. La forme longue, <code>{"fun(jump: Int): Int { return jump + 5; }"}</code>, est
-            comparée (<Diag code="FLET1216"/>).
-        </Note>
-
-        <h2>Quand une ligne ne suffit pas</h2>
-        <p>
-            Après la flèche, mettez un bloc entre accolades. La dernière expression du bloc, ici le texte, est ce que rend la
-            lambda.
-        </p>
+        <p><code>applyTwice</code> applique la même opération deux fois. <code>filter</code> garde les valeurs pour lesquelles la réponse est vraie. La liste donne le type du paramètre. Pour contrôler explicitement le résultat, préférez <code>{"fun(n: Int): Int { return n + 5; }"}</code>. Une flèche seule peut laisser passer une incompatibilité.</p>
+        <p>Passez <code>{"fun(n: Int): String { return \"two\"; }"}</code> comme second argument de <code>applyTwice</code>. <Diag code="FLET1216"/> signale que la fonction doit renvoyer un entier.</p>
+        <h2 id="when-one-line-is-too-short">Écrire plusieurs lignes</h2>
         <Example id="book/12-lambdas/block"/>
-        <p>
-            Accordez à Moss une demi-heure de plus : <code>hours * 60 + 30</code>. Pour sortir plus tôt d’un bloc plus long,
-            servez-vous de <code>return</code>, comme dans une fonction.
-        </p>
-
-        <h2>Elle se souvient</h2>
-        <p>
-            Une lambda peut se servir des variables qui l’entourent, et elle les garde. Ici, chaque appel
-            de <code>makeCounter</code> crée une variable <code>count</code>, et rend une lambda qui lui ajoute 1.
-        </p>
+        <p>La dernière expression du bloc donne le résultat. Ajoutez 30 au calcul des minutes. <code>return</code> permet de sortir plus tôt.</p>
+        <h2 id="it-remembers">Conserver un compteur</h2>
         <Example id="book/12-lambdas/counter"/>
-        <p>
-            <code>makeCounter</code> a fini depuis longtemps, et le <code>count</code> de Lily est toujours là, parce que sa
-            lambda le garde. Celle de Mint en garde un autre. Rien d’autre dans le programme ne peut y toucher. Une fonction
-            qui garde ainsi des variables s’appelle une <Term id="closure">fermeture</Term>, « closure » en anglais.
-            Appelez <code>mint()</code> plusieurs fois avant la dernière ligne : le nombre de Lily ne change pas.
-        </p>
-
-        <h2>Elle lit la variable au moment où elle s’exécute</h2>
-        <p>
-            Une lambda garde la variable elle-même. Quand elle s’exécute, elle y trouve la valeur du moment, qui a pu changer
-            depuis que vous l’avez écrite. Les deux boucles qui suivent écrivent trois notes, puis les lisent à la fin.
-        </p>
+        <p>Chaque appel de <code>makeCounter</code> crée une variable locale. La fonction renvoyée la conserve. C’est une fermeture. Appelez <code>b()</code> une fois de plus. Seul son compteur augmente.</p>
+        <h2 id="it-reads-the-variable-when-it-runs">Lire une variable plus tard</h2>
         <Example id="book/12-lambdas/which-day"/>
-        <p>
-            Un <code>for</code> crée un nouveau <code>day</code> à chaque tour, et chaque note a donc le sien.
-            Le <code>while</code> n’a qu’un seul <code>hour</code>, qui vaut 4 quand on lit les notes. Pour garder l’heure de
-            chaque tour, copiez-la dans la boucle, avec <code>const now = hour;</code>, et mettez <code>now</code> dans la lambda.
-        </p>
-        <Margin kind="careful">
-            Vous vérifiez que <code>name</code> n’est pas <Xref page="book/10-null-and-optional">null</Xref>, une lambda s’en
-            sert, puis <code>name</code> devient null. frog laisse passer cela, et le programme s’arrête quand la
-            lambda s’exécute (<Diag code="FLET3004"/>). Après la vérification, copiez le nom dans un <code>const</code>, et
-            servez-vous de celui-là.
-        </Margin>
-
-        <h2>Confier une méthode</h2>
-        <p>
-            Lily doit sauter trois fois. Ce programme confie <code>lily.jump</code>, et frog le refuse.
-        </p>
+        <p><code>for</code> crée une variable par tour. Les trois fonctions du <code>while</code> lisent la même variable, qui vaut finalement 4. Dans la boucle, gardez <code>const now = hour;</code> puis capturez <code>now</code>. Une valeur facultative capturée peut redevenir <code>null</code> après votre test.</p>
+        <p>Après avoir vérifié un nom facultatif, copiez-le dans une constante avant de le capturer. Selon la portée, une réaffectation à <code>null</code> peut déjà être refusée (<Diag code="FLET1215"/>). Si elle passe, un accès ultérieur sur la valeur absente peut échouer (<Diag code="FLET3004"/>).</p>
+        <h2 id="handing-over-a-method">Transmettre une méthode</h2>
         <Example id="book/12-lambdas/by-name"/>
-        <p>
-            Sans ses parenthèses, <code>lily.jump</code> demande un champ qui s’appellerait <code>jump</code>, et une
-            grenouille n’en a pas. Écrivez une lambda qui fait
-            l’appel : <code>{"threeTimes(() -> lily.jump());"}</code>. Une fonction à vous, écrite hors d’une classe,
-            peut se confier par son seul nom. Dans <code>{"fun(): Void"}</code>, <code>Void</code> dit que l’action ne
-            rend rien.
-        </p>
-
-        <h2>Prévenir tout le monde</h2>
-        <p>
-            Une mouche se pose, et plusieurs grenouilles veulent le savoir. Un <Term id="event">événement</Term> est une
-            annonce. La ligne <code>event</code> dit comment elle s’appelle et ce qu’elle transporte, chaque <code>on</code> dit
-            quoi faire quand elle arrive, et <code>emit</code> la lance.
-        </p>
+        <p><code>a.value</code> cherche un champ. Remplacez l’appel par <code>{"threeTimes(() -> a.value());"}</code> pour obtenir 3. <code>Void</code> signifie qu’aucun résultat n’est attendu. Une fonction libre se transmet directement par son nom. Les appels par une variable demandent tous les arguments en position.</p>
+        <h2 id="tell-everybody-at-once">Avertir plusieurs fonctions</h2>
         <Example id="book/12-lambdas/landed"/>
-        <p>
-            Tous les <code>on</code> de cet événement s’exécutent, dans l’ordre du fichier, et <code>emit</code> attend que le
-            dernier ait fini. Ils sont tous prêts avant la première ligne du programme : mettez le premier <code>emit</code> tout
-            en haut, et Mint saute quand même.
-        </p>
-        <p>
-            Si l’un d’eux s’arrête sur une <Xref page="book/17-errors">erreur</Xref>, les suivants ne s’exécutent pas, et
-            l’erreur arrive à l’endroit du <code>emit</code>.
-        </p>
-        <p>
-            Un <code>on</code> s’écrit au premier niveau du fichier, jamais dans une fonction, et il est là pour tout le
-            programme. Si des grenouilles vont et viennent, gardez plutôt des lambdas dans une liste, comme les notes de tout à
-            l’heure, et appelez-les dans une boucle. La <Xref page="reference/items/events">page sur les événements</Xref> dit
-            le reste : un <code>on</code> qui attend quelque chose, et les événements qui viennent d’un autre fichier, d’un
-            moteur de jeu ou de la ligne de commande.
-        </p>
-
-        <Recap>
-            <ul>
-                <li>Une lambda est une petite fonction : <code>{"jump -> jump + 5"}</code>.</li>
-                <li>Une fonction en demande une avec un type comme <code>{"fun(Int): Int"}</code>.</li>
-                <li>Elle garde les variables dont elle se sert, et les lit quand elle s’exécute.</li>
-                <li>Pour confier une méthode, écrivez une lambda qui l’appelle.</li>
-                <li><code>emit</code> exécute tous les <code>on</code> d’un événement, dans l’ordre, avant de continuer.</li>
-            </ul>
-        </Recap>
-        <Exercise id="book/12-lambdas/try-counter">
-            Mint avale les mouches par poignées. Donnez à <code>makeCounter</code> un paramètre <code>step</code>,
-            un <code>Int</code>, et faites que chaque appel ajoute <code>step</code> au lieu de 1. Lily compte alors
-            avec <code>makeCounter(1)</code>.
-        </Exercise>
+        <p><code>event</code> déclare un événement typé. <code>on</code> inscrit une réaction. <code>emit</code> calcule chaque argument une seule fois et exécute les réactions dans l’ordre avant de continuer. Seul l’hôte peut émettre ses propres événements.</p>
+        <h2 id="practice">Exercice · Compter de cinq en cinq</h2>
+        <Exercise id="book/12-lambdas/practice">Ajoutez un pas <code>step</code> de valeur 1 par défaut au compteur.</Exercise>
+        <p>Pour vérifier votre réponse, l’éditeur lance un second essai avec ce code ajouté à la fin. La console montre seulement le premier essai.</p>
+        <Code text={"const byFive = makeCounter(5); byFive(); byFive(); print(byFive());"}/>
+        <p>Dernière ligne attendue pour ce test</p>
+        <Code text={"15"}/>
+        <details><summary>Indice</summary><p>La fermeture peut lire le paramètre de <code>makeCounter</code>.</p></details>
+        <details><summary>Correction</summary><Example id="book/12-lambdas/solution"/></details>
+        <details><summary>Pages liées</summary><ul>
+        <li><Xref page="book/04-functions">Fonctions</Xref></li>
+        <li><Xref page="book/10-null-and-optional">Null : quand il n’y a rien</Xref></li>
+        <li><Xref page="book/17-errors">Erreurs, Result et ?</Xref></li>
+        <li><Xref page="reference/items/events">Événements et gestionnaires</Xref></li>
+        </ul></details>
     </Page>;
 }

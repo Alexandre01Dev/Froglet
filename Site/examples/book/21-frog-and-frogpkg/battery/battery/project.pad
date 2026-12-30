@@ -1,4 +1,4 @@
-project lily.battery {
+project tools.battery {
     version = "0.3.0"
     include std
 }

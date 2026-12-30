@@ -179,8 +179,7 @@ export fun App(): Node {
             applies the setting when it starts. <code>frog trace</code> prints the newest report.
         </p>
         <p>
-            An invalid entry stops nothing: it is ignored, and <code>frog check --warnings</code> says so
-            (<code>FLET1521</code>).
+            Run <code>frog check --warnings --no-fix main.flet</code> to see <code>FLET1521</code> for the invalid setting below. Run the program next. It ignores that entry and prints its message.
         </p>
         <Example id="tools/manifest/directives/blackbox-ignored"/>
         <p>

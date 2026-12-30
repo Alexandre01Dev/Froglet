@@ -1,0 +1,8 @@
+abstract class Line {
+    abstract fun text(): String;
+    fun show() { print(this.text()); }
+}
+class Title extends Line {
+    override fun text(): String { return "Hello"; }
+}
+Title().show();

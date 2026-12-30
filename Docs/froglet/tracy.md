@@ -1,5 +1,15 @@
 # Froglet and the Tracy profiler
 
+## Use the CLI written in Froglet
+
+Run `frog diagnose main.flet` to measure a native program without Tracy. To see the same calls in Tracy, install `canon.tracy-profiler` and select it with `--profiler tracy`. The program needs no import or manual zone. See [native profiling](profiling.md) for a complete example and [the library](../../Packages/canon/tracy-profiler/README.md) for build instructions.
+
+The [earlier adapter](optional-packages.md) remains available for projects with manual zones and an explicit `FROG_DIAGNOSE_TOOL`.
+
+## Archived C# driver
+
+The remaining sections describe the previous C backend and its measurements at `aa94f6bcfba4`. Its automatic downloads, `frog run --tracy` flags and automatic instrumentation are specific to that driver. The trace format reference remains useful for the separate converter.
+
 A native Froglet program can be built so that [Tracy](https://github.com/wolfpld/tracy) sees inside it: every
 Froglet function is a zone with its Froglet name, file and line, and the program's allocations, messages, plots and
 frames are on the same timeline. Two ways to use it:

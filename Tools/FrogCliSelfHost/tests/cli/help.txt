@@ -249,7 +249,7 @@ FLET1106  Syntax · reported while compiling
 = exit 0
 $ frog explain il1401
 
-FLETIL1401  The IL tier (frog run --il) · reported while compiling
+FLETIL1401  Legacy .NET IL diagnostics · reported while compiling
 
   The opcode has no typed IL handling case. Declared opcodes are either
   lowered or explicitly routed to the VM; this code guards future opcodes.

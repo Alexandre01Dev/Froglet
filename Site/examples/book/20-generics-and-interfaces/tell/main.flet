@@ -1,15 +1,6 @@
-fun tell(jump: Int): String {
-    return "a jump of ${jump} cm";
-}
-
-fun tell(name: String): String {
-    return "a frog called ${name}";
-}
-
-fun tell(name: String, jump: Int): String {
-    return "${name} jumped ${jump} cm";
-}
-
-print(tell(180));
-print(tell("Mint"));
-print(tell("Mint", 180));
+fun tell(n: Int): String { return "number ${n}"; }
+fun tell(s: String): String { return "word ${s}"; }
+fun tell(s: String, n: Int): String { return "${s} ${n}"; }
+print(tell(3));
+print(tell("day"));
+print(tell("day", 3));

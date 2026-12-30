@@ -6,8 +6,7 @@
 #
 #   bash Tools/FletJvm/scripts/run-kernels.sh [work folder]
 #
-# FROG: the command that runs frog (default: the repository's Release build of Tools/FrogCli when there is one, else
-# frog); it needs `frog build --bytecode`. JAVA, JAVAC: the JDK's tools (default: java, javac; JDK 17 or later).
+# FROG: the command that runs frog (absolute path); it needs `frog build --bytecode`. JAVA, JAVAC: the JDK's tools (default: java, javac; JDK 17 or later).
 # FLETJVM_ITERATIONS: the iteration count of the benchmark suite's kernels (default 2000).
 # FLETJVM_RELEASE=8: FletJvm writes Java 8 class files (version 52); each kernel's class is checked to be one.
 set -uo pipefail
@@ -17,11 +16,7 @@ repo="$(cd "$project/../.." && pwd)"
 work="${1:-$(mktemp -d)}"
 mkdir -p "$work"
 work="$(cd "$work" && pwd)"
-built="$repo/Tools/FrogCli/bin/Release/net10.0/frog.dll"
-if [[ -z "${FROG:-}" && -f "$built" ]]; then
-    FROG="dotnet $built"
-fi
-read -r -a frog <<< "${FROG:-frog}"
+frog=("${FROG:?Set the full path of a native frog}")
 java="${JAVA:-java}"
 javac="${JAVAC:-javac}"
 iterations="${FLETJVM_ITERATIONS:-2000}"

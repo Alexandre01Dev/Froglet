@@ -1,17 +1,17 @@
-fun flies(total: Int, frogs: Int): Int {
-    if (frogs == 0) { throw Error("NO_FROGS", "nobody to feed"); }
-    return total / frogs;
+fun divide(total: Int, parts: Int): Int {
+    if (parts == 0) { throw Error("ZERO", "zero divisor"); }
+    return total / parts;
 }
 
-fun testNobody() {
+fun testZero() {
     try {
-        flies(12, 0);
+        divide(12, 0);
     } catch (e) {
-        assert(e.code == "NO_FROGS", "got ${e.code}");
+        assert(e.code == "ZERO", "got ${e.code}");
         return;
     }
-    panic("no error for zero frogs");
+    panic("no error for zero parts");
 }
 
-testNobody();
-print("testNobody passes");
+testZero();
+print("testZero passes");

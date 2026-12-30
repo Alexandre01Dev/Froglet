@@ -1,3 +1,2 @@
-const meters = 3;
-
-print("Lily jumped " + meters + " meters");
+const count = 3;
+print("Count: " + count);

@@ -1,6 +1,6 @@
-List<String> pond = ["Lily", "Mint"];
-const same = pond;
+List<String> names = ["Alex", "Robin"];
+const same = names;
 
-same.add("Moss");
-print(pond);
+same.add("Sam");
+print(names);
 print(same);

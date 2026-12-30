@@ -1,13 +1,11 @@
-// from: 2405dfe7
+// from: 0aada9e0
 // covers: ffi.frog-bind ffi.frog-bind~f
 include std.dom;
 import site.{Page, Code, Note, Warning, Xref};
 
 export fun App(): Node {
     return <Page needs={["ffi/extern-blocks", "ffi/handles", "ffi/ownership"]}>
-        <Note>
-            Pas encore dans <code>frog</code>.
-        </Note>
+        <Note>Lancez <code>frog help bind</code> pour voir les options de votre version. La génération prend un en-tête C et le nom de la bibliothèque.</Note>
         <p>
             Écrire à la main un bloc <code>extern</code> pour un gros en-tête C ou C++ est long, et on s’y trompe
             facilement. <code>frog bind</code> lit les en-têtes C ou C++ hors ligne avec <code>clang</code> et génère le squelette

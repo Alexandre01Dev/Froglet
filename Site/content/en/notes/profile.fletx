@@ -22,11 +22,7 @@ export fun App(): Node {
             and <code>trace.frame()</code> marks a frame boundary. In a page they go to the browser's profiler, and in an
             application of LilyFrame to its black box.
         </p>
-        <Note>
-            <code>frog diagnose main.flet</code> records them with the Tracy profiler, in a build made for
-            that (<Xref page="perf/profiling">Profiling a program</Xref>). In any other native program they record
-            nothing, so the calls can stay in your code.
-        </Note>
+        <Note>Use <Xref page="perf/profiling">frog diagnose main.flet</Xref> to measure native function calls. Tracy is optional. These automatic measurements are separate from the markers you write with <code>std.trace</code>.</Note>
 
         <h2>Compare two algorithms with now()</h2>
         <Example id="notes/profile/compare"/>

@@ -1,0 +1,8 @@
+project canon.timeline-profiler {
+    version = "0.1.0"
+    froglet = "0.1"
+    description = "Record Froglet function calls as Chrome trace events"
+    license = "MIT OR Apache-2.0"
+    include std
+    capabilities ffi
+}

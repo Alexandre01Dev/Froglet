@@ -1,2 +1,2 @@
-3 flies each
-sorry, no frog to feed
+3 each
+sorry, zero divisor

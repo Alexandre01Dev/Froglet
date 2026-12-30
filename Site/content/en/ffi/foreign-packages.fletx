@@ -7,6 +7,7 @@ export fun App(): Node {
         <p>
             What is on crates.io, PyPI, Maven Central and NuGet can be called from a Froglet program. <code>frog</code> finds a package, adds it to your project, and the program imports it by its name: there is no binding to write, and none to generate.
         </p>
+        <p>Search requires a network connection. Install Rust with Cargo and open a Froglet project. Add the dependency before requesting its documentation. If you get <code>FLET1302</code>, check that the current project declares that crate.</p>
         <Code text={"frog search rust regex      # find a package\nfrog add rust regex         # add it to project.pad and frog.lock\nfrog doc rust:regex         # what it offers to Froglet"}/>
         <Code text={"import rust \"regex\" as regex\n\nmatch (regex.Regex.new(\"[a-z]+@[a-z]+\\\\.org\")) {\n    Ok(pattern) => {\n        for (found in pattern.find_iter(\"write to ann@example.org or bob@example.org\")) {\n            print(\"\${found.as_str} from \${found.start} to \${found.end}\");\n        }\n    },\n    Err(error) => print(\"wrong pattern: \${error}\")\n}"}/>
 

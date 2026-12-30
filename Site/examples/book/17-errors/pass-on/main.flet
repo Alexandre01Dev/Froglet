@@ -1,12 +1,12 @@
-fun half(flies: Int): Result<Int, String> {
-    if (flies % 2 != 0) {
-        return Err("${flies} is odd");
+fun half(total: Int): Result<Int, String> {
+    if (total % 2 != 0) {
+        return Err("${total} is odd");
     }
-    return Ok(flies / 2);
+    return Ok(total / 2);
 }
 
-fun quarter(flies: Int): Result<Int, String> {
-    const two = half(flies)?;
+fun quarter(total: Int): Result<Int, String> {
+    const two = half(total)?;
     return half(two);
 }
 

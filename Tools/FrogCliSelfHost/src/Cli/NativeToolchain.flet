@@ -29,6 +29,11 @@ export class ToolchainPaths {
     var error: String? = null;
     // --clang: clang compiles the program's units and lld links them, where frog would write them itself (unitWriterSource).
     var clangAsked: Bool = false;
+    var exportFormat: String = "";
+    var measuring: Bool = false;
+    var pgoInput: String? = null;
+    var pgoOutput: String? = null;
+    var pgoFlags: String = "";
     // The folder of mimalloc's sources when the build is to have it (Cli/Allocator.flet), else "".
     var mimalloc: String = "";
     var gcPreallocate: Bool = false;
@@ -1130,7 +1135,7 @@ export class IrObjectCache {
     fun unitCommand(tc: ToolchainPaths, optFlag: String, llPath: String, objPath: String): String {
         String short = if (this.inlined == "" || optFlag != "-O2") "" else " -Xclang -mlink-builtin-bitcode -Xclang ${shellWord(this.inlined)}";
         String sections = if (hostPlatform.name() == "linux") " -ffunction-sections" else "";
-        return "${shellWord(tc.clang)} ${optFlag}${sections} -Wno-override-module${short} -c ${shellWord(llPath)} -o ${shellWord(objPath)}";
+        return "${shellWord(tc.clang)} ${optFlag}${sections}${tc.pgoFlags} -Wno-override-module${short} -c ${shellWord(llPath)} -o ${shellWord(objPath)}";
     }
 
     /// The stamp of a unit's object: what compiled it. With the code writer, its tag and clang's command for a unit it
@@ -1184,7 +1189,7 @@ export class IrObjectCache {
     /// reused when the unit's IR has not changed.
     fun comparable(tc: ToolchainPaths, optFlag: String, llPath: String, objPath: String): Bool {
         String stamp = objPath + ".key";
-        if (this.compiler == "" || cachesDisabled() || !fileExists(objPath) || !fileExists(stamp) || !fileExists(llPath)) {
+        if (tc.pgoInput != null || this.compiler == "" || cachesDisabled() || !fileExists(objPath) || !fileExists(stamp) || !fileExists(llPath)) {
             return false;
         }
         try {
@@ -1270,7 +1275,7 @@ export class IrObjectCache {
     fun recorded(tc: ToolchainPaths, optFlag: String, llPath: String, objPath: String): List<String>? {
         String stamp = objPath + ".key";
         String fromPath = objPath + ".from";
-        if (this.compiler == "" || cachesDisabled() || !fileExists(objPath) || !fileExists(stamp) || !fileExists(fromPath)) {
+        if (tc.pgoInput != null || this.compiler == "" || cachesDisabled() || !fileExists(objPath) || !fileExists(stamp) || !fileExists(fromPath)) {
             return null;
         }
         try {
@@ -1786,7 +1791,7 @@ fun quotedWords(line: String): List<String> {
 /// them they are left out without a word: read the change against the adapters, then write its length and mark here
 /// (tests/GraphSources.py gives both).
 export fun auditedMemorySource(name: String, text: String): Bool {
-    if (name == "froglet-rt.c") { return text.utf8Length == 377884 && textTag(text) == "11d17873300720c3"; }
+    if (name == "froglet-rt.c") { return text.utf8Length == 378422 && textTag(text) == "7d398dfd025226ec"; }
     if (name == "froglet-rt.h") { return text.utf8Length == 277286 && textTag(text) == "71ffd76019fdc82a"; }
     if (name == "froglet-rt-mem.h") { return text.utf8Length == 16657 && textTag(text) == "6309122b6c3605b4"; }
     return false;
@@ -2330,6 +2335,41 @@ export fun placeLibraries(tc: ToolchainPaths, externs: List<ExternDef>, compiler
     return true;
 }
 
+// Bind placed libraries to the executable's own folder. Never keep a build-machine path in an export.
+fun stageLibraries(format: String, externs: List<ExternDef>, program: String): Bool {
+    Map<String, String> staged = {};
+    for (fn in externs) {
+        if (isShimHandle(fn.handle) || fn.library == "c" || fn.library == "m") { continue; }
+        if (fn.library == "frog_tracy") {
+            cli.eprint("error: remove the optional profiling adapter from the release entry point.");
+            return false;
+        }
+        if (format == "single") {
+            cli.eprint("error: " + fn.library + " needs a native library. Use a folder or installer.");
+            return false;
+        }
+        fn.folder = null;
+        String? file = fn.file;
+        if (file == null) {
+            cli.eprint("error: set a native file for " + fn.library + " in project.pad before exporting.");
+            return false;
+        }
+        String leaf = getFileName(file);
+        String dst = combine(getDirectoryName(program) ?? "", leaf);
+        if (leaf == "" || leaf.contains("\\") || dst.toLower() == program.toLower() ||
+            (staged.containsKey(leaf.toLower()) && staged[leaf.toLower()] != file)) {
+            cli.eprint("error: conflicting native export file " + leaf);
+            return false;
+        }
+        if (!staged.containsKey(leaf.toLower())) {
+            if (fileExists(dst) || !copyFile(file, dst, false)) { cli.eprint("error: cannot copy " + leaf); return false; }
+            staged[leaf.toLower()] = file;
+        }
+        fn.file = "@frog-executable/" + leaf;
+    }
+    return true;
+}
+
 /// Whether `file` has every symbol of `library` the program calls: a small program naming them is linked with it, and
 /// never run. Asked again when the file changes.
 fun symbolsThere(tc: ToolchainPaths, library: GivenLibrary, file: String, compiler: String, base: String): Bool {
@@ -2384,6 +2424,23 @@ fun buildNativeIn(tc: ToolchainPaths, mod: Module, bytecode: List<UInt8>?, outpu
     List<String> cmds = [];
     IrObjectCache cache = IrObjectCache(tc);
     cache.dev = devMode;
+    if (tc.pgoOutput != null) {
+        String raw = getFullPath(tc.pgoOutput as String);
+        if (!createFolder(getDirectoryName(raw) ?? currentDirectory())) { cli.eprint("error: cannot create profile folder"); return false; }
+        tc.pgoFlags = " -fprofile-generate -Xclang " + shellWord("-fprofile-instrument-path=" + raw);
+    } else if (tc.pgoInput != null) {
+        String profile = getFullPath(tc.pgoInput as String);
+        String indexed = combine(workDir, "input.profdata");
+        String? specified = environmentVariable("LLVM_PROFDATA");
+        Bool apple = hostPlatform.name() == "macos" && specified == null;
+        List<String> words = if (apple) ["llvm-profdata"] else List<String>();
+        for (part in ["merge", "-o", indexed, profile]) { words.add(part); }
+        if (runTool(specified ?? (if (apple) "xcrun" else "llvm-profdata"), words) != 0) {
+            cli.eprint("error: cannot merge the profile. Set LLVM_PROFDATA to a tool matching Clang.");
+            return false;
+        }
+        tc.pgoFlags = " " + shellWord("-fprofile-use=" + indexed);
+    }
     // The program's own units are written by fletobj, and linked by it, where it can (unitWriterSource); else compiled by
     // clang: -O2, or the dev level (devOptLevel) with --dev. Refusals use -O2 except on the Mac development path.
     String? writerSource = if (hostPlatform.name() == "macos" &&
@@ -2437,7 +2494,7 @@ fun buildNativeIn(tc: ToolchainPaths, mod: Module, bytecode: List<UInt8>?, outpu
             // A compiler wrapper need not support target queries.
         }
     }
-    String rtFlags = runtimeFlags(linksItself, workers, tc.mimallocFlags());
+    String rtFlags = runtimeFlags(linksItself, workers, tc.mimallocFlags()) + (if (tc.measuring) " -DFLETLLVM_DIAGNOSE=1" else "");
     mod.graphProven = false;
     if (optFlag == "-O2") {
         cache.inlined = inlineUnit(tc, cache, rtFlags, rtSources, workDir);
@@ -2454,7 +2511,7 @@ fun buildNativeIn(tc: ToolchainPaths, mod: Module, bytecode: List<UInt8>?, outpu
     if (mod.functions.length <= chunksPerUnit) {
         String llPath = combine(workDir, "module.ll");
         String objPath = combine(workDir, "module.o");
-        String ir = emitFullModule(mod, entryFuncName, false, factsChecked(), collector, isWindowsHost());
+        String ir = emitFullModule(mod, entryFuncName, false, factsChecked(), collector, isWindowsHost(), null, tc.measuring);
         if (mod.graphMode == "static" && mod.graphProblem != "") {
             cli.eprint("error: --gc static cannot prove this program: ${mod.graphProblem}. Use --gc auto.");
             return false;
@@ -2567,6 +2624,7 @@ fun buildNativeIn(tc: ToolchainPaths, mod: Module, bytecode: List<UInt8>?, outpu
         if (!placeLibraries(tc, mod.externs, cache.compiler, workDir)) {
             return false;
         }
+        if (tc.exportFormat != "" && !stageLibraries(tc.exportFormat, mod.externs, outputExePath)) { return false; }
         String externObject = combine(workDir, "externs.o");
         if (!cache.scheduleExterns(tc, combine(workDir, "externs.c"), externObject, externFile(mod.externs), rtTag, cmds)) {
             return false;
@@ -2614,7 +2672,7 @@ fun buildNativeIn(tc: ToolchainPaths, mod: Module, bytecode: List<UInt8>?, outpu
         }
         cache.linkList = linkList;
     }
-    String linkExtra = linkFlags(devMode);
+    String linkExtra = linkFlags(devMode) + (if (tc.pgoOutput == null) "" else " -fprofile-generate");
     // lld when it is installed beside clang (faster on a large program), else clang's default linker.
     String linker = if (lldBesideClang(tc)) "-fuse-ld=lld " else "";
 

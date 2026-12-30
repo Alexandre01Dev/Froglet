@@ -15,7 +15,7 @@ export fun App(): Node {
             puts in its commercial IDEs, so the Community editions and Android Studio cannot load it.
         </p>
         <Note>
-            The native preview of frog is available on the installation page for Apple Silicon Macs and x86-64 Linux.
+            The native preview of frog is available on the installation page.
         </Note>
 
         <h2>The language server</h2>

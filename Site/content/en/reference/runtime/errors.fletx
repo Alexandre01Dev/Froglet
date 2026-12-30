@@ -63,6 +63,7 @@ export fun App(): Node {
         </ul>
         <Example id="reference/runtime/errors/error-class"/>
         <Example id="reference/runtime/errors/error-class-init"/>
+        <Warning>Run both constructors below. The native CLI and VM print <code>slot-1</code> and <code>level.json</code>. An older native runtime could stop at the second constructor with <Diag code="FLET2401"/>. If you use that runtime, give each class an explicit <code>init</code>.</Warning>
         <Example id="reference/runtime/errors/second-implicit"/>
 
         <h2>Errors the runtime raises</h2>

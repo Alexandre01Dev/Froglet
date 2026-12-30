@@ -1,5 +1,7 @@
 # CCMEL: the Froglet compiler written in Froglet
 
+> bootstrap.sh builds CCMEL natively with FROG and runs its emitted bytecode on FLETVM. CCMEL_DRIVER=vm still requires std.fs.exists in FletVm. The old multi-stage driver lives at aa94f6bcfba4. See [native branch instructions](../../HANDOVER-native.md) first.
+
 CCMEL compiles a Froglet program to a `.fletbc` bytecode file (FROGLET_SPEC.md §15.9), and compiles itself. Its front
 end and bytecode compiler are Tools/FletSelfHost, the port of the C# compiler to Froglet; this folder adds the file
 writer, file access through `std.fs`, the entry point and the bootstrap. DECISIONS.md says why it is built this way.

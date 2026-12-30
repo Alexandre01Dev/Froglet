@@ -1,100 +1,31 @@
 // covers:
 include std.dom;
-import site.{Page, Lead, Example, Margin, Recap, Exercise, Diag, Xref};
+import site.{Page, Example, Code, Exercise, Xref, Diag};
 
 export fun App(): Node {
     return <Page needs={["book/15-ref"]}>
-        <Lead>
-            Moss lends you his map of the pond. If you want to draw on it, you make a photocopy first. If he puts it behind
-            glass, you can look at it and nothing more. In Froglet, the photocopy is <code>clone</code> and the glass
-            is <code>readonly</code>.
-        </Lead>
-
-        <h2>A list that comes back changed</h2>
-        <p>
-            Three frogs have jumped, one after the other. To find the longest jump, this function sorts the list and takes the
-            last item, <code>jumps[-1]</code>.
-        </p>
+        <h2 id="a-list-that-comes-back-changed">Observe a side effect of sorting</h2>
+        <p>Look at the second line.</p>
         <Example id="book/16-clone-and-readonly/lost-order"/>
-        <p>
-            The answer is right, and the order of arrival is lost. A list is <Xref page="book/14-shared-or-copied">shared</Xref>,
-            so the function has sorted yours.
-        </p>
-
-        <h2>Make a copy</h2>
-        <p>
-            You know <code>clone()</code> for a list. A map and an object made from a class have one as well. Here Lily
-            ends up with a twin.
-        </p>
+        <p><code>sort</code> changes the list to read the maximum at <code>-1</code>. The answer is right but the original order is gone.</p>
+        <h2 id="make-a-copy">Copy one level</h2>
         <Example id="book/16-clone-and-readonly/clone"/>
-        <p>
-            The twin gets another name and a shorter jump, and Lily stays as she was. The program announces one birth
-            only: the new object gets the same fields, and its <code>init</code> does not run.
-            Take <code>.clone()</code> away, and both names lead to the same frog.
-        </p>
-        <p>
-            A set has no <code>clone()</code> (<Diag code="FLET1623"/>), but <code>toSet()</code> makes you a second
-            one.
-        </p>
-
-        <h2>Copy what is inside too</h2>
-        <p>
-            The items of a list can be lists themselves. <code>clone()</code> makes a new outer list, and the lists inside are
-            still shared. <code>deepClone()</code> copies those too, all the way down.
-        </p>
+        <p><code>clone()</code> copies fields without rerunning <code>init</code>. Count the <code>created</code> lines. Lists and maps can also be cloned. Use <code>toSet()</code> for a set (<Diag code="FLET1623"/>).</p>
+        <h2 id="copy-what-is-inside-too">Copy nested items</h2>
         <Example id="book/16-clone-and-readonly/inside"/>
-        <p>
-            Zoe arrives in the first pond. <code>near</code> sees her, because it holds the same pond. <code>far</code> has
-            ponds of its own.
-        </p>
-        <Margin kind="careful">
-            If Lily's best friend is Mint, and Mint's is Lily, <code>deepClone()</code> goes round in circles. It gives up after
-            1000 levels, and the program stops with <Diag code="FLET2013"/>.
-        </Margin>
-
-        <h2>A function that takes its own copy</h2>
-        <p>
-            Write <code>clone</code> before a parameter, and the function starts by copying what it receives. Here is the first
-            program again, with that one word added.
-        </p>
+        <p>A shallow copy shares the inner lists. <code>deepClone()</code> copies those too. Check where <code>"Zoe"</code> appears. A cycle can exceed the 1,000-level limit (<Diag code="FLET2013"/>).</p>
+        <h2 id="a-function-that-takes-its-own-copy">Copy on entry</h2>
         <Example id="book/16-clone-and-readonly/own-copy"/>
-        <p>
-            Whoever calls it has nothing to write. The copy is the one that <code>clone()</code> makes, so what the items hold is
-            still shared. A number, a text, a struct or a record does not need the word, and frog refuses it
-            there (<Diag code="FLET1624"/>).
-        </p>
-
-        <h2>Look, and do not touch</h2>
-        <p>
-            With <code>readonly</code>, a function promises that it will only read. This one breaks its promise.
-        </p>
+        <p><code>clone</code> on a parameter triggers a shallow copy on each call. Call syntax stays the same. Numbers, strings, structs and records reject this modifier (<Diag code="FLET1624"/>).</p>
+        <h2 id="look-and-do-not-touch">Reject a mutation</h2>
         <Example id="book/16-clone-and-readonly/touched"/>
-        <p>
-            Put <code>const mine = jumps.clone();</code> first, then sort and read <code>mine</code>. The program runs, and the
-            list of the caller has not moved.
-        </p>
-
-        <h2>The glass covers everything</h2>
-        <p>
-            Through <code>readonly</code>, what an object holds is read-only too. You can call its methods, if they change
-            nothing. You do not have to say which ones: frog reads them and finds out.
-        </p>
+        <p>Find <Diag code="FLET1289"/> on <code>sort</code>. The <code>readonly</code> view allows reads. Make <code>const copy = values.clone();</code> then sort and read <code>copy</code>.</p>
+        <h2 id="the-glass-covers-everything">Read through an object</h2>
         <Example id="book/16-clone-and-readonly/look"/>
-        <p>
-            Add <code>frog.sleep();</code> to <code>show</code>, and it is refused (<Diag code="FLET1621"/>). In the message, the
-            type of the parameter is <code>{"Read<Frog>"}</code>. You can write that type yourself, for a variable or a result.
-        </p>
-        <p>
-            The promise is about this function only. Another part of the program that has the same frog can still change it. To get
-            a frog of your own from a read-only one, write <code>frog.deepClone()</code>.
-        </p>
-        <Margin kind="careful">
-            <code>Any</code> is the type that takes everything, and it forgets the promise. If the function puts the
-            list in an <code>Any</code> and takes it out again as a <code>{"List<Int>"}</code>, it can change it, and
-            frog says nothing.
-        </Margin>
-
-        <h2>Which word to choose</h2>
+        <p>Add <code>counter.add();</code> inside <code>show</code>. Froglet checks methods and nested data too. <code>{"Read<Counter>"}</code> names the view. Another reference can still change the object. Going through <code>Any</code> can lose protection. Use <code>deepClone</code> for an independent copy.</p>
+        <p><Diag code="FLET1621"/> warns that the method could change the object. Remove that call and keep <code>positive()</code>.</p>
+        <h2 id="which-word-to-choose">Choose a parameter mode</h2>
+        <p>For a list <code>readonly</code> allows reading, <code>clone</code> supplies a copy, a plain parameter shares changes and <code>ref</code> also allows replacement. Combine two modifiers to see <Diag code="FLET1622"/>, then keep one.</p>
         <table>
             <thead><tr><th>You write</th><th>The function can</th></tr></thead>
             <tbody>
@@ -104,21 +35,16 @@ export fun App(): Node {
                 <tr><td><code>{"ref jumps: List<Int>"}</code></td><td>change your list, or put another one in its place</td></tr>
             </tbody>
         </table>
-        <p>
-            A parameter takes one of these words, never two (<Diag code="FLET1622"/>).
-        </p>
-
-        <Recap>
-            <ul>
-                <li><code>clone()</code> copies a list, a map or an object. What it holds is still shared.</li>
-                <li><code>deepClone()</code> copies what it holds too.</li>
-                <li>A <code>clone</code> parameter works on its own copy.</li>
-                <li>A <code>readonly</code> parameter can only be read, and frog checks it.</li>
-            </ul>
-        </Recap>
-        <Exercise id="book/16-clone-and-readonly/try-first">
-            Moss arrived first, for once. The program says that it was Lily, because <code>inOrder</code> has sorted the list.
-            Repair the function, so that Moss gets his medal.
-        </Exercise>
+        <h2 id="practice">Exercise · Sort a copy</h2>
+        <Exercise id="book/16-clone-and-readonly/practice">Display sorted names while keeping the arrival order. Line two must still say <code>first to arrive: Sam</code>.</Exercise>
+        <p>The editor checks your answer in a second run with this code appended. The console shows only the first run.</p>
+        <Code text={"const other = [\"Zoe\", \"Ada\"]; inOrder(other); print(other[0]);"}/>
+        <p>Expected last line of the test</p>
+        <Code text={"Zoe"}/>
+        <details><summary>Hint</summary><p>Request a copy in the parameter declaration.</p></details>
+        <details><summary>Solution</summary><Example id="book/16-clone-and-readonly/solution"/></details>
+        <details><summary>Related pages</summary><ul>
+        <li><Xref page="book/14-shared-or-copied">Shared or copied?</Xref></li>
+        </ul></details>
     </Page>;
 }

@@ -1,2 +1,2 @@
-Lily jumps 5 m
-Moss jumps 1 m
+First 5
+Next 1

@@ -1,12 +1,9 @@
-record Jump { frog: String, length: Int }
-
-const contest = [
-    Jump(frog: "Moss", length: 40),
-    Jump(frog: "Lily", length: 210),
-    Jump(frog: "Mint", length: 180),
+record Row { name: String, size: Int }
+fun compare(a: Row, b: Row): Int { return b.size - a.size; }
+const rows = [
+    Row(name: "A", size: 40),
+    Row(name: "B", size: 210),
+    Row(name: "C", size: 180),
 ];
-
-contest.sort(fun(a: Jump, b: Jump): Int { return b.length - a.length; });
-for (jump in contest[:2]) {
-    print(jump.frog, jump.length);
-}
+rows.sort(compare);
+for (row in rows[:2]) { print(row.name, row.size); }

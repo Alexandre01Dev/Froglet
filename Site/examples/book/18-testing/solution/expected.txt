@@ -1,0 +1,2 @@
+2 tests pass
+200 cm is long

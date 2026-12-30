@@ -1,10 +1,11 @@
-// from: 42a1bbdd
+// from: 4319c34e
 // covers:
 include std.dom;
-import site.{Page, Example, Diag, Code, Xref};
+import site.{Page, Note, Example, Diag, Code, Xref};
 
 export fun App(): Node {
     return <Page needs={["notes/closures", "notes/json"]}>
+        <Note>Dans le dossier de l’exemple, lancez <code>frog run --native --dev main.flet</code>. Accordez la permission <code>net</code> pour l’adresse locale du serveur dans <code>project.pad</code>. Gardez ce terminal ouvert et lancez curl dans un autre. Arrêtez le serveur avec Ctrl+C.</Note>
         <p>
             Le module <code>http</code> est un serveur HTTP/1.1 dont les routes sont des fonctions Froglet. Un fichier le
             fait entrer avec <code>include http</code>, forme courte de <code>std.http</code>, et ses noms s’écrivent alors

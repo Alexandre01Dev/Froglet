@@ -4,6 +4,7 @@ import site.{Page, Code, Note, Xref, Diag};
 
 export fun App(): Node {
     return <Page needs={["tools/frog/overview"]}>
+        <Note>Run <code>frog brief</code> to read the language rules. Try <code>frog example print</code> to find examples. To manage instructions from project packages, use <code>frog ai</code> with an action such as <code>list</code>.</Note>
         <p>
             You remember the word of another language, and look for Froglet's. Or you know the type and forgot the
             method. Ask in the terminal. The answer comes from files on your disk, so no network is needed:
@@ -46,11 +47,13 @@ export fun App(): Node {
         </p>
 
         <h2>Where the answers come from</h2>
-        <p>
-            The three commands read a folder that comes with frog, <code>~/.frog/ai</code>, or the one named by the
-            variable <code>FROG_AI_HOME</code>. A new version of frog replaces it, so keep nothing of yours there. When
-            it is missing, they name it and stop.
-        </p>
+        <p>The offline catalog ships in the <code>ai</code> folder. Keep the <code>bin</code>, <code>ai</code> and <code>runtime</code> folders together.</p>
+        <ol>
+            <li>If you set <code>FROG_AI_HOME</code>, Froglet uses that folder. Correct or unset the variable if the path is wrong.</li>
+            <li>Otherwise it looks for <code>ai</code> under <code>FROG_HOME</code>, normally <code>~/.frog</code>.</li>
+            <li>If that folder is missing, the CLI looks for the catalog shipped next to <code>bin</code> in its distribution.</li>
+        </ol>
+        <p>The binary alone contains no catalog. If you copied it separately, point <code>FROG_AI_HOME</code> at the complete folder. An update may replace its contents.</p>
         <Note>
             <code>frog doc --json</code>, in the folder of a library, prints what that library shows to others.
             See <Xref page="tools/packages/docs">documenting a package</Xref>.

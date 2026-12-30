@@ -6569,12 +6569,28 @@ static void *fletllvm_try_windows_names(FletLlvmText *tried, const char *folder,
 }
 #endif
 
+/* An exported program and its declared native libraries travel together. Resolve only the exact file
+ * beside this executable, including when a launcher starts the program from another directory. */
+static const char *fletllvm_placed_path(const char *file, char *path, size_t capacity) {
+    static const char prefix[] = "@frog-executable/";
+    if (strncmp(file, prefix, sizeof prefix - 1) != 0) return file;
+    const char *base = file + sizeof prefix - 1;
+    const char *folder = fletllvm_own_folder();
+    if (!folder[0] || !base[0] || strchr(base, '/') || strchr(base, '\\') ||
+        !strcmp(base, ".") || !strcmp(base, "..")) return NULL;
+    int count = snprintf(path, capacity, "%s/%s", folder, base);
+    return count < 0 || (size_t)count >= capacity ? NULL : path;
+}
+
 /* The library of an extern (FletNativeLibraries.GetCandidates): the file it names; the C library, the program's own when
  * it has not its usual name; else the names of the system's convention beside the source, beside the program, then where the
  * system looks. */
 static void *fletllvm_find_library(const FletLlvmExtern *function, FletLlvmText *tried) {
-    if (function->file != NULL)
-        return fletllvm_try_library(tried, NULL, "", function->file, "");
+    if (function->file != NULL) {
+        char path[8192];
+        const char *placed = fletllvm_placed_path(function->file, path, sizeof path);
+        return placed ? fletllvm_try_library(tried, NULL, "", placed, "") : NULL;
+    }
     if (strcmp(function->library, "c") == 0 || strcmp(function->library, "m") == 0) {
 #if defined(_WIN32)
         return fletllvm_try_library(tried, NULL, "", "ucrtbase", ".dll");
@@ -6665,7 +6681,9 @@ static bool fletllvm_is_given(const FletLlvmExtern *function, void *address) {
 #else
     Dl_info info;
     char *loaded = dladdr(address, &info) != 0 && info.dli_fname != NULL ? realpath(info.dli_fname, NULL) : NULL;
-    bool same = loaded != NULL && strcmp(loaded, function->file) == 0;
+    char path[8192];
+    const char *placed = fletllvm_placed_path(function->file, path, sizeof path);
+    bool same = loaded != NULL && placed != NULL && strcmp(loaded, placed) == 0;
     free(loaded);
     return same;
 #endif
@@ -7644,11 +7662,18 @@ int32_t fletllvm_uncaught(FrogletStatus *status, FrogletValue *out) {
     return 0;
 }
 
+#ifdef FLETLLVM_DIAGNOSE
+#include "fletllvm-diagnose.h"
+#endif
+
 FROGLET_SMALL int main(int argc, char **argv) {
 #ifdef _WIN32
     char **utf8 = fletllvm_utf8_arguments(argc);
     if (utf8 != NULL)
         argv = utf8;
+#endif
+#ifdef FLETLLVM_DIAGNOSE
+    if (!flet_profile_begin(&argc, argv)) return 1;
 #endif
     froglet_cli_set_args(argc, argv);
     froglet_cli_sync_pwd();
@@ -7712,6 +7737,9 @@ FROGLET_SMALL int main(int argc, char **argv) {
     for (int32_t i = 0; i < mod.const_count; i++)
         froglet_release(&mod.consts[i]);
     froglet_collect_cycles();
+#endif
+#ifdef FLETLLVM_DIAGNOSE
+    if (!flet_profile_end(exit_code) && exit_code == 0) exit_code = 1;
 #endif
     froglet_process_ends();
     return exit_code;

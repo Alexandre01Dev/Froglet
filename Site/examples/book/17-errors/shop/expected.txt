@@ -1,6 +1,6 @@
-open the shop
-sell two flies
-close the shop
-open the shop
-close the shop
-the shop is flooded
+open
+read
+close
+open
+close
+read failed

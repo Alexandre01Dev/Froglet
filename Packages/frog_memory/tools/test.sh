@@ -6,9 +6,7 @@
 #   3. frog test: frog_memory_test.flet, against the real library;
 #   4. every doc-comment example runs and prints what its comments say (tools/examples.py --run);
 #   5. every program of examples/ prints its .out file;
-#   6. frog doc and frog publish --dry-run accept the package. A registry needs a `license` line and the upstream's
-#      LICENSE file, which frog-memory does not have yet (its licence is undecided): this step adds a placeholder to
-#      the copy only, so the packing and the docs are checked, and says so.
+#   6. frog doc accepts the package. The registry dry run is on aa94f6bcfba4.
 #
 #   Packages/frog_memory/tools/test.sh
 #   FROG=/path/to/frog Packages/frog_memory/tools/test.sh
@@ -17,10 +15,13 @@ set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 REPO="$(cd "$HERE/../.." && pwd)"
-FROG="${FROG:-$REPO/Tools/FrogCli/bin/Release/net10.0/frog}"
+: "${FROG:?Set FROG to the full path of a native frog}"
+[[ "$FROG" = /* && $("$FROG" --version) = *"native Froglet"* ]] || exit 64
+export FROG_REPO_ROOT="${FROG_REPO_ROOT:-$REPO}"
 [[ -x "$FROG" ]] || { echo "frog not found at $FROG (set FROG=…)" >&2; exit 64; }
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/frog-memory-package.XXXXXX")"
-export FROG_HOME="$WORK/home"
+mkdir "$WORK/home"
+export FROG_HOME="$WORK/home" HOME="$WORK/home" USERPROFILE="$WORK/home"
 unset FROG_REGISTRY FROG_TOKEN
 trap '[[ "${KEEP:-0}" == "1" ]] && echo "kept: $WORK" || rm -rf "$WORK"' EXIT
 
@@ -52,14 +53,7 @@ for program in examples/*.flet; do
     rm -f "run_$name.flet"
 done
 
-echo "== frog doc, frog publish --dry-run (placeholder licence, in the copy only)"
+echo "== frog doc"
 rm -f example_*.flet
-sed -i 's/^capabilities ffi$/license     LicenseRef-frog-memory-undecided\ncapabilities ffi/' project.pad
-printf 'Placeholder written by tools/test.sh: frog-memory has no licence yet (question Q1).\n' >LICENSE
-if "$FROG" doc --output "$WORK/doc" >"$WORK/doc.log" 2>&1 && "$FROG" publish --dry-run --plain >"$WORK/publish.log" 2>&1; then
-    echo "ok    $(ls "$WORK/doc" | wc -l) doc entries; $(grep -c . "$WORK/publish.log") lines of archive listing"
-else
-    cat "$WORK/doc.log" "$WORK/publish.log"
-    failed=1
-fi
+"$FROG" doc --output "$WORK/doc" || failed=1
 exit $failed

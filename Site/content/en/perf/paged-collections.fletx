@@ -21,8 +21,7 @@ export fun App(): Node {
             folder <code>history</code> already has.
         </p>
         <Note>
-            <code>PagedList</code> comes from a package, and packages from a registry are not in <code>frog</code> yet.
-            The programs of this page were run with copies of the packages in folders.
+            <code>PagedList</code> comes from a package. Use its local path or configure a registry that contains the package before running the examples.
         </Note>
 
         <h2>Which package</h2>

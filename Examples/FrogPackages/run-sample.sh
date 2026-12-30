@@ -8,15 +8,14 @@
 #   Examples/FrogPackages/run-sample.sh            # run once and stop the registry
 #   KEEP=1 Examples/FrogPackages/run-sample.sh     # leave the registry running afterwards
 set -euo pipefail
+: "${FROG:?Set FROG to a CLI with publication support. See HANDOVER-native.md}"
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO="$(cd "$HERE/../.." && pwd)"
 PORT="${PORT:-4873}"
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/frog-sample.XXXXXX")"
 
-echo "Building frog…"
-dotnet build "$REPO/Tools/FrogCli/FrogCli.csproj" -c Debug -p:SkipNativeEngineBuild=true -nologo -v q >/dev/null
-FROG="$REPO/Tools/FrogCli/bin/Debug/net10.0/frog"
+
 
 # A private frog home (cache, default registry) and the sample registry for every command below.
 export FROG_HOME="$WORK/home"

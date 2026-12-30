@@ -1,2 +1,2 @@
-Moss sleeps for 120 minutes
-Moss sleeps for 540 minutes
+Time: 120 minutes
+Time: 540 minutes

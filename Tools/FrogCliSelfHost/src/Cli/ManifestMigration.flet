@@ -1,0 +1,210 @@
+import Cli.CliArgs.{CliArguments};
+import Cli.Json.{jsonQuote, JsonValue};
+import Cli.RegistryBrowse.{indexOfPackage, field};
+import Cli.RegistryIndex.{registryLocation};
+import Cli.Install.{runInstall};
+import ProjectSystem.FletDependencyLock.{FletDependencyLock};
+import Cli.ManifestTree.{parsePad, PadDocument, PadEntry, PadValue, padBlock, setPadName};
+import Cli.Said.{sayRefused, sayUsage};
+import Cli.Tools.{runTool};
+import Host.FileSystem.{combine, isDirectory, fileExists};
+import Host.Files.{readTextAlone, writeAllText, listDir};
+import ProjectSystem.FletManifestSyntax.{FletManifestSyntax};
+import ProjectSystem.FletProjectManifest.{FletProjectManifest, FletPackageMetadata, FletProjectDependency};
+import ProjectSystem.FletProjectManifestLoader.{FletProjectManifestLoader, FletProjectManifestResult};
+import ProjectSystem.FletPackageNaming.{FletPackageNaming};
+import ProjectSystem.FletVersions.{splitText, splitBlanks};
+import Text.SourceText.{SourceText};
+
+export fun migrationFolders(dir: String, result: List<String>) {
+    if (FletProjectManifest.findIn(dir) != null) { result.add(dir); }
+    for (name in listDir(dir) ?? List<String>()) {
+        if (name.startsWith(".") || ["bin", "obj", "build", "node_modules"].contains(name)) { continue; }
+        String child = combine(dir, name);
+        if (isDirectory(child) && runTool("test", ["-L", child]) != 0) { migrationFolders(child, result); }
+    }
+}
+
+fun blockOf(text: String): String? {
+    var name = "";
+    List<String> body = [];
+    List<String> dependencies = [];
+    for (raw in splitText(text, "\n")) {
+        var line = raw.trim();
+        var comment = "";
+        Int hash = line.indexOf("#");
+        if (hash >= 0) {
+            if (line.substring(0, hash).contains("\"")) { return null; }
+            comment = " //" + line.substring(hash + 1);
+            line = line.substring(0, hash).trim();
+        }
+        if (line.endsWith(";")) { line = line.substring(0, line.length - 1).trim(); }
+        List<String> words = splitBlanks(line);
+        if (words.length == 0) {
+            if (comment != "") { body.add("    " + comment.trim()); }
+            continue;
+        }
+        String key = words[0];
+        String value = line.substring(key.length).trim();
+        if (key == "name") {
+            if (name != "") { return null; }
+            name = " " + value;
+            if (comment != "") { body.add("    " + comment.trim()); }
+        } else if (["version", "froglet", "license", "description", "author", "repository", "homepage", "edition", "registry"].contains(key)) {
+            body.add("    ${key} = " + (if (key == "edition") value else jsonQuote(value)) + comment);
+        } else if (key == "dependency" && words.length >= 3) {
+            String spec = words[2:].join(" ");
+            String target = if (spec.startsWith("path:")) "{ path = " + jsonQuote(spec.substring(5)) + " }" else "= " + jsonQuote(spec);
+            dependencies.add("        ${words[1]} ${target}${comment}");
+        } else if (["include", "capability", "capabilities", "native", "forbid", "startup", "syntax"].contains(key)) {
+            body.add("    " + line + comment);
+        } else { return null; }
+    }
+    if (dependencies.length > 0) { body.add("    dependencies {\n" + dependencies.join("\n") + "\n    }"); }
+    return "project" + name + " {\n" + body.join("\n") + "\n}\n";
+}
+
+/// Change the first segment of an import or include, never arbitrary mentions of the old name.
+fun rewrittenLine(line: String, names: Map<String, String>): String {
+    var at = 0;
+    for (word in ["export", "import"]) {
+        while (at < line.length && " \t".contains(line.substring(at, 1))) { at += 1; }
+        String rest = line.substring(at);
+        if (word == "export") {
+            if (rest.startsWith("export ") || rest.startsWith("export\t")) { at += 6; }
+        } else if (rest.startsWith("import ") || rest.startsWith("import\t")) { at += 6; }
+        else if (rest.startsWith("include ") || rest.startsWith("include\t")) { at += 7; }
+        else { return line; }
+    }
+    while (at < line.length && " \t".contains(line.substring(at, 1))) { at += 1; }
+    var end = at;
+    while (end < line.length && !".;{ \t\r".contains(line.substring(end, 1))) { end += 1; }
+    String? target = names.get(line.substring(at, end - at));
+    return if (target == null) line else line.substring(0, at) + target + line.substring(end);
+}
+
+/// A nested project has its own dependencies. Never follow links out of the selected tree.
+fun rewriteImports(dir: String, names: Map<String, String>, edits: Map<String, String>): Bool {
+    List<String>? files = listDir(dir);
+    if (files == null) { return false; }
+    for (file in files) {
+        if (file.startsWith(".") || ["bin", "obj", "node_modules"].contains(file)) { continue; }
+        String path = combine(dir, file);
+        if (runTool("test", ["-L", path]) == 0) { continue; }
+        if (isDirectory(path)) {
+            if (FletProjectManifest.findIn(path) == null && !rewriteImports(path, names, edits)) { return false; }
+            continue;
+        }
+        Bool markdown = file.toLower().endsWith(".md");
+        if (!markdown && !file.endsWith(".flet")) { continue; }
+        String? text = readTextAlone(path);
+        if (text == null) { return false; }
+        List<String> lines = splitText(text, "\n");
+        var fence = "";
+        var from = 0;
+        var active = false;
+        for (i in 0..lines.length) {
+            if (!markdown) { lines[i] = rewrittenLine(lines[i], names); continue; }
+            String part = lines[i].trim();
+            if (fence != "") {
+                if (part == fence) {
+                    if (active) {
+                        for (j in from..i) { lines[j] = rewrittenLine(lines[j], names); }
+                    }
+                    fence = "";
+                }
+            } else if (part.startsWith("~~~") || part.startsWith("```")) {
+                var count = 3;
+                while (count < part.length && part.substring(count, 1) == part.substring(0, 1)) { count += 1; }
+                fence = part.substring(0, count);
+                String lang = part.substring(count).trim();
+                active = lang == "froglet" || lang.startsWith("froglet ");
+                from = i + 1;
+            }
+        }
+        String changed = lines.join("\n");
+        if (changed != text) { edits[path] = changed; }
+    }
+    return true;
+}
+
+export fun migrateFormat(args: CliArguments, root: String, source: String, text: String): Int? {
+    String dest = combine(root, "project.pad");
+    Bool old = !FletManifestSyntax.isBlock(SourceText.from(text, source));
+    String? owner = args.getValue("owner");
+    if (owner != null && !FletPackageNaming.isValidOwner(owner)) { return sayUsage("migrate", "Invalid package owner."); }
+    if (fileExists(dest) && fileExists(combine(root, FletProjectManifest.legacyFileName))) {
+        return sayRefused("Both manifest files are present. Resolve the duplicate before migrating.");
+    }
+    if (runTool("test", ["-L", source]) == 0 || runTool("test", ["-L", dest]) == 0) { return sayRefused("Cannot migrate a linked manifest."); }
+    FletProjectManifest? before = FletProjectManifestLoader.read(source, true).manifest;
+    String? converted = if (old) blockOf(text) else text;
+    if (before == null || converted == null) { return sayRefused("Cannot convert ${source} without losing information."); }
+    String proposed = converted;
+    String name = before.package.name ?? "";
+    var names: Map<String, String> = {};
+    FletDependencyLock? lock = FletDependencyLock.of(root);
+    for (dep in before.package.dependencies) {
+        String? moved = lock?.aliases?.get(dep.name);
+        if (moved == null && !args.hasFlag("offline") && dep.git == null && dep.path == null && FletPackageNaming.isLegacy(dep.name)) {
+            String where = registryLocation(root, args.getValue("registry"));
+            JsonValue? entry = indexOfPackage(where, dep.name);
+            if (entry != null && field(entry, "movedTo") != "") { moved = field(entry, "movedTo"); }
+        }
+        if (moved == null) { continue; }
+        if (!FletPackageNaming.isQualified(moved)) { return sayRefused("Invalid registry move."); }
+        names[dep.name] = moved;
+    }
+    if (owner != null && !FletPackageNaming.isLegacy(name) && !name.startsWith(owner + ".")) {
+        return sayRefused("Expected a legacy name or a project already owned by " + owner);
+    }
+    if (owner != null && FletPackageNaming.isLegacy(name)) {
+        names[name] = owner + "." + name;
+        PadDocument? document = parsePad(proposed);
+        if (document == null) { return sayRefused("Invalid project block."); }
+        name = "${owner}.${name}";
+        proposed = setPadName(proposed, document, name);
+    }
+    var edits: Map<String, String> = {};
+    if (names.length > 0) {
+        PadDocument? document = parsePad(proposed);
+        if (document == null) { return sayRefused("Invalid project block."); }
+        PadEntry? deps = padBlock(document.entries, "dependencies");
+        if (deps != null) {
+            var n = deps.inside.length;
+            while (n > 0) {
+                n -= 1;
+                PadValue key = deps.inside[n].key;
+                String? replacement = names.get(key.text);
+                if (replacement != null) { proposed = proposed.substring(0, key.start) + replacement + proposed.substring(key.end); }
+            }
+        }
+        if (!rewriteImports(root, names, edits)) { return sayRefused("Cannot read the project sources."); }
+    }
+    if (proposed == text && source == dest && edits.length == 0) { return null; }
+    FletProjectManifest? after = FletProjectManifestLoader.parse(SourceText.from(proposed, dest), true).manifest;
+    if (after == null || (after.package.name ?? "") != name || before.package.version != after.package.version ||
+        before.package.frogletVersion != after.package.frogletVersion || before.package.dependencies.length != after.package.dependencies.length ||
+        before.package.capabilities.join(",") != after.package.capabilities.join(",")) {
+        return sayRefused("The conversion of ${source} could not be verified.");
+    }
+    for (i in 0..before.package.dependencies.length) {
+        FletProjectDependency a = before.package.dependencies[i];
+        FletProjectDependency b = after.package.dependencies[i];
+        if ((names.get(a.name) ?? a.name) != b.name || a.requirement() != b.requirement()) { return sayRefused("Dependency ${a.name} would change."); }
+    }
+    if (args.hasFlag("check")) { print("${source} would change. Nothing was written."); return 1; }
+    if (source != dest && fileExists(dest)) { return sayRefused("${dest} already exists."); }
+    if (!writeAllText(dest, proposed)) { return sayRefused("Cannot write ${dest}."); }
+    if (source != dest && runTool("rm", [source]) != 0) { return sayRefused("Could not retire the old manifest."); }
+    for (file in edits) {
+        if (!writeAllText(file, edits[file])) { return sayRefused("Cannot write " + file); }
+        print("Updated imports in " + file);
+    }
+    print("${dest} converted to the project block");
+    if (names.length > 0 && after.package.dependencies.length > 0) {
+        if (args.hasFlag("no-install")) { print("Run frog install to refresh frog.lock."); }
+        else { return runInstall(args, root); }
+    }
+    return 0;
+}

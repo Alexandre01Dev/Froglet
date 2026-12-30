@@ -15,7 +15,7 @@ export fun App(): Node {
             registry itself never runs package code.
         </p>
         <Note>
-            <code>frog publish</code> is not in <code>frog</code> yet.
+            Try <code>frog publish --dry-run</code> in a pure Froglet library. The native CLI supports a local folder registry. The hosted publication steps require a compatible client.
         </Note>
 
         <h2>Writing one</h2>

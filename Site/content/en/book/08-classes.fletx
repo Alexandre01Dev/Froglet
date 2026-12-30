@@ -1,161 +1,72 @@
 // covers:
 include std.dom;
-import site.{Page, Lead, Example, Margin, Recap, Exercise, Diag, Xref, Term};
+import site.{Page, Example, Code, Exercise, Xref, Margin, Diag};
 
 export fun App(): Node {
     return <Page needs={["book/07-structs"]}>
-        <Lead>
-            Lily jumps, and the count of jumps goes up. The scoreboard shows it, the judge reads it, and both must see the same
-            number. There is one Lily, who changes, and everybody looks at the same frog. In a program, that is an object. A
-            class says what it knows and what it can do.
-        </Lead>
-
-        <h2>Describe a frog</h2>
-        <p>
-            Write <Term id="class"><code>class</code></Term> and a name. Between the braces come
-            its <Term id="field">fields</Term>, which are what a frog knows, and its <Term id="method">methods</Term>,
-            the functions that say what it can do. The function <code>init</code> runs when a frog is made, like the one
-            of a <Xref page="book/07-structs">struct</Xref>.
-        </p>
-        <Example id="book/08-classes/frog"/>
-        <p>
-            <code>Frog("Lily")</code> makes one. Make a second frog under it, let it jump, and print its jumps: each frog has
-            its own count.
-        </p>
-        <p>
-            A <code>var</code> field can change, a <code>readonly</code> field is for what stays the same. A field starts
-            with the value after its <code>=</code>, or with the one that <code>init</code> gives it. A number that
-            gets neither starts at 0, but a text has no such start: forget the name in <code>init</code>, and frog refuses the
-            class (<Diag code="FLET1433"/>).
-        </p>
-        <Margin kind="js">
-            There is no <code>new</code> in Froglet: you call the class like a function. The constructor is <code>init</code>.
-        </Margin>
-
-        <h2>This frog, and no other</h2>
-        <p>
-            All frogs share the code of <code>jump</code>. Inside it, <code>this</code> is the frog that was asked to jump. This
-            program forgets to say so.
-        </p>
+        <h2 id="describe-a-frog">Create an object and read a field</h2>
+        <p>Change 0 to 5.</p>
+        <Example id="book/08-classes/field"/>
+        <p>A class describes available fields and operations. <code>Counter()</code> creates an object, also called an instance. Each call creates a counter with its own <code>value</code> field. In Froglet you call the class directly, without <code>new</code>.</p>
+        <h2 id="call-a-method-twice">Call a method twice</h2>
+        <Example id="book/08-classes/method"/>
+        <p>Add a second <code>a.add();</code> before <code>print</code>. Each call increments the same field. The result changes from 1 to 2.</p>
+        <h2 id="set-the-starting-value">Set the starting value</h2>
+        <Example id="book/08-classes/construct"/>
+        <p>The <code>init</code> constructor receives 5 as <code>start</code>. <code>this.value</code> belongs to the new object. An unset integer field starts at zero. An uninitialized <code>String</code> field must be set or Froglet reports <Diag code="FLET1433"/>.</p>
+        <h2 id="this-frog-and-no-other">Find a missing this</h2>
         <Example id="book/08-classes/forgot-this"/>
-        <p>
-            Write <code>this.jumps += 1;</code> and the program prints 1. A field or a method of the class always
-            needs <code>this.</code> in front, for a name alone is a variable, and there is no variable
-            called <code>jumps</code> here.
-        </p>
-        <Margin kind="python">
-            <code>this</code> is your <code>self</code>, and you do not write it among the parameters.
-        </Margin>
-
-        <h2>Two names for one frog</h2>
-        <p>
-            Lily wins the race, so the program also calls her the champion. That does not make a second frog.
-        </p>
+        <p>On line 3 a bare <code>value</code> looks for a variable that does not exist. Use <code>this.value += 1;</code> and run again. In a method <code>this</code> refers to the object receiving the call.</p>
+        <Margin kind="python">Python usually lists <code>self</code> as a parameter. Froglet supplies <code>this</code> automatically.</Margin>
+        <h2 id="two-names-for-one-frog">Share a reference</h2>
         <Example id="book/08-classes/two-names"/>
-        <p>
-            The champion jumped, and Lily's count went up. The same happens when you give a frog to a function or put it in a
-            list: nothing is copied. Between two objects, <code>==</code> asks whether they are the same one. Mint has jumped
-            once too, and she is still another frog.
-        </p>
-        <p>
-            <code>const</code> keeps the name on the same frog, and the frog can still change. For a thing that never changes,
-            and where equal contents are enough, take a <Xref page="book/06-records">record</Xref>. More about this in the
-            chapter on <Xref page="book/14-shared-or-copied">what is shared and what is copied</Xref>.
-        </p>
-
-        <h2>A lid on the jar</h2>
-        <p>
-            Moss keeps flies in a jar, and the count must never go below zero. With <code>private</code>, only the class can
-            touch the field. Everybody else goes through its methods.
-        </p>
+        <p><code>b</code> gets a reference, a way to reach the same object. <code>const</code> fixes the binding. The object can still change. Functions and lists also receive references. By default <code>==</code> checks whether both sides refer to the same object. Try <code>const b = Counter();</code>.</p>
+        <h2 id="a-lid-on-the-jar">Restrict field access</h2>
         <Example id="book/08-classes/jar"/>
-        <p>
-            Add <code>jar.flies = 100;</code> at the end. The program is refused before it starts
-            (<Diag code="FLET1411"/>), and so is <code>print(jar.flies);</code>.
-        </p>
-        <Margin kind="careful">
-            Only fields can be private, methods cannot. And a <code>readonly</code> field is closed to the rest of the
-            program, but any method of the class can still write it.
-        </Margin>
-
-        <h2>Another way to make one</h2>
-        <p>
-            The water is at 18.5 degrees Celsius. A visitor from America thinks in Fahrenheit. An <code>init</code> with a name
-            of its own gives the class a second way in.
-        </p>
+        <p>Add <code>print(a.value);</code> to trigger <Diag code="FLET1411"/>. A <code>private</code> field is accessible only inside the class. Read it through <code>get()</code>. Only fields accept <code>private</code> here. Anyone can read a <code>readonly</code> field, but only the class can write it.</p>
+        <h2 id="another-way-to-make-one">Name a constructor</h2>
         <Example id="book/08-classes/temperature"/>
-        <p>
-            It is called through the class: <code>Temperature.fahrenheit(68.0)</code>. The
-            method <code>toString</code> chooses what <code>print</code> shows. Give one to each class that you want to print.
-        </p>
-
-        <h2>A frog, with a difference</h2>
-        <p>
-            A tree frog is a frog. It has a name and it can greet, but it sings another song. With <code>extends</code>, the
-            new class has the fields and the methods of the first one, and you write what differs.
-        </p>
-        <Example id="book/08-classes/tree-frog"/>
-        <p>
-            <code>super(name)</code> runs the <code>init</code> of <code>Frog</code>. The list holds frogs, and each one sings
-            in its own way: <code>greet</code> was written once, and it finds the right <code>sound</code>.
-        </p>
-        <p>
-            The word <code>override</code> says that you mean to replace a method. You may leave it out, but it catches slips:
-            change <code>sound</code> to <code>sond</code> on that line, and frog tells you that there is nothing to replace
-            (<Diag code="FLET1430"/>).
-        </p>
-
-        <h2>An animal that is only an idea</h2>
-        <p>
-            Every animal of the pond has a name and makes a sound. But which sound does an animal make, if you do not say
-            which animal? There is no answer, and <code>abstract</code> says so.
-        </p>
-        <Example id="book/08-classes/only-an-idea"/>
-        <p>
-            <code>abstract fun sound()</code> has no body: each class that extends <code>Animal</code> must write its own.
-            Forget it in <code>Duck</code>, and frog refuses the program (<Diag code="FLET1426"/>). The rest,
-            here <code>name</code> and <code>greet</code>, is written once for all of them.
-        </p>
-        <p>
-            Try <code>Animal("Moss")</code>: that is refused too (<Diag code="FLET1428"/>). An abstract class makes no
-            object. It is there to be extended.
-        </p>
-
-        <h2>Anyone who can swim</h2>
-        <p>
-            To cross the pond, one has to swim. Frog or duck, it does not matter. An <Term id="interface">interface</Term> lists
-            the methods that are needed, without their code, and a class that has them says so after a colon.
-        </p>
-        <Example id="book/08-classes/swimmers"/>
-        <p>
-            Remove <code>: Swimmer</code> after <code>Duck</code>. The duck still paddles, but <code>cross</code> does not take
-            it any more: a class has to say that it is a swimmer. If it says so and has no <code>swim</code>, that is refused
-            too (<Diag code="FLET1426"/>).
-        </p>
-        <p>
-            Abstract class or interface? The first gives its fields and its finished methods to the classes that extend it,
-            and a class extends only one. An interface gives nothing, it only asks, so a class can have several, separated by
-            commas.
-        </p>
-        <p>
-            The reference has the rest of <Xref page="reference/items/classes">classes</Xref>: what belongs to the class
-            itself with <code>static</code>, and how to choose what <code>==</code> compares, with a
-            method <code>equals</code>.
-        </p>
-
-        <Recap>
-            <ul>
-                <li>A class describes objects: their fields, their methods, and <code>init</code> to make them.</li>
-                <li>Inside the class, everything of its own goes through <code>this.</code>.</li>
-                <li>An object is shared: two names can lead to the same one.</li>
-                <li><code>private</code> closes a field to the rest of the program.</li>
-                <li><code>extends</code> starts from another class. An <code>abstract</code> class is only there for that.</li>
-                <li>An interface says what a thing can do.</li>
-            </ul>
-        </Recap>
-        <Exercise id="book/08-classes/try-eat">
-            Moss is hungry. Add a method <code>eat</code> to the class <code>Jar</code>. It takes one fly out, and does nothing
-            when the jar is empty.
-        </Exercise>
+        <p><code>Temperature.fahrenheit(68.0)</code> selects the second constructor. Both paths store degrees Celsius. <code>toString</code> decides what to display. Try 32.0.</p>
+        <h2 id="count-all-instances">Count all instances</h2>
+        <Example id="book/08-classes/statics-and-named-init"/>
+        <p><code>static</code> attaches the counter and the <code>freezing</code> method to the class. All three constructions increase one total.</p>
+        <h2 id="a-frog-with-a-difference">Inherit with extends</h2>
+        <Example id="book/08-classes/parent"/>
+        <p><code>Title</code> inherits the field and the <code>text</code> method from <code>Label</code>. <code>super(name)</code> calls the parent constructor to initialize that part of the object.</p>
+        <h2 id="override-a-method">Override a method</h2>
+        <Example id="book/08-classes/replace"/>
+        <p>The list accepts a title as a label. The actual object determines which method runs. <code>override</code> makes the intent explicit. Try <code>txt</code> on that line to trigger <Diag code="FLET1430"/>, then restore <code>text</code>.</p>
+        <h2 id="an-animal-that-is-only-an-idea">Understand an abstract class</h2>
+        <Example id="book/08-classes/abstract-instance"/>
+        <p><code>Line</code> knows how to display text but leaves the words undecided. <code>abstract</code> prevents direct construction. Look for <Diag code="FLET1428"/> at <code>Line()</code>.</p>
+        <h2 id="implement-an-abstract-method">Implement an abstract method</h2>
+        <Example id="book/08-classes/complete"/>
+        <p><code>abstract fun text()</code> specifies the required result without a body. <code>Title</code> supplies the missing code. Change <code>"Hello"</code> and run again. The inherited <code>show</code> method uses your text.</p>
+        <h2 id="anyone-who-can-swim">Define and implement an interface</h2>
+        <Example id="book/08-classes/contract"/>
+        <p><code>Named</code> specifies a capability through a signature, the method name, parameters and result. <code>: Named</code> commits <code>Label</code> to providing it. Remove this declaration and <code>show</code> rejects the object even though it has the method.</p>
+        <p>Java and TypeScript use <code>class Label implements Named</code>. Froglet uses <code>class Label : Named</code>.</p>
+        <h2 id="repair-an-incomplete-implementation">Repair an incomplete implementation</h2>
+        <Example id="book/08-classes/missing-method"/>
+        <p><Diag code="FLET1426"/> points to the class on line 2. Put <code>{"fun text(): String { return \"A\"; }"}</code> inside its braces. Run it again to see <code>A</code>.</p>
+        <h2 id="abstract-class-or-interface">Abstract class or interface</h2>
+        <p>Want to share <code>show</code> or a common field? Put that code in an abstract class. A class has just one parent. If callers only care about <code>text</code>, choose an interface. A class can list several interfaces, separated by commas.</p>
+        <h2 id="compare-contents">Compare contents</h2>
+        <Example id="book/08-classes/equals"/>
+        <p><code>equals</code> replaces identity comparison. For map keys give equal objects the same <code>hashCode</code> too. Change the currency and compare.</p>
+        <h2 id="practice">Exercise · Prevent a negative count</h2>
+        <Exercise id="book/08-classes/practice">Add <code>remove()</code>. Subtract one only when the count is positive.</Exercise>
+        <p>The editor checks your answer in a second run with this code appended. The console shows only the first run.</p>
+        <Code text={"a.remove(); a.remove(); print(a.get());"}/>
+        <p>Expected last line of the test</p>
+        <Code text={"0"}/>
+        <details><summary>Hint</summary><p>Inside the class test <code>{"this.value > 0"}</code> before subtracting.</p></details>
+        <details><summary>Solution</summary><Example id="book/08-classes/solution"/></details>
+        <details><summary>Related pages</summary><ul>
+        <li><Xref page="book/07-structs">Structs: small values that copy</Xref></li>
+        <li><Xref page="book/06-records">Records and their fields</Xref></li>
+        <li><Xref page="book/14-shared-or-copied">Shared or copied?</Xref></li>
+        <li><Xref page="reference/items/classes">Classes</Xref></li>
+        </ul></details>
     </Page>;
 }

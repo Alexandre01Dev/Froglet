@@ -1,2 +1,2 @@
-const flies = 3;
-if (flies > 0) print("lunch");
+const count = 3;
+if (count > 0) print("positive");

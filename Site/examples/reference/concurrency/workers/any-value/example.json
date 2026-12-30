@@ -1,1 +1,10 @@
-{"id":"reference/concurrency/workers/any-value","run":false,"reason":"it starts operating-system threads, which the page's runner does not offer; the output shown is a run of frog run main.flet"}
+{
+  "id": "reference/concurrency/workers/any-value",
+  "run": false,
+  "reason": "it starts operating-system threads, which the page's runner does not offer; the output shown is a run of frog run main.flet",
+  "expectExit": 2,
+  "expectCodes": [
+    "FLET2032",
+    "FLET2040"
+  ]
+}

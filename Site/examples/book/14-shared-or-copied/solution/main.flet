@@ -1,0 +1,8 @@
+fun withSam(names: List<String>): List<String> {
+    const copy = names.clone();
+    copy.add("Sam");
+    return copy;
+}
+const original = ["Alex", "Robin"];
+print(withSam(original));
+print(original);

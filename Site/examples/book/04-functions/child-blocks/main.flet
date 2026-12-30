@@ -4,9 +4,9 @@ fun column(children: List): List {
 }
 
 var result = column() {
-    const heading = "Inventory"     // a declaration contributes nothing itself
+    const heading = "Numbers"     // a declaration contributes nothing itself
     heading                         // an expression contributes its value
-    if (true) { "Potion" }
+    if (true) { "Start" }
     if (false) { "Hidden" }         // a false if without else contributes nothing
     for (i in 0..2) { [i, null] }   // lists are flattened, null is skipped
 }

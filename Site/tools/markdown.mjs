@@ -17,7 +17,7 @@ const block = (code, ending) => {
  * drawn is { html, facts }; pages, the site in the language of its words; example(id), the files and the output of an
  * example; address, that of the page. It gives the Markdown of the page.
  */
-export function markdown(id, { html }, { pages, example, address }) {
+export function markdown(id, { html, facts }, { pages, example, address }) {
     const { locales } = pages;
     const words = pages.wordsOf(id);
     const folder = path.posix.dirname(id);
@@ -54,7 +54,7 @@ export function markdown(id, { html }, { pages, example, address }) {
         }
     };
     const indent = (text, by) => text.split("\n").map((line, at) => (at === 0 || !line ? line : by + line)).join("\n");
-    const isBlock = (node) => node instanceof Element && /^(address|article|aside|blockquote|dd|div|dl|dt|figure|h[1-6]|ol|p|pre|section|table|ul)$/.test(node.localName);
+    const isBlock = (node) => node instanceof Element && /^(address|article|aside|blockquote|dd|details|summary|div|dl|dt|figure|h[1-6]|ol|p|pre|section|table|ul)$/.test(node.localName);
     /** The blocks of an element, one under the other. */
     const blocks = (node) => {
         const out = [];
@@ -97,8 +97,12 @@ export function markdown(id, { html }, { pages, example, address }) {
     };
     const one = (node) => {
         const label = node.hasAttribute("data-label") ? say(node, "data-label") : "";
-        if (/^h[1-6]$/.test(node.localName)) return `${"#".repeat(Number(node.localName[1]))} ${node.childNodes.map(inline).join("").trim()}`;
+        if (/^h[1-6]$/.test(node.localName)) {
+            const anchor = id.startsWith("book/") && node.id ? `<a id="${node.id}"></a>\n\n` : "";
+            return anchor + `${"#".repeat(Number(node.localName[1]))} ${node.childNodes.map(inline).join("").trim()}`;
+        }
         switch (node.localName) {
+            case "summary": return `**${blocks(node)}**`;
             case "figure": return code(node);
             case "ul": case "ol": return list(node);
             case "table": return table(node);
@@ -111,6 +115,13 @@ export function markdown(id, { html }, { pages, example, address }) {
         }
     };
     const content = parse(html).firstElementChild;
-    const body = one(content);
+    let body = one(content);
+    if (id === "book/index" && facts?.lessons) {
+        for (const [chapter, lessons] of Object.entries(facts.lessons)) {
+            const to = path.posix.relative(folder, chapter) + ".md";
+            body += `\n\n### [${pages.title(chapter, words)}](${to})`;
+            for (const lesson of lessons) body += `\n- [${lesson.title}](${to}#${lesson.id})`;
+        }
+    }
     return `# ${pages.title(id, words)}\n\n${address}\n\n${body}\n`;
 }

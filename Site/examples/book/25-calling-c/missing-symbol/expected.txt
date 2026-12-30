@@ -1,4 +1,5 @@
 before the call
+warning: cycle collection may be needed (unproved foreign call at instruction 9 (CallExtern sqaure)).
 error FLET3103: Extern function 'sqaure': Native library 'c' does not export a symbol named 'sqaure'.
   --> main.flet:1:39
   |

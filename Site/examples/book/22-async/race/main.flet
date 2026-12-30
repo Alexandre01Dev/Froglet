@@ -1,14 +1,14 @@
-fun swim(frog: String, time: Duration): String {
-    print(frog, "jumps in");
+fun runJob(label: String, time: Duration): String {
+    print(label, "start");
     await sleep(time);
-    print(frog, "is there");
-    return frog;
+    print(label, "end");
+    return label;
 }
 
-fun race() {
-    const swims = [swim("Moss", 2s), swim("Lily", 1s), swim("Mint", 1500ms)];
-    const frogs = await Future.all(swims);
-    print("all there:", frogs);
+fun start() {
+    const jobs = [runJob("A", 2s), runJob("B", 1s), runJob("C", 1500ms)];
+    const labels = await Future.all(jobs);
+    print("results:", labels);
 }
 
-race().detach();
+start().detach();

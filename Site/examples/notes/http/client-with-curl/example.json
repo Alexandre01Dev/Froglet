@@ -1,1 +1,1 @@
-{ "id": "notes/http/client-with-curl", "run": false, "reason": "it asks the server vote-api, and that module is not in frog yet" }
+{ "id": "notes/http/client-with-curl", "run": false, "reason": "Start a fresh vote-api server on port 8085 before running this client with curl installed." }

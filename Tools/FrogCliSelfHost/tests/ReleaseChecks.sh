@@ -18,6 +18,7 @@ export OUT="$work/out" FROG="$work/stage" LOG="$work/trace"
 cat > "$FROG" <<'SH'
 #!/usr/bin/env bash
 set -eu
+if [ "$1" = --version ]; then echo "native Froglet"; exit 0; fi
 test "$FROG_NO_CACHE" = 1
 test -z "${FROGLET_MEMORY_QUOTA:-}${FROGLET_FAIL_ALLOC_AT:-}${FROGLET_FAIL_ALLOC_ONE_IN:-}"
 mode=$2

@@ -1,9 +1,6 @@
 # Shell scripts keep LF on every checkout (bash refuses CRLF).
 *.sh text eol=lf
-# The manifest golden test pins texts written as raw string literals: their line ends must not follow the checkout.
-Tests/Froglet.Tests/ManifestGoldenTests.cs text eol=lf
-# The project templates are raw string literals too: a manifest frog init writes has LF line ends on every checkout.
-Froglet.Packages/FrogTemplates.cs text eol=lf
+Tools/FrogCliSelfHost/bootstrap/managed.rev text eol=lf
 # CCMEL host surface: read by Froglet line by line, LF only.
 Tools/Ccmel/host-surface.txt text eol=lf
 # Data files of the site's examples are read byte by byte by their programs (a C fgetc counts a CR): LF on every checkout.

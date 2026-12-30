@@ -49,7 +49,7 @@ fun declaredRegistry(root: String, named: String?): String? {
 }
 
 /// The registry line of ~/.frog/config.
-fun configuredRegistry(): String? {
+export fun configuredRegistry(): String? {
     FileText? read = readAllText(combine(frogHome(), "config"));
     if (read == null) { return null; }
     for (line in splitText((read as FileText).text, "\n")) {

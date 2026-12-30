@@ -1,0 +1,5 @@
+class Counter {
+    var value: Int = 0;
+}
+const a = Counter();
+print(a.value);

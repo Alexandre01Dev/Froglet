@@ -1,4 +1,4 @@
-// from: bdc50815
+// from: 75729fc5
 // covers:
 include std.dom;
 import site.{Page, Example, Code, Note, Warning, Term, Xref, Diag};
@@ -85,7 +85,7 @@ export fun App(): Node {
                 qui rendent <code>null</code> ou rien : des types égaux sont gardés, les nombres sont promus, et tout autre
                 mélange donne <code>Any</code>.</li>
             <li>Une fonction qui rend un Int sur un chemin et <code>null</code> sur un autre a besoin du type de
-                résultat <code>Int?</code>. Sans lui, le programme s’arrête sur le null (<Diag code="FLET2006"/>).</li>
+                résultat <code>Int?</code>. Sans lui, le programme natif et la page s’arrêtent sur la valeur <code>null</code> (<Diag code="FLET2006"/>).</li>
             <li>L’appelant traite le résultat comme dynamique : son affectation à une variable typée est vérifiée quand
                 cette ligne s’exécute (<Diag code="FLET2005"/>).</li>
             <li>Un paramètre sans type est un <code>Any?</code>.</li>

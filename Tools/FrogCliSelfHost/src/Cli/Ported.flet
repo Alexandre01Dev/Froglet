@@ -1,4 +1,11 @@
+import Cli.ExtensionCommand.{extensionCommand};
+import Cli.PublishCommand.{publish};
+import Cli.RegistryCommand.{runRegistry};
+import Cli.StubCommands.{runStubs};
+import Cli.TierCommand.{runTier};
+import Cli.ToolCommands.{runToolCommand, runX};
 // The commands taken over from the C# frog, by name: what Cli/Commands.flet asks before its own.
+import Cli.RegistryBrowse.{registryInfo};
 import Cli.AiCommand.{runAi};
 import Cli.ApiModel.{runApi};
 import Cli.Bench.{runBench};
@@ -14,11 +21,19 @@ import Cli.Lookup.{LookupAnswer, lookupDoc};
 import Cli.ProjectCreate.{newProject, initProject};
 import Cli.Said.{sayUsage};
 import Cli.TraceReports.{runTrace};
-import Host.FileSystem.{getFullPath, isDirectory};
+import Cli.ProjectManifest.{findProjectRoot};
+import Host.FileSystem.{getFullPath, isDirectory, currentDirectory};
 
 /// The exit code of a command this file runs; null for one it leaves to Commands.flet. `runHere` runs a command line.
 export fun runPorted(args: CliArguments, runHere: fun(List<String>): Int): Int? {
     String command = args.command;
+    if (command == "extension" || (command == "install" && args.positionals.length > 0)) { return extensionCommand(args); }
+    if (command == "publish") { return publish(args, runHere); }
+    if (command == "registry") { return runRegistry(args); }
+    if (command == "tool") { return runToolCommand(args, runHere); }
+    if (command == "x") { return runX(args, runHere); }
+    if (command == "tier") { return runTier(args); }
+    if (command == "java" || command == "python") { return runStubs(args); }
     if (command == "bench") { return runBench(args, runHere); }
     if (command == "config") { return runConfig(args, runHere); }
     if (command == "ai") { return runAi(args); }
@@ -29,7 +44,7 @@ export fun runPorted(args: CliArguments, runHere: fun(List<String>): Int): Int? 
     if (command == "new") { return newProject(args); }
     if (command == "init") { return initProject(args); }
     if (command == "trace") { return runTrace(args); }
-    if (command == "info") { return infoOfBundled(args); }
+    if (command == "info") { return infoOfBundled(args) ?? registryInfo(args); }
     if (command == "doc") {
         if (args.getValue("language-bundle") != null && (!args.hasFlag("frogpkg") ||
             args.positionals.length > 1 || (args.positionals.length == 1 && !isDirectory(getFullPath(args.positionals[0]))))) {
@@ -46,6 +61,18 @@ export fun runPorted(args: CliArguments, runHere: fun(List<String>): Int): Int? 
             if (page.code == 0) { return null; }
             Int? bundled = docOfBundled(args.positionals[0]);
             if (bundled != null) { return bundled; }
+        }
+        // Preserve the installed type index and foreign header lookups. Without the index
+        // a single identifier in a project still requests the historical project package.
+        if (args.positionals.length == 1 && !args.hasFlag("json") && !args.hasFlag("all") &&
+            args.getValue("output") == null && !isDirectory(getFullPath(args.positionals[0]))) {
+            String word = args.positionals[0];
+            if (word != "" && !word.contains(".") && !word.contains("/") && !word.contains("\\") &&
+                !word.startsWith("FLET") && findProjectRoot(currentDirectory()) != null) {
+                LookupAnswer page = lookupDoc(word, false);
+                if (page.code == 0) { print(page.text); return 0; }
+                if (page.toError) { args.positionals = List<String>(); }
+            }
         }
         return projectDoc(args);
     }

@@ -1,6 +1,6 @@
-List<String> pond = ["Lily", "Mint", "Moss"];
-const before = pond.clone();
+List<String> names = ["Alex", "Robin", "Sam"];
+const before = names.clone();
 
-pond.clear();
+names.clear();
 print("before", before);
-print("now", pond);
+print("now", names);

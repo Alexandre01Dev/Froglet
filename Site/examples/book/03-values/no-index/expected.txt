@@ -1,6 +1,10 @@
-error FLET2503: Type 'String' does not support indexing.
+error FLET2503: Type 'String' does not support indexing on the bytecode backend (FletVm): 's[0]' fails whenever the program runs there.
   --> main.flet:2:7
   |
 2 | print(s[0])
   |       ^^^^
-error: Runtime error
+  = help: One character is a one-letter String: s.substring(0, 1).
+  = write: print(s.substring(0, 1))
+
+error: Compilation failed: 1 error(s)
+help: Froglet's rules in one page: frog brief

@@ -1,4 +1,4 @@
-// from: bf2cebed
+// from: 7fd6015e
 // covers: installers.npm installers.github-release
 include std.dom;
 import site.{Page, Code, Xref, Install, Lead};
@@ -12,7 +12,8 @@ export fun App(): Node {
         <p>Avec npm, le premier lancement télécharge le binaire adapté à votre processeur et vérifie son empreinte SHA-256. Avec le script shell, suivez les indications du terminal pour ajouter <code>frog</code> à votre PATH.</p>
         <h2>Essayer un premier projet</h2>
         <Code text={"frog --version\nfrog doctor\nfrog new hello\ncd hello\nfrog check\nfrog run"}/>
-        <p>Pour compiler et exécuter des programmes, installez les outils de ligne de commande Xcode sur macOS, Clang et les outils de compilation sur Linux, ou Clang et le SDK Windows sur Windows. La commande <code>frog check</code> fonctionne sans compilateur C.</p>
+        <p>Sans Clang, lancez le projet avec <code>frog run --vm</code>. Cette commande utilise la machine virtuelle intégrée au CLI Froglet.</p>
+        <p>Pour compiler et exécuter des programmes en mode natif, installez les outils de ligne de commande Xcode sur macOS, Clang et les outils de compilation sur Linux, ou Clang, les outils de compilation Visual Studio C++ et le SDK Windows sur Windows. La commande <code>frog check</code> fonctionne sans compilateur C.</p>
         <p>Pour mettre à jour le CLI, relancez la commande d’installation. La préversion gère les dépendances dans des dossiers locaux. Le téléchargement depuis FrogPKG reste en développement.</p>
         <h2>Si vous avez déjà frog</h2>
         <Code text={"frog doctor\nfrog new pond"}/>

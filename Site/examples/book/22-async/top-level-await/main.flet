@@ -1,7 +1,7 @@
-fun makeTea(): String {
+fun load(): String {
     await sleep(1s);
-    return "mint tea";
+    return "ready";
 }
 
-const tea = await makeTea();
-print("Moss drinks his ${tea}");
+const data = await load();
+print("result: ${data}");

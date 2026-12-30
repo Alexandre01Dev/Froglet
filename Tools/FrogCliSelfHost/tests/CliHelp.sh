@@ -42,7 +42,12 @@ if [ "$mode" != "--write" ]; then
         if [ $code -eq 1 ] && grep -qF -- "$said" "$work/refused.out"; then echo "ok   frog $* is refused"; else echo "FAIL frog $* is refused"; cat "$work/refused.out"; failed=1; fi
     }
     refuses "this frog has no 'frog build --hybrid' yet" build --hybrid
-    refuses "this frog has no 'frog run --il' yet" run --il main.flet
+    "$frog" run --il main.flet > "$work/removed.out" 2>&1 < /dev/null
+    if [ $? -eq 64 ] && grep -qF -- "unknown option '--il'" "$work/removed.out"; then
+        echo "ok   frog run --il is unknown"
+    else
+        echo "FAIL frog run --il"; cat "$work/removed.out"; failed=1
+    fi
     if "$frog" doctor --ides > "$work/ides.json" && grep -q '"id": "tadpole"' "$work/ides.json"; then
         echo "ok   frog doctor --ides lists Tadpole"
     else

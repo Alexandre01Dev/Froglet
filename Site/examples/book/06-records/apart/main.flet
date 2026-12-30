@@ -2,7 +2,7 @@ record Spot { right: Int, ahead: Int }
 
 fun where(spot: Spot): String {
     return match (spot) {
-        Spot { right: 0, ahead: 0 } => "on the big leaf",
+        Spot { right: 0, ahead: 0 } => "origin",
         Spot { right: 0, ahead } => "${ahead} m straight ahead",
         Spot { right, ahead } => "${right} m to the right, ${ahead} m ahead",
     };

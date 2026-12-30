@@ -1,16 +1,8 @@
-class Frog {
-    var jumps: Int = 0;
-
-    fun jump() {
-        this.jumps += 1;
-    }
+class Counter {
+    var value: Int = 0;
+    fun add() { this.value += 1; }
 }
-
-const lily = Frog();
-const champion = lily;
-champion.jump();
-print(lily.jumps);
-
-const mint = Frog();
-mint.jump();
-print(lily == champion, lily == mint);
+const a = Counter();
+const b = a;
+b.add();
+print(a.value, a == b, a == Counter());

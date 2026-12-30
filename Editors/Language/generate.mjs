@@ -590,8 +590,8 @@ function parseInterfaceParameters(signature, documentation) {
     .filter(Boolean)
     .map((match) => [match[1], match[2]]));
   return splitTopLevelParameters(source).map((entry) => {
-    // A parameter type is a name, or a function type such as fun(HttpRequest, HttpResponse): Void.
-    const match = /^([A-Za-z_][A-Za-z0-9_]*)(\?)?: ([A-Za-z_][A-Za-z0-9_]*|fun\(.*\): [A-Za-z_][A-Za-z0-9_]*\??)(\.\.\.)?$/u
+    // Keep a collection type such as List<UInt8> together when reading the interface.
+    const match = /^([A-Za-z_][A-Za-z0-9_]*)(\?)?: ([A-Za-z_][A-Za-z0-9_]*(?:<[^();]+>)?\??|fun\(.*\): [A-Za-z_][A-Za-z0-9_]*\??)(\.\.\.)?$/u
       .exec(entry.trim());
     assert.ok(match, `Unsupported .fleti parameter: ${entry.trim()}.`);
     return {

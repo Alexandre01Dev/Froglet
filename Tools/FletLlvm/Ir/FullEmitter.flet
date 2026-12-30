@@ -893,6 +893,7 @@ class FullWriter {
     // change then keeps its object).
     var base: Int = 0;
     var fnName: String = "";
+    var measuring: Bool = false;
     // Its number, -1 for the top-level code.
     var function: Int;
     // The closure the body runs for: "%env", or "null" in a function only called directly (shapeOf).
@@ -2653,7 +2654,24 @@ class FullWriter {
         this.limitedBody = false;
         this.ordinaryBody = false;
         this.plainLoop = false;
+        Int firstLine = this.out.length;
         this.bodyWithCounts(fnName, funcId, start, end, localCount, paramCount, capturedLocals);
+        if (this.measuring) {
+            // Profile the body once, after any reference-count retry and before the fallback bodies.
+            // A common ABI wrapper, if present, precedes the last entry label.
+            var begin = this.out.length - 1;
+            while (begin >= firstLine && this.out[begin] != "entry:") { begin -= 1; }
+            if (begin >= firstLine) {
+                String label = if (funcId < 0) "<top>" else this.module.functions[funcId].name;
+                Int literal = this.pool.intern(label);
+                this.out[begin] = this.out[begin] + "\n  call void @fletllvm_profile_enter(i32 ${funcId + 1}, ptr @.str.${literal})";
+                for (lineIndex in (begin + 1)..this.out.length) {
+                    if (this.out[lineIndex].startsWith("  ret ")) {
+                        this.out[lineIndex] = "  call void @fletllvm_profile_leave()\n" + this.out[lineIndex];
+                    }
+                }
+            }
+        }
         // A partial proof is a dispatch, not a reason to disable independent
         // optimizations in the other arm. Any such optimization emits its own
         // guarded fallback, including for a quota on the projected arm.
@@ -2787,7 +2805,7 @@ class FullWriter {
         this.resultFact = if (!direct) -1 else if (typed && shape[paramCount] != 0) shape[paramCount] else 47;
         this.plainResult = this.resultFact >= 64 && this.resultFact % 64 == 4 &&
             !this.heldByParts(this.resultFact) && this.returnsPlainRecord(start, end);
-        this.nullBase = if (!runsFor && paramCount == 1 && cells.length == 1 &&
+        this.nullBase = if (!this.measuring && !runsFor && paramCount == 1 && cells.length == 1 &&
             this.borrowedParam[0] && this.resultFact == 2 && !this.resultFloat) this.readerBase(start, end) else "";
 
         // The code, written before the entry block, which depends on what it uses.
@@ -2813,7 +2831,7 @@ class FullWriter {
                 return;
             }
             this.module.libraryEntries.add(this.libraryEntry);
-        } else if (runsFor || paramCount != 1 || cells.length != 1 || this.paramKind[0] != 2 ||
+        } else if (this.measuring || runsFor || paramCount != 1 || cells.length != 1 || this.paramKind[0] != 2 ||
             this.resultFact != 2 || !this.borrowedParam[0] || this.resultFloat || !this.emitRecurrence(start, end, unit)) {
             this.emitCode(flow, start, end);
         }
@@ -4018,7 +4036,8 @@ class FullWriter {
     /// The code in [start, end): each block the program reaches, its operand stack in registers.
     fun emitCode(flow: RegionFlow, start: Int, end: Int) {
         if (this.limitedBody) { this.emitPrivateGraph(flow, start, end); }
-        if (this.emitLocalGraph(start, end) || this.emitGraphRegion(start, end) || this.emitTreeRegion(start, end)) { return; }
+        // Preserve observable calls during measurement, including recursive base cases and identity helpers.
+        if (!this.measuring && (this.emitLocalGraph(start, end) || this.emitGraphRegion(start, end) || this.emitTreeRegion(start, end))) { return; }
         this.prepareHeldTree(flow, start, end);
         if (this.heldTree == null && this.compactExtrema) { this.findExtrema(flow, start, end); }
         if (this.heldTree == null && end == start + 12 && this.function >= 0 && this.facts != null && this.module.ops[start + 3] == 33) {
@@ -7751,7 +7770,7 @@ class FullWriter {
         if (!reader) { this.pin(); }
         List<Int> shape = this.shapeOf(id);
         Bool typed = shape.length > 0;
-        if (typed && shape[count] == 60 && this.module.ops[this.current] == 33 && this.fillFields(count, kind)) {
+        if (!this.measuring && typed && shape[count] == 60 && this.module.ops[this.current] == 33 && this.fillFields(count, kind)) {
             return;
         }
         String args = this.argumentWords(shape, count);
@@ -7761,7 +7780,7 @@ class FullWriter {
         List<String> types = if (fact == 60) noTexts() else this.wordTypes(fact);
         String type = resultType(types);
         String call = "call ${type} @${this.directSymbol(id)}(ptr %mod, ${if (runsFor) "ptr null, " else ""}ptr %status${args}${this.moreOf(types)})";
-        if (id != this.function && count == 1 && fact == 2 && !runsFor && shape[0] == 2 && this.repeatedCalculation(id)) {
+        if (!this.measuring && id != this.function && count == 1 && fact == 2 && !runsFor && shape[0] == 2 && this.repeatedCalculation(id)) {
             String value = this.reuseCalculation(call, this.entryAt(0).bits);
             this.finish(1, this.given(value, fact, kind));
             return;
@@ -7772,7 +7791,7 @@ class FullWriter {
             this.finish(1, this.given(value, fact, kind));
             return;
         }
-        if (id == this.function && count == 1 && fact == 2 && shape[0] == 2 && !runsFor) {
+        if (!this.measuring && id == this.function && count == 1 && fact == 2 && shape[0] == 2 && !runsFor) {
             String? value = this.recursiveBase(call);
             if (value != null) {
                 this.finish(1, this.given(value, fact, kind));
@@ -12750,7 +12769,7 @@ fun libraryGraphTarget(m: Module, entry: Int, ends: List<Int>): Int {
 /// called by code that is not in the module: nothing is taken for granted of its values. With `check`, each value whose
 /// kind is taken for granted is checked when it is loaded (fletllvm_check_fact). `collector`: the program's own threshold
 /// of the cycle collector, in candidates; 0: the runtime's. `unwinds`: each function keeps the table that says how to unwind it.
-export fun emitFullModule(module: Module, entryFuncName: String? = null, library: Bool = false, check: Bool = false, collector: Int = 0, unwinds: Bool = false, exports: Set<Int>? = null): String {
+export fun emitFullModule(module: Module, entryFuncName: String? = null, library: Bool = false, check: Bool = false, collector: Int = 0, unwinds: Bool = false, exports: Set<Int>? = null, measuring: Bool = false): String {
     keepCaught(module);
     StringPool pool = StringPool();
     FullWriter w = FullWriter(module, pool);
@@ -12774,6 +12793,7 @@ export fun emitFullModule(module: Module, entryFuncName: String? = null, library
         }
     }
     List<Int> emptyCaps = [];
+    w.measuring = measuring;
     w.emitBody("flet_top", -1, 0, regionEnd(module, 0), 0, 0, emptyCaps);
     for (fi in 0..module.functions.length) {
         Function f = module.functions[fi];
@@ -12820,6 +12840,10 @@ export fun emitFullModule(module: Module, entryFuncName: String? = null, library
     if (w.readsLibraryState) { out.add("declare i32 @fletllvm_lib_graph_storage(ptr, i32, i32) nounwind"); }
     if (w.readsGraphWorld) { out.add("declare i32 @fletllvm_graph_immediate(i32) nounwind"); }
     programMainDeclarations(module, entryFuncName, out);
+    if (measuring) {
+        out.add("declare void @fletllvm_profile_enter(i32, ptr)");
+        out.add("declare void @fletllvm_profile_leave()");
+    }
     pool.emitGlobals(out);
     for (g in w.extraGlobals) {
         out.add(g);

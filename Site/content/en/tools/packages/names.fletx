@@ -15,20 +15,21 @@ export fun App(): Node {
             <li>two parts, never more: the owner, then the package;</li>
             <li>each part is lowercase letters, digits and <code>_</code>, starts with a letter, and is not a Froglet
                 keyword;</li>
-            <li>at most 32 characters for the owner, 64 for the whole name.</li>
+            <li>at most 32 characters for the owner, 64 for the package segment.</li>
         </ul>
         <p>
-            There is no hyphen, because the name is also the way to import the package: <code>ada.weather</code> is
+            Use the package name in imports. <code>ada.weather</code> is
             imported as <code>import ada.weather.{"{…}"}</code>. Its files keep the short name. The
             package <code>ada.weather</code> ships <code>weather.flet</code>, and its
             file <code>weather/today.flet</code> is <code>import ada.weather.today.{"{…}"}</code>. Any other name
             is <Diag code="FLET1513"/> in the manifest and <Diag code="FLET1516"/> in another project's dependencies:
         </p>
         <Example id="tools/packages/names/invalid"/>
+        <p>Native profiler IDs can end in <code>-profiler</code>. For example, install <code>canon.tracy-profiler</code> and use <code>canon.tracy_profiler</code> to import its module. You can <Xref page="perf/profiling">profile a program</Xref> without importing the module.</p>
 
         <h2>Who may publish under a name</h2>
         <Note>
-            Publishing and registries are not in <code>frog</code> yet.
+            Check a name with <code>frog info demo.math</code> against the registry you intend to use. Account and ownership rules depend on that registry.
         </Note>
         <p>
             The owner is an account or an organisation of the registry. Only that account, or the members of that

@@ -19,6 +19,28 @@ export async function finish(id, { html, facts }, { pages, frame, block, live, t
     const words = pages.wordsOf(id);
     const content = parse(html).firstElementChild;
     for (const place of content.querySelectorAll("[data-fill]")) place.replaceWith(...(await frame.call(place.getAttribute("data-fill"))).childNodes);
+    // Keep the chapter link in place. The disclosure below it shares the page's actual section IDs.
+    if (facts.lessons) {
+        for (const link of content.querySelectorAll('[data-ui="tocList"] a')) {
+            const target = link.getAttribute("href");
+            const lessons = facts.lessons[target.replace(/^page:/, "")];
+            if (!lessons?.length) continue;
+            const more = new Element(null, "details");
+            const summary = new Element(null, "summary");
+            summary.textContent = locales.text(words, "cover.contents") + " (" + lessons.length + ")";
+            const list = new Element(null, "ol");
+            for (const lesson of lessons) {
+                const item = new Element(null, "li");
+                const anchor = new Element(null, "a");
+                anchor.setAttribute("href", target + "#" + lesson.id);
+                anchor.textContent = lesson.title;
+                item.append(anchor);
+                list.append(item);
+            }
+            more.append(summary, list);
+            link.after(more);
+        }
+    }
     for (const figure of content.querySelectorAll("figure[data-example], figure[data-code]")) {
         const drawn = await block(figure);
         if (drawn) figure.replaceWith(parse(drawn));

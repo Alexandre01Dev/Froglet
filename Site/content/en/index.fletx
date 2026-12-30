@@ -7,6 +7,7 @@ import unroll.{Unroll};
 import compare.{Compare, From, More, Labels};
 import first.{Lesson, FirstWords};
 import people.{People, Person};
+import ambassadors.{Ambassadors};
 import rivals.{Rivals, Measure, Duel};
 import written.{Written, Piece};
 import tongue.{Tongue, TongueWords};
@@ -106,11 +107,12 @@ const TONGUE = TongueWords(yours: "your language", uses: "the program that uses 
 
 // Code that writes code: the programs, and what frog writes from them, are in data/written/, and tools/written.mjs runs them.
 const PIECES = [
-    Piece(id: "derive", mark: "", tab: "derive", title: "Three words, and frog writes the rest.", says: "Each word asks a package to write code for your type. *Take a word away, and its code goes with it*.", right: "", sees: "The program prints", opens: "", words: "derive", none: "Nothing to write.", more: ""),
-    Piece(id: "count", mark: "", tab: "Your own derive", title: "Six lines, and frog can count your fields.", says: "count.flet is ordinary Froglet. *frog runs it while it compiles*: it reads your type, and gives code back.", right: "What frog writes", sees: "The program prints", opens: "", words: "", none: "", more: "Add a field"),
     Piece(id: "cycle", mark: "cycle Life { Egg -> Tadpole -> Frog }", tab: "A word of yours", title: "One line writes eight.", says: "You say in what order things go. *A small function in Froglet writes the rest*.", right: "What frog writes", sees: "After the egg", opens: "See the function that writes these lines", words: "", none: "", more: ""),
     Piece(id: "csv", mark: "using interop.csv", tab: "A table", title: "A table becomes code.", says: "Each row is *checked before the program starts*. Put a word where a number goes, and frog tells you which row.", right: "What frog writes", sees: "One more jump", opens: "", words: "", none: "", more: ""),
+    Piece(id: "json", mark: "using interop.json", tab: "A JSON file", title: "A JSON file becomes part of the program.", says: "Each name becomes a value, with its type. frog reads the file while it compiles: *when the program starts, there is nothing left to read*.", right: "What frog writes", sees: "The program prints", opens: "", words: "", none: "", more: ""),
     Piece(id: "types", mark: "typeOf<Frog>()", tab: "Your types", title: "One function for all your types.", says: "typeOf gives the name of a type and its fields. Add a field, and *the function follows*.", right: "The function", sees: "Same function", opens: "", words: "", none: "", more: ""),
+    Piece(id: "derive", mark: "", tab: "derive", title: "Three words, and frog writes the rest.", says: "Each word asks a package to write code for your type. *Take a word away, and its code goes with it*.", right: "", sees: "The program prints", opens: "", words: "derive", none: "Nothing to write.", more: ""),
+    Piece(id: "count", mark: "", tab: "Your own derive", title: "Six lines, and frog can count your fields.", says: "count.flet is ordinary Froglet. *frog runs it while it compiles*: it reads your type, and gives code back.", right: "What frog writes", sees: "The program prints", opens: "", words: "", none: "", more: "Add a field"),
 ];
 
 // The two programs of the AI: the one that it gets wrong, and the one that it puts right.
@@ -122,7 +124,7 @@ const PEOPLE = [
     Person(kind: "beginner", who: "Beginners", says: "You are starting out, or you have *never written code*.", gets: ["Your first program is one line long.", "When something is wrong, frog says where and why.", "The book explains the words that others take for granted."], link: "Start the book", page: href("book/01-hello")),
     Person(kind: "developer", who: "Developers", says: "You already have code, and *habits of your own*.", gets: ["Your Python, Rust, Java or C files import as they are.", "The same code makes a program, a web page or a library.", "Your AI gets clear answers from frog, and puts itself right."], link: "Compare with my language", page: href("compare/index")),
     Person(kind: "company", who: "Companies", says: "You have a team, and code *that has to last*.", gets: ["One file at a time: what you have stays in place.", "The project says what its packages are allowed to do.", "Free for every company, whatever its size. Still experimental: begin with a small tool."], link: "Froglet in a company", page: href("enterprise")),
-    Person(kind: "angel", who: "Investors", says: "You look for a project *to back early*.", gets: ["Froglet is free. LilyFrame, the engine made with it, will have a paid licence for larger companies.", "The compiler is written in Froglet itself.", "The measurements are public, even those that Rust wins."], link: "See the licences and write to us", page: href("enterprise")),
+    Person(kind: "angel", who: "Investors", says: "You look for a project *to back early*.", gets: ["Froglet is free. LilyFrame, the engine made with it, is open source and also sold: from one million euros of revenue, keeping your code to yourself takes a paid licence.", "The compiler is written in Froglet itself.", "The measurements are public, even those that Rust wins."], link: "See the licences and write to us", page: href("enterprise")),
 ];
 
 // The three programs that one can start from. Each of them was run.
@@ -238,7 +240,7 @@ export fun App(): Node {
           <h2>Code that writes code.</h2>
           <p>This is metaprogramming. You give the idea, frog writes the code, <span class="fluo">checks it like yours</span>, and only then builds your program.</p>
           <Written all={PIECES} label="Ways to write code with code"/>
-          <p class="suite"><code>derive</code> is brand new: the published <code>frog</code> does not have it yet. <a href={href("workbench/metaprogramming")}>Read the guide</a></p>
+          <p class="suite"><a href={href("workbench/metaprogramming")}>Read the guide</a></p>
         </section>
         <section class="bloc ia" id="ia">
           <div>
@@ -358,20 +360,23 @@ export fun App(): Node {
           </div>
           <div class="aide">
             <div>
-              <p>Lily dreams of <span class="fluo">a bigger pond</span>. Every word that you teach makes it grow.</p>
+              <p>Lily dreams of <span class="fluo">a bigger pond</span>. Try a word from elsewhere, or invent your own. Lily does not have it? Suggest it.</p>
               <div class="viens" role="group" aria-label="Words to try"><button type="button" data-de="ruby" data-line="print(&quot;hop&quot;.upcase())" aria-pressed="true">upcase</button><button type="button" data-de="javascript" data-line="print(&quot;hop&quot;.toUpperCase())" aria-pressed="false">toUpperCase</button><button type="button" data-de="javascript" data-line="console.log(&quot;hop&quot;)" aria-pressed="false">console.log</button><button type="button" data-de="php" data-line="echo(&quot;hop&quot;)" aria-pressed="false">echo</button></div>
             </div>
             <div class="ribbit">
               <div class="onglets"><span class="puce">main.flet</span></div>
               <div class="volet" data-langue="froglet" data-modifiable="">{"print(\"hop\".upcase())"}</div>
-              <div class="rend" data-said="" data-knows="Lily knows this one, and writes" data-misses="Lily does not know this one yet." data-fine="This is Froglet already."><p aria-live="polite">Lily does not know this one yet.</p><a href={href("contributing")}>Teach it</a></div>
+              <div class="rend" data-said="" data-knows="Lily knows this one, and writes" data-misses="Lily does not know this one yet." data-fine="This is Froglet already."><p aria-live="polite">Lily does not know this one yet.</p><a href="mailto:ata@taillet.net?subject=A%20word%20for%20Lily">Suggest it</a></div>
             </div>
           </div>
           <div class="etang">
-            <article><i aria-hidden="true">Aa</i><h3>Teach Lily a word</h3><p>One line in a small function is enough. You need not know the compiler.</p><a href={href("contributing")}>See how</a></article>
-            <article><i aria-hidden="true">!</i><h3>Tell what goes wrong</h3><p>Send the program, and say what you expected.</p><a href="mailto:ata@taillet.net">Write to me</a></article>
-            <article><i aria-hidden="true">é</i><h3>Translate a page</h3><p>The site speaks English and French. Which language is next?</p><a href={href("contributing")}>Change this site</a></article>
-            <article><i aria-hidden="true">{"{ }"}</i><h3>Share a package</h3><p>A tool, a grammar, a small language: others can add it to their project.</p><a href={href("tools/frogpkg/publishing")}>Make a package</a></article>
+            <article><i aria-hidden="true">Aa</i><h3>Suggest a syntax</h3><p>A word or a way of writing, from another language or from your imagination.</p><a href="mailto:ata@taillet.net?subject=A%20word%20for%20Lily">Send it</a></article>
+            <article><i aria-hidden="true">!</i><h3>Tell what goes wrong</h3><p>Send the program, and say what you expected.</p><a href="mailto:ata@taillet.net?subject=A%20problem%20in%20Froglet">Report it</a></article>
+            <article><i aria-hidden="true">?</i><h3>Share an idea</h3><p>What is missing, what surprises you, what could be simpler.</p><a href="mailto:ata@taillet.net?subject=An%20idea%20for%20Froglet">Tell me</a></article>
+            <div class="mare">
+              <div><h3>Become an ambassador of the pond.</h3><p>A library, a tool, a small language: <b>everything you make grows the pond</b>. A water lily is waiting, with your name on it.</p><a class="plein" href={href("tools/frogpkg/publishing")}>Take my water lily</a></div>
+              <Ambassadors lang="en" free="And you?" page={href("tools/frogpkg/publishing")}/>
+            </div>
           </div>
           <p class="sous">The sources will be on GitHub with the first version. Until then, a question or a suggestion? Contact me: <a href="mailto:ata@taillet.net">ata@taillet.net</a></p>
         </section>
@@ -382,7 +387,7 @@ export fun App(): Node {
             <div class="lf-etang" role="img" aria-label="A drawing application open on a laptop, at the edge of a pond at night"></div>
             <div class="lf-mots">
               <div><p class="lf-nom"><svg class="lf-nenuphar" viewBox="0 0 20 20" aria-hidden="true"><path fill="#4FB36B" d="M10 1.500a8.500 8.500 0 1 0 8.500 8.500H10z"/><circle fill="#F78BB6" cx="14.4" cy="5.600" r="2.900"/></svg>LilyFrame</p><p class="lf-gros">Your site becomes an app.<br/>Without Chrome inside.</p></div>
-              <div><p>Write the screen, the colours and the server in Froglet, and frog compiles them. LilyFrame opens your app in a window of its own, and draws every pixel with its own engine.</p><a class="lf-lien" href="https://lilyframe.dev/">Discover LilyFrame</a></div>
+              <div><p>Write the screen, the colours and the server in Froglet, and frog compiles them. LilyFrame opens your app in a window of its own, and draws every pixel with its own engine.</p><a class="lf-lien" href="https://lilyframe.dev/">Discover LilyFrame</a><p class="lf-licence">Open source under AGPLv3. Also free to keep your code private, below one million euros of revenue. <a href="https://lilyframe.dev/licence/?lang=en">See the licences</a></p></div>
             </div>
             <dl class="lf-poids"><div><dt>LilyFrame</dt><dd style="--part:6%"><b>18.4 MB</b></dd></div><div><dt>Electron</dt><dd style="--part:100%"><b>300.9 MB</b></dd></div></dl>
             <p class="lf-poids-dit">The folder to ship for the same small chat app, on macOS. Measured on 28 December 2026, with Electron 44. LilyFrame opens apps on macOS and Windows; Linux and phones come later.</p>
@@ -401,5 +406,6 @@ export fun App(): Node {
           <p class="gestes"><a class="plein" href={href("book/01-hello")}>Write my first program</a><a href={href("compare/index")}>Compare with my language</a><a href={href("reference/index")}>Open the reference</a></p>
         </section>
         <p class="auteur"><b>Froglet is created by <a href={href("author")}>Alexandre Taillet</a>.</b></p>
+        <p class="fait-avec">This site is made with <a href={href("book/index")}><svg viewBox="14 6 124 151" aria-hidden="true"><path fill="#79B03A" d="M20,139.500 L20,51 C20,39.4 29.4,30 41,30 L120,30 C124.4,30 128.4,32.8 129.9,37 C131.4,41.3 130,46 126.5,48.7 C112.2,60.1 95.3,69.4 76.8,77 C73.7,78.3 71.9,81.4 72.2,84.7 C72.5,88 74.9,90.7 78.1,91.3 L96,95 C101.7,96.1 105.6,101.4 105.1,107.2 L105,108.7 C104.4,114.9 98.9,119.6 92.6,119.1 L63.2,116.9 C60.3,116.6 57.4,117.6 55.1,119.6 C52.9,121.5 51.6,124.3 51.4,127.3 L50.7,140.3 C50.3,148 44,154 36.2,154 L34.5,154 C26.5,154 20,147.5 20,139.5 Z"/><circle fill="#FFD25A" cx="62.5" cy="35" r="26"/><rect fill="#173D2B" x="60" y="25" width="20" height="20" rx="3"/></svg>Froglet</a> and <a class="nuit" href="https://lilyframe.dev/"><svg viewBox="0 0 20 20" aria-hidden="true"><path fill="#4FB36B" d="M10 1.500a8.500 8.500 0 1 0 8.500 8.500H10z"/><circle fill="#F78BB6" cx="14.4" cy="5.600" r="2.900"/></svg>LilyFrame</a></p>
     </Home>;
 }

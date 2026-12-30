@@ -114,7 +114,7 @@ foreach ($name in @('Asm', 'ClassFile', 'Code', 'FullBody', 'FullClasses', 'Full
 # 4. The bytecode machine `frog debug` runs a program on, under Vm/ (rewriting its imports): FletVm without its tiers and
 #    its C runtime (Host/Files.flet), which this frog's own sources cannot declare.
 $vmDir = Join-Path $RepoRoot 'Tools\FletVm'
-$vmFiles = @('Host\Floats.flet', 'Host\Text.flet', 'StandardLibrary\StandardFletModule.flet')
+$vmFiles = @('Host\Floats.flet', 'Host\Text.flet', 'Host\TierEmitter.flet', 'StandardLibrary\StandardFletModule.flet', 'StandardLibrary\JsonCalls.flet')
 foreach ($folder in @('Bytecode', 'Runtime', 'Debugging')) {
     $vmFiles += Get-ChildItem -Path (Join-Path $vmDir $folder) -Recurse -Filter '*.flet' | ForEach-Object { $_.FullName.Substring($vmDir.Length + 1) }
 }

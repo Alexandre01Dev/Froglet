@@ -26,10 +26,21 @@ export class FletPackageNaming {
         return FletPackageNaming.isSegment(owner, FletPackageNaming.maxOwnerLength) && !FletPackageNaming.isLanguageOwner(owner);
     }
 
+    // A native profiler has a package ID like canon.tracy-profiler and a regular module identifier.
+    static fun isPackageSegment(text: String): Bool {
+        if (FletPackageNaming.isSegment(text)) { return true; }
+        return text.endsWith("-profiler") && text.length <= FletPackageNaming.maxNameLength &&
+            FletPackageNaming.isSegment(text.substring(0, text.length - 9));
+    }
+
+    static fun moduleName(name: String): String {
+        return if (name.endsWith("-profiler")) name.replace("-", "_") else name;
+    }
+
     /// Whether `name` is `owner.name`.
     static fun isQualified(name: String): Bool {
         Int dot = name.indexOf(".");
-        return dot >= 0 && FletPackageNaming.isValidOwner(name.substring(0, dot)) && FletPackageNaming.isSegment(name.substring(dot + 1));
+        return dot >= 0 && FletPackageNaming.isValidOwner(name.substring(0, dot)) && FletPackageNaming.isPackageSegment(name.substring(dot + 1));
     }
 
     /// Whether `name` is a legacy single-segment name.
@@ -94,7 +105,7 @@ export class FletPackageNaming {
                 return "'${segments[0]}' is not a valid owner: lowercase letters, digits and '_', starting with a letter, " +
                     "at most ${FletPackageNaming.maxOwnerLength} characters, and not a Froglet keyword.";
             }
-            if (!FletPackageNaming.isSegment(segments[1])) {
+            if (!FletPackageNaming.isPackageSegment(segments[1])) {
                 return "'${segments[1]}' is not a valid package name: lowercase letters, digits and '_', starting with a letter, " +
                     "at most ${FletPackageNaming.maxNameLength} characters, and not a Froglet keyword.";
             }

@@ -5,7 +5,7 @@
 # reach the command exactly, one argument per word, and the command's Int must be the exit code. Also: a command named
 # like a program on PATH is refused, and `--as` installs it under another name.
 #
-#   scripts/tool-launchers-check.sh            # builds Tools/FrogCli (Debug) first
+#   scripts/tool-launchers-check.sh            # requires publish and launcher support
 #   FROG="path/to/frog" scripts/tool-launchers-check.sh
 set -euo pipefail
 
@@ -15,13 +15,8 @@ trap 'rm -rf "$WORK"' EXIT
 export FROG_HOME="$WORK/home"
 export NO_COLOR=1
 
-if [[ -z "${FROG:-}" ]]; then
-    dotnet build "$REPO/Tools/FrogCli/FrogCli.csproj" -c Debug -m:2 -nologo -v q >/dev/null
-    FROG_DLL="$(ls "$REPO"/Tools/FrogCli/bin/Debug/net*/frog.dll | head -1)"
-    frog() { dotnet "$FROG_DLL" "$@"; }
-else
-    frog() { "$FROG" "$@"; }
-fi
+: "${FROG:?Set the full path of the CLI under test}"
+frog() { "$FROG" "$@"; }
 
 failures=0
 fail() { echo "FAIL: $*" >&2; failures=$((failures + 1)); }

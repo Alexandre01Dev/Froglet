@@ -1,154 +1,55 @@
 // covers:
 include std.dom;
-import site.{Page, Lead, Example, Margin, Recap, Exercise, Diag, Xref};
+import site.{Page, Example, Code, Exercise, Xref, Diag};
 
 export fun App(): Node {
     return <Page needs={["book/13-iterators"]}>
-        <Lead>
-            Pin a list of names to the wall, and whoever adds a name changes it for everybody. Hand out photocopies, and each
-            frog scribbles on its own. A program does both. Which one it is depends on the kind of value.
-        </Lead>
-
-        <h2>Two names, one list</h2>
-        <p>
-            Picture a list as a sheet of paper on the wall, and a variable as a name tag pinned to it. The
-            line <code>const same = pond;</code> makes a second tag, and pins it to the sheet that is already there.
-        </p>
+        <h2 id="two-names-one-list">Share a list</h2>
+        <p>Add an item through <code>same</code> and read <code>names</code>.</p>
         <Example id="book/14-shared-or-copied/two-names"/>
-        <p>
-            Moss was added through <code>same</code>, and <code>pond</code> shows him too, because there is only one sheet. Add
-            a frog through <code>pond</code>, and look at <code>same</code>. Maps, sets and the
-            other <Xref page="book/11-collections">collections</Xref> that can change work the same way.
-        </p>
-
-        <h2>Objects are shared too</h2>
-        <p>
-            An object made from a <Xref page="book/08-classes">class</Xref> hangs on the wall like a list. When you give it to a
-            function, the function gets one more tag on the same object.
-        </p>
+        <p>Assignment copies a reference. Both names reach one list. Maps and sets behave the same way.</p>
+        <h2 id="objects-are-shared-too">Share an object</h2>
         <Example id="book/14-shared-or-copied/coach"/>
-        <p>
-            Lily trains twice, once under each name, and both sessions count. Write <code>const champion = Frog();</code> and
-            there are two frogs: Lily then has 3 jumps.
-        </p>
-
-        <h2>Your number stays yours</h2>
-        <p>
-            A number is so small that it is written on the tag itself. A function that receives it writes it on a tag of its
-            own, and can change that one as it likes.
-        </p>
+        <p>Both calls change one field. Replace <code>const b = a;</code> with <code>const b = Counter();</code> to get 3.</p>
+        <h2 id="your-number-stays-yours">Follow the parameters</h2>
         <Example id="book/14-shared-or-copied/your-number"/>
-        <p>
-            In <code>grow</code>, <code>size</code> became 31, and <code>lily</code> is still 30. The mark on the door stayed,
-            since <code>marks</code> and <code>door</code> are pinned to the same list. When a function should change your number,
-            you say so with <Xref page="book/15-ref"><code>ref</code></Xref>, in the next chapter.
-        </p>
-        <p>
-            Write <code>marks = [1, 2];</code> in place of <code>marks.add(size);</code>, and <code>grow</code> only moves its own
-            tag to another sheet. Yours stays where it was.
-        </p>
-
-        <h2>A struct is photocopied</h2>
-        <p>
-            A <Xref page="book/07-structs">struct</Xref> is copied each time it gets a new place: another variable, a
-            function, a list, or the variable of a <code>for</code>.
-        </p>
+        <p>The original number stays 30. The function changes its copy and appends 31 to the shared list. Reassigning the list parameter would replace only its local reference.</p>
+        <h2 id="a-struct-is-photocopied">Copy a struct</h2>
         <Example id="book/14-shared-or-copied/lily-pads"/>
-        <p>
-            Moving <code>trip</code> leaves <code>home</code> where it is. The loop changes nothing in the list, because each
-            turn works on a photocopy. To change the pads in the list, go through their
-            place: <code>{"for (i in 0..pads.length) { pads[i].x = 9; }"}</code>.
-        </p>
-        <Margin kind="python">
-            Lists and objects behave as you know them. The struct is what is new: assigning it makes a copy.
-        </Margin>
-
-        <h2>A record never changes</h2>
-        <p>
-            Mint has trained and jumps farther. Her <Xref page="book/06-records">record</Xref> stays as it is.
-            Use <code>with</code> to make a new one from it.
-        </p>
+        <p>Assignment and each <code>for</code> iteration make copies. Write to <code>pads[0].x</code> to update the first item.</p>
+        <h2 id="a-record-never-changes">Replace a record</h2>
         <Example id="book/14-shared-or-copied/record"/>
-        <p>
-            <code>mint</code> and <code>same</code> still show 31. Since nothing can change a record, it does not matter
-            whether two names share it or each have a copy. A <code>String</code> and the value of
-            an <Xref page="book/09-enums-and-match">enum</Xref> are the same in this.
-        </p>
-        <Margin kind="careful">
-            A record can hold a list. The record always keeps the same list, but the list can still grow, and everybody who
-            holds the record sees it.
-        </Margin>
-
-        <h2>const pins the name</h2>
-        <p>
-            With <code>const</code>, a name stays on the same thing. The thing can still change. One line of this
-            program is allowed, and another is refused.
-        </p>
+        <p><code>with</code> produces a new value. The two original names keep 31. Strings and enums also behave like immutable values.</p>
+        <h2 id="const-pins-the-name">Fix the binding with const</h2>
         <Example id="book/14-shared-or-copied/const-list"/>
-        <p>
-            Moss may come in: it is still the same sheet, with one more name. But <code>{"pond = [\"Zoe\"];"}</code> wants to
-            pin the name tag to another sheet, and <code>const</code> forbids it (<Diag code="FLET1206"/>). Take that
-            line out, or declare <code>pond</code> with <code>var</code>.
-        </p>
-        <p>
-            For a list that a function may read and not change, there is <code>readonly</code>,
-            in <Xref page="book/16-clone-and-readonly">chapter 16</Xref>.
-        </p>
-
-        <h2>Ask for a photocopy</h2>
-        <p>
-            You want to remember who was there before the pond emptied. A second name would not help: it would show the empty
-            pond. Ask for a copy with <code>clone()</code>.
-        </p>
+        <p><Diag code="FLET1206"/> flags replacement of the list. Delete that assignment and run again. <code>add</code> still works. Neither <code>var</code> nor <code>const</code> determines copying.</p>
+        <h2 id="ask-for-a-photocopy">Keep a separate list</h2>
         <Example id="book/14-shared-or-copied/own-copy"/>
-        <p>
-            Take <code>.clone()</code> away, and both lines show an empty list. The copy is one sheet deep: if the list holds
-            objects or other lists, both sheets lead to the same ones. How to copy those as well is
-            in <Xref page="book/16-clone-and-readonly">chapter 16</Xref>.
-        </p>
-
-        <h2>Equal, or the same one?</h2>
-        <p>
-            Two records with the same contents are equal, and so are two texts, two numbers or two structs. Two lists are equal
-            only when they are one and the same sheet.
-        </p>
+        <p><code>clone()</code> copies the list before <code>clear()</code>. Remove <code>.clone()</code> and both printed lists will be empty.</p>
+        <h2 id="equal-or-the-same-one">Compare contents and identity</h2>
         <Example id="book/14-shared-or-copied/equal"/>
-        <p>
-            In the last line the names are the same, but the list was just made, so it is another one. Objects compare like
-            lists, unless their class has a method <Xref page="reference/items/classes"><code>equals</code></Xref> that says what
-            equal means for them.
-        </p>
-
-        <h2>The whole rule</h2>
-        <table>
-            <thead><tr><th>What it is</th><th>A second name, or a function</th><th>Equal when</th></tr></thead>
-            <tbody>
-                <tr><td>a list, a map, a set, an object, a lambda</td><td>gets the same one</td><td>it is the same one</td></tr>
-                <tr><td>a struct</td><td>gets a copy</td><td>the contents are equal</td></tr>
-                <tr><td>a number, a <code>Bool</code>, a <code>String</code>, a record, an enum</td><td>gets a value that cannot change</td><td>the contents are equal</td></tr>
-            </tbody>
-        </table>
-        <p>
-            <code>var</code> or <code>const</code> makes no difference here. The page
-            on <Xref page="reference/memory/value-semantics">value and reference semantics</Xref> goes through every type.
-        </p>
-        <p>
-            You never take a sheet off the wall yourself. When no tag is left on it, Froglet takes its room back
-            (<Xref page="reference/memory/model">how memory works</Xref>).
-        </p>
-
-        <Recap>
-            <ul>
-                <li>Lists, maps, sets and objects are shared: a change through one name shows through all.</li>
-                <li>Structs are copied each time they get a new place.</li>
-                <li>Numbers, texts, records and enums cannot change, so nobody can change yours.</li>
-                <li><code>const</code> holds the name, and the list can still change.</li>
-                <li>For a list of your own, write <code>clone()</code>.</li>
-            </ul>
-        </Recap>
-        <Exercise id="book/14-shared-or-copied/try-guest">
-            <code>withMoss</code> should answer the guest list with Moss on it. It also writes him on the sheet of the pond,
-            where he does not live. Correct the function so that <code>pond</code> stays as it was.
-        </Exercise>
+        <p>Strings, numbers, booleans, structs, records and enums compare by value. Mutable collections and functions compare by identity. A class can customize <code>equals</code>.</p>
+        <h2 id="the-whole-rule">Predict what stays visible</h2>
+        <p>Before changing a value, check who has a reference to the same object. Closures can keep it alive too. Froglet manages memory reclamation when references disappear.</p>
+        <h2 id="practice">Exercise · Preserve the source</h2>
+        <Exercise id="book/14-shared-or-copied/practice">Add <code>"Sam"</code> to the result while preserving the original list.</Exercise>
+        <p>The editor checks your answer in a second run with this code appended. The console shows only the first run.</p>
+        <Code text={"print(original);"}/>
+        <p>Expected last line of the test</p>
+        <Code text={"[Alex, Robin]"}/>
+        <details><summary>Hint</summary><p>Copy before <code>add</code> and return the copy.</p></details>
+        <details><summary>Solution</summary><Example id="book/14-shared-or-copied/solution"/></details>
+        <details><summary>Related pages</summary><ul>
+        <li><Xref page="book/11-collections">Lists, maps and sets</Xref></li>
+        <li><Xref page="book/08-classes">Classes and objects</Xref></li>
+        <li><Xref page="book/15-ref">ref: changing in place</Xref></li>
+        <li><Xref page="book/07-structs">Structs: small values that copy</Xref></li>
+        <li><Xref page="book/06-records">Records and their fields</Xref></li>
+        <li><Xref page="book/09-enums-and-match">Enums and match: one value among several cases</Xref></li>
+        <li><Xref page="book/16-clone-and-readonly">clone, deepClone and readonly</Xref></li>
+        <li><Xref page="reference/items/classes">Classes</Xref></li>
+        <li><Xref page="reference/memory/value-semantics">Value and reference semantics</Xref></li>
+        <li><Xref page="reference/memory/model">The memory model</Xref></li>
+        </ul></details>
     </Page>;
 }

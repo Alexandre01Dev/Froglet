@@ -1,8 +1,8 @@
-error FLET1274: Record field 'jump' is immutable; use 'with' to copy-update it.
-  --> main.flet:4:6
+error FLET1274: Record field 'x' is immutable; use 'with' to copy-update it.
+  --> main.flet:3:3
   |
-4 | mint.jump = 4;
-  |      ^^^^
+3 | a.x = 4;
+  |   ^
 
 error: Compilation failed: 1 error(s)
 help: Froglet's rules in one page: frog brief

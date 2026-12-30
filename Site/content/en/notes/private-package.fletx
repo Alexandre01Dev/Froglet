@@ -10,17 +10,19 @@ export fun App(): Node {
             project.
         </p>
         <Note>
-            Not in <code>frog</code> yet, except the folder beside your
-            project: <code>{"mylib { path = \"../mylib\" }"}</code> under <code>dependencies</code>,
-            then <code>frog install</code>.
+            Start with the <code>demo.units</code> library from <Xref page="notes/publish">the publishing exercise</Xref>. The native CLI can publish pure Froglet libraries to a folder. The later HTTP and Git examples need a client and server with those features. The built-in native server only serves reads on the loopback interface.
         </Note>
 
         <h2>Share packages through a folder registry</h2>
         <p>
-            A folder registry needs no server and works offline or on a shared network drive. Point <code>FROG_REGISTRY</code> (or <code>--registry</code>,
+            Choose an empty folder for this exercise. Replace the sample path with its absolute path. A folder registry needs no server and works offline or on a shared network drive. Point <code>FROG_REGISTRY</code> (or <code>--registry</code>,
             or the <code>registry</code> line of <code>project.pad</code>) at the folder:
         </p>
-        <Code text={"export FROG_REGISTRY=\"/path/to/team-registry\"\n\n# In the library folder\nfrog publish\n\n# In a consuming project\nfrog add units\nfrog install"}/>
+        <Code text={"export FROG_REGISTRY=\"/path/to/team-registry\"\n\n# In the library folder\nfrog publish --dry-run\nfrog publish\n\n# In a consuming project\nfrog add demo.units\nfrog install"}/>
+        <p>In the consuming project, put this program in <code>main.flet</code>.</p>
+        <Code text={"import demo.units.{greet};\nprint(greet(\"Ada\"));"}/>
+        <Code text={"frog run --native main.flet\nfrog run --vm --max-instructions 1000000 main.flet"}/>
+        <p>Each run prints <code>Hello, Ada!</code>. A folder registry supports this exercise. Registering a key with a server and yanking a version require an HTTP registry.</p>
         <p>
             Versions are immutable (<code>packages/&lt;name&gt;/&lt;version&gt;.zip</code> beside <code>index.json</code>),
             signatures are verified and stored if present, and no 24-hour cooldown applies because writing requires
@@ -38,7 +40,7 @@ export fun App(): Node {
             For quick local tests (as in <code>Examples/FrogPackages/run-sample.sh</code>), a single shared token
             works too:
         </p>
-        <Code text={"frog registry serve --root /tmp/reg --port 4873 --token \"<shared-token>\" --plain\nexport FROG_REGISTRY=\"http://localhost:4873\"\nexport FROG_TOKEN=\"<shared-token>\"\nfrog publish\nfrog add units --allow-new"}/>
+        <Code text={"frog registry serve --root /tmp/reg --port 4873 --token \"<shared-token>\" --plain\nexport FROG_REGISTRY=\"http://localhost:4873\"\nexport FROG_TOKEN=\"<shared-token>\"\nfrog publish\nfrog add demo.units --allow-new"}/>
         <p>
             <code>--allow-new</code> is needed when installing a version published less than 24 hours ago from an
             HTTP registry.

@@ -1,7 +1,7 @@
-const ponds = [["Lily", "Mint"], ["Moss"]];
-const near = ponds.clone();
-const far = ponds.deepClone();
+const groups = [["Alex", "Robin"], ["Sam"]];
+const near = groups.clone();
+const far = groups.deepClone();
 
-ponds[0].add("Zoe");
+groups[0].add("Zoe");
 print(near);
 print(far);

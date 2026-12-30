@@ -7230,6 +7230,9 @@ FROGLET_RT_API void froglet_number_definitions(void) {
 #include <limits.h>
 #include <sys/stat.h>
 #include <unistd.h>
+#if defined(__APPLE__)
+#include <mach-o/dyld.h>
+#endif
 #endif
 
 static int froglet_cli_argc = 0;
@@ -7639,7 +7642,17 @@ FROGLET_RT_API FrogletValue froglet_std_env_get(FrogletValue name, FrogletStatus
     free(u8val);
     return result;
 #else
-#if defined(__linux__)
+#if defined(__APPLE__)
+    if (strcmp(utf8, "FROGLET_PROGRAM") == 0) {
+        /* dyld can return a relative path or the symlink a package manager installed. */
+        char path[PATH_MAX], resolved[PATH_MAX];
+        uint32_t size = sizeof path;
+        free(utf8);
+        if (_NSGetExecutablePath(path, &size) != 0 || !realpath(path, resolved))
+            return froglet_null();
+        return froglet_text_from_utf8((const uint8_t *)resolved, strlen(resolved), status);
+    }
+#elif defined(__linux__)
     if (strcmp(utf8, "FROGLET_PROGRAM") == 0) { /* the running program's own file */
         char self[PATH_MAX];
         ssize_t length = readlink("/proc/self/exe", self, sizeof self);

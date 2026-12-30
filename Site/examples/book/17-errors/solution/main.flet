@@ -1,0 +1,7 @@
+fun check(n: Int): Result<String, String> {
+    if (n > 80) { return Err("too large"); }
+    return Ok("valid");
+}
+print(check(60));
+print(check(95));
+print(check(81), check(80));

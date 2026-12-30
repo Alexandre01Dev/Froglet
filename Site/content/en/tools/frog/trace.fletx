@@ -63,9 +63,6 @@ export fun App(): Node {
                 <tr><td>64</td><td>more than one application</td></tr>
             </tbody>
         </table>
-        <Note>
-            <code>frog diagnose</code> is not about these reports: it is another name of <Xref page="tools/frog/setup">frog
-            doctor</Xref>, which checks what <code>frog</code> needs to build a program.
-        </Note>
+        <Note>Use <code>frog trace --list</code> to read existing reports. Use <Xref page="perf/profiling">frog diagnose main.flet</Xref> to measure a native program. To check the compiler, run <code>frog doctor --toolchain</code>.</Note>
     </Page>;
 }

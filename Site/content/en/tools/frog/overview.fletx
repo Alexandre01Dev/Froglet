@@ -40,11 +40,21 @@ export fun App(): Node {
                 <tr><td><code>debug</code></td><td>the debug adapter an editor starts</td><td><Xref page="tools/frog/debug">frog debug</Xref></td></tr>
                 <tr><td><code>trace</code></td><td>the newest black box report</td><td><Xref page="tools/frog/trace">frog trace</Xref></td></tr>
                 <tr><td><code>install</code> (<code>i</code>), <code>list</code> (<code>ls</code>)</td><td>dependencies</td><td><Xref page="tools/frog/packages">package commands</Xref></td></tr>
-                <tr><td><code>bundled</code></td><td>the packages that come with Froglet</td><td><Xref page="tools/packages/bundled">bundled packages</Xref></td></tr>
-                <tr><td><code>mcp</code>, <code>ai</code></td><td>the compiler's tools for AI agents</td><td><Xref page="tools/frog/mcp">frog mcp</Xref></td></tr>
-                <tr><td><code>doctor</code></td><td>check the C compiler and the runtime</td><td><Xref page="tools/frog/setup">frog doctor</Xref></td></tr>
+                <tr><td><code>search</code>, <code>info</code> (<code>show</code>)</td><td>find a library and inspect a version</td><td><Xref page="tools/frog/packages">package lookup</Xref></td></tr>
+                <tr><td><code>add</code>, <code>update</code> (<code>up</code>), <code>remove</code> (<code>rm</code>)</td><td>change the project dependencies</td><td><Xref page="tools/frog/packages">package commands</Xref></td></tr>
+                <tr><td><code>tool</code> (<code>tools</code>), <code>x</code></td><td>install a tool and run its commands</td><td><Xref page="tools/frog/tool">Frog Tools</Xref></td></tr>
+                <tr><td><code>registry</code>, <code>login</code>, <code>logout</code></td><td>choose a registry and manage a local session</td><td><Xref page="tools/frog/registry">registries</Xref></td></tr>
+                <tr><td><code>publish</code>, <code>key</code>, <code>yank</code></td><td>prepare and manage releases</td><td><Xref page="tools/frog/publish">publishing</Xref></td></tr>
+                <tr><td><code>extension</code> (<code>ext</code>)</td><td>inspect and manage extension archives</td><td><Xref page="tools/frog/extension">extensions</Xref></td></tr>
+                <tr><td><code>bind</code></td><td>generate declarations from C headers</td><td><Xref page="tools/frog/bind">bindings</Xref></td></tr>
                 <tr><td><code>bench</code></td><td>times native programs against each other, in Froglet, C, C++, Rust or Go</td><td><code>frog help bench</code></td></tr>
                 <tr><td><code>translate</code></td><td>writes a file of one workbench language in another</td><td><code>frog help translate</code></td></tr>
+                <tr><td><code>diagnose</code></td><td>measure a native program</td><td><Xref page="perf/profiling">profiling</Xref></td></tr>
+                <tr><td><code>profiler</code></td><td>manage optional profiler libraries</td><td><Xref page="perf/profiling">profilers</Xref></td></tr>
+                <tr><td><code>export</code></td><td>bundle an application for distribution</td><td><Xref page="tools/frog/build">application exports</Xref></td></tr>
+                <tr><td><code>bundled</code></td><td>the packages that come with Froglet</td><td><Xref page="tools/packages/bundled">bundled packages</Xref></td></tr>
+                <tr><td><code>mcp</code>, <code>ai</code></td><td>the compiler's tools for AI agents</td><td><Xref page="tools/frog/mcp">frog mcp</Xref></td></tr>
+                <tr><td><code>doctor</code></td><td>check the installation, or use <code>--toolchain</code> for the compiler</td><td><Xref page="tools/frog/setup">frog doctor</Xref></td></tr>
                 <tr><td><code>help</code></td><td>the help of frog or of one command</td><td>below</td></tr>
             </tbody>
         </table>
@@ -54,9 +64,7 @@ export fun App(): Node {
             something else.
         </p>
         <Note>
-            <code>publish</code>, <code>yank</code>, <code>key</code>, <code>login</code>, <code>logout</code>, <code>registry</code>, <code>setup</code>, <code>tool</code>, <code>x</code>, <code>bind</code>, <code>extension</code> and <code>fmt</code> are
-            not in <code>frog</code> yet. Neither are <code>add</code>, <code>remove</code>, <code>update</code> and <code>search</code> for a package
-            written in Froglet: they serve <Xref page="ffi/foreign-files#packages-of-other-languages">packages of other languages</Xref>.
+            Use <code>frog --version</code> to identify the CLI. The native CLI can install libraries by name from a registry and run package tools. A help page can include options that this build refuses. <code>frog fmt</code> is still reserved.
         </Note>
         <p>
             The words in parentheses are aliases: <code>frog ls</code> is <code>frog list</code>. A

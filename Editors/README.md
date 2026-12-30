@@ -1,5 +1,7 @@
 # Froglet Editor Tooling
 
+> Configure the native frog executable for lsp, debug and run. The old managed server bundle lives at aa94f6bcfba4. See [native branch instructions](../HANDOVER-native.md) first.
+
 ## The language registry
 
 Which files are which language, for the server and the three editors, is declared once in

@@ -10,8 +10,7 @@ export fun App(): Node {
             the guide; this page is the command.
         </p>
         <Note>
-            Not in <code>frog</code> yet. Until then, an extern block is written by
-            hand: <Xref page="ffi/extern-blocks">extern blocks</Xref>.
+            Start with a C header and a library name. Run <code>frog bind --check --out generated</code> after generating the bindings in <code>generated</code>. For declarations you write yourself, see <Xref page="ffi/extern-blocks">extern blocks</Xref>.
         </Note>
 
         <h2>Synopsis</h2>

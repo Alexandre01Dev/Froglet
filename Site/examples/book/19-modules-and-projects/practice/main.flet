@@ -1,0 +1,3 @@
+import counter.step;
+step(); step(); step();
+print("done");

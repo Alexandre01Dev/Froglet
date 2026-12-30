@@ -11,7 +11,8 @@ export fun App(): Node {
         <p>With npm, the first run downloads the binary for your processor and checks its SHA-256. With the shell installer, follow the instructions in your terminal to add <code>frog</code> to your PATH.</p>
         <h2>Try a first project</h2>
         <Code text={"frog --version\nfrog doctor\nfrog new hello\ncd hello\nfrog check\nfrog run"}/>
-        <p>To compile and run programs, install Xcode Command Line Tools on macOS, Clang and build tools on Linux, or Clang and the Windows SDK on Windows. You can use <code>frog check</code> without a C compiler.</p>
+        <p>Without Clang, start your project with <code>frog run --vm</code>. This uses the virtual machine built into the Froglet CLI.</p>
+        <p>To compile and run native programs, install Xcode Command Line Tools on macOS, Clang and build tools on Linux, or Clang, Visual Studio C++ Build Tools and the Windows SDK on Windows. You can use <code>frog check</code> without a C compiler.</p>
         <p>To update, repeat the installation command. This preview supports local folder dependencies. Downloads from FrogPKG are still in development.</p>
         <h2>If you already have frog</h2>
         <Code text={"frog doctor\nfrog new pond"}/>

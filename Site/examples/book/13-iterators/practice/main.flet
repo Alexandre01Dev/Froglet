@@ -1,0 +1,5 @@
+fun points(values: List<Int>): Int {
+    return values.sum();
+}
+
+print(points([12, 31, 40, 28]));

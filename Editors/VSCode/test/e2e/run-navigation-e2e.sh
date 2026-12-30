@@ -6,19 +6,18 @@
 #
 # Prerequisites: VS Code installed (VSCODE overrides the binary), the extension's node_modules installed
 # (npm install in Editors/VSCode), and the server built:
-#   dotnet build Tools/FrogletLanguageServer/FrogletLanguageServer.csproj
+#   export FROGLET_LSP=/absolute/path/to/frog-next  # optional when frog is on PATH
 set -eu
 
 here=$(cd "$(dirname "$0")" && pwd)
 extension=$(cd "$here/../.." && pwd)
-repository=$(cd "$extension/../.." && pwd)
 out=$(mkdir -p "${1:-$here/out}" && cd "${1:-$here/out}" && pwd)
 code=${VSCODE:-"/Applications/Visual Studio Code.app/Contents/MacOS/Code"}
 port=${FROGLET_E2E_CDP:-9334}
 
-server=${FROGLET_LSP:-"$repository/Tools/FrogletLanguageServer/bin/Debug/net10.0/FrogletLanguageServer.dll"}
+server=${FROGLET_LSP:-$(command -v frog || true)}
 if [ ! -f "$server" ]; then
-  echo "The language server is not built: $server (dotnet build Tools/FrogletLanguageServer/FrogletLanguageServer.csproj)" >&2
+  echo "Set FROGLET_LSP to the native frog or frog-next executable." >&2
   exit 66
 fi
 if [ ! -d "$extension/node_modules/vscode-languageclient" ]; then

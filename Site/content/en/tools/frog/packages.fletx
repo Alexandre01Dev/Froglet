@@ -14,14 +14,16 @@ export fun App(): Node {
             model; <Xref page="book/21-frog-and-frogpkg">the chapter</Xref> walks through it.
         </p>
         <Note>
-            This page is about packages written in Froglet. <code>frog install</code> takes them from folders on your
-            machine. The commands <code>add</code>, <code>remove</code>, <code>update</code> and <code>search</code>, and
-            packages from a registry or from Git, are not in <code>frog</code> yet. For
-            a package of Rust, Python, Java or .NET, read <Xref page="ffi/foreign-files#packages-of-other-languages">Packages of other languages</Xref>.
+            The native CLI resolves Froglet libraries from folders and registries. Start with a folder for an offline example. Git sources need a client that supports them. See <Xref page="ffi/foreign-files#packages-of-other-languages">packages of other languages</Xref> for Rust, Python, Java and .NET.
         </Note>
 
         <h2>Synopsis</h2>
-        <Code text={"frog install [--frozen] [--allow-capability <c>]…   (alias i)\nfrog list                                          (alias ls)\n\nfrog add <package>[@range]…                        planned\nfrog remove <package>…                             planned (alias rm)\nfrog update [package[@version]…]                   planned (alias up)\nfrog search <text>                                 planned"}/>
+        <Code text={"frog install [--frozen] [--allow-capability <c>]…   (alias i)\nfrog list                                          (alias ls)\n\nfrog add <package>[@range]…\nfrog remove <package>… (alias rm)\nfrog update [package[@version]…] (alias up)\nfrog search <text>"}/>
+
+        <h2>Try a package from a registry</h2>
+        <p>Use a test registry that contains <code>demo.math</code> version <code>1.0.0</code>. Run these commands in a new project with a <code>project.pad</code> file.</p>
+        <Code text={"frog search demo.math\nfrog info demo.math --json\nfrog add demo.math@1.0.0\nfrog install --frozen\nfrog list"}/>
+        <p>Check that <code>frog list</code> shows <code>demo.math</code> at version <code>1.0.0</code>. If the package is missing, check the selected registry. A failed lookup exits with code 1. Remove the dependency with <code>frog remove demo.math</code> when you finish.</p>
 
         <h2>frog install</h2>
         <p>
@@ -76,14 +78,12 @@ export fun App(): Node {
             warning <code>frog.lock is out of date: run frog install.</code>
         </p>
 
-        <h2>The commands to come</h2>
+        <h2 id="the-commands-to-come">Search, add, update and remove a package</h2>
         <p>
-            Each of them edits <code>project.pad</code>, keeps its comments, then installs. If the install fails, the
-            manifest is put back as it was.
+            Use <code>frog search</code> to find the name. Inspect the package with <code>frog info</code> before adding it. Check the manifest and lock after a change.
         </p>
         <ul>
-            <li><code>frog add json</code> takes the newest version and writes its range, <code>^1.4.0</code>. It grants
-                the capabilities the package declares, and prints them.</li>
+            <li><code>frog add json</code> takes the newest version and writes its range, <code>^1.4.0</code>. Review the capabilities it requests before granting them.</li>
             <li><code>frog remove json</code> takes a package out, with what nothing needs any more.</li>
             <li><code>frog update</code> moves every package, or the ones you name, to the newest version that the ranges
                 allow.</li>

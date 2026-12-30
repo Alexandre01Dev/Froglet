@@ -10,7 +10,7 @@ import zipfile
 
 
 def assemble(base, channel, binary, target, out):
-    if target not in ('osx-x64', 'win-x64', 'linux-arm64'):
+    if target not in ('osx-x64', 'win-x64', 'linux-arm64', 'linux-x64'):
         raise ValueError('Unsupported target')
     revision, checksum = channel.read_text().split()
     if not re.fullmatch('[a-f0-9]{40}', revision) or hashlib.sha256(base.read_bytes()).hexdigest() != checksum:
@@ -30,6 +30,9 @@ def assemble(base, channel, binary, target, out):
         pe = int.from_bytes(data[60:64], 'little')
         if not (data.startswith(b'MZ') and data[pe:pe+6] == b'PE\x00\x00\x64\x86'):
             raise ValueError('Expected Windows x64')
+    elif target == 'linux-x64':
+        if not (data.startswith(b'\x7fELF\x02\x01') and data[18:20] == b'\x3e\x00'):
+            raise ValueError('Expected Linux x64')
     elif target == 'linux-arm64':
         if not (data.startswith(b'\x7fELF\x02\x01') and data[18:20] == b'\xb7\x00'):
             raise ValueError('Expected Linux ARM64')
