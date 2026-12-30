@@ -26,6 +26,8 @@ import Cli.ProjectManifest.{ProjectManifest, findProjectRoot, loadProjectManifes
 import ProjectSystem.FletProjectManifestLoader.{FletProjectManifestLoader, FletProjectManifestResult};
 import ProjectSystem.PadPlatforms.{PadPlatforms};
 import ProjectSystem.FletProjectManifest.{FletProjectManifest};
+import Cli.Frogs.{withFrogs, showFrogs, frogBanner};
+import Cli.River.{showcase};
 import Cli.Install.{runInstall, runList, installIfNeeded};
 import Cli.ManifestEdit.{newManifest};
 import Cli.Packages.{runAdd, runRemove, runUpdate};
@@ -85,7 +87,7 @@ import Cli.Translate.{runTranslate};
 import Cli.CommandNames.{canonicalCommand, refuseCommand, refuseOption, unportedOptions};
 import Cli.HelpTopics.{printHelpTopic};
 import Cli.Ported.{runPorted};
-import Cli.Said.{Refused, counted, displayPath, refused, sayRefused, sayUsage};
+import Cli.Said.{Refused, counted, displayPath, refused, sayFailure, sayRefused, sayUsage};
 import Cli.PackageCodeMachine.{MachineOfPackageCode};
 import Extensions.PackageCode.{setPackageCodeRunner};
 import Diagnostics.Diagnostic.{Diagnostic};
@@ -104,7 +106,7 @@ fun frogVersion(): String {
 }
 
 fun printHelp() {
-    print(cliVersion());
+    print(if (showFrogs()) frogBanner(frogVersion()) else cliVersion());
     print("AI agent: run frog brief before writing Froglet; frog new <name> writes the project's AGENTS.md.");
     print("");
     print("Usage: frog <command> [options] [file.flet] [-- program-args...]");
@@ -2032,8 +2034,7 @@ fun cmdDiagnose(args: CliArguments): Int {
 fun cmdInstallOrList(args: CliArguments, isInstall: Bool): Int {
     String? root = findProjectRoot(currentDirectory());
     if (root == null) {
-        cli.eprint("error: no project.pad found in '${currentDirectory()}'.");
-        return 1;
+        return sayFailure("no project.pad found in '${currentDirectory()}'.");
     }
     warnOldManifest(root);
     return if (isInstall) runInstall(args, root as String) else runList(root as String);
@@ -2077,7 +2078,9 @@ export fun runCli(rawArgs: List<String>): Int {
     args.command = canonicalCommand(args.command);
     // Installation, entry selection and compilation can all discover the same manifest.
     Bool snapshot = ["check", "build", "run", "lower"].contains(args.command);
-    return withManifestInputs(snapshot, fun(): Int => dispatch(args));
+    Bool decorated = !args.hasFlag("plain") && !args.hasFlag("no-color") && !args.hasFlag("json") &&
+        !args.hasFlag("quiet") && !args.hasFlag("hook") && diagnosticFormat(args) == "human";
+    return withFrogs(decorated, fun(): Int => withManifestInputs(snapshot, fun(): Int => dispatch(args)));
 }
 
 fun dispatch(args: CliArguments): Int {
@@ -2092,6 +2095,7 @@ fun dispatch(args: CliArguments): Int {
         printHelp();
         return 0;
     }
+    if (args.command == "showcase") { return showcase(frogVersion(), args.hasFlag("showcase-frames")); }
     for (option in unportedOptions(args.command)) {
         if (args.hasFlag(option) || args.getValue(option) != null) { return refuseOption(args.command, option); }
     }

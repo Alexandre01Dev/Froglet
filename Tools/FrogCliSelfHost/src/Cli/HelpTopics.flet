@@ -783,6 +783,10 @@ fun referenceHelp(name: String): List<String>? {
 }
 /// What this frog does besides the C# one, or in its place, for a command both have; the whole help of one it alone has.
 fun helpBesides(name: String): List<String> {
+    if (name == "showcase") {
+        return ["showcase [--showcase-frames]", "", "Preview the install animation and both results without installing anything.",
+            "--showcase-frames   print seven still frames of the crossing"];
+    }
     if (name == "bench") {
         return ["bench <file> [--vs file]... [--exe path]... [--entry fn] [--runs N] [--warmup N] [--memory] [--json] [-- args...]",
             "Build once, warm up, then time fresh processes in rotating order. All stdout must agree.",

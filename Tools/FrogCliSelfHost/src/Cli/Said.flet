@@ -1,5 +1,5 @@
-// What a command says, as the C# frog's plain terminal writes it (Succeed, Fail and Warn of Tools/FrogCli/Cli.cs, Terminal.cs,
-// FrogFormat, FrogPaths): a title, its details, what to try next; and the exit codes, 1 for a refusal, 64 for a wrong command.
+// What a command says. Off a terminal keep the plain transcripts, including which stream each line goes to.
+import Cli.Frogs.{showFrogs, frogTitle};
 import Host.Chars.{codeUnitsOf};
 import Host.Files.{environmentVariable};
 import Host.FileSystem.{combine, getFullPath, separator};
@@ -30,7 +30,8 @@ fun indented(text: String): String {
 
 /// Cli.Fail: the title, its details and the hint on standard error. Always 1.
 export fun sayFailure(title: String, details: String? = null, hint: String? = null): Int {
-    cli.eprint("error: " + title + (if (details == null) "" else "\n" + indented(details as String)));
+    String heading = if (showFrogs()) frogTitle(title, true) else "error: " + title;
+    cli.eprint(heading + (if (details == null) "" else "\n" + indented(details as String)));
     if (hint != null) {
         cli.eprint("  → " + (hint as String));
     }
@@ -55,7 +56,7 @@ export fun sayUsage(command: String, message: String): Int {
 
 /// Cli.Succeed: the title, then the details indented.
 export fun sayDone(title: String, details: List<String>) {
-    print(title);
+    print(if (showFrogs()) frogTitle(title, false) else title);
     for (detail in details) {
         print("  " + detail);
     }

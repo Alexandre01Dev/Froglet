@@ -31,6 +31,8 @@ import Host.Ordinal.{orderByOrdinal};
 import Cli.CliArgs.{CliArguments};
 import Cli.ProjectManifest.{entryManifestProblem, entryProblemText};
 import Cli.Tools.{runTool};
+import Cli.Said.{sayFailure, sayDone};
+import Cli.River.{withRiver};
 include std.cli as cli;
 
 /// What an install did, or why it was refused (`error`, with `hint` for what to do). A refusal wrote nothing.
@@ -166,7 +168,7 @@ export class Installer {
         return !this.refused() && target.toText() == current.toText();
     }
 
-    fun run(): InstallOutcome {
+    fun run(stages: WorkerChannel<Int>? = null): InstallOutcome {
         FletPackageMetadata own = this.manifest.package;
         // Everything this frog cannot do is found before anything is written.
         this.readFolders();
@@ -188,6 +190,7 @@ export class Installer {
             Map<String, String> none = {};
             target.foreign = List<FletLockedForeign>();
             target.foreignRequires = none;
+            if (stages != null) { stages.sendBlocking(1); }
             foreign.run(this.projectDirectory, this.foreignAsked(), current, target, this.frozen);
             if (foreign.error != null) {
                 return this.outcome.refuse(foreign.error as String, foreign.hint, "Not installed");
@@ -212,6 +215,7 @@ export class Installer {
             this.outcome.warnings.add("this project downloads native code or builds it from a crate (${left.join(", ")}), which this frog does not put in place.");
         }
         if (!this.isInMemory) {
+            if (stages != null && changes) { stages.sendBlocking(2); }
             this.write(text, changes);
         }
         return this.outcome;
@@ -583,12 +587,9 @@ export class InstallProject {
     }
 }
 
-/// Prints a refusal as the C# frog does without a terminal: the title, the reason indented, what to do.
+/// The same refusal for an explicit install and for one needed by another command.
 export fun printRefusal(title: String, error: String, hint: String?) {
-    cli.eprint("error: ${title}\n  ${error.replace("\n", "\n  ")}");
-    if (hint != null) {
-        cli.eprint("  → ${hint}");
-    }
+    sayFailure(title, error, hint);
 }
 
 /// `frog install [--allow-capability <c>]… [--frozen] [--offline] [--allow-build <package>]` in the project whose root is `root`.
@@ -607,7 +608,8 @@ export fun runInstall(args: CliArguments, root: String): Int {
     Installer installer = Installer(manifest, project.directory, allowed.names, args.hasFlag("frozen"));
     ForeignInstall foreign = ForeignInstall(args);
     installer.foreign = foreign;
-    InstallOutcome outcome = installer.run();
+    withRiver(fun(stages: WorkerChannel<Int>?): Bool => installer.run(stages).error == null);
+    InstallOutcome outcome = installer.outcome;
     if (outcome.error != null) {
         if (outcome.error != "") {
             printRefusal(outcome.title, outcome.error as String, outcome.hint);
@@ -617,15 +619,14 @@ export fun runInstall(args: CliArguments, root: String): Int {
     Int total = outcome.lock.packages.length + outcome.lock.foreign.length;
     // What frog.lock pinned already and this machine lacked, a project just cloned.
     List<String> placed = foreign.placed.filter(fun(key: String): Bool => !outcome.changes.contains("+ ${key}"));
-    print(if (outcome.changes.length == 0 && placed.length == 0) "Already up to date" else "Installed");
-    for (change in outcome.changes) {
-        print("  ${change}");
-    }
+    Bool changed = outcome.changes.length > 0 || placed.length > 0;
+    List<String> details = outcome.changes[:];
     for (key in placed) {
-        print("  ${key}, as ${FletDependencyLock.fileName} pins it");
+        details.add("${key}, as ${FletDependencyLock.fileName} pins it");
     }
     String count = plural(total, "package", "packages");
-    print("  " + (if (outcome.changes.length > 0 || placed.length > 0) count else if (total == 0) "No dependencies" else "${count}, all up to date"));
+    details.add(if (changed) count else if (total == 0) "No dependencies" else "${count}, all up to date");
+    sayDone(if (changed) "Installed" else "Already up to date", details);
     for (grant in outcome.granted) {
         print("  granted: ${grant}");
     }

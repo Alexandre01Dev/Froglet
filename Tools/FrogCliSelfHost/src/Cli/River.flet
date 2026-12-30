@@ -1,0 +1,160 @@
+// The installer's river. The live display follows actual stages. Only the demo has a known percentage.
+import Cli.Frogs.{showFrogs, frogTitle, frogBanner, control, ink, lightBackground};
+include std.cli as cli;
+include std.env as env;
+
+fun riverLogs(): Int {
+    String value = env.get("COLUMNS") ?? "";
+    if (value == "") { return 5; }
+    var width = 0;
+    for (i in 0..value.length) {
+        Int digit = "0123456789".indexOf(value.substring(i, 1));
+        if (digit < 0) { return 5; }
+        width = width * 10 + digit;
+        if (width >= 54) { return 5; }
+    }
+    return if (width >= 36) 3 else 0;
+}
+
+fun tint(text: String, sgr: String, colour: Bool): String {
+    return if (colour) ink(text, sgr) else text;
+}
+
+/// One stop every 16 ticks, the first half on the log and the second in flight.
+fun crossing(logs: Int, tick: Int, position: Int, label: String, percent: Int, colour: Bool, light: Bool): String {
+    Int width = 6 + logs * 9;
+    Int stop = position / 16;
+    Int phase = position % 16;
+    Int here = if (stop == 0) 1 else if (stop > logs) width - 2 else stop * 9 - 2;
+    Int next = if (stop == logs) width - 2 else stop * 9 + 7;
+    Bool hopping = phase >= 8;
+    Int x = if (hopping) here + ((next - here) * (phase - 7) + 4) / 9 else here;
+    String water = if (light) "38;5;31" else "38;5;38";
+    String grass = if (light) "38;5;29" else "38;5;78";
+    String frog = if (light) "1;38;5;22" else "1;38;5;119";
+    String wood = if (light) "38;5;94" else "38;5;179";
+    String wave = "~  ~~ ~   ~ ~~  ";
+    List<String> rows = [];
+    for (row in 0..3) {
+        List<String> line = [];
+        for (i in 0..width) {
+            Int offset = (i - 3) % 9;
+            Int log = (i - 3) / 9 + 1;
+            if (i == x && row == (if (hopping) 0 else 1)) {
+                line.add(tint("ö", frog, colour));
+            } else if (i < 3 || i >= width - 3) {
+                String bank = if (row == 0) ".,." else if (row == 2) "',." else if (i < 3) "wWw" else "w*w";
+                String c = bank.substring(if (i < 3) i else i - width + 3, 1);
+                line.add(tint(c, if (c == "*") (if (light) "38;5;125" else "38;5;211") else grass, colour));
+            } else if (row == 1 && offset >= 1 && offset <= 7) {
+                String logInk = if (log < stop) "38;5;244" else if (log == stop) "1;" + wood else wood;
+                line.add(tint("(=====)".substring(offset - 1, 1), logInk, colour));
+            } else if (row == 0 && stop > 0 && phase < 3 && (i == x - 2 || i == x + 2)) {
+                line.add(tint("'", "1;" + water, colour));
+            } else {
+                Int drift = (i + row * 5 + wave.length - (tick / 3) % wave.length) % wave.length;
+                line.add(if (wave.substring(drift, 1) == " ") " " else tint("~", water, colour));
+            }
+        }
+        rows.add("  " + line.join(""));
+    }
+    String count = if (percent < 0) "" else str(percent) + " %";
+    var gap = "";
+    for (i in 0..(width - label.length - count.length)) { gap = gap + " "; }
+    rows.add("  " + tint(label, "1", colour) + (if (count == "") "" else gap + tint(count, grass, colour)));
+    return rows.join("\n");
+}
+
+fun demoFrame(logs: Int, tick: Int, colour: Bool, light: Bool): String {
+    Int percent = (tick * 100 + 48) / 96;
+    String label = if (percent < 35) "Resolving dependencies" else if (percent < 80) "Downloading" else "Installing";
+    return crossing(logs, tick, tick * (logs + 1) / 6, label, percent, colour, light);
+}
+
+// Do not hide the cursor: interrupting an install must leave the terminal usable.
+fun redraw(frame: String, first: Bool) {
+    String clear = "\r" + control("2K");
+    cli.writeText((if (first) "" else control("3A")) + clear + frame.replace("\n", "\n" + clear));
+}
+
+fun erase() {
+    String clear = "\r" + control("2K");
+    cli.writeText(clear + control("1A") + clear + control("1A") + clear + control("1A") + clear);
+}
+
+async fun demo(logs: Int, light: Bool) {
+    for (tick in 0..97) {
+        redraw(demoFrame(logs, tick, true, light), tick == 0);
+        await sleep(45ms);
+    }
+    await sleep(220ms);
+    erase();
+}
+
+/// A short install finishes before the first frame. A slow one waits at each stop until the next stage begins.
+async fun river(stages: WorkerChannel<Int>, logs: Int, light: Bool) {
+    var tick = 0;
+    var position = 0;
+    var stage = 0;
+    var drawn = false;
+    while (true) {
+        while (stages.size() > 0) { stage = stages.receiveBlocking(); }
+        if (stage < 0 || (stage == 3 && (!drawn || position == (logs + 1) * 16))) { break; }
+        if (tick < 6) {
+            await sleep(25ms);
+        } else {
+            Int target = if (stage == 3) logs + 1 else if (stage == 2) logs else if (stage == 1) (logs + 1) / 2 else 1;
+            String label = if (stage == 0) "Resolving dependencies" else if (stage == 1) "Installing" else "Writing frog.lock";
+            if (position < target * 16) { position += if (stage == 3) 8 else 1; }
+            if (position > target * 16) { position = target * 16; }
+            redraw(crossing(logs, tick, position, label, -1, true, light), !drawn);
+            drawn = true;
+            await sleep(if (stage == 3) 16ms else 45ms);
+        }
+        tick += 1;
+    }
+    if (drawn) { erase(); }
+}
+
+export fun withRiver(install: fun(WorkerChannel<Int>?): Bool): Bool {
+    if (!showFrogs() || riverLogs() == 0) { return install(null); }
+    WorkerChannel<Int> stages = WorkerChannel<Int>();
+    var worker = Worker.spawn(river, stages, riverLogs(), lightBackground());
+    var ok = false;
+    try {
+        ok = install(stages);
+        return ok;
+    } finally {
+        stages.sendBlocking(if (ok) 3 else -1);
+        worker.joinBlocking();
+        stages.close();
+    }
+}
+
+/// A visual check only. No project, package registry or lock file is involved.
+export fun showcase(version: String, frames: Bool): Int {
+    Bool colour = showFrogs();
+    Bool light = colour && lightBackground();
+    Int logs = if (colour) riverLogs() else 5;
+    print(if (colour) frogBanner(version) else "frog " + version);
+    print("");
+    print(if (colour) frogTitle("Installed", false) else "Installed");
+    print("  + json 1.2.0\n  + text 0.3.1\n  2 packages\n");
+    print(if (colour) frogTitle("Cannot resolve the dependencies", true) else "error: Cannot resolve the dependencies");
+    print("");
+    if (frames && logs > 0) {
+        for (tick in [0, 16, 27, 32, 48, 80, 96]) {
+            print(demoFrame(logs, tick, colour, light));
+            print("");
+        }
+        return 0;
+    }
+    if (colour && logs > 0) {
+        var worker = Worker.spawn(demo, logs, light);
+        worker.joinBlocking();
+    } else {
+        print("Resolving dependencies\nDownloading\nInstalling");
+    }
+    print(if (colour) frogTitle("Done", false, "", "the frog made it across") else "Done\n  the frog made it across");
+    return 0;
+}
