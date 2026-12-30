@@ -1,4 +1,4 @@
-// from: a095f8e5
+// from: ecbc6cdc
 include std.dom;
 import site.{Home, href};
 import newwords.{Library, NewWords, Browser, Race, Calls, Together};
@@ -404,5 +404,6 @@ export fun App(): Node {
           <p class="gestes"><a class="plein" href={href("book/01-hello")}>Écrire mon premier programme</a><a href={href("compare/index")}>Comparer avec mon langage</a><a href={href("reference/index")}>Ouvrir la référence</a></p>
         </section>
         <p class="auteur"><b>Froglet est créé par <a href={href("author")}>Alexandre Taillet</a>.</b></p>
+        <p class="fait-avec">Ce site est fait avec <a href={href("book/index")}><svg viewBox="14 6 124 151" aria-hidden="true"><path fill="#79B03A" d="M20,139.500 L20,51 C20,39.4 29.4,30 41,30 L120,30 C124.4,30 128.4,32.8 129.9,37 C131.4,41.3 130,46 126.5,48.7 C112.2,60.1 95.3,69.4 76.8,77 C73.7,78.3 71.9,81.4 72.2,84.7 C72.5,88 74.9,90.7 78.1,91.3 L96,95 C101.7,96.1 105.6,101.4 105.1,107.2 L105,108.7 C104.4,114.9 98.9,119.6 92.6,119.1 L63.2,116.9 C60.3,116.6 57.4,117.6 55.1,119.6 C52.9,121.5 51.6,124.3 51.4,127.3 L50.7,140.3 C50.3,148 44,154 36.2,154 L34.5,154 C26.5,154 20,147.5 20,139.5 Z"/><circle fill="#FFD25A" cx="62.5" cy="35" r="26"/><rect fill="#173D2B" x="60" y="25" width="20" height="20" rx="3"/></svg>Froglet</a> et <a class="nuit" href="https://lilyframe.dev/"><svg viewBox="0 0 20 20" aria-hidden="true"><path fill="#4FB36B" d="M10 1.500a8.500 8.500 0 1 0 8.500 8.500H10z"/><circle fill="#F78BB6" cx="14.4" cy="5.600" r="2.900"/></svg>LilyFrame</a></p>
     </Home>;
 }

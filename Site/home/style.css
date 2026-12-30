@@ -114,6 +114,9 @@ footer nav{display:flex;gap:20px;flex-wrap:wrap}footer nav a{color:var(--texte);
 main>.bloc{width:min(1120px,100% - 48px);margin-inline:auto}
 
 main>.auteur,.auteur{width:min(1120px,100% - 48px);margin:84px auto 0;display:flex;justify-content:space-between;align-items:baseline;gap:8px 40px;flex-wrap:wrap;color:var(--texte)}.auteur b{color:var(--encre);font-weight:800}.auteur small{font-size:13.5px;color:var(--doux)}
+/* what this site is made with: the two names, each on a chip of its own colour, with its drawing */
+.fait-avec{width:min(1120px,100% - 48px);margin:14px auto 0;display:flex;align-items:center;flex-wrap:wrap;gap:8px 10px;color:var(--texte)}.fait-avec a{display:inline-flex;align-items:center;gap:8px;padding:6px 15px 6px 9px;border-radius:12px;background:#DDEFCB;color:#15261D;font-weight:800;text-decoration:none;transition:translate .2s,background .2s}.fait-avec svg{width:26px;height:26px;transition:rotate .35s cubic-bezier(.3,1.6,.5,1)}.fait-avec a:hover{background:#CFE8B6;translate:0 -2px}.fait-avec a:hover svg{rotate:-10deg}.fait-avec .nuit{background:#07161B;color:#fff}.fait-avec .nuit:hover{background:#123039}.fait-avec a:focus-visible{outline:3px solid var(--corail);outline-offset:3px}
+@media (prefers-reduced-motion:reduce){.fait-avec a,.fait-avec svg{transition:none}.fait-avec a:hover{translate:none}.fait-avec a:hover svg{rotate:none}}
 /* Tadpole */
 .danse-tete{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,470px);gap:40px;align-items:end}#piste{display:block;width:100%;height:290px;overflow:visible}
 .danse{display:grid;grid-template-columns:minmax(0,400px) minmax(0,1fr);gap:40px;margin-top:34px;align-items:center}

@@ -1,4 +1,4 @@
-// from: 6e5a14a1
+// from: c7db6556
 // covers:
 include std.dom;
 import site.{href};
@@ -9,7 +9,7 @@ export fun App(): Node {
         <section>
             <div>
                 <h1>Qui suis-je ?</h1>
-                <p>Alexandre Taillet, 22 ans, de Belgique. Étudiant, diplômé d’un bachelier en informatique, et créateur de Froglet.</p>
+                <p>Alexandre Taillet, 22 ans. Étudiant, diplômé d’un bachelier en informatique, et créateur de Froglet.</p>
                 <p>Je code depuis tout jeune. J’ai commencé par le HTML et le CSS, puis j’ai appris Java et plein d’autres langages en autodidacte. J’ai aussi initié des jeunes à la programmation, dans une ASBL. J’aime construire des systèmes, créer des interactions et <b>faire passer une émotion</b>, avec mes idées et <b>ma patte</b>. Puis j’ai commencé à y combiner l’IA, pour déployer cette créativité et faire ce qui me passionne. Je crois qu’elle peut créer <b>un avenir meilleur</b>. Froglet, c’est ça : tester, innover, changer la donne.</p>
                 <p class="signed"><svg viewBox="0 0 48 48" aria-hidden="true"><path d="M24 40L9 18M24 40V11M24 40l15-22" fill="none" stroke="#86C440" stroke-width="6" stroke-linecap="round"/><path d="M24 44l-9-14q9 6 18 0z" fill="#86C440"/><circle cx="9" cy="16" r="6" fill="#86C440"/><circle cx="24" cy="9" r="6" fill="#86C440"/><circle cx="39" cy="16" r="6" fill="#86C440"/></svg>Alexandre</p>
                 <p class="ask">Une question, une suggestion ? Contactez-moi : <a href="mailto:ata@taillet.net">ata@taillet.net</a></p>
