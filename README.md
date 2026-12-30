@@ -111,6 +111,9 @@ Third-party components keep their own licences.
 
 ### Contribution
 
+Froglet's code does not take outside changes for now. Syntax suggestions, reports, ideas and packages of your own are
+welcome: [CONTRIBUTING.md](CONTRIBUTING.md) says how. For the changes that the author asks for, the rules are these.
+
 For a contribution to one of the seven current LilyFrame packages, read the
 [LilyFrame CLA 2.1](Packages/lilyframe/CLA.md) and the [submission instructions](Packages/lilyframe/README.md#contributing-to-the-shared-code).
 This agreement applies only to those LilyFrame contributions here.

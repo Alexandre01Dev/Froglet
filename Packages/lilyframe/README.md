@@ -111,7 +111,8 @@ first-party files in the version you use.
   modify the program and users interact with that version remotely over a network, section 13 requires a
   prominent offer of its Corresponding Source to those users at no charge.
 - [Community](LICENSES/Community.md) allows proprietary use under its terms. For production, group revenue
-  must be below EUR 1,000,000 in the last completed financial year.
+  must be below EUR 1,000,000 in the last completed financial year. Whoever passes it has 90 days to choose
+  another option.
 - [Enterprise](LICENSES/Enterprise.md) requires a separate signed agreement.
 
 The revenue test applies only to Community production use. Each archive contains `LICENSE`, the full terms in
@@ -120,6 +121,9 @@ The [QuickJS notice](jsbridge/LICENSE) and [WebView2 loader notice](webview/LICE
 The two [legacy packages](legacy/README.md) keep their original MIT terms.
 
 ### Contributing to the shared code
+
+The shared code does not take outside changes for now. Reports and ideas are welcome, and need no agreement. What
+follows applies to the changes that the maintainer has asked for, and to everyone once the code opens.
 
 Before merging first-party code or documentation for these seven packages, maintainers verify each contributor’s
 acceptance of the [LilyFrame Core CLA 2.1](CLA.md). If an organisation controls rights in the submission,
