@@ -1,0 +1,34 @@
+// A parameter that can be anything comes back in another cell: known to be a Pair where it is returned, it was opened, then boxed.
+record Pair { name: String, n: Int }
+record Other { name: String, n: Int, m: Int }
+fun size(v: Any?): Int {
+    if (v is Pair) { return v.name.length + v.n; }
+    if (v is Other) { return v.name.length + v.n + v.m; }
+    return -1;
+}
+fun pick(p: Any): Any {
+    if (p is Pair) { return p; }
+    return p;
+}
+fun through(x: Any, y: Any, p: Any, c: Bool): Int {
+    x = pick(p);
+    Any k = x;
+    x = y;
+    String noise = "some noise ${c} in the place of the cell";
+    return size(k) + noise.length;
+}
+fun known(p: Any): Any {
+    return p as Pair;
+}
+fun cast(x: Any, y: Any, p: Any, c: Bool): Int {
+    x = known(p);
+    Any k = x;
+    x = y;
+    String noise = "some noise ${c} in the place of the cell";
+    return size(k) + noise.length;
+}
+List<Any> all = [Pair(name: "name", n: 1), Other(name: "other", n: 1, m: 2), "text"];
+for (i in 0..3) {
+    all[0] = Pair(name: "name${i}", n: i);
+    print(through(all[1], all[2], all[0], i > 0), through(all[0], all[1], all[2], i > 0), cast(all[1], all[2], all[0], i > 0));
+}

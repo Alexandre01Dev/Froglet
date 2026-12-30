@@ -5200,8 +5200,12 @@ static inline __attribute__((always_inline)) void fletllvm_native(FletLlvmModule
         FrogletValue res = froglet_list_new(&fletllvm_any_list_def, 8, status);
         if (!froglet_failed(status)) {
             FrogletList *l = froglet_as_list(res);
-            for (int64_t i = start; (step > 0 ? i < end : i > end) && !froglet_failed(status); i += step)
+            for (int64_t i = start; (step > 0 ? i < end : i > end) && !froglet_failed(status);) {
                 fletllvm_list_append_val(l, froglet_from_i64(i), status);
+                /* The step past the last value can leave an Int. */
+                if (__builtin_add_overflow(i, step, &i))
+                    break;
+            }
         }
         froglet_move(out, res);
         return;
@@ -5922,8 +5926,12 @@ static inline __attribute__((always_inline)) void fletllvm_method_known(FletLlvm
         } else if (id == FLETLLVM_M_pop && argc == 0) {
             if (list->count == 0) froglet_fail(status, FROGLET_LIST_EMPTY, "pop() requires a non-empty List.");
             else {
-                froglet_move(out, fletllvm_element(list, list->count - 1, status));
+                /* A row makes the record it gives: refused, the row keeps its own. */
+                FrogletValue last = fletllvm_element(list, list->count - 1, status);
+                if (froglet_failed(status))
+                    return;
                 fletllvm_list_drop(list, list->count - 1);
+                froglet_move(out, last);
             }
         } else if (id == FLETLLVM_M_removeAt && argc == 1) {
             if (!FLETLLVM_TAKES_INT(0, "index must be within the List bounds."))
@@ -5934,6 +5942,8 @@ static inline __attribute__((always_inline)) void fletllvm_method_known(FletLlvm
             if (idx < 0 || idx >= list->count) froglet_fail(status, "FLET3002", "removeAt index must be within the List bounds.");
             else {
                 FrogletValue removed = fletllvm_element(list, idx, status);
+                if (froglet_failed(status))
+                    return;
                 fletllvm_list_drop(list, idx);
                 froglet_move(out, removed);
             }

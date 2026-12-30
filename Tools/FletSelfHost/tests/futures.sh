@@ -29,9 +29,11 @@ check() { # check <name> <got file> <expected file>
 if [ -z "$fletvm" ]; then
     rm -rf "$work/vm" && mkdir "$work/vm" && cp -R "$root"/Tools/FletVm/{Bytecode,Host,Runtime,StandardLibrary,Driver.flet} "$work/vm/"
     rm -rf "$work"/vm/Host/{NativeTier,JitTier,HybridExport,TierEmitter}.flet "$work"/vm/Host/{native,jit}
-    printf 'project fletvm {\n    include std\n    native c\n}\n' > "$work/vm/project.pad"
+    # What Tools/FletVm/project.pad grants the machine itself (Host/Files.flet): the bytecode it reads, its settings.
+    printf 'project fletvm {\n    include std\n    capability fs "/"\n    capability env\n    native c\n}\n' > "$work/vm/project.pad"
     cat > "$work/vm/main.flet" <<'FLET'
-import Host.Files.{environmentVariable, writeErrorLine, exitProcess};
+import Host.Exit.{writeErrorLine, exitProcess};
+import Host.Files.{environmentVariable};
 import Driver.{runFileOutcome, FletVmOutcome};
 
 FletVmOutcome outcome = runFileOutcome(environmentVariable("FLETVM_FILE") ?? "", -1, null);
@@ -48,7 +50,7 @@ for expected in "$root"/Tools/FletLlvm/probes/futures-*.expected; do
     probe=$(basename "$expected" .expected)
     cd "$work" && cp "$root/Tools/FletLlvm/probes/$probe.flet" .
     # A timer that cancel() should have stopped waits an hour.
-    timeout 300 "$frog" run "$probe.flet" > got 2>&1
+    timeout 300 "$frog" run --gc-warning off "$probe.flet" > got 2>&1
     check "$probe, native" got "$expected"
     if [ -n "$java" ]; then
         rm -f "$probe.jar"
@@ -65,7 +67,7 @@ for expected in "$root"/Tools/FletLlvm/probes/futures-*.expected; do
 done
 
 example=$root/Examples/Froglet/futures
-"$frog" run "$example/main.flet" > got 2>&1
+"$frog" run --gc-warning off "$example/main.flet" > got 2>&1
 check "Examples/Froglet/futures/main.flet" got "$example/expected.txt"
 
 # Invalid calls have no result to discard in strict mode or to assign to the declared type. Still check each argument.
@@ -206,7 +208,7 @@ sed 's/Future<Any[?]>/Future<T>/' expected > expected-vm
 "$frog" build --no-cache --bytecode invalid.flet -o invalid.fletbc > got 2>&1 && FLETVM_FILE=invalid.fletbc timeout 30 "$fletvm" > got 2>&1
 check "listeners after invalid Future arguments, FletVm" got expected-vm
 # Native and JVM should match the VM's messages as well as both stop counts.
-timeout 300 "$frog" run invalid.flet > native.log 2>&1 || echo "native failed: $?" >> native.log
+timeout 300 "$frog" run --gc-warning off invalid.flet > native.log 2>&1 || echo "native failed: $?" >> native.log
 check "listeners after invalid Future arguments, native" native.log expected-vm
 if [ -n "$java" ]; then
     "$frog" build --target jvm invalid.flet -o invalid.jar > java.log 2>&1 && timeout 30 "$java" -jar invalid.jar > java.log 2>&1 || echo "Java failed: $?" >> java.log

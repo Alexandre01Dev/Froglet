@@ -1,4 +1,4 @@
-// from: 9264c6bd
+// from: 1acca7d9
 include std.dom;
 import site.{Page, Example, Code, Xref};
 
@@ -99,9 +99,13 @@ export fun App(): Node {
 
         <h2>Les licences</h2>
         <p>
-            frog et les outils sont sous la Mozilla Public License 2.0. Ce qui finit dans les programmes des autres, c’est-à-dire la
-            bibliothèque, le runtime et les paquets, est sous MIT ou Apache 2.0, au choix. Les exemples et cette documentation aussi.
-            Le fichier <code>LICENSE</code> dit quelle licence va avec chaque dossier.
+            Les outils de Froglet sont sous MPL 2.0. Le moteur d’exécution, la bibliothèque standard, les exemples et la documentation de Froglet sont sous MIT ou Apache 2.0, au choix.
+            Les <Xref page="enterprise">paquets LilyFrame ont leurs propres conditions</Xref>. Consultez <code>LICENSE</code> pour chaque dossier.
+        </p>
+        <p>
+            Avant de contribuer au code ou à la documentation des sept paquets LilyFrame actuels, lisez le CLA 2.1 de LilyFrame
+            dans <code>Packages/lilyframe/CLA.md</code>. Si une organisation détient les droits, consultez
+            aussi <code>Packages/lilyframe/LICENSES/Corporate-CLA.md</code>. Cet accord ne s’applique pas à Froglet lui-même.
         </p>
         <p>
             À lire ensuite : <Xref page="selfhost/index">de quoi frog est fait</Xref>, ou <Xref page="internals/index">un

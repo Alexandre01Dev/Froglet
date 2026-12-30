@@ -38,6 +38,7 @@ import Driver.{processList};
 import Syntax.CcmelLanguage.{enableCcmelExtensions, ccmelExtensions, takeNewHelperRequests, withCcmelHelpers};
 import Diagnostics.ScreenChecks.{screenDiagnostics};
 import Css.CssReferences.{cssCheckReferences};
+import Embed.AppTypes.{appExternProblems};
 
 /// What compileSource gives: the module, or null when a diagnostic stopped the compilation, and the diagnostics.
 export class CompiledSource {
@@ -45,6 +46,9 @@ export class CompiledSource {
     var diagnostics: List<Diagnostic> = [];
     /// The header of the entry file, `target jvm`, when it names another target than the host's: nothing of it was compiled.
     var leftOut: String? = null;
+    /// The program's files as they were read and parsed, when it compiled for a host that takes an application: what
+    /// `frog embed` reads the declarations in. Null for a build, a run and a test, which would hold every tree for nothing.
+    var graph: SourceModuleGraph? = null;
 
     init(module: BytecodeModule?, diagnostics: List<Diagnostic>) {
         this.module = module;
@@ -243,8 +247,9 @@ fun withWarnings(diagnostics: List<Diagnostic>, warnings: List<Diagnostic>): Lis
 /// The platform the program is selected for and what each installed package is granted and declares count too: a
 /// module's text alone says neither which file stands for a module it imports, nor what its externs may bind. So does
 /// whether the forms FletVm lacks are refused: a body kept by a plain `frog check` says nothing of them; and the modules
-/// a test file replaces.
-fun bodySettingsOf(policy: FletSyntaxPolicy, validation: FletValidationPolicy, settings: FletProjectSettings, host: FletHost, modules: FletModulePolicy): String {
+/// a test file replaces; and what the chosen platform, role and variant make of a name (PadChoice.key).
+fun bodySettingsOf(policy: FletSyntaxPolicy, validation: FletValidationPolicy, settings: FletProjectSettings, host: FletHost, modules: FletModulePolicy, checks: PlatformChecks?): String {
+    PadChoice? choice = if (checks == null) null else (checks as PlatformChecks).choice;
     SourceText? manifest = policy.settings.source;
     String manifestText = if (manifest != null) (manifest as SourceText).toString() else "";
     List<String> packages = [];
@@ -257,7 +262,7 @@ fun bodySettingsOf(policy: FletSyntaxPolicy, validation: FletValidationPolicy, s
     for (role in modules.testReplacements) { replaced.add("${role}=${modules.testReplacements[role]}"); }
     return "${manifestText}\n${policy.settings.projectDirectory ?? ""}\n${policy.contractRequiresChecks} ${policy.contractEnsuresChecks}\n" +
         "${validation.rules.join(",")}\n${validation.syntax.join(",")}\n${validation.slotFeatures.length} ${validation.syntaxFeatures.length}\n${contractChecks} ${bytecodeBackend}\n" +
-        "${host.platform} ${str(host.buildTarget)}\n${packages.join("\n")}\n${replaced.join(",")}";
+        "${host.platform} ${str(host.buildTarget)}\n${packages.join("\n")}\n${replaced.join(",")}\n${if (choice == null) "" else (choice as PadChoice).key()}";
 }
 
 /// The settings of the project `source` belongs to: its manifest and the packages its frog.lock pins, or the default
@@ -359,6 +364,7 @@ fun compilePlatforms(entry: SourceText, host: FletHost, policy: FletSyntaxPolicy
     }
     CompiledSource made = CompiledSource(primary.module, diagnostics);
     made.leftOut = primary.leftOut;
+    made.graph = primary.graph;
     return made;
 }
 
@@ -413,6 +419,7 @@ fun compileChoices(entry: SourceText, host: FletHost, policy: FletSyntaxPolicy, 
             if (name == names[0]) {
                 output.module = one.module;
                 output.leftOut = one.leftOut;
+                output.graph = one.graph;
                 frontendBodyCache = null;
             }
             for (problem in checks.merged()) {
@@ -587,7 +594,7 @@ fun compileUnderPolicy(entrySource: SourceText, host: FletHost, policy: FletSynt
     BodyCache? bodies = frontendBodyCache;
     if (bodies != null) {
         compiler.bodyCache = bodies;
-        compiler.bodySettings = bodySettingsOf(policy, validation, settings, host, modules);
+        compiler.bodySettings = bodySettingsOf(policy, validation, settings, host, modules, checks);
     }
     FletCompilationResult result = compiler.compile(true);
     if (checks != null) {
@@ -626,8 +633,16 @@ fun compileUnderPolicy(entrySource: SourceText, host: FletHost, policy: FletSynt
         return CompiledSource(null, pipeline.withAllows(insertedInOrder(diagnostics, screen)));
     }
     phaseTimes.add("checks of styles, pages and screens: ${now() - phaseStart}");
+    if (result.module != null) {
+        // What the functions of the application (`extern "app"`) take and give.
+        List<Diagnostic> application = appExternProblems(result.module as BytecodeModule, graph.graph as SourceModuleGraph);
+        if (application.length > 0) {
+            return CompiledSource(null, pipeline.withAllows(insertedInOrder(diagnostics, application)));
+        }
+    }
     CompiledSource compiled = CompiledSource(result.module, pipeline.withAllows(diagnostics));
     compiled.leftOut = leftOut;
+    if (host.takesApp) { compiled.graph = graph.graph; }
     return compiled;
 }
 

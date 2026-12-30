@@ -1,0 +1,130 @@
+text number 0, of the heapkey 1
+pair number 0, of the heap[key 1]
+any number 0, of the heaptrue
+text number 0, of the heaptrue
+pair number 0, of the heap-1
+text number 0, of the heaptrue
+any number 0, of the heapfalse
+text number 0, of the heapfalse
+pair number 0, of the heap7
+text number 0, of the heapseven
+any number 0, of the heaptrue
+text number 0, of the heap7
+pair number 0, of the heap7
+text number 0, of the heapFLET2502
+text number 0, of the heap2
+pair number 0, of the heap1
+text number 0, of the heap2
+pair number 0, of the heaprefused
+text number 0, of the heapkey 1
+pair number 0, of the heap7
+text number 0, of the heap7
+any number 0, of the heap1
+text number 1, of the heapkey 1
+pair number 1, of the heap[key 1]
+any number 1, of the heaptrue
+text number 1, of the heaptrue
+pair number 1, of the heap-1
+text number 1, of the heaptrue
+any number 1, of the heapfalse
+text number 1, of the heapfalse
+pair number 1, of the heap7
+text number 1, of the heapseven
+any number 1, of the heaptrue
+text number 1, of the heap7
+pair number 1, of the heap7
+text number 1, of the heapFLET2502
+text number 1, of the heap2
+pair number 1, of the heap1
+text number 1, of the heap2
+pair number 1, of the heaprefused
+text number 1, of the heapkey 1
+pair number 1, of the heap7
+text number 1, of the heap7
+any number 1, of the heap1
+text number 2, of the heapkey 1
+pair number 2, of the heap[key 1]
+any number 2, of the heaptrue
+text number 2, of the heaptrue
+pair number 2, of the heap-1
+text number 2, of the heaptrue
+any number 2, of the heapfalse
+text number 2, of the heapfalse
+pair number 2, of the heap7
+text number 2, of the heapseven
+any number 2, of the heaptrue
+text number 2, of the heap7
+pair number 2, of the heap7
+text number 2, of the heapFLET2502
+text number 2, of the heap2
+pair number 2, of the heap1
+text number 2, of the heap2
+pair number 2, of the heaprefused
+text number 2, of the heapkey 1
+pair number 2, of the heap7
+text number 2, of the heap7
+any number 2, of the heap1
+text number 0, of the heapkey 1
+pair number 0, of the heap0key 1
+text number 0, of the heap7
+pair number 0, of the heap7
+any number 0, of the heap0true
+any number 0, of the heap0false
+text number 0, of the heaptrue
+pair number 0, of the heap07
+text number 0, of the heap7
+text number 0, of the heap2
+any number 0, of the heap0true
+key 1
+text number 0, of the heapnull
+text number 0, of the heap70
+text number 0, of the heap7
+text number 0, of the heapkey 1
+text number 0, of the heap
+text number 0, of the heaptext number 0, of the heap
+text number 0, of the heapseven
+text number 0, of the heap7
+FLET2502
+text number 1, of the heapkey 1
+pair number 1, of the heap1key 1
+text number 1, of the heap7
+pair number 1, of the heap7
+any number 1, of the heap1true
+any number 1, of the heap1false
+text number 1, of the heaptrue
+pair number 1, of the heap17
+text number 1, of the heap7
+text number 1, of the heap2
+any number 1, of the heap1true
+key 1
+text number 1, of the heapnull
+text number 1, of the heap70
+text number 1, of the heap7
+text number 1, of the heapkey 1
+text number 1, of the heap
+text number 1, of the heaptext number 1, of the heap
+text number 1, of the heapseven
+text number 1, of the heap7
+FLET2502
+text number 2, of the heapkey 1
+pair number 2, of the heap2key 1
+text number 2, of the heap7
+pair number 2, of the heap7
+any number 2, of the heap2true
+any number 2, of the heap2false
+text number 2, of the heaptrue
+pair number 2, of the heap27
+text number 2, of the heap7
+text number 2, of the heap2
+any number 2, of the heap2true
+key 1
+text number 2, of the heapnull
+text number 2, of the heap70
+text number 2, of the heap7
+text number 2, of the heapkey 1
+text number 2, of the heap
+text number 2, of the heaptext number 2, of the heap
+text number 2, of the heapseven
+text number 2, of the heap7
+FLET2502
+done

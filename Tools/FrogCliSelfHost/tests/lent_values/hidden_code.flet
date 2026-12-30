@@ -1,0 +1,35 @@
+// What no call names can run the program: a key looked for, a value shown. What was read before has its own count when that code empties its source.
+record Pair { name: String, n: Int }
+class Key {
+    var n: Int;
+    init(n: Int) { this.n = n; }
+    fun hashCode(): Int { act(); return 1; }
+    fun equals(o: Key): Bool { act(); return this.n == o.n; }
+    fun toString(): String { act(); return "key ${this.n}"; }
+}
+var armed = false;
+List<String> all = [];
+List<Pair> pairs = [];
+List<Any> anys = [];
+fun churn() { List<String> l = []; for (i in 0..200) { l.add("other text number ${i}, of the heap"); } }
+fun act() { if (armed) { armed = false; all.clear(); pairs.clear(); anys.clear(); churn(); } }
+fun again(i: Int) { armed = false; all.add("text number ${i}, of the heap"); pairs.add(Pair(name: "pair number ${i}, of the heap", n: i)); anys.add(Pair(name: "any number ${i}, of the heap", n: i)); armed = true; }
+fun read(l: List<Pair>, by: Map<Key, Int>, k: Key): String { Pair p = l[0]; Int f = by[k]; return p.name + "${f}"; }
+fun readText(l: List<String>, by: Map<Key, Int>, k: Key): String { String s = l[0]; Int f = by[k]; return s + "${f}"; }
+fun readAny(l: List<Any>, by: Map<Key, Int>, k: Key): String { Any p = l[0]; Int f = by[k]; return (p as Pair).name + "${f}"; }
+fun called(l: List<String>, by: Map<Key, Int>, k: Key): String { String s = l[0]; Int f = value(by, k); return s + "${f}"; }
+fun value(by: Map<Key, Int>, k: Key): Int { return by[k]; }
+fun missing(l: List<Pair>, by: Map<Key, Int>, k: Key): String { Pair p = l[0]; var f = 0; try { f = by[k]; } catch (e: Error) { f = 1; }
+return p.name + "${f}"; }
+fun added(l: List<String>, by: Map<Key, Int>, k: Key): String { String s = l[0]; by[k] += 1; return s + "${by.length}"; }
+fun made(l: List<String>, k: Key): String { String s = l[0]; Map<Key, Int> m = {Key(1): 1}; return s + "${m.length}"; }
+fun gathered(l: List<Pair>, k: Key): String { Pair p = l[0]; Set<Key> m = Set<Key>(); m.add(k); return p.name + "${m.length}"; }
+fun thrown(l: List<String>, k: Key): String { String s = l[0]; var f = 0; try { throw Error("${k}"); } catch (e: Error) { f = 2; }
+return s + "${f}"; }
+fun joined(l: List<String>, keys: List<Key>): String { String s = l[0]; String t = "${keys}"; return s + "${t.length}"; }
+Key k = Key(1); Map<Key, Int> by = {}; by[k] = 7;
+for (i in 0..3) {
+    again(i); print(read(pairs, by, Key(1))); again(i); print(readText(all, by, Key(1))); again(i); print(readAny(anys, by, Key(1)));
+    again(i); print(called(all, by, Key(1))); again(i); print(missing(pairs, by, Key(2))); again(i); print(added(all, by, Key(1)));
+    again(i); print(made(all, Key(1))); again(i); print(gathered(pairs, Key(1))); again(i); print(thrown(all, Key(1))); again(i); print(joined(all, [Key(1)]));
+}

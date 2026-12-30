@@ -10,6 +10,7 @@ mkdir -p "$work/Host" "$work/StandardLibrary"
 cp -R "$vm/Bytecode" "$vm/Runtime" "$work/"
 cp "$vm/Host/"{Floats,Text}.flet "$work/Host/"
 cp "$vm/StandardLibrary/StandardFletModule.flet" "$work/StandardLibrary/"
+if [[ -f $vm/StandardLibrary/JsonCalls.flet ]]; then cp "$vm/StandardLibrary/JsonCalls.flet" "$work/StandardLibrary/"; fi
 cp "$here/LazyPrograms.flet" "$work/main.flet"
 mode=lazy
 if [[ $# -ge 3 ]]; then mode=eager; fi

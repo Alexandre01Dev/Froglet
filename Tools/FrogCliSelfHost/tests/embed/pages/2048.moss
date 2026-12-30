@@ -1,0 +1,10 @@
+tokens {
+    font.a: "A\\"
+    font.b: "*/ -- \"\"\" "
+    font.set: a
+    font.page: a
+}
+
+style a {
+    color: red
+}

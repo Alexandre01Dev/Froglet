@@ -106,7 +106,7 @@ export fun humanDiagnostics(shown: List<Diagnostic>, showWarnings: Bool, lines: 
         } else if (!showWarnings) {
             continue;
         }
-        String label = if (isError) "error" else "warning";
+        String label = if (isError) "error" else if (sevStr.endsWith("Information")) "note" else "warning";
         say("${label} ${d.code}: ${message(d.message)}");
         Int lineNo = d.position.line;
         Int colNo = d.position.column;
@@ -422,6 +422,10 @@ export fun explainDiagnostic(code: String): String? {
     if (shader != null) {
         return shader;
     }
+    String? embedded = explainEmbedDiagnostic(c);
+    if (embedded != null) {
+        return embedded;
+    }
     if (c == "FLET1001" || c == "FLET1002") {
         return "${c}: Lexical error — unexpected character or unterminated literal.\nCheck string quotes, escape sequences, and numeric literal syntax.";
     }
@@ -485,6 +489,18 @@ export fun explainDiagnostic(code: String): String? {
     if (c == "FLET4202") {
         return "FLET4202: Missing capability in project.pad.\nAdd e.g. `capability process \"<reason>\"` or `capability fs \"<reason>\"` to project.pad.";
     }
+    if (c == "FLET5003") {
+        return "FLET5003: The call stack is too deep.\nWhen running, on the bytecode machine: more than 100000 calls are open, which is a recursion that does not reach its end, or values, comparators and value methods (hashCode, equals, a sort inside a sort) nest deeper than the thread's stack holds. Give the recursion its end, or walk the structure with a loop. A host whose threads have a larger stack raises the second bound with FLETVM_NESTING: Docs/froglet/embed-machine.md.";
+    }
+    if (c == "FLET5005") {
+        return "FLET5005: Not given to a program in a sandbox.\nWhen running, on the bytecode machine: its host opened the program in a sandbox (the runner's `sandbox` function, or FLETVM_SANDBOX=1), where `sleep` would hold the host's thread. In a page, setTimeout calls a function later. What a sandbox leaves: Docs/froglet/embed-machine.md.";
+    }
+    if (c == "FLET5006") {
+        return "FLET5006: A call into FletVm ran past its limit of steps.\nWhen running, on the bytecode machine: the program that embeds it gave each call a number of steps (the runner's `limits` function, or FLETVM_STEPS in the environment; a step is a turn of a loop, or a call), and this call did not end within them. No `catch` of the program ends it; the machine takes the next call. Look for the loop that does not end at the line given, do the work in several calls, or raise the limit: Docs/froglet/embed-machine.md.";
+    }
+    if (c == "FLET5007") {
+        return "FLET5007: A call into FletVm would hold more memory than it may.\nWhen running, on the bytecode machine: the program that embeds it said how many bytes the runtime may hold (the runner's `limits` function, or FLETVM_MEMORY in the environment), the program's values and the machine's own tables together, and the call would pass it: a list or a text that keeps growing, or values kept from call to call. No `catch` of the program ends it; the machine takes the next call. Docs/froglet/embed-machine.md.";
+    }
     if (c == "FLET6001" || c == "FLET6002") {
         return "${c}: Invalid or incompatible .fletbc bytecode file.\nRebuild the module with the current version of frog.";
     }
@@ -528,15 +544,47 @@ export fun explainDiagnostic(code: String): String? {
     if (c == "FLET1345") {
         return "FLET1345: A choice of an included CSS file has no option of this name.\nThe options of `BadgeTone` are the values the CSS file gives `[data-tone=\"...\"]` on `.badge`, in camelCase. The help lists the nearest options.";
     }
+    if (c == "FLET1354") {
+        return "FLET1354: A place of a .moss file keeps the value a token has when the page is built (a warning of --moss-tokens live).\nWith live tokens a rule reads the token's custom property, and `document.documentElement.style.setProperty(\"--lf-color-accent\", \"#0a0\")` restyles the page. Some places cannot read one: a breakpoint, `ellipsis`, `max-width: auto`, a calculation in `fr`, a token that MOSS writes otherwise than CSS (`outline: ring` where ring holds an `offset`, a gradient angle without a unit), and a calculation in opacity, radius, outline, transition, animation, or the arguments of a gradient or an easing, where LilyFrame reads no calc(). Give the place a token of its own that holds the whole value: `radius: r * 2` -> `tokens { r.big: 12px }` and `radius: r.big`.";
+    }
     String? java = explainJavaDiagnostic(c);
     if (java != null) {
         return java;
+    }
+    if (c == "FLETVM06") {
+        return "FLETVM06: A setting of FletVm is written wrong.\nFLETVM_STEPS, FLETVM_MEMORY, FLETVM_NESTING and FLETVM_REPEAT take a whole number, FLETVM_SANDBOX takes 1 or 0. The runtime is not made rather than made without a limit its host meant: correct the variable, or unset it. Docs/froglet/embed-machine.md.";
     }
     if (c.startsWith("FLETVM0")) {
         return "${c}: The virtual machine written in Froglet (FletVm) refused the module.\nThe module uses an opcode, a native function or a member FletVm does not have; it stops before running that part. Run the program with --vm or build it with --native instead.";
     }
     if (c == "FLETLLVM1001") {
         return "FLETLLVM1001: FletLlvm scalar fast-path refusal.\nThe function uses non-scalar features; FletLlvm automatically uses full-language IR in auto/full mode.";
+    }
+    return null;
+}
+
+/// The codes of `frog embed` (Cli/Embed.flet, Docs/froglet/embed.md).
+fun explainEmbedDiagnostic(c: String): String? {
+    if (c == "FLET1880") {
+        return "FLET1880: A function of the application is called where there is no application.\n`extern \"app\" fun price(item: String): Int;` declares a function that the program showing this page, or running this script, gives it. `frog embed hud.fletx` makes the program such an application opens; `frog build`, `frog run` and `frog test` make one that stands alone, where nothing gives the function. `frog check` accepts it.";
+    }
+    if (c == "FLET1881") {
+        return "FLET1881: A function of the application whose types cannot cross to it.\nWhat crosses is a copy, written as JSON: Bool, Int, Float, String, T?, List<T>, Map<String, T>, and the records and enums of the project's files, nested freely. A class, a function, a `ref`, a tuple does not. Only the last parameter may be a function: it receives the answer, one value, when it comes (`then: fun(Int)`). Example: `extern \"app\" fun save(player: Player);` where Player is a class -> make it a record.";
+    }
+    if (c == "FLET1882") {
+        return "FLET1882: A value or a function of a program is not given to the application (a note).\n`frog embed` gives every `store` value and every `export fun` of the entry file whose types cross: Bool, Int, Float, String, T?, List<T>, Map<String, T>, and the records and enums of the project's files. The message says which type does not. The program runs as it is: only the application cannot reach that one.";
+    }
+    if (c == "FLET1883") {
+        return "FLET1883: `frog embed` cannot make this program.\nThe message says why: no file to embed in the folder, a page with no App to show, an App whose parameter has no default, two files that would be written under one name, a folder it cannot write in, or a file someone wrote where one of its own goes: an .html file of the page's name, or a file of the name of a typed binding (--types), which it never overwrites.";
+    }
+    if (c == "FLET1884") {
+        return "FLET1884: The application sent a program something it does not take.\nA name the program does not have, a value of another type (`[2].count: an Int was expected, not \"x\"`), or the wrong number of values for a function. Nothing was changed, and no function was called. The names and types are in the description `frog embed` writes (.lily/embed/hud.json).";
+    }
+    if (c == "FLET1885") {
+        return "FLET1885: A function of the application failed, or the application does not have it.\nThe program called an `extern \"app\"` function that answers at once: the message is what the application said, or that it does not give the function (a page opened in a browser has no application at all). `try { price(item); } catch (error: Error) { ... }` goes on without it.";
+    }
+    if (c == "FLET1886") {
+        return "FLET1886: A program embedded calls a native library.\nIt has an `extern \"bag\" fun ...` of a library made in another language, which bytecode cannot call: `frog embed` builds the program as a native library, with clang, each time it changes. The library is looked for beside the page (libbag.dylib, libbag.so), else where project.pad says: `native bag { osx-arm64 = \"native/libbag.dylib\" }`.";
     }
     return null;
 }

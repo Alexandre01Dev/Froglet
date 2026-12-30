@@ -168,7 +168,9 @@ class ForeignUse {
                 statements.add(this.partOfStatement(whole.root.statements[k], unit.pieces[k]));
             }
         }
-        return SyntaxTree(whole.text, CompilationUnitSyntax(statements, whole.root.endOfFileToken), whole.diagnostics);
+        SyntaxTree part = SyntaxTree(whole.text, CompilationUnitSyntax(statements, whole.root.endOfFileToken), whole.diagnostics);
+        part.loweredByPackages = whole.loweredByPackages;
+        return part;
     }
 
     fun partOfStatement(statement: StatementSyntax, piece: ForeignPiece): StatementSyntax {

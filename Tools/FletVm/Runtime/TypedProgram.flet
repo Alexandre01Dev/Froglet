@@ -15,6 +15,7 @@
 import Bytecode.BytecodeModule.{BytecodeModule};
 import Bytecode.FletFunction.{FletFunction};
 import Bytecode.FletEnum.{FletEnumDefinition, FletEnumVariantDefinition};
+import Runtime.Work.{longestTurn};
 
 // The ops (TypedProgram.op).
 // 1 MOVE           a = destination slot, b = source operand, c = stack slot emptied after the copy, or -1
@@ -729,7 +730,12 @@ export fun compileTypedProgram(module: BytecodeModule, constKinds: List<Int>, co
             t = program.c[at];
         }
         var resolved = -1 - t;
-        if (t >= 0 && t < codeLen && program.entry[t] >= 0) {
+        Int from = program.resumeIp[at];
+        if (field == 1 && from - t > longestTurn()) {
+            // The slow loop makes a jump longer than a step stands for (Runtime/Work.flet), from the jump itself.
+            resolved = -1 - from;
+        } else if (t >= 0 && t < codeLen && program.entry[t] >= 0 && (field == 1 || t > from)) {
+            // (A test that goes back, which no compiler of Froglet writes, leaves too: executeTyped counts at JUMP.)
             resolved = program.entry[t];
         }
         if (field == 1) {

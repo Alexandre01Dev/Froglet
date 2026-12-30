@@ -138,6 +138,9 @@ export class FletJitTier : FletCallRedirect {
 /// Compiles `vm`'s scalar functions and puts the JIT in front of the machine's redirect (the native tier's, when
 /// there is one): null when FLETVM_JIT is off, the host has no JIT, or nothing compiled.
 export fun prepareJitTier(vm: FletVirtualMachine): FletJitTier? {
+    if (!vm.mayLeave()) {
+        return null;
+    }
     String mode = environmentVariable("FLETVM_JIT") ?? "on";
     if (mode == "off" || mode == "0") {
         return null;

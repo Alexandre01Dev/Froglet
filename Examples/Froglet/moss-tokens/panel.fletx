@@ -1,0 +1,16 @@
+// The tokens of a .moss file, set while the page runs. Built with `--moss-tokens live`, its rules read them
+// (`background:var(--lf-accent)`), so one property on the root element restyles the page; without the option they hold the
+// tokens' values, and setting the property changes nothing (Docs/froglet/fletx.md, "Live tokens").
+include std.dom;
+include "panel.moss" as s;
+
+fun paint(color: String) {
+    document.documentElement.style.setProperty("--lf-accent", color);
+}
+
+export fun App(): Node {
+    return <section class={s.panel} data-part="panel">
+        <button class={s.button} data-part="green" onClick={() => paint("#2f9e44")}>Green</button>
+        <button class={s.button} data-part="back" onClick={() => document.documentElement.style.removeProperty("--lf-accent")}>Back</button>
+    </section>;
+}

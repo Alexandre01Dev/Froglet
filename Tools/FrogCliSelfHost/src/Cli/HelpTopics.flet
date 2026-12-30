@@ -920,6 +920,19 @@ fun helpBesides(name: String): List<String> {
         return ["dew <file.dew> [Name] [--target <name>] [-o <folder>] [--targets] [--slang]", "",
             "Prints the GLSL a DEW shader becomes; --targets: the targets the file is right for."];
     }
+    if (name == "embed") {
+        return ["embed <file.fletx | file.flet | folder> [-o <folder>] [--release] [--json]",
+            "      [--types <languages>] [--types-out <folder>] [--moss-tokens live|fixed]", "",
+            "Makes a page or a script ready for an application of any language: hud.fletx gives hud.html, its program and",
+            "its description, .lily/embed/hud.json. Its `extern \"app\"` functions are those the application gives.",
+            "-o <folder>          write them there, with the page's other files: a folder to ship",
+            "--release            add the program as a native library, which clang makes",
+            "--types <languages>  its typed bindings: csharp, rust, cpp, python (--types-out <folder>: not beside the page)",
+            "--moss-tokens fixed  no token of the page's styles can be changed while it runs",
+            "--platform, --role, --variant <name>   of the project's project.pad, as for frog build",
+            "--json               one line of JSON for a program that starts the command", "",
+            "Docs/froglet/embed.md says what the application finds, and what it says to the page."];
+    }
     if (name == "audit") {
         return ["audit [folder] [--update] [--strict]", "",
             "What the project trusts without checking: extern, capabilities, @allow, dependencies.",

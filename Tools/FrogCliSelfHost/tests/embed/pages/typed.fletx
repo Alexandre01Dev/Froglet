@@ -1,0 +1,72 @@
+// Every shape a typed binding writes, and names that are words of another language or members of its base
+// (tests/EmbedTypes.sh). An `echo` gives back what it is given, an `ask` what the application's function of that name
+// answers, a `tell` changes the value of that name.
+include std.dom;
+include "typed.moss" as s;
+
+export enum Rank { common, superRare, none }
+export record Item { name: String, maxCount: Int, rank: Rank, notes: List<String>, type: String? }
+export record Tree { name: String, under: List<Tree>, first: Tree? }
+export record Left { right: Right?, size: Float }
+export record Right { left: Left?, hands: List<Left>, byName: Map<String, Right> }
+export record Empty { }
+export record Page { count: Int, page: Int }
+
+store {
+    /// How many: "all" of """them""", <b>&amp;</b> */ C:\
+    ///
+    /// ```
+    /// and more
+    /// ```
+    count: Int = 9007199254740993
+    ratio: Float = 0.5
+    isLit: Bool = false
+    text: String = "a \"quoted\" \\ text"
+    maybe: Int? = null
+    rank: Rank = Rank.common
+    bag: List<Item> = []
+    tree: Tree? = null
+    grid: List<List<Rank?>> = []
+    scores: Map<String, List<Float>> = {"a": [1.0, 0.5]}
+    names: List<String>? = null
+    page: Page = Page(count: 1, page: 2)
+    style: Int = 1
+    maxHealth: Int = 1
+    max_health: Int = 2
+}
+
+/// What it is worth.
+extern "app" fun price(item: Item): Int;
+extern "app" fun rankOf(scores: Map<String, Int>, rank: Rank?): List<Rank>;
+extern "app" fun note(words: String, times: Int);
+extern "app" fun half(value: Float): Float;
+extern "app" fun wide(a: Int, b: Int, c: Int, d: Int, e: Int, f: Int, self: Int): Int;
+extern "app" fun nothing();
+/// Finds items, when it can.
+extern "app" fun search(text: String, then: fun(List<Item>));
+
+export fun echoTree(tree: Tree?): Tree? { return tree; }
+export fun echoRight(right: Right): Right { return right; }
+export fun echoItems(items: List<Item>, by: Map<String, Map<String, Item?>>): List<Item> { return items; }
+export fun echoTable(table: Map<String, Map<String, Item?>>): Map<String, Map<String, Item?>> { return table; }
+export fun echoEmpty(empty: Empty): Empty { return empty; }
+export fun echoText(text: String): String { return text; }
+export fun echoWide(a: Int, b: Int, c: Int, d: Int, e: Int, f: Int, g: Int): Int { return a; }
+export fun askPrice(item: Item): Int { return price(item); }
+export fun askRankOf(scores: Map<String, Int>, rank: Rank?): List<Rank> { return rankOf(scores, rank); }
+export fun askNote(words: String, times: Int) { note(words, times); }
+export fun askHalf(value: Float): Float { return half(value); }
+export fun askWide(a: Int, b: Int, c: Int, d: Int, e: Int, f: Int, g: Int): Int { return wide(a, b, c, d, e, f, g); }
+export fun askNothing() { nothing(); }
+export fun askSearch(text: String) { search(text, fun(found: List<Item>): Void { setBag(found); }); }
+export fun tellCount(value: Int) { setCount(value); }
+export fun tellMaybe(value: Int?) { setMaybe(value); }
+export fun tellTree(value: Tree?) { setTree(value); }
+/// What was given, or what stands for it.
+export fun describe(name: String, count: Int = 2, rank: Rank? = null): String {
+    return "${name} ${count} ${if (rank == null) "-" else if (rank == Rank.superRare) "super" else "other"}";
+}
+export fun update(def: Int, fn: Int, namespace: Int, value: Int): Int { return def; }
+export fun open(mut: Int): Int { return mut; }
+
+export fun App(): Node { return <p class={s.text}>{count()}</p>; }

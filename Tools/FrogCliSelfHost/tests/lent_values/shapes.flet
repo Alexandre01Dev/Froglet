@@ -1,0 +1,51 @@
+// The same function called by its name and as a value, two that call each other, a result that can be null, an enum narrowed by a match.
+record Pair { name: String, n: Int }
+enum Shape { Dot(String, Int), Line(String, Int), None }
+fun size(v: Any?): Int {
+    if (v is Pair) { return v.name.length + v.n; }
+    if (v is Shape) { return match (v) { Dot(s, n) => s.length + n, Line(s, n) => s.length + n * 2, None => 0 }; }
+    return -1;
+}
+fun same(p: Pair): Pair { return p; }
+fun both(x: Any, y: Any, p: Any): Int {
+    x = same(p as Pair);
+    Any k = x;
+    x = y;
+    String noise = "some noise ${size(y)} in the place of the cell";
+    return size(k) + noise.length;
+}
+fun called(f: fun(Pair): Pair, x: Any, y: Any, p: Any): Int {
+    x = f(p as Pair);
+    Any k = x;
+    x = y;
+    String noise = "some noise ${size(y)} in the place of the cell";
+    return size(k) + noise.length;
+}
+fun even(p: Any, n: Int): Any? { if (n == 0) { return p; }
+return odd(p, n - 1); }
+fun odd(p: Any, n: Int): Any? { if (n == 0) { return null; }
+if (p is Pair) { return even(p, n - 1); }
+return even(p, n - 1); }
+fun mutual(x: Any?, y: Any, p: Any): Int {
+    x = even(p, 2);
+    Any? k = x;
+    x = y;
+    String noise = "some noise ${size(y)} in the place of the cell";
+    return size(k) + noise.length;
+}
+fun shape(p: Any): Any { if (p is Shape) { return p; }
+return p; }
+fun narrowed(x: Any, y: Any, p: Any): Int {
+    x = shape(p);
+    Any k = x;
+    x = y;
+    String noise = "some noise ${size(y)} in the place of the cell";
+    return size(k) + noise.length;
+}
+List<fun(Pair): Pair> gives = [same, fun(p: Pair): Pair => Pair(name: p.name + "!", n: p.n)];
+List<Any> all = [Pair(name: "name", n: 1), Shape.Dot("dot", 1), "text"];
+for (i in 0..2) {
+    all[0] = Pair(name: "name${i}", n: i);
+    all[1] = if (i == 0) Shape.Dot("dot${i}", i) else Shape.Line("line${i}", i);
+    print(both(all[1], all[2], all[0]), called(gives[i], all[1], all[2], all[0]), mutual(all[1], all[2], all[0]), narrowed(all[0], all[2], all[1]));
+}

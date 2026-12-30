@@ -1,0 +1,12 @@
+// What bench/calls.sh times of a page: an event its host sends, and a message.
+include std.dom;
+
+export fun App(): Node { return <p>x</p>; }
+
+var clicks: Int = 0;
+var letters: Int = 0;
+
+export fun start() {
+    document.addEventListener("click", fun(given: Event) { clicks += 1; });
+    onMessage(fun(channel: String, payload: String) { letters += payload.length; });
+}

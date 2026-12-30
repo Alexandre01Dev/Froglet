@@ -33,7 +33,7 @@ import Cli.LibWrappers.{renderSource};
 import Cli.NativeModule.{nativeModuleOf};
 import Cli.NativeNames.{LibraryNeeds, libraryNeeds};
 import Cli.PageBeside.{PagePlace, exportsApplication, startOf, writePageBeside};
-import Cli.NativeToolchain.{ToolchainPaths, IrObjectCache, isWindowsHost, runBuildBatch, clangVersion, mimallocObject, scheduleShims, shellWord, shimsOfText, auditedMemorySource};
+import Cli.NativeToolchain.{ToolchainPaths, IrObjectCache, isWindowsHost, runBuildBatch, clangVersion, mimallocObject, placeLibraries, scheduleShims, shellWord, shimsOfText, auditedMemorySource};
 include std.cli as cli;
 include std.fs as fs;
 include std.platform as platform;
@@ -242,18 +242,69 @@ export fun buildCLibrary(tc: ToolchainPaths, entryPath: String, host: FletHost, 
     for (other in (compiled.module as BytecodeModule).sources) {
         if (other.filePath != entryPath && other.filePath.endsWith(".flet")) { readTypeComments(SyntaxTree.parse(other), exports); }
     }
-    LibraryNeeds needs = libraryNeeds(compiled.module as BytecodeModule, host);
+    BuiltLibrary? made = buildLibraryOf(tc, compiled.module as BytecodeModule, host, exports, null, entryPath, name, file, outDir, wantStatic, wantShared, devMode, quiet, graphMode);
+    if (made == null) {
+        return false;
+    }
+    BuiltLibrary built = made as BuiltLibrary;
+    if (place != null) {
+        String? failure = writePageBeside(place, compiled.module as BytecodeModule, quiet);
+        if (failure != null) {
+            cli.eprint("error: ${failure}");
+            return false;
+        }
+    }
+    if (languages.length == 0) {
+        return true;
+    }
+    CPlatform here = foreignMachine();
+    BindingTarget target = BindingTarget(name, here.system, if (here.processor == "aarch64") "arm64" else "x86_64", version, combine(tc.llvmRtDir, "bindings"), outDir);
+    target.asked = asked;
+    try {
+        return writeBindings(built.description, languages, target, outDir, quiet, fun(language: String, bridge: BindingBridge): List<UInt8>? {
+            return compileBridge(tc, "${name}_${language}", built.flags, bridge, built.linkInputs, built.linkEnd, built.workDir, built.tag);
+        });
+    } catch (e: Error) {
+        cli.eprint("error ${e.code}: ${e.message}");
+        return false;
+    }
+}
+
+/// What a library was built with, for what is linked to its objects after it (compileBridge).
+export class BuiltLibrary {
+    /// The library's description (LibDescription.flet).
+    var description: String;
+    var flags: String = "";
+    var linkInputs: String = "";
+    var linkEnd: String = "";
+    var workDir: String;
+    /// The tag of the runtime's sources; null when they could not be read.
+    var tag: String? = null;
+
+    init(description: String, workDir: String) {
+        this.description = description;
+        this.workDir = workDir;
+    }
+}
+
+/// The C library `name` of a program that is compiled, with `exports` as its functions, in `outDir`; null after an error,
+/// said. `entryPath` is the program's file, whose project says what it may reach; `file` what its messages name; `called` the
+/// export that has no glue (libraryNeeds). `inPlace`: a native library that is a file of the project is called where it is
+/// now, by its full path (frog embed, Docs/froglet/embed.md); refused without it, since a library that leaves its project
+/// would not find it.
+export fun buildLibraryOf(tc: ToolchainPaths, program: BytecodeModule, host: FletHost, exports: LibExports, called: String?, entryPath: String, name: String, file: String, outDir: String, wantStatic: Bool, wantShared: Bool, devMode: Bool, quiet: Bool, graphMode: String = "auto", inPlace: Bool = false): BuiltLibrary? {
+    LibraryNeeds needs = libraryNeeds(program, host, called);
     printDiagnostics(needs.warnings, true);
-    Module mod = nativeModuleOf(compiled.module as BytecodeModule, host, true);
+    Module mod = nativeModuleOf(program, host, true, entryPath);
     String? memoryTypes = memoryTypesOf(tc);
     if (memoryTypes == null) {
         cli.eprint("error: cannot read the runtime's froglet-rt-mem.h in ${tc.nativeRtDir}.");
-        return false;
+        return null;
     }
     LibWriter writer = LibWriter(mod, exports, name, file, memoryTypes ?? "", needs.page);
     if (!writer.map()) {
         printProblems(file, writer.diagnostics, true);
-        return false;
+        return null;
     }
     if (writer.warnings.length > 0) {
         printProblems(file, writer.warnings, false);
@@ -263,7 +314,7 @@ export fun buildCLibrary(tc: ToolchainPaths, entryPath: String, host: FletHost, 
     String? archiver = if (wantStatic && !windows) archiverOf(tc) else null;
     if (wantStatic && !windows && archiver == null) {
         cli.eprint("error: no archiver makes the static library: ${if (mac) "Apple's developer tools are not installed; `brew install llvm` has one" else "install binutils or llvm"}. `frog build --lib --shared` makes the shared library alone, which needs none.");
-        return false;
+        return null;
     }
 
     String srcDir = combine(outDir, "src");
@@ -279,7 +330,7 @@ export fun buildCLibrary(tc: ToolchainPaths, entryPath: String, host: FletHost, 
     if (!writeAllText(headerPath, header) || !writeAllText(combine(srcDir, "${name}.h"), header) ||
         !writeAllText(combine(outDir, "${name}.api.json"), description)) {
         cli.eprint("error: failed writing the library's files in ${outDir}");
-        return false;
+        return null;
     }
 
     var compact = false;
@@ -296,7 +347,9 @@ export fun buildCLibrary(tc: ToolchainPaths, entryPath: String, host: FletHost, 
     // The oldest macOS it runs on, too: without it that is this machine's, and whoever links the static library for an older
     // one, as Swift's packages do, is warned each time.
     String oldest = if (!mac) "" else " -mmacosx-version-min=${if (foreignMachine().processor == "aarch64") "11.0" else "10.13"}";
-    String pic = (if (windows) "" else " -fPIC") + " -g0" + oldest;
+    // (-mno-outline: Apple's clang calls out of the loops for the pieces they share with other code even at -O2, which made
+    // FletVm's library take 2.8 times as long, for an eighth less size. Size is what FROG_LIB_OPT=z asks for.)
+    String pic = (if (windows) "" else if (compact || devMode) " -fPIC" else " -fPIC -mno-outline") + " -g0" + oldest;
     // The runtime has a separate cache entry per profile. The module's stamp includes the full clang command.
     Bool workers = startsWorkers(mod);
     String? sources = librarySources(tc);
@@ -332,7 +385,7 @@ export fun buildCLibrary(tc: ToolchainPaths, entryPath: String, host: FletHost, 
     if (captures) { libRtCmd = libRtCmd + " -DFLETLLVM_CAPTURES=1"; }
     if (nonempty) { libRtCmd = libRtCmd + " -DFLETLLVM_NONEMPTY=1"; }
     if (!cache.scheduleRuntime(libRtObj, libRtCmd, sources, cmds)) {
-        return false;
+        return null;
     }
     mod.graphMode = graphMode;
     Set<Int> entries = Set<Int>();
@@ -344,24 +397,24 @@ export fun buildCLibrary(tc: ToolchainPaths, entryPath: String, host: FletHost, 
     String ir = emitFullModule(mod, null, true, false, 0, false, if (entries.length > 0) entries else null);
     if (!writeAllText(bridgePath, renderSource(writer))) {
         cli.eprint("error: failed writing the library's files in ${outDir}");
-        return false;
+        return null;
     }
     if (!cache.schedule(tc, optFlag + pic, llPath, modObj, hiddenFunctions(ir), cmds)) {
-        return false;
+        return null;
     }
     cmds.add("${shellWord(tc.clang)} -std=c11 ${optFlag}${pic} -fvisibility=hidden ${includes} -c ${shellWord(bridgePath)} -o ${shellWord(bridgeObj)}");
     List<String> objects = [modObj, bridgeObj];
     // The libraries of the machine that the module's files of other languages use: linked with the shared library, and by
     // whoever links the static one.
     List<String> machine = [];
-    if (!scheduleForeign(tc, cache, mod, shimsOfText(ir), workDir, pic, if (sources == null) null else textTag(sources as String), objects, machine, cmds)) {
-        return false;
+    if (!scheduleForeign(tc, cache, mod, shimsOfText(ir), workDir, pic, if (sources == null) null else textTag(sources as String), objects, machine, cmds, inPlace)) {
+        return null;
     }
     objects.add(libRtObj);
     if (tc.mimalloc != "") {
         String? allocator = mimallocObject(tc, cache, "-std=c11 ${optFlag}${pic} -fvisibility=hidden${if (windows) "" else " -D_GNU_SOURCE"}${tc.mimallocFlags()}", cmds);
         if (allocator == null) {
-            return false;
+            return null;
         }
         objects.add(allocator as String);
     }
@@ -376,7 +429,7 @@ export fun buildCLibrary(tc: ToolchainPaths, entryPath: String, host: FletHost, 
         cmds.add("${shellWord(tc.clang)}${oldest} -r -nostdlib ${quotedObjects.join(" ")} -o ${shellWord(allObj)}");
         if (!keepSymbolsInside(tc, mod, writer.publicSymbols(), mac, combine(workDir, "${name}.symbols"), allObj, cmds)) {
             cli.eprint("error: failed writing the library's files in ${outDir}");
-            return false;
+            return null;
         }
     }
     // What no function of the header reaches is left out, of the runtime and of Rust's standard library, which comes whole. Elsewhere
@@ -413,7 +466,7 @@ export fun buildCLibrary(tc: ToolchainPaths, entryPath: String, host: FletHost, 
             if (nonempty) { settings += "#define FLETLLVM_NONEMPTY 1\n"; }
             if (adapter == null || !writeAllText(combine(srcDir, runtimeFile), settings + (adapter as FileText).text)) {
                 cli.eprint("error: cannot write the library runtime in ${srcDir}");
-                return false;
+                return null;
             }
             continue;
         }
@@ -429,7 +482,7 @@ export fun buildCLibrary(tc: ToolchainPaths, entryPath: String, host: FletHost, 
     Int rc = runBuildBatch(tc, cmds, workDir);
     if (rc != 0) {
         cli.eprint("error: library build failed with exit code ${rc}");
-        return false;
+        return null;
     }
     cache.publish();
     if (!quiet) {
@@ -439,28 +492,12 @@ export fun buildCLibrary(tc: ToolchainPaths, entryPath: String, host: FletHost, 
         String noun = if (symbols.length == 1) "function" else "functions";
         print("  ${symbols.length} ${noun} exported: ${symbols.join(", ")}");
     }
-    if (place != null) {
-        String? failure = writePageBeside(place, compiled.module as BytecodeModule, quiet);
-        if (failure != null) {
-            cli.eprint("error: ${failure}");
-            return false;
-        }
-    }
-    if (languages.length == 0) {
-        return true;
-    }
-    CPlatform here = foreignMachine();
-    BindingTarget target = BindingTarget(name, here.system, if (here.processor == "aarch64") "arm64" else "x86_64", version, combine(tc.llvmRtDir, "bindings"), outDir);
-    target.asked = asked;
-    String? tag = if (sources == null) null else textTag(sources as String);
-    try {
-        return writeBindings(description, languages, target, outDir, quiet, fun(language: String, bridge: BindingBridge): List<UInt8>? {
-            return compileBridge(tc, "${name}_${language}", "${optFlag}${pic}", bridge, linkInputs, "${others}${strip}${if (windows || mac) "" else " -lm -lpthread -ldl"}", workDir, tag);
-        });
-    } catch (e: Error) {
-        cli.eprint("error ${e.code}: ${e.message}");
-        return false;
-    }
+    BuiltLibrary built = BuiltLibrary(description, workDir);
+    built.flags = "${optFlag}${pic}";
+    built.linkInputs = linkInputs;
+    built.linkEnd = "${others}${strip}${if (windows || mac) "" else " -lm -lpthread -ldl"}";
+    built.tag = if (sources == null) null else textTag(sources as String);
+    return built;
 }
 
 /// Compiles the C that a writer wrote for one language, and links it with the objects of the library, `library`, into one shared
@@ -503,8 +540,8 @@ fun compileBridge(tc: ToolchainPaths, name: String, flags: String, bridge: Bindi
 }
 
 /// The module's extern functions and its files of other languages, of which the code calls the functions `called`: their
-/// objects added to `objects`, the libraries of the machine they need to `machine`.
-fun scheduleForeign(tc: ToolchainPaths, cache: IrObjectCache, mod: Module, called: Set<String>, workDir: String, pic: String, tag: String?, objects: List<String>, machine: List<String>, cmds: List<String>): Bool {
+/// objects added to `objects`, the libraries of the machine they need to `machine`. `inPlace`: as buildLibraryOf's.
+fun scheduleForeign(tc: ToolchainPaths, cache: IrObjectCache, mod: Module, called: Set<String>, workDir: String, pic: String, tag: String?, objects: List<String>, machine: List<String>, cmds: List<String>, inPlace: Bool): Bool {
     List<String> products = [];
     if (!scheduleShims(tc, cache, mod.shims, called, workDir, tag, products, cmds, "${pic} -fvisibility=hidden")) {
         return false;
@@ -512,8 +549,11 @@ fun scheduleForeign(tc: ToolchainPaths, cache: IrObjectCache, mod: Module, calle
     for (product in products) {
         (if (product.startsWith(workDir)) objects else machine).add(product);
     }
+    if (inPlace && !placeLibraries(tc, mod.externs, cache.compiler, workDir)) {
+        return false;
+    }
     for (definition in mod.externs) {
-        if (definition.place != null) {
+        if (definition.place != null && !inPlace) {
             // It would be looked for where the project was when the library was built.
             cli.eprint("error CCMEL04: a C library does not carry '${definition.library}', a file of this project (native ${definition.library} in project.pad): '${definition.name}' is an extern function, which only a native program calls (frog build, frog run).");
             return false;

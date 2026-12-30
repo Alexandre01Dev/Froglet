@@ -1,0 +1,49 @@
+include std.dom;
+
+export record Item { name: String, count: Int }
+export record Tree { name: String, under: List<Tree> }
+export enum Rank { low, high }
+
+store {
+    count: Int = 1
+    ratio: Float = 0.5
+    title: String = "t"
+    index: Int = 0
+    items: List<Item> = []
+    tree: Tree? = null
+    table: Map<String, Int> = {}
+    rank: Rank = Rank.low
+    bytes: Int = 0
+}
+
+extern "app" fun price(item: String): Int;
+extern "app" fun tell(item: String);
+extern "app" fun later(item: String, then: fun(Int));
+
+const words = ["zero", "one", "two"];
+
+export fun half(of: Int): Int {
+    if (of < 0) { throw Error("Half", "below zero"); }
+    return 10 / of;
+}
+export fun deep(n: Int): Int { return if (n == 0) 0 else 1 + deep(n - 1); }
+export fun forever(): Int { return 1 + forever(); }
+export fun pick(at: Int): String { return words[at]; }
+export fun ask(item: String): Int { return price(item); }
+export fun askLater(item: String) { later(item, fun(value: Int) { setCount(value); if (value == 13) { throw Error("Unlucky", "13"); } }); }
+export fun nested(): Int { return ask("x") + 1; }
+export fun echo(text: String): String { return text; }
+export fun many(n: Int): List<Int> { List<Int> all = []; for (i in 0..n) { all.add(i); }; return all; }
+export fun shift(n: Int): Int { return n * 9223372036854775807; }
+export fun toNan(): Float { var big = 10.0; for (i in 0..10) { big = big * big; }; return big - big; }
+export fun rethrow() { try { half(-1); } catch (e: Error) { throw Error("Again", e.message); } }
+export fun setThrow() { setCount(77); throw Error("After", "a change"); }
+
+export fun App(): Node {
+    return <main>
+        <p id="word">{words[index()]}</p>
+        <p id="count">{count()}</p>
+        <button id="b" onClick={fun(e: Event) { half(-1); }}>x</button>
+        <ul>{for (it in items()) key(it.name) <li>{it.name}</li>}</ul>
+    </main>;
+}

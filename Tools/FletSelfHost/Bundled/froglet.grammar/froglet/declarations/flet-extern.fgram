@@ -1,11 +1,12 @@
 // `extern "m" fun cos(x: Float): Float as "cos" free "release"`, and `extern "m" { … }`, whose members give no library.
+// `extern "app"` names the application that shows the program: a callback that it takes may leave out what it returns.
 needs Expression, Block, Type, Name, MemberName, Separators, STRING
 
 tokens {
     keywords "fun" "const" "export" "as" "ref" "readonly" as keyword
     keywords "=" as operator
     keywords "(" ")" ":" "," "{" "}"
-    words "extern" "handle" "close" "free" "count" "clone" as keyword
+    words "extern" "handle" "close" "free" "count" "clone" "worker" as keyword
 }
 rules {
     Statement /= Extern
@@ -22,8 +23,18 @@ rules {
     ExternFunction = "fun" name:Name "(" (parameters:ExternParameter % "," ","?)? ")" (":" result:Type)?
                      ("as" symbol:STRING)? ("free" release:STRING)? body:Block?
     // `bytes: List<UInt8> count UInt32`: the C type of the count passed beside a list.
+    // (`!"fun"`: in `worker fun(Int)`, whose Void is not written, `worker` alone would be a name.)
     /// A native parameter. In `bytes: List<UInt8> count UInt32`, the library receives the length as a `UInt32`.
-    ExternParameter = ("ref" !"ref" / "readonly" !"readonly" / "clone" !"clone" &Name)* name:MemberName (":" type:Type ("count" count:Type)?)? ("=" default:Expression)?
+    ExternParameter = ("ref" !"ref" / "readonly" !"readonly" / "clone" !"clone" &Name)* name:MemberName (":" (type:Type !"fun" / type:AppType) ("count" count:Type)?)? ("=" default:Expression)?
+    // Read for any library: the compiler refuses it when the library is not "app" (FrogletSyntax.typeNode, Parser.flet).
+    // Each form has at least one Void that is not written: a type without any is a Type, as the language says it.
+    /// The type of a callback that `extern "app"` takes. There `fun(Int)` alone returns nothing, as `fun(Int): Void` does.
+    AppType = "worker"? "fun" "(" (parameters:AppPart % "," ","?)? ")" !":"
+        / "worker"? "fun" "(" (parameters:Type ",")* parameters:AppType ("," parameters:AppPart)* ","? ")" ":" result:AppPart
+        / "worker"? "fun" "(" (parameters:Type % "," ","?)? ")" ":" result:AppType
+        / Name ("." Name)* "<" (arguments:Type ",")* arguments:AppType ("," arguments:AppPart)* ","? ">" "?"?
+    /// A type inside such a callback, or beside it in the same generic type.
+    AppPart = Type !"fun" / AppType
     /// Declares an opaque handle and its release function, as in `handle Connection close sqlite3_close_v2`.
     ExternHandle = "handle" name:Name "close" release:Name
     /// Gives a library constant a name, type and value: `const SQLITE_OK: Int32 = 0`.

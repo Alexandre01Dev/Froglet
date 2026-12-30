@@ -1,0 +1,387 @@
+// What the generators of `frog embed --types` share (Cli/EmbedTypes.flet): the description with its types read and its names
+// made those of a language. A generator only writes.
+//
+// The one rule of names: a name takes the case of the language (`maxHealth` is `max_health` in Python, `MaxHealth` in C#),
+// and one that is a word of the language's, or is taken already, is followed by `_`.
+import Cli.EmbedDescription.{EmbedDescription, EmbedField, EmbedFunction, EmbedStyle, EmbedType, EmbedValue};
+import Cli.EmbedBridge.{cutAt};
+import Host.Chars.{codeUnitsOf, isLetterOrDigit};
+
+export record TypedFile { name: String, text: String }
+
+export enum Casing { Snake, Upper, Camel, Pascal }
+
+/// How a language names things, and the names it has no room for, with a space between them.
+export record LanguageNames {
+    member: Casing,
+    option: Casing,
+    parameter: Casing,
+    /// What comes before the name of a function the application gives.
+    given: String,
+    /// The language's words.
+    words: String,
+    /// Names of types that what is written uses.
+    types: String,
+    /// Members of the class, but for the program's own.
+    members: String,
+    fields: String,
+    parameters: String
+}
+
+export enum TypedKind { Truth, Whole, Decimal, Text, Sequence, Table, Record, Choice }
+
+export class TypedType {
+    var kind: TypedKind;
+    var isOptional: Bool = false;
+    /// What a list or a map holds.
+    var element: TypedType? = null;
+    /// The record or the enum.
+    var declared: TypedDeclared? = null;
+
+    init(kind: TypedKind) {
+        this.kind = kind;
+    }
+
+    fun isPlain(): Bool {
+        return this.kind == TypedKind.Truth || this.kind == TypedKind.Whole || this.kind == TypedKind.Decimal || this.kind == TypedKind.Text;
+    }
+
+    fun inside(): TypedType { return this.element as TypedType; }
+    fun named(): TypedDeclared { return this.declared as TypedDeclared; }
+
+    /// The same without its `?`.
+    fun present(): TypedType {
+        TypedType same = TypedType(this.kind);
+        same.element = this.element;
+        same.declared = this.declared;
+        return same;
+    }
+}
+
+/// A field, a parameter, or a choice of an enum: `name` is the program's, `typed` the language's.
+export class TypedField {
+    var name: String;
+    var typed: String;
+    var type: TypedType;
+    /// `name` in the case of a parameter, whatever is taken: a constructor's.
+    var plain: String = "";
+    /// A record that holds itself through this field: it cannot hold it by value.
+    var isBoxed: Bool = false;
+
+    init(name: String, typed: String, type: TypedType) {
+        this.name = name;
+        this.typed = typed;
+        this.type = type;
+    }
+}
+
+export class TypedOption {
+    var name: String;
+    var typed: String;
+
+    init(name: String, typed: String) {
+        this.name = name;
+        this.typed = typed;
+    }
+}
+
+export class TypedDeclared {
+    var name: String;
+    var typed: String;
+    /// `typed` in the case of a member: for a name made with it.
+    var plain: String;
+    var isEnum: Bool;
+    var fields: List<TypedField> = [];
+    var options: List<TypedOption> = [];
+
+    init(name: String, typed: String, plain: String, isEnum: Bool) {
+        this.name = name;
+        this.typed = typed;
+        this.plain = plain;
+        this.isEnum = isEnum;
+    }
+}
+
+export class TypedValue {
+    var name: String;
+    var typed: String;
+    /// `typed` before what is taken was looked at: for a name made with it, `set_health`.
+    var plain: String;
+    var type: TypedType;
+    var doc: List<String>;
+
+    init(name: String, typed: String, plain: String, type: TypedType, doc: List<String>) {
+        this.name = name;
+        this.typed = typed;
+        this.plain = plain;
+        this.type = type;
+        this.doc = doc;
+    }
+}
+
+export class TypedFunction {
+    var name: String;
+    var typed: String;
+    var parameters: List<TypedField> = [];
+    /// How many of them a call has to give.
+    var least: Int = 0;
+    /// Null: nothing.
+    var returns: TypedType? = null;
+    /// What a function of the application answers, now or later; null for every other function.
+    var answers: TypedType? = null;
+    var doc: List<String>;
+
+    init(name: String, typed: String, doc: List<String>) {
+        this.name = name;
+        this.typed = typed;
+        this.doc = doc;
+    }
+
+    /// `price(item)`: what the types of a function's value do not say.
+    fun heading(): String {
+        List<String> names = [];
+        for (parameter in this.parameters) { names.add(parameter.typed); }
+        return "${this.name}(${names.join(", ")})";
+    }
+}
+
+/// Names given once each.
+export class Names {
+    private var taken: Set<String>;
+
+    init(taken: String) {
+        this.taken = Set<String>();
+        for (word in cutAt(taken, " ")) { this.taken.add(word); }
+    }
+
+    /// `wanted`, or the first that is free of `wanted_`, `wanted__`...
+    fun give(wanted: String): String {
+        var name = wanted;
+        while (this.taken.contains(name)) { name = name + "_"; }
+        this.taken.add(name);
+        return name;
+    }
+}
+
+export class TypedProgram {
+    var isPage: Bool;
+    /// The program's file, as a comment may say it.
+    var entry: String;
+    /// The first line of what is written, without the mark of a comment.
+    var heading: String;
+    /// The name of the class.
+    var typed: String;
+    /// What a file of the language's may be named, but for its extension.
+    var file: String;
+    var values: List<TypedValue> = [];
+    var functions: List<TypedFunction> = [];
+    var application: List<TypedFunction> = [];
+    var types: List<TypedDeclared> = [];
+    var styles: List<TypedOption> = [];
+    /// The CSS value of each style, for a comment.
+    var styleValues: List<String> = [];
+    /// The members of the class.
+    var members: Names;
+    /// The types of the file.
+    var typeNames: Names;
+    private var names: LanguageNames;
+    private var known: Map<String, TypedDeclared> = {};
+
+    init(description: EmbedDescription, language: String, names: LanguageNames) {
+        this.names = names;
+        this.isPage = description.kind == "page";
+        this.entry = plainText(description.entry);
+        this.heading = "Generated from ${this.entry} by: ${typedCommand(description, language)}";
+        this.typed = Names(names.words + " " + names.types).give(cased(description.name, Casing.Pascal));
+        this.file = cased(description.name, Casing.Snake);
+        this.typeNames = Names("${names.words} ${names.types} ${this.typed} ${this.typed}Style");
+        this.members = Names("${names.words} ${names.members} ${this.typed} ${this.typed}Json");
+        this.readTypes(description.types);
+        this.readMembers(description);
+    }
+
+    /// "page" or "script": the base the class is made over.
+    fun kind(): String { return if (this.isPage) "page" else "script"; }
+
+    fun readTypes(types: List<EmbedType>) {
+        for (type in types) {
+            String typed = this.typeNames.give(cased(type.name, Casing.Pascal));
+            TypedDeclared made = TypedDeclared(type.name, typed, cased(typed, this.names.member), type.isEnum);
+            this.types.add(made);
+            this.known[type.name] = made;
+        }
+        for (i in 0..types.length) {
+            TypedDeclared made = this.types[i];
+            Names options = Names(this.names.words);
+            for (option in types[i].options) { made.options.add(TypedOption(option, options.give(cased(option, this.names.option)))); }
+            // C# has no member named as its class.
+            Names fields = Names("${this.names.words} ${this.names.fields} ${made.typed}");
+            for (field in types[i].fields) {
+                TypedField one = TypedField(field.name, fields.give(cased(field.name, this.names.member)), this.typeOf(field.type));
+                one.plain = cased(field.name, this.names.parameter);
+                made.fields.add(one);
+            }
+        }
+    }
+
+    fun readMembers(description: EmbedDescription) {
+        for (value in description.values) {
+            String plain = cased(value.name, this.names.member);
+            this.values.add(TypedValue(value.name, this.members.give(plain), plain, this.typeOf(value.type), docLines(value.doc)));
+        }
+        for (function in description.functions) { this.functions.add(this.functionOf(function, "")); }
+        for (function in description.application) { this.application.add(this.functionOf(function, this.names.given)); }
+        Names styles = Names("${this.names.words} base_ page ${this.typed}Style");
+        for (style in description.styles) {
+            // A token the page does not follow is not one to set.
+            if (!style.live) { continue; }
+            this.styles.add(TypedOption(style.name, styles.give(cased(style.name, this.names.member))));
+            this.styleValues.add(plainText(style.value));
+        }
+    }
+
+    fun functionOf(function: EmbedFunction, before: String): TypedFunction {
+        TypedFunction made = TypedFunction(function.name, this.members.give(before + cased(function.name, this.names.member)), docLines(function.doc));
+        Names parameters = Names("${this.names.words} ${this.names.parameters}");
+        for (i in 0..function.parameters.length) {
+            EmbedField parameter = function.parameters[i];
+            made.parameters.add(TypedField(parameter.name, parameters.give(cased(parameter.name, this.names.parameter)), this.typeOf(parameter.type)));
+            // Only the last ones may be left out, whatever has a default.
+            if (!parameter.optional) { made.least = i + 1; }
+        }
+        String? answers = function.answers;
+        if (function.returns != "Void") { made.returns = this.typeOf(function.returns); }
+        if (answers != null) { made.answers = this.typeOf(answers as String); }
+        return made;
+    }
+
+    /// The type a description writes `text`.
+    fun typeOf(text: String): TypedType {
+        if (text.endsWith("?")) {
+            TypedType there = this.typeOf(text.substring(0, text.length - 1));
+            there.isOptional = true;
+            return there;
+        }
+        Map<String, TypedKind> plain = { "Bool": TypedKind.Truth, "Int": TypedKind.Whole, "Float": TypedKind.Decimal, "String": TypedKind.Text };
+        TypedKind? kind = plain.get(text);
+        if (kind != null) { return TypedType(kind as TypedKind); }
+        for (holder in ["List<", "Map<String, "]) {
+            if (!text.startsWith(holder)) { continue; }
+            TypedType all = TypedType(if (holder == "List<") TypedKind.Sequence else TypedKind.Table);
+            all.element = this.typeOf(text.substring(holder.length, text.length - holder.length - 1));
+            return all;
+        }
+        TypedDeclared? declared = this.known.get(text);
+        if (declared == null) { throw Error("FLET1883", "the description names a type it does not have, '${text}'"); }
+        TypedType one = TypedType(if ((declared as TypedDeclared).isEnum) TypedKind.Choice else TypedKind.Record);
+        one.declared = declared;
+        return one;
+    }
+
+    /// The types in an order where each comes after those it holds, for a language that wants it: the enums first. A record
+    /// that comes back to itself does it through a `T?`, a list or a map: `isBoxed` says of a `T?` that it does.
+    fun ordered(): List<TypedDeclared> {
+        List<TypedDeclared> all = [];
+        for (one in this.types) {
+            if (one.isEnum) { all.add(one); }
+            for (field in one.fields) {
+                field.isBoxed = field.type.isOptional && field.type.kind == TypedKind.Record && holds(field.type.named(), one, []);
+            }
+        }
+        for (one in this.types) { addAfterItsParts(one, all); }
+        return all;
+    }
+}
+
+/// Whether a value of `one` holds one of `other`, itself or in a field, but for lists and maps.
+fun holds(one: TypedDeclared, other: TypedDeclared, seen: List<String>): Bool {
+    if (one.name == other.name) { return true; }
+    if (seen.contains(one.name)) { return false; }
+    seen.add(one.name);
+    for (field in one.fields) {
+        if (field.type.kind == TypedKind.Record && holds(field.type.named(), other, seen)) { return true; }
+    }
+    return false;
+}
+
+fun addAfterItsParts(one: TypedDeclared, all: List<TypedDeclared>) {
+    for (there in all) {
+        if (there.name == one.name) { return; }
+    }
+    for (field in one.fields) {
+        if (field.type.kind == TypedKind.Record && !field.isBoxed) { addAfterItsParts(field.type.named(), all); }
+    }
+    all.add(one);
+}
+
+/// The command that writes the bindings of a program in `language`: their first line says it, and a file without it is
+/// someone's own.
+export fun typedCommand(description: EmbedDescription, language: String): String {
+    String entry = plainText(description.entry);
+    return "frog embed ${if (entry.contains(" ")) "\"${entry}\"" else entry} --types ${language}";
+}
+
+fun isUpper(c: String): Bool { return c != c.toLower(); }
+fun isLower(c: String): Bool { return c != c.toUpper(); }
+
+/// The words of a name: "maxHealth", "max_health" and "max-health" have two, "HTTPServer" is "HTTP" and "Server".
+fun wordsOf(name: String): List<String> {
+    List<String> words = [];
+    List<Int> units = codeUnitsOf(name);
+    var from = 0;
+    for (i in 0..units.length) {
+        Bool isPart = isLetterOrDigit(units[i]);
+        String c = name.substring(i, 1);
+        Bool starts = isPart && i > from && isUpper(c) &&
+            (!isUpper(name.substring(i - 1, 1)) || (i + 1 < units.length && isLower(name.substring(i + 1, 1))));
+        if (isPart && !starts) { continue; }
+        if (i > from) { words.add(name.substring(from, i - from)); }
+        from = if (starts) i else i + 1;
+    }
+    if (units.length > from) { words.add(name.substring(from)); }
+    return words;
+}
+
+/// `name` in this case: never empty, never starting with a digit. For this file alone: the generators' methods have names of
+/// every day, which the check of what a worker's code reaches (FLET1983) may take for those it calls, and this reads tables
+/// that a worker has no copy of.
+fun cased(name: String, casing: Casing): String {
+    List<String> words = wordsOf(name);
+    // MAX_HEALTH, not HTTPServer.
+    Bool shouts = words.length > 1 && !isLower(name);
+    var text = "";
+    for (i in 0..words.length) {
+        String word = words[i];
+        if (casing == Casing.Snake || casing == Casing.Upper) {
+            text = text + (if (i > 0) "_" else "") + (if (casing == Casing.Snake) word.toLower() else word.toUpper());
+        } else if (i == 0 && casing == Casing.Camel) {
+            text = word.toLower();
+        } else {
+            text = text + word.substring(0, 1).toUpper() + (if (shouts) word.substring(1).toLower() else word.substring(1));
+        }
+    }
+    return if (text == "" || "0123456789".contains(text.substring(0, 1))) "_" + text else text;
+}
+
+/// `text` on one line: what ends a line in one language or another is a space, and so is what turns a text around where it
+/// is shown.
+export fun plainText(text: String): String {
+    var plain = "";
+    var from = 0;
+    List<Int> units = codeUnitsOf(text);
+    for (i in 0..units.length) {
+        Int unit = units[i];
+        if (unit >= 32 && (unit < 127 || unit > 159) && (unit < 8232 || unit > 8238) && (unit < 8294 || unit > 8297)) { continue; }
+        plain = plain + text.substring(from, i - from) + " ";
+        from = i + 1;
+    }
+    return plain + text.substring(from);
+}
+
+/// The lines of a `///` comment.
+export fun docLines(doc: String): List<String> {
+    List<String> lines = [];
+    if (doc.trim() == "") { return lines; }
+    for (line in cutAt(doc, "\n")) { lines.add(plainText(line).trim()); }
+    return lines;
+}

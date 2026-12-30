@@ -45,7 +45,7 @@ fun startOf(token: SyntaxToken?, otherwise: Int): Int {
     return if (start < otherwise) start else otherwise;
 }
 
-fun isMade(token: SyntaxToken): Bool { return token.span().length == 0; }
+export fun isMade(token: SyntaxToken): Bool { return token.span().length == 0; }
 
 /// The nodes of Froglet's parser. Left out or put right, because the parser makes them or gives them a span that is not
 /// their text's: see the comments.
@@ -95,10 +95,18 @@ export fun listSyntax(node: SyntaxNode, out: Listing) {
         out.add("AnnotationStatement", span.start, span.end());
         // Its arguments are no nodes; what they hold is.
         String name = annotation.qualifiedName();
-        if (name != "platform" && name != "target") {
+        if (name != "platform" && name != "target" && name != "variant" && name != "role") {
             for (argument in annotation.arguments) { listSyntax(argument.value, out); }
         }
         return;
+    } else if (node is TypeReferenceSyntax type) {
+        out.add("TypeReference", span.start, span.end());
+        SyntaxToken? colon = type.functionColonToken;
+        if (colon != null && isMade(colon)) {
+            // `then: fun(Int)` in a function of the application: the Void is not written.
+            for (argument in type.typeArguments) { listSyntax(argument, out); }
+            return;
+        }
     } else if (node is WhenPlatformArmSyntax arm) {
         out.add("WhenPlatformArm", span.start, span.end());
         // getChildren() gives the arm's result twice.

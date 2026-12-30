@@ -1,0 +1,15 @@
+tokens {
+    color.accent: #e5484d
+    size.big: 20px
+    edge: 1px solid color.accent
+}
+
+tokens @dark {
+    color.accent: #ff0000
+}
+
+style box {
+    color: color.accent
+    padding: size.big
+    border: edge
+}

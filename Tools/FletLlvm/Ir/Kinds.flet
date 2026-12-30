@@ -4667,6 +4667,12 @@ export class Layout {
     var size: Int = 8;
 }
 
+/// Whether a value of fact `kind` can be a cell made of what comes by its parts: a record, an enum value, a struct, or anything.
+export fun canBeBox(kind: Int): Bool {
+    Int base = kind % 32;
+    return base == 4 || base == 8 || base == 13 || base == 15 || base == 26;
+}
+
 export fun packedEnum(): Int { return 2147483648; }
 
 /// Whether a List whose fact's index is `form` (Kinds.heldAs) holds its elements by their addresses, and where one is then.

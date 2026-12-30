@@ -1,0 +1,377 @@
+// `frog embed --types csharp` (Docs/froglet/embed.md, "Typed bindings"): C# 9 for netstandard2.0, so that Unity takes it. A
+// class over a LilyFrame.Embed.Page or Script, sealed classes for the records, enums for the enums, and no reflection.
+// The types are in a namespace of the program's own: two pages with an `Item` go in one application.
+import Cli.EmbedDescription.{EmbedDescription};
+import Cli.EmbedTypesModel.{Casing, LanguageNames, Names, TypedDeclared, TypedField, TypedFile, TypedFunction, TypedKind, TypedOption, TypedProgram, TypedType, TypedValue};
+
+const csharpNames = LanguageNames(member: Casing.Pascal, option: Casing.Pascal, parameter: Casing.Camel, given: "",
+    words: "abstract as base bool break byte case catch char checked class const continue decimal default delegate do double else enum event explicit extern false finally fixed float for foreach goto if implicit in int interface internal is lock long namespace new null object operator out override params private protected public readonly ref return sbyte sealed short sizeof stackalloc static string struct switch this throw true try typeof uint ulong unchecked unsafe ushort using virtual void volatile while",
+    types: "Action ArgumentOutOfRangeException FormatException IDisposable Json JsonWriter Page Script ViewOptions Write WriteList WriteMap WriteMaybe",
+    members: "Dispose Equals Finalize GetHashCode GetType Json MemberwiseClone Open Page ReferenceEquals Script Style ToString",
+    fields: "Equals Finalize GetHashCode GetType MemberwiseClone ReferenceEquals ToString",
+    parameters: "answer arguments");
+
+fun letter(depth: Int): String {
+    return "abcdefghijklmnopqrstuvwxyz".substring(depth % 26, 1);
+}
+
+class CsharpBinding {
+    var program: TypedProgram;
+    var out: List<String> = [];
+    /// The small functions of the last class that are used.
+    var needs: Set<String>;
+    /// The class that has the functions of the types.
+    var crossed: String;
+    /// What reaches them: its name and a dot, but inside it.
+    var reach: String;
+
+    init(program: TypedProgram) {
+        this.program = program;
+        this.needs = Set<String>();
+        this.crossed = program.typeNames.give(program.typed + "Json");
+        this.reach = this.crossed + ".";
+    }
+
+    fun type(type: TypedType): String {
+        var text = "";
+        if (type.kind == TypedKind.Truth) { text = "bool"; }
+        if (type.kind == TypedKind.Whole) { text = "long"; }
+        if (type.kind == TypedKind.Decimal) { text = "double"; }
+        if (type.kind == TypedKind.Text) { text = "string"; }
+        if (type.kind == TypedKind.Sequence) { text = "IReadOnlyList<${this.type(type.inside())}>"; }
+        if (type.kind == TypedKind.Table) { text = "IReadOnlyDictionary<string, ${this.type(type.inside())}>"; }
+        if (type.declared != null) { text = type.named().typed; }
+        return if (type.isOptional) text + "?" else text;
+    }
+
+    /// The value of `type` that `from`, a Json, is. `from` is written more than once.
+    fun read(type: TypedType, from: String, depth: Int): String {
+        if (type.isOptional) { return "${from}.IsNull ? (${this.type(type)})null : ${this.read(type.present(), from, depth)}"; }
+        if (type.kind == TypedKind.Truth) { return from + ".AsBool()"; }
+        if (type.kind == TypedKind.Whole) { return from + ".AsInt()"; }
+        if (type.kind == TypedKind.Decimal) { return from + ".AsFloat()"; }
+        if (type.kind == TypedKind.Text) { return from + ".AsText()"; }
+        if (type.declared != null) { return "${this.reach}Read${type.named().typed}(${from})"; }
+        String one = letter(depth);
+        if (type.kind == TypedKind.Sequence && type.inside().declared != null && !type.inside().isOptional) { return "${from}.Items.Select(${this.reach}Read${type.inside().named().typed}).ToList()"; }
+        if (type.kind == TypedKind.Sequence) { return "${from}.Items.Select(${one} => ${this.read(type.inside(), one, depth + 1)}).ToList()"; }
+        // The dictionary's type, said: one of lists is no dictionary of read-only lists.
+        return "${from}.Names.ToDictionary<string, string, ${this.type(type.inside())}>(${one} => ${one}, ${one} => ${this.read(type.inside(), "${from}[${one}]", depth + 1)})";
+    }
+
+    fun isReadOnce(type: TypedType): Bool {
+        return !type.isOptional && type.kind != TypedKind.Table;
+    }
+
+    /// The call that writes `value` after `.`, on a JsonWriter.
+    fun write(type: TypedType, value: String, depth: Int): String {
+        String one = letter(depth);
+        if (type.isOptional) {
+            Bool isObject = type.kind == TypedKind.Sequence || type.kind == TypedKind.Table || type.kind == TypedKind.Record || type.kind == TypedKind.Text;
+            this.needs.add(if (isObject) "class" else "struct");
+            return "WriteMaybe(${value}, (to, ${one}) => to.${this.write(type.present(), one, depth + 1)})";
+        }
+        if (type.kind == TypedKind.Truth) { return "Bool(${value})"; }
+        if (type.kind == TypedKind.Whole) { return "Int(${value})"; }
+        if (type.kind == TypedKind.Decimal) { return "Float(${value})"; }
+        if (type.kind == TypedKind.Text) { return "Text(${value})"; }
+        if (type.declared != null) { return "Write(${value})"; }
+        String name = if (type.kind == TypedKind.Sequence) "WriteList" else "WriteMap";
+        this.needs.add(name);
+        return "${name}(${value}, (to, ${one}) => to.${this.write(type.inside(), one, depth + 1)})";
+    }
+
+    fun doc(lines: List<String>, before: String) {
+        if (lines.length == 0) { return; }
+        List<String> safe = [];
+        for (line in lines) { safe.add(line.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")); }
+        this.out.add("${before}/// <summary>${safe.join("\n${before}/// ").replace("/// \n", "///\n")}</summary>");
+    }
+
+    fun types() {
+        for (one in this.program.ordered()) {
+            if (this.out.length > 0) { this.out.add(""); }
+            if (one.isEnum) {
+                List<String> options = [];
+                for (option in one.options) { options.add(option.typed); }
+                this.out.add("    public enum ${one.typed} { ${options.join(", ")} }");
+                continue;
+            }
+            this.out.add("    public sealed class ${one.typed}");
+            this.out.add("    {");
+            var properties = this.program.kind();
+            for (field in one.fields) {
+                this.out.add("        public ${this.type(field.type)} ${field.typed} { get; set; }");
+                properties = properties + " " + field.typed;
+            }
+            Names names = Names(csharpNames.words + " " + properties);
+            List<String> parameters = [];
+            List<String> kept = [];
+            for (field in one.fields) {
+                String name = names.give(field.plain);
+                parameters.add("${this.type(field.type)} ${name}");
+                kept.add("            ${field.typed} = ${name};");
+            }
+            if (one.fields.length > 0) {
+                this.out.add("");
+                this.out.add("        public ${one.typed}(${parameters.join(", ")})");
+                this.out.add("        {");
+                for (line in kept) { this.out.add(line); }
+                this.out.add("        }");
+            }
+            this.out.add("    }");
+        }
+    }
+
+    fun changed(value: TypedValue): String {
+        return this.program.members.give(value.plain + "Changed");
+    }
+
+    fun value(value: TypedValue, changed: String) {
+        String kind = if (this.program.isPage) "Page" else "Script";
+        String got = "Json.Parse(${kind}.GetJson(\"${value.name}\"))";
+        this.out.add("");
+        this.doc(value.doc, "        ");
+        this.out.add("        public ${this.type(value.type)} ${value.typed}");
+        this.out.add("        {");
+        if (this.isReadOnce(value.type)) {
+            this.out.add("            get => ${this.read(value.type, got, 0)};");
+        } else {
+            this.out.add("            get");
+            this.out.add("            {");
+            this.out.add("                Json given = ${got};");
+            this.out.add("                return ${this.read(value.type, "given", 0)};");
+            this.out.add("            }");
+        }
+        this.out.add("            set => ${kind}.SetJson(\"${value.name}\", new JsonWriter().${this.write(value.type, "value", 0)}.ToString());");
+        this.out.add("        }");
+        this.out.add("");
+        this.out.add("        /// <summary>The page changed <see cref=\"${value.typed}\"/>.</summary>");
+        this.out.add("        public event Action<${this.type(value.type)}>? ${changed};");
+    }
+
+    /// One method for each number of arguments a call may have.
+    fun function(function: TypedFunction) {
+        TypedType? returns = function.returns;
+        for (count in function.least..function.parameters.length + 1) {
+            List<String> parameters = [];
+            var list = "";
+            for (i in 0..count) {
+                TypedField parameter = function.parameters[i];
+                parameters.add("${this.type(parameter.type)} ${parameter.typed}");
+                list = list + "." + this.write(parameter.type, parameter.typed, 0);
+            }
+            String call = "${if (this.program.isPage) "Page" else "Script"}.CallJson(\"${function.name}\", ${if (count == 0) "\"[]\"" else "arguments"})";
+            this.out.add("");
+            this.doc(function.doc, "        ");
+            this.out.add("        public ${if (returns == null) "void" else this.type(returns as TypedType)} ${function.typed}(${parameters.join(", ")})");
+            this.out.add("        {");
+            if (count > 0) { this.out.add("            string arguments = new JsonWriter().StartList()${list}.EndList().ToString();"); }
+            if (returns == null) {
+                this.out.add("            ${call};");
+            } else if (this.isReadOnce(returns as TypedType)) {
+                this.out.add("            return ${this.read(returns as TypedType, "Json.Parse(${call})", 0)};");
+            } else {
+                this.out.add("            Json answer = Json.Parse(${call});");
+                this.out.add("            return ${this.read(returns as TypedType, "answer", 0)};");
+            }
+            this.out.add("        }");
+        }
+    }
+
+    /// A function the application gives, by setting it.
+    fun given(function: TypedFunction) {
+        String kind = if (this.program.isPage) "Page" else "Script";
+        List<String> types = [];
+        List<String> read = [];
+        for (i in 0..function.parameters.length) {
+            types.add(this.type(function.parameters[i].type));
+            read.add(this.read(function.parameters[i].type, "given[${i}]", 0));
+        }
+        TypedType? returns = function.returns;
+        TypedType? answers = function.answers;
+        this.out.add("");
+        if (types.length > 16) {
+            this.out.add("        // ${function.heading()} has more than the sixteen parameters of a Func: ${kind}.DefineJson gives it.");
+            return;
+        }
+        List<String> doc = ["${function.heading()}: ${if (function.doc.length > 0) function.doc[0] else "given by the application; null takes it back."}"];
+        for (i in 1..function.doc.length) { doc.add(function.doc[i]); }
+        this.doc(doc, "        ");
+        var type = "";
+        if (returns != null) { types.add(this.type(returns as TypedType)); }
+        if (answers != null) { types.add("Task<${this.type(answers as TypedType)}>"); }
+        type = if (returns == null && answers == null) "Action" else "Func";
+        if (types.length > 0) { type = "${type}<${types.join(", ")}>"; }
+        this.out.add("        public ${type}? ${function.typed}");
+        this.out.add("        {");
+        List<String> body = [];
+        if (read.length > 0) { body.add("IReadOnlyList<Json> given = Json.Parse(arguments).Items;"); }
+        String called = "value(${read.join(", ")})";
+        if (answers != null) {
+            body.add("${this.type(answers as TypedType)} answer = await ${called};");
+            body.add("return new JsonWriter().${this.write(answers as TypedType, "answer", 0)}.ToString();");
+            this.out.add("            set");
+            this.out.add("            {");
+            this.out.add("                if (value == null)");
+            this.out.add("                {");
+            this.out.add("                    ${kind}.DefineJson(\"${function.name}\", null);");
+            this.out.add("                    return;");
+            this.out.add("                }");
+            this.out.add("                ${kind}.DefineJsonAsync(\"${function.name}\", async arguments =>");
+            this.out.add("                {");
+            for (line in body) { this.out.add("                    " + line); }
+            this.out.add("                });");
+            this.out.add("            }");
+        } else {
+            if (returns == null) {
+                body.add(called + ";");
+                body.add("return \"null\";");
+            } else {
+                body.add("return new JsonWriter().${this.write(returns as TypedType, called, 0)}.ToString();");
+            }
+            this.out.add("            set => ${kind}.DefineJson(\"${function.name}\", value == null ? null : arguments =>");
+            this.out.add("            {");
+            for (line in body) { this.out.add("                " + line); }
+            this.out.add("            });");
+        }
+        this.out.add("        }");
+    }
+
+    fun main() {
+        TypedProgram program = this.program;
+        String name = program.typed;
+        String kind = if (program.isPage) "Page" else "Script";
+        List<String> events = [];
+        for (value in program.values) { events.add(this.changed(value)); }
+        this.out.add("");
+        this.out.add("    /// <summary>The ${program.kind()} ${program.entry.replace("&", "&amp;").replace("<", "&lt;")}.</summary>");
+        this.out.add("    public sealed class ${name} : IDisposable");
+        this.out.add("    {");
+        this.out.add("        public ${kind} ${kind} { get; }");
+        this.out.add("");
+        this.out.add("        /// <summary>The ${program.kind()} of this file, loaded.</summary>");
+        this.out.add("        public static ${name} Open(string path, ViewOptions? options = null) => new ${name}(${kind}.Open(path, options));");
+        this.out.add("");
+        this.out.add("        public ${name}(${kind} ${program.kind()})");
+        this.out.add("        {");
+        this.out.add("            ${kind} = ${program.kind()};");
+        if (events.length > 0) {
+            this.out.add("            ${program.kind()}.ValueChanged += (name, json) =>");
+            this.out.add("            {");
+            this.out.add("                Json given = Json.Parse(json);");
+            this.out.add("                switch (name)");
+            this.out.add("                {");
+            for (i in 0..events.length) {
+                this.out.add("                    case \"${program.values[i].name}\": ${events[i]}?.Invoke(${this.read(program.values[i].type, "given", 0)}); break;");
+            }
+            this.out.add("                }");
+            this.out.add("            };");
+        }
+        this.out.add("        }");
+        this.out.add("");
+        this.out.add("        /// <summary>Ends the ${program.kind()}.</summary>");
+        this.out.add("        public void Dispose() => ${kind}.Dispose();");
+        for (i in 0..events.length) { this.value(program.values[i], events[i]); }
+        for (function in program.functions) { this.function(function); }
+        for (function in program.application) { this.given(function); }
+        if (program.styles.length > 0) {
+            this.out.add("");
+            this.out.add("        public ${name}Style Style => new ${name}Style(Page);");
+        }
+        this.out.add("    }");
+        if (program.styles.length == 0) { return; }
+        this.out.add("");
+        this.out.add("    /// <summary>The tokens of the page's styles. Each is given a CSS value; \"\" gives it back the one written after it");
+        this.out.add("    /// here.</summary>");
+        this.out.add("    public sealed class ${name}Style");
+        this.out.add("    {");
+        this.out.add("        private readonly Page _page;");
+        this.out.add("");
+        this.out.add("        internal ${name}Style(Page page) => _page = page;");
+        this.out.add("");
+        for (i in 0..program.styles.length) {
+            this.out.add("        public string ${program.styles[i].typed} { set => _page.SetStyle(\"${program.styles[i].name}\", value); } // ${program.styleValues[i]}");
+        }
+        this.out.add("    }");
+    }
+
+    /// The records and the enums as JSON, and the small functions used above.
+    fun crossing() {
+        List<String> parts = [];
+        List<String> before = this.out;
+        this.out = parts;
+        this.reach = "";
+        for (one in this.program.types) {
+            if (this.out.length > 0) { this.out.add(""); }
+            if (one.isEnum) {
+                this.out.add("        public static ${one.typed} Read${one.typed}(Json from) => from.AsText() switch");
+                this.out.add("        {");
+                for (option in one.options) { this.out.add("            \"${option.name}\" => ${one.typed}.${option.typed},"); }
+                this.out.add("            string other => throw new FormatException(other + \" is no ${one.name}\"),");
+                this.out.add("        };");
+                this.out.add("");
+                this.out.add("        public static JsonWriter Write(this JsonWriter to, ${one.typed} value) => to.Text(value switch");
+                this.out.add("        {");
+                for (option in one.options) { this.out.add("            ${one.typed}.${option.typed} => \"${option.name}\","); }
+                this.out.add("            _ => throw new ArgumentOutOfRangeException(nameof(value)),");
+                this.out.add("        });");
+                continue;
+            }
+            List<String> read = [];
+            for (field in one.fields) { read.add(this.read(field.type, "from[\"${field.name}\"]", 0)); }
+            this.out.add("        public static ${one.typed} Read${one.typed}(Json from) => new ${one.typed}(${read.join(", ")});");
+            this.out.add("");
+            this.out.add("        public static JsonWriter Write(this JsonWriter to, ${one.typed} value) => to.StartObject()");
+            for (field in one.fields) { this.out.add("            .Name(\"${field.name}\").${this.write(field.type, "value." + field.typed, 0)}"); }
+            this.out.add("            .EndObject();");
+        }
+        if (this.needs.contains("WriteList")) {
+            this.add(["", "        public static JsonWriter WriteList<T>(this JsonWriter to, IEnumerable<T> values, Func<JsonWriter, T, JsonWriter> write)", "        {",
+                "            to.StartList();", "            foreach (T value in values)", "            {", "                write(to, value);", "            }", "            return to.EndList();", "        }"]);
+        }
+        if (this.needs.contains("WriteMap")) {
+            this.add(["", "        public static JsonWriter WriteMap<T>(this JsonWriter to, IEnumerable<KeyValuePair<string, T>> values, Func<JsonWriter, T, JsonWriter> write)", "        {",
+                "            to.StartObject();", "            foreach (KeyValuePair<string, T> value in values)", "            {", "                write(to.Name(value.Key), value.Value);", "            }", "            return to.EndObject();", "        }"]);
+        }
+        for (kind in ["class", "struct"]) {
+            if (!this.needs.contains(kind)) { continue; }
+            this.add(["", "        public static JsonWriter WriteMaybe<T>(this JsonWriter to, T? value, Func<JsonWriter, T, JsonWriter> write) where T : ${kind} =>",
+                "            value is T some ? write(to, some) : to.Null();"]);
+        }
+        this.out = before;
+        if (parts.length == 0) { return; }
+        this.out.add("");
+        this.out.add("    /// <summary>How the types above cross, as JSON.</summary>");
+        this.out.add("    internal static class ${this.crossed}");
+        this.out.add("    {");
+        for (i in 0..parts.length) {
+            if (i > 0 || parts[i] != "") { this.out.add(parts[i]); }
+        }
+        this.out.add("    }");
+    }
+
+    fun add(lines: List<String>) {
+        for (line in lines) { this.out.add(line); }
+    }
+
+    fun text(): String {
+        this.types();
+        this.main();
+        this.crossing();
+        String space = this.program.typed + (if (this.program.isPage) "Page" else "Script");
+        List<String> all = ["// <auto-generated/> " + this.program.heading, "#nullable enable", "#pragma warning disable CS1591", "", "using System;", "using System.Collections.Generic;", "using System.Linq;", "using System.Threading.Tasks;", "using LilyFrame.Embed;", "",
+            "namespace ${space}", "{"];
+        for (line in this.out) {
+            if (line == "" && all[all.length - 1] == "{") { continue; }
+            all.add(line);
+        }
+        all.add("}");
+        return all.join("\n") + "\n";
+    }
+}
+
+export fun csharpBinding(description: EmbedDescription): TypedFile {
+    TypedProgram program = TypedProgram(description, "csharp", csharpNames);
+    return TypedFile(name: program.typed + ".cs", text: CsharpBinding(program).text());
+}

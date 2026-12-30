@@ -1,0 +1,938 @@
+// `frog embed`: a page (.fletx) or a script (.flet) made ready for an application of any language to open: its bytecode
+// with the bridge that gives its values and functions (Cli/EmbedBridge.flet), its page, and the description an adapter
+// reads (Cli/EmbedDescription.flet). Docs/froglet/embed.md says what an author writes and what an adapter finds.
+//
+// An application runs this command again each time a source is saved, and may be reading what the last one wrote: files
+// are written apart and moved into place, the description last, and nothing at all is done when nothing changed.
+include std.cli as cli;
+include std.fs as fs;
+include std.process as process;
+import Bytecode.BytecodeModule.{BytecodeModule};
+import Bytecode.FletExternFunction.{FletExternFunction};
+import Bytecode.FletFunction.{FletFunction};
+import Bytecode.Instruction.{Instruction};
+import Bytecode.OpCode.{OpCode};
+import Compilation.SourceModuleGraph.{SourceModuleGraph, SourceModule};
+import CompileDriver.{CompiledSource, compileSource, setBytecodeBackend};
+import Diagnostics.Diagnostic.{Diagnostic, FletDiagnosticSeverity};
+import Ccmel.BytecodeWriter.{writeBytecode};
+import Embed.AppTypes.{isProjectFile};
+import Llvm.Bytecode.Module.{ExternPlace};
+import Host.Numbers.{tryParseInt};
+import Host.Files.{FileText, readAllText, writeAllText, writeAllBytes, createFolder, listDir, setReadInstead, environmentVariable};
+import Host.FileSystem.{combine, currentDirectory, fileExists, getDirectoryName, getExtension, getFileName, getFileNameWithoutExtension, getFullPath, isDirectory, separator};
+import Host.InputLog.{startInputLog, stopInputLog, inputLogIndex};
+import Hosting.FletHost.{FletHost, NativeFunctionDescriptor};
+import Moss.MossLive.{useLiveTokens};
+import Moss.MossPage.{MossPageToken};
+import Syntax.SyntaxNodes.{CompilationUnitSyntax, StatementSyntax, ExportDeclarationSyntax, FunctionDeclarationSyntax, ParameterSyntax, TypeReferenceSyntax};
+import Syntax.SyntaxToken.{SyntaxToken};
+import Syntax.SyntaxTree.{SyntaxTree};
+import Text.SourceText.{SourceText};
+import Text.TextPosition.{TextPosition};
+import Text.TextSpan.{TextSpan};
+import Cli.BuildCache.{cachesDisabled, compilerIdentity, textTag};
+import Cli.CliArgs.{CliArguments};
+import Cli.Diagnostics.{printDiagnostics, hintedDiagnostics, withoutRepeats};
+import Cli.EmbedBridge.{Binding, readBinding, cutAt, probesOf, bridgedTexts, pathFrom, declaresFunctionIn};
+import Cli.EmbedDescription.{EmbedDescription, EmbedSource, EmbedStyle, describe, descriptionJson, stylesOf};
+import Cli.EmbedRuntime.{embedRuntime};
+import Cli.EmbedTypes.{isTypedFile, typedFile, typedLanguages};
+import Cli.EmbedTypesModel.{TypedFile};
+import Cli.LibBuild.{BuiltLibrary, buildLibraryOf};
+import Cli.LibEmitter.{normalizeLibraryName};
+import Cli.LibExports.{LibExport, LibExports};
+import Cli.ExternLibraries.{GivenLibrary, givenFile};
+import Cli.NativeSources.{buildCarried};
+import Cli.NativeToolchain.{ToolchainPaths, ExternProblem, holdExternProblems, objectDigests, resolveToolchain, workFolder, isWindowsHost, nativePlatform};
+import Cli.PageWriter.{PageStyles, jsonText, mossPageOf, templatesHtml, templatesOfModule};
+
+/// The size of a file and when it was written, in milliseconds since 1970.
+class FileFacts {
+    var size: Int;
+    var modified: Int;
+
+    init(size: Int, modified: Int) {
+        this.size = size;
+        this.modified = modified;
+    }
+
+    fun text(): String {
+        return "${this.size} ${this.modified}";
+    }
+}
+
+fun fileProblem(message: String, file: String, help: String?): Diagnostic {
+    Diagnostic problem = Diagnostic("FLET1883", message, file, TextSpan(0, 0), TextPosition(1, 1));
+    problem.help = help;
+    return problem;
+}
+
+/// The facts of `paths`; a file that cannot be looked at has none.
+fun factsOf(paths: List<String>): Map<String, FileFacts> {
+    Map<String, FileFacts> facts = {};
+    List<String> there = [];
+    for (path in paths) {
+        if (fs.exists(path)) { there.add(path); }
+    }
+    if (there.length == 0) { return facts; }
+    var said = "";
+    try {
+        if (isWindowsHost()) {
+            List<String> quoted = [];
+            for (path in there) { quoted.add("'" + path.replace("'", "''") + "'"); }
+            said = process.output("powershell", ["-NoProfile", "-Command",
+                "foreach (\$p in ${quoted.join(",")}) { \$i = Get-Item -LiteralPath \$p; '{0} {1} {2}' -f \$i.Length, ([DateTimeOffset]\$i.LastWriteTimeUtc).ToUnixTimeMilliseconds(), \$p }"]);
+        } else if (fs.exists("/System/Library")) {
+            List<String> arguments = ["-L", "-f", "%z %Fm %N"];
+            for (path in there) { arguments.add(path); }
+            said = process.output("/usr/bin/stat", arguments);
+        } else {
+            List<String> arguments = ["-L", "-c", "%s %.9Y %n"];
+            for (path in there) { arguments.add(path); }
+            said = process.output("stat", arguments);
+        }
+    } catch (error: Error) {
+        return facts;
+    }
+    for (line in cutAt(said, "\n")) {
+        Int first = line.indexOf(" ");
+        if (first < 0) { continue; }
+        String rest = line.substring(first + 1);
+        Int second = rest.indexOf(" ");
+        if (second < 0) { continue; }
+        Int? size = tryParseInt(line.substring(0, first));
+        String time = rest.substring(0, second);
+        Int point = time.indexOf(".");
+        String whole = if (point < 0) time else time.substring(0, point) + (time.substring(point + 1) + "000").substring(0, 3);
+        Int? modified = tryParseInt(whole);
+        if (size == null || modified == null) { continue; }
+        facts[rest.substring(second + 1).replace("\r", "")] = FileFacts(size as Int, modified as Int);
+    }
+    return facts;
+}
+
+/// What tells the text of each file from another of its size and date; "-" when nothing does.
+fun textMarks(paths: List<String>): List<String> {
+    List<String> marks = [];
+    List<String?> digests = objectDigests(paths, "");
+    for (i in 0..paths.length) {
+        var mark = digests[i] ?? "-";
+        if (mark == "-") {
+            // A system without sha256sum.
+            try { mark = "text" + textTag(fs.readText(paths[i])); } catch (error: Error) { mark = "-"; }
+        }
+        marks.add(mark);
+    }
+    return marks;
+}
+
+/// The names in a folder; none when there is no such folder.
+fun namesIn(folder: String): List<String> {
+    List<String> none = [];
+    return listDir(folder) ?? none;
+}
+
+/// The program to embed, and where what is made of it goes.
+class Target {
+    var entry: String;
+    /// The entry's folder.
+    var folder: String;
+    var name: String;
+    var isPage: Bool;
+    var prefix: String = "";
+    /// Where the page goes: the entry's folder, or -o.
+    var root: String;
+    var isShipped: Bool;
+
+    init(entry: String, output: String?) {
+        this.entry = entry;
+        this.folder = getDirectoryName(entry) ?? currentDirectory();
+        this.name = getFileNameWithoutExtension(entry);
+        this.isPage = entry.toLower().endsWith(".fletx");
+        this.root = if (output == null) this.folder else getFullPath(output as String);
+        this.isShipped = this.root != this.folder;
+    }
+
+    fun page(): String { return combine(this.root, this.name + ".html"); }
+    fun descriptions(): String { return combine(combine(this.root, ".lily"), "embed"); }
+    fun description(): String { return combine(this.descriptions(), this.name + ".json"); }
+    /// What the last run read and said (unchangedSince).
+    fun record(): String { return combine(this.descriptions(), this.name + ".built"); }
+    fun logic(): String { return combine(combine(this.root, ".lily"), "froglet"); }
+    fun mark(): String { return "<!doctype html><!-- frog embed: ${getFileName(this.entry)} -->"; }
+}
+
+const pageMark = "<!doctype html><!-- frog embed: ";
+
+/// What stands for a folder: app.fletx, index.fletx, its only .fletx, main.flet.
+fun entryIn(folder: String): String? {
+    for (name in ["app.fletx", "index.fletx"]) {
+        if (fileExists(combine(folder, name))) { return combine(folder, name); }
+    }
+    List<String> pages = [];
+    for (name in namesIn(folder)) {
+        if (name.toLower().endsWith(".fletx") && !name.startsWith(".")) { pages.add(name); }
+    }
+    if (pages.length == 1) { return combine(folder, pages[0]); }
+    return if (pages.length == 0 && fileExists(combine(folder, "main.flet"))) combine(folder, "main.flet") else null;
+}
+
+class Embedding {
+    var args: CliArguments;
+    var host: FletHost;
+    var format: String;
+    var frog: String;
+    var json: Bool;
+    var release: Bool;
+    var languages: List<String> = [];
+    var problems: List<Diagnostic> = [];
+    var target: Target;
+
+    init(args: CliArguments, host: FletHost, format: String, frog: String) {
+        this.args = args;
+        this.host = host;
+        this.format = format;
+        this.frog = frog;
+        this.json = args.hasFlag("json");
+        this.release = args.hasFlag("release");
+        this.target = Target(currentDirectory(), null);
+    }
+
+    fun fail(message: String, file: String, help: String?): Bool {
+        this.problems.add(fileProblem(message, file, help));
+        return false;
+    }
+
+    fun findTarget(): Bool {
+        for (one in [this.args.firstPositional(), this.args.getValue("output"), this.args.getValue("types-out")]) {
+            if (one == "") { return this.fail("frog embed was given an empty path.", currentDirectory(), "Name the page: frog embed hud.fletx"); }
+        }
+        String given = getFullPath(this.args.firstPositional() ?? ".");
+        if (this.args.positionals.length > 1) {
+            return this.fail("frog embed takes one file, or one folder, at a time.", getFullPath(this.args.positionals[1]), null);
+        }
+        var entry = given;
+        if (isDirectory(given)) {
+            String? found = entryIn(given);
+            if (found == null) {
+                return this.fail("The folder '${given}' does not say what to embed: it has no app.fletx, no index.fletx, not one .fletx file alone, and no main.flet.", given, "Name the file: frog embed hud.fletx");
+            }
+            entry = found as String;
+        }
+        if (!fileExists(entry)) { return this.fail("There is no file '${entry}'.", entry, null); }
+        String extension = getExtension(entry).toLower();
+        if (extension != ".fletx" && extension != ".flet") {
+            return this.fail("'${getFileName(entry)}' is not a program of Froglet: a page is a .fletx file, a script a .flet file.", entry,
+                if (extension == ".html") "An application opens an HTML page as it is, without frog embed." else null);
+        }
+        this.target = Target(entry, this.args.getValue("output"));
+        String? prefix = normalizeLibraryName(this.target.name + "_embed");
+        if (prefix == null || (prefix as String).length > 64) {
+            return this.fail("'${this.target.name}' cannot name a program to embed: use at most 58 letters, digits and '_'.", entry, null);
+        }
+        this.target.prefix = prefix as String;
+        for (language in cutAt(this.args.getValue("types") ?? "", ",")) {
+            String one = language.trim().toLower();
+            if (one == "") { continue; }
+            if (!typedLanguages().contains(one)) {
+                return this.fail("frog embed --types has no bindings for '${one}'.", entry, "It has: ${typedLanguages().join(", ")}.");
+            }
+            if (!this.languages.contains(one)) { this.languages.add(one); }
+        }
+        return this.isFree();
+    }
+
+    /// Whether what this run writes is frog's to write.
+    fun isFree(): Bool {
+        if (this.target.isPage) {
+            FileText? page = readAllText(this.target.page());
+            if (page != null && !(page as FileText).text.startsWith(pageMark)) {
+                return this.fail("'${this.target.page()}' is a page someone wrote, and frog embed writes its own there: it is left as it is.", this.target.entry,
+                    "Give one of the two another name, or another folder: frog embed ${getFileName(this.target.entry)} -o build.");
+            }
+        }
+        // hud.fletx and Hud.fletx, my-hud.fletx and my_hud.fletx would write one file.
+        for (file in namesIn(this.target.descriptions())) {
+            if (!file.endsWith(".json")) { continue; }
+            String other = file.substring(0, file.length - 5);
+            if (other != this.target.name && normalizeLibraryName(other + "_embed") == this.target.prefix && this.isStillThere(other)) {
+                return this.fail("'${other}' and '${this.target.name}' would both be written as '${this.target.prefix}'.", this.target.entry, "Rename one of them.");
+            }
+        }
+        return true;
+    }
+
+    fun isStillThere(name: String): Bool {
+        return fileExists(combine(this.target.folder, name + ".fletx")) || fileExists(combine(this.target.folder, name + ".flet"));
+    }
+
+    fun typesFolder(): String {
+        String? given = this.args.getValue("types-out");
+        return if (given == null) this.target.folder else getFullPath(given as String);
+    }
+
+    /// What this run is, but for the files it reads; null: nothing says what this frog is, so no run stands for another.
+    /// (Not `key`: a worker that writes IR calls a method of that name, and would be taken to call this one, FLET1983.)
+    fun runKey(): String? {
+        // What a host surface of its own holds is not among the files recorded.
+        if (cachesDisabled() || this.args.hasFlag("no-cache") || this.args.getValue("surface") != null) { return null; }
+        String? identity = compilerIdentity(true);
+        if (identity == null) { return null; }
+        List<String> parts = ["frog embed 2", identity as String, this.frog, this.target.entry, this.target.root, "release ${this.release}", "types ${this.languages.join(",")} ${this.typesFolder()}"];
+        for (name in ["FROG_LIB_OPT", "FROG_REPO_ROOT"]) { parts.add("${name}=${environmentVariable(name) ?? ""}"); }
+        // Every option, but for those that change only what is said.
+        List<String> options = [];
+        List<String> said = ["json", "quiet", "verbose", "plain", "no-color", "warnings", "format"];
+        for (name in this.args.values) { if (!said.contains(name)) { options.add("${name}=${this.args.values[name]}"); } }
+        for (name in this.args.flags) { if (this.args.flags[name] && !said.contains(name)) { options.add(name); } }
+        options.sort();
+        // With its length: a value may hold what stands between two of them.
+        for (option in options) { parts.add("${option.length} ${option}"); }
+        return parts.join("|").replace("\n", " ");
+    }
+
+    /// The diagnostics of the last run as `--json` gives them, when it read what this one would and what it wrote is there.
+    fun unchangedSince(key: String?): String? {
+        if (key == null || !fileExists(this.target.description())) { return null; }
+        FileText? record = readAllText(this.target.record());
+        if (record == null) { return null; }
+        List<String> lines = cutAt((record as FileText).text, "\n");
+        if (lines.length < 2 || lines[0] != key) { return null; }
+        List<String> paths = [];
+        List<String> facts = [];
+        for (i in 2..lines.length) {
+            List<String> parts = cutAt(lines[i], "\t");
+            if (parts.length == 2 && parts[0] == "absent" && fs.exists(parts[1])) { return null; }
+            if (parts.length == 3 && (parts[0] == "read" || parts[0] == "written")) {
+                paths.add(parts[1]);
+                facts.add(parts[2]);
+            }
+        }
+        // Of a file read, its size, its date and its digest (an archive gives back old dates); of one written, its size.
+        Map<String, FileFacts> now = factsOf(paths);
+        List<String> read = [];
+        List<String> digests = [];
+        for (i in 0..paths.length) {
+            FileFacts? one = now.get(paths[i]);
+            if (one == null) { return null; }
+            List<String> fact = cutAt(facts[i], " ");
+            if ((if (fact.length == 3) (one as FileFacts).text() else str((one as FileFacts).size)) != (if (fact.length == 3) "${fact[0]} ${fact[1]}" else facts[i])) { return null; }
+            if (fact.length == 3) {
+                read.add(paths[i]);
+                digests.add(fact[2]);
+            }
+        }
+        List<String> same = textMarks(read);
+        for (i in 0..read.length) { if (same[i] == "-" || same[i] != digests[i]) { return null; } }
+        return lines[1];
+    }
+
+    /// Compiles the program alone, then with its bridge, and writes what it makes. False: `problems` says why.
+    fun build(key: String?): Bool {
+        FileText? read = readAllText(this.target.entry);
+        if (read == null) { return this.fail("'${this.target.entry}' cannot be read.", this.target.entry, null); }
+        FileText text = read as FileText;
+        SourceText source = SourceText.fromCodes(text.text, text.codes, this.target.entry);
+        SyntaxTree tree = SyntaxTree.parse(source);
+        if (tree.diagnostics.length == 0 && this.target.isPage && !this.showsSomething(tree)) { return false; }
+        setBytecodeBackend(true);
+        // The application may set any token, unless --moss-tokens fixed said otherwise (Commands.flet, chooseMossTokens).
+        if (this.args.getValue("moss-tokens") == null) { useLiveTokens(true); }
+        String probes = if (tree.diagnostics.length == 0) probesOf(tree) else "";
+        CompiledSource alone = compileSource(if (probes == "") source else source.append("\n" + probes), this.host);
+        if (!this.takeDiagnostics(alone.diagnostics, source.length()) || alone.module == null || alone.graph == null) { return false; }
+        Binding binding = readBinding(alone.module as BytecodeModule, alone.graph as SourceModuleGraph, this.target.isPage);
+        for (note in binding.notes) { this.problems.add(note); }
+
+        PageStyles look = mossPageOf(alone.module as BytecodeModule);
+        for (kept in look.fixed) {
+            kept.severity = FletDiagnosticSeverity.Information;
+            this.problems.add(kept);
+        }
+        List<EmbedStyle> styles = stylesOf(look.tokens);
+        List<String> properties = [];
+        for (token in look.tokens) {
+            properties.add(token.property);
+            for (theme in token.themes) { properties.add("${token.property}--${theme}"); }
+        }
+
+        BytecodeModule authors = alone.module as BytecodeModule;
+        Bool callsNative = authors.externs.length > 0;
+        if (callsNative && !this.release) { this.tellNative(authors); }
+
+        BytecodeModule? bridged = this.withBridge(binding, bridgedTexts(binding, properties, usesTimers(binding.graph)));
+        if (bridged == null) { return false; }
+        BytecodeModule program = bridged as BytecodeModule;
+        String page = if (this.target.isPage) this.pageText(program, look.sheets) else "";
+        // From here on, what is made names the files from the page's folder: an application shows these names, wherever it
+        // was installed.
+        for (one in program.sources) {
+            if (!one.filePath.startsWith("<")) { one.filePath = pathFrom(this.target.folder, one.filePath); }
+        }
+
+        String logic = this.target.logic();
+        String made = combine(this.target.descriptions(), ".new-" + textTag("${this.target.entry} ${now()}"));
+        if (!createFolder(made) || !createFolder(logic)) { return this.fail("The folder '${logic}' cannot be made.", this.target.entry, null); }
+        // The files the program is made of: the C runtime's, which --release reads after, are none.
+        String own = inputLogIndex() + "\n";
+        Publication files = Publication(made);
+        if (!callsNative) { files.putBytes(writeBytecode(program, this.host), combine(logic, this.target.prefix + ".fletbc")); }
+        if (this.target.isPage) { files.putText(page, this.target.page()); }
+        Map<String, String> native = {};
+        if ((this.release || callsNative) && !this.buildNative(program, authors, files, native)) {
+            files.discard();
+            return false;
+        }
+
+        // What was read is looked at now, and read again: a file saved meanwhile is not the one compiled, and the next run
+        // must see it as changed.
+        List<String> index = cutAt(inputLogIndex(), "\n");
+        List<String> paths = [];
+        List<String> absent = [];
+        for (line in index) {
+            Int tab = line.indexOf("\t");
+            if (tab < 0) { continue; }
+            String path = line.substring(tab + 1);
+            if (path.startsWith("<") || !(path.contains("/") || path.contains("\\")) || path == this.target.record() || path == this.target.description() || files.places.contains(path)) { continue; }
+            if (!fs.exists(path)) {
+                if (!absent.contains(path)) { absent.add(path); }
+            } else if (line.startsWith("read\t") && !paths.contains(path)) {
+                paths.add(path);
+            }
+        }
+        Map<String, FileFacts> facts = factsOf(paths);
+        List<String> digests = textMarks(paths);
+        List<EmbedSource> sources = [];
+        List<String> record = [key ?? "", ""];
+        for (i in 0..paths.length) {
+            String path = paths[i];
+            FileFacts? one = facts.get(path);
+            if (one == null) {
+                // Nothing says what it is: the next run reads it again.
+                record.add("read\t${path}\t- - -");
+                continue;
+            }
+            FileFacts fact = one as FileFacts;
+            if (!this.isWhatWasRead(path, binding, text.text)) { fact.modified = 0; }
+            if (own.contains("read\t${path}\n")) { sources.add(EmbedSource(path: pathFrom(this.target.folder, path), size: fact.size, modified: fact.modified)); }
+            record.add("read\t${path}\t${fact.text()} ${digests[i]}");
+        }
+        for (path in absent) { record.add("absent\t${path}"); }
+
+        EmbedDescription description = describe(binding, this.target.name, this.target.prefix, getFileName(this.target.entry), !callsNative, styles, sources, native, this.frog);
+        for (language in this.languages) {
+            TypedFile? typed = typedFile(description, language);
+            if (typed == null) { continue; }
+            if (!createFolder(this.typesFolder())) {
+                files.discard();
+                return this.fail("The folder '${this.typesFolder()}' cannot be made.", this.target.entry, null);
+            }
+            TypedFile file = typed as TypedFile;
+            String place = combine(this.typesFolder(), file.name);
+            FileText? there = readAllText(place);
+            if (fs.exists(place) && (there == null || !isTypedFile((there as FileText).text, description, language))) {
+                files.discard();
+                return this.fail("'${place}' is there already, and is no binding frog wrote for ${getFileName(this.target.entry)}: it is left as it is.", this.target.entry,
+                    "Move it, or name another folder for the bindings: --types-out bindings.");
+            }
+            // The same text keeps its date: what is built with it is not built again.
+            if (there == null || (there as FileText).text != file.text) { files.putText(file.text, place); } else { record.add("written\t${place}\t${toUtf8(file.text).length}"); }
+        }
+        String ignored = combine(combine(this.target.root, ".lily"), ".gitignore");
+        if (!fs.exists(ignored)) { files.putText("*\n", ignored); }
+        String described = descriptionJson(description);
+        Map<String, FileFacts> sizes = factsOf(files.parts);
+        for (i in 0..files.parts.length) {
+            FileFacts? one = sizes.get(files.parts[i]);
+            if (one != null) { record.add("written\t${files.places[i]}\t${(one as FileFacts).size}"); }
+        }
+        record.add("written\t${this.target.description()}\t${toUtf8(described).length}");
+        record[1] = this.diagnosticsJson();
+        files.putText(record.join("\n"), this.target.record());
+        files.putText(described, this.target.description());
+        String? problem = files.publish();
+        if (problem != null) {
+            files.discard();
+            return this.fail(problem as String, this.target.entry, null);
+        }
+        // What an earlier build left must not run with this page.
+        String prefix = this.target.prefix;
+        if (callsNative) { this.removeLogic([prefix + ".fletbc"]); } else if (!this.release) {
+            this.removeLogic([prefix + ".dylib", "lib" + prefix + ".dylib", prefix + ".so", "lib" + prefix + ".so", prefix + ".dll"]);
+        }
+        return true;
+    }
+
+    /// Why a program that calls a native library takes longer to build than another.
+    fun tellNative(program: BytecodeModule) {
+        // (A function of a file of another language, compiled in the program, is an extern too.)
+        var first = program.externs[0];
+        for (one in program.externs) {
+            if (!one.isShim) {
+                first = one;
+                break;
+            }
+        }
+        String called = if (first.isShim) "a file of another language" else "the native library '${first.library}'";
+        Diagnostic note = this.externProblem("FLET1886", "This program calls ${called}, which bytecode cannot: frog embed builds it as a native library each time it changes, which takes longer.", program, first);
+        note.severity = FletDiagnosticSeverity.Information;
+        this.problems.add(note);
+    }
+
+    fun externProblem(code: String, message: String, program: BytecodeModule, function: FletExternFunction): Diagnostic {
+        SourceText source = program.sources[function.sourceIndex];
+        return Diagnostic(code, message, source.filePath, function.span, source.getPosition(function.span.start));
+    }
+
+    /// Finds the native libraries `program` calls: beside the entry, else where the project's manifest says. One that the
+    /// manifest only names (`native sqlite3`) is looked for by its name when the program runs, as `frog build` does.
+    /// `authors` is the same program as its files have it, for the places of what is wrong.
+    fun findLibraries(program: BytecodeModule, authors: BytecodeModule, platform: String, compiler: String): Bool {
+        var found = true;
+        List<String> told = [];
+        for (i in 0..program.externs.length) {
+            FletExternFunction function = program.externs[i];
+            String name = function.library;
+            if (name == "c" || name == "m" || name.contains("/") || function.isShim || function.foreignLanguage != null) { continue; }
+            for (file in ["lib${name}.dylib", "${name}.dylib", "lib${name}.so", "${name}.so", "${name}.dll"]) {
+                if (file.endsWith(if (platform.startsWith("osx")) ".dylib" else if (platform.startsWith("linux")) ".so" else ".dll") && fileExists(combine(this.target.folder, file))) {
+                    Map<String, String> beside = {};
+                    beside[platform] = file;
+                    function.libraryFolder = this.target.folder;
+                    function.libraryManifest = getFileName(this.target.entry);
+                    function.libraryFiles = beside;
+                    break;
+                }
+            }
+            if (function.libraryFiles.length == 0 && function.libraryManifest != "" && !function.fromPackage) { continue; }
+            ExternPlace place = ExternPlace(function.libraryFolder, function.libraryManifest, function.libraryFiles);
+            try {
+                if (!isWindowsHost()) { buildCarried(name, place, platform, compiler); }
+                givenFile(GivenLibrary(name, place), platform, isWindowsHost());
+            } catch (error: Error) {
+                found = false;
+                if (told.contains(name)) { continue; }
+                told.add(name);
+                Bool isNamed = function.libraryFiles.containsKey(platform) || function.libraryFiles.containsKey("source");
+                Diagnostic problem = this.externProblem(error.code, if (isNamed) error.message else "The native library '${name}' is not beside ${getFileName(this.target.entry)}, and no project.pad says where it is.", authors, authors.externs[i]);
+                if (name.toLower() == "app") { problem.help = "A function of the application is declared with extern \"app\", in small letters."; } else if (!isNamed) { problem.help = "Put lib${name}${if (platform.startsWith("osx")) ".dylib" else ".so"} in the page's folder, or write in project.pad: native ${name} { ${platform} = \"native/<file>\" }"; }
+                this.problems.add(problem);
+            }
+        }
+        return found;
+    }
+
+    /// Whether the page has an App the bridge can show, or shows itself.
+    fun showsSomething(tree: SyntaxTree): Bool {
+        for (statement in tree.root.statements) {
+            StatementSyntax declaration = statement;
+            if (statement is ExportDeclarationSyntax exported) { declaration = exported.declaration; }
+            if (!(declaration is FunctionDeclarationSyntax)) { continue; }
+            FunctionDeclarationSyntax function = declaration as FunctionDeclarationSyntax;
+            String name = function.identifier.text;
+            if (name != "App" && name != "start") { continue; }
+            for (parameter in function.parameters) {
+                if (parameter.defaultValue != null) { continue; }
+                Diagnostic problem = Diagnostic("FLET1883", "${name} is called with nothing when the page opens: its parameter '${parameter.identifier.text}' needs a default.", tree.text.filePath, parameter.span(), tree.text.getPosition(parameter.span().start));
+                problem.help = "What the application gives a page is a value of its store.";
+                this.problems.add(problem);
+                return false;
+            }
+            TypeReferenceSyntax? shown = function.returnType;
+            // Without a type written, what it returns is known when it runs alone: nothing is said against it.
+            String type = if (shown == null) "" else (shown as TypeReferenceSyntax).name();
+            if (name == "App" && ["Void", "Int", "Float", "Bool", "String"].contains(type)) {
+                TextSpan at = (shown as TypeReferenceSyntax).span();
+                Diagnostic problem = Diagnostic("FLET1883", "App is what the page shows, a Node, and this one ${if (type == "Void") "returns nothing" else "returns a value of type " + type}.", tree.text.filePath, at, tree.text.getPosition(at.start));
+                problem.help = "Write: export fun App(): Node { return <main></main>; }";
+                this.problems.add(problem);
+                return false;
+            }
+            return true;
+        }
+        return this.fail("${getFileName(this.target.entry)} has nothing to show: a page to embed has a component named App.", this.target.entry, "Write: export fun App(): Node { return <main></main>; }");
+    }
+
+    /// Keeps the diagnostics of the author's own text; false when one is an error.
+    fun takeDiagnostics(found: List<Diagnostic>, length: Int): Bool {
+        var errors = 0;
+        List<Diagnostic> beyond = [];
+        for (one in withoutRepeats(found)) {
+            if (one.filePath == this.target.entry && one.span.start > length) {
+                if (one.severity == FletDiagnosticSeverity.Error) { beyond.add(one); }
+                continue;
+            }
+            this.problems.add(one);
+            if (one.severity == FletDiagnosticSeverity.Error) { errors += 1; }
+        }
+        if (errors == 0 && beyond.length > 0) { return this.fail("frog embed cannot bind this program: ${beyond[0].message}", this.target.entry, null); }
+        return errors == 0;
+    }
+
+    /// The program compiled with `texts` in place of its files' own.
+    fun withBridge(binding: Binding, texts: Map<String, String>): BytecodeModule? {
+        String entry = binding.graph.entry.syntaxTree.text.filePath;
+        this.host.generatedSources["std.embed"] = embedRuntime();
+        this.host.generatedModuleNames["std.embed"] = true;
+        this.host.generatedModuleProviderCount += 1;
+        setReadInstead(texts);
+        CompiledSource compiled = compileSource(SourceText.from(texts[entry], entry), this.host);
+        Map<String, String> none = {};
+        setReadInstead(none);
+        if (environmentVariable("FROG_EMBED_BRIDGE") == "1") { cli.eprint(texts[entry]); }
+        if (compiled.module == null) {
+            var why = "the bridge did not compile";
+            for (one in compiled.diagnostics) {
+                if (one.severity == FletDiagnosticSeverity.Error) {
+                    why = "${one.code}: ${one.message}";
+                    break;
+                }
+            }
+            this.fail("frog embed could not write the bridge of this program (${why})", this.target.entry, "FROG_EMBED_BRIDGE=1 prints the text it compiled. A name of the program that starts with '__lf' is the bridge's.");
+            return null;
+        }
+        // The host calls the one function named `start`, which is the bridge's.
+        BytecodeModule program = compiled.module as BytecodeModule;
+        for (function in program.functions) {
+            FletFunction one = function;
+            if (one.name == "start") { one.name = "__lf_own_start"; }
+            if (one.name == "__lfe_start") { one.name = "start"; }
+        }
+        printToConsole(program, this.host);
+        return program;
+    }
+
+    /// Whether the file at `path` still is what was compiled.
+    fun isWhatWasRead(path: String, binding: Binding, entryText: String): Bool {
+        var now = "";
+        try {
+            now = fs.readText(path);
+        } catch (error: Error) {
+            return false;
+        }
+        if (path == this.target.entry) { return now == entryText; }
+        for (module in binding.graph.modules) {
+            if (module.syntaxTree.text.filePath != path) { continue; }
+            SourceText text = module.syntaxTree.text;
+            Int? end = text.appendedAt;
+            return if (end == null) text.toString() == now else text.toString().startsWith(now);
+        }
+        return true;
+    }
+
+    fun pageText(program: BytecodeModule, sheets: Map<String, String>): String {
+        String title = this.target.name.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;");
+        List<String> out = [this.target.mark(), "<html>", "<head>", "<meta charset=\"utf-8\">", "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">", "<title>${title}</title>"];
+        for (sheet in includedSheets(program, this.target.folder)) { out.add("<link rel=\"stylesheet\" href=\"${sheet.replace("&", "&amp;").replace("\"", "&quot;")}\">"); }
+        for (sheet in sheets) { out.add("<style>\n" + sheets[sheet].replace("</", "<\\/") + "\n</style>"); }
+        out.add("</head>");
+        out.add("<body>");
+        Map<String, String> templates = templatesOfModule(program);
+        if (templates.length > 0) { out.add(templatesHtml(templates).trim()); }
+        out.add("<script type=\"application/froglet\" src=\"${this.target.prefix}.flet\"></script>");
+        out.add("</body>");
+        out.add("</html>");
+        return out.join("\n") + "\n";
+    }
+
+    /// The native library, made in frog's own folder and copied from it.
+    fun buildNative(program: BytecodeModule, authors: BytecodeModule, files: Publication, native: Map<String, String>): Bool {
+        ToolchainPaths tc = resolveToolchain(this.args.getValue("cc"), this.args.getValue("runtime"), true);
+        if (tc.error != null) { return this.fail("${if (this.release) "--release" else "A program that calls a native library"} needs a C compiler: ${tc.error as String}", this.target.entry, null); }
+        if (program.externs.length > 0 && !this.findLibraries(program, authors, nativePlatform(tc), tc.clang)) { return false; }
+        LibExports exports = LibExports();
+        exports.functions.add(LibExport("start", null, 1));
+        String prefix = this.target.prefix;
+        String work = workFolder(tc, "embed", prefix, this.target.entry);
+        holdExternProblems(true);
+        BuiltLibrary? made = buildLibraryOf(tc, program, this.host, exports, "start", this.target.entry, prefix, getFileName(this.target.entry), work, false, true, !this.release, true, "auto", true);
+        List<ExternProblem> held = holdExternProblems(false);
+        for (one in held) {
+            var at = authors.externs[0];
+            for (function in authors.externs) {
+                if (function.library == one.library && (at.library != one.library || function.symbol == one.symbol)) { at = function; }
+            }
+            this.problems.add(this.externProblem(one.code, one.message, authors, at));
+        }
+        if (made == null) {
+            return if (held.length > 0) false else this.fail("The native library of '${getFileName(this.target.entry)}' could not be made.", this.target.entry, null);
+        }
+        String system = systemName();
+        String extension = if (system.startsWith("windows")) ".dll" else if (system.startsWith("macos")) ".dylib" else ".so";
+        String built = combine(work, if (extension == ".dll") prefix + extension else "lib" + prefix + extension);
+        files.putCopy(built, combine(this.target.logic(), prefix + extension));
+        if (extension != ".dll") { files.putCopy(built, combine(this.target.logic(), "lib" + prefix + extension)); }
+        native[system] = ".lily/froglet/${prefix}${extension}";
+        return true;
+    }
+
+    fun removeLogic(names: List<String>) {
+        List<String> old = [];
+        for (name in names) {
+            String path = combine(this.target.logic(), name);
+            if (fs.exists(path)) { old.add(path); }
+        }
+        if (old.length == 0) { return; }
+        if (isWindowsHost()) {
+            for (path in old) { process.run("cmd", ["/d", "/c", "del", "/f", "/q", path.replace("/", "\\")]); }
+        } else {
+            List<String> arguments = ["-f"];
+            for (path in old) { arguments.add(path); }
+            process.run("rm", arguments);
+        }
+    }
+
+    fun diagnosticsJson(): String {
+        List<String> out = [];
+        Map<String, List<String>> texts = {};
+        for (one in hintedDiagnostics(this.problems)) {
+            if (!texts.containsKey(one.filePath)) {
+                FileText? read = readAllText(one.filePath);
+                texts[one.filePath] = cutAt(if (read == null) "" else (read as FileText).text, "\n");
+            }
+            List<String> lines = texts[one.filePath];
+            Int line = one.position.line;
+            String source = if (line >= 1 && line <= lines.length) lines[line - 1].replace("\r", "") else "";
+            Int column = one.position.column;
+            Int past = max(source.length + 1, column);
+            String kind = if (one.severity == FletDiagnosticSeverity.Error) "error" else if (one.severity == FletDiagnosticSeverity.Warning) "warning" else "note";
+            String? write = one.write;
+            String help = one.help ?? (if (write == null) "" else "Write: " + (write as String).trim());
+            out.add("{\"severity\":\"${kind}\",\"code\":${jsonText(one.code)},\"message\":${jsonText(one.message)},\"file\":${jsonText(one.filePath)},\"line\":${line},\"column\":${column}," +
+                "\"endColumn\":${min(column + one.span.length, past)},\"help\":${jsonText(help)},\"source\":${jsonText(source)}}");
+        }
+        return "[" + out.join(",") + "]";
+    }
+
+    fun say(ok: Bool, diagnostics: String): Int {
+        if (this.json) {
+            print(if (ok) "{\"ok\":true,\"description\":${jsonText(this.target.description())},\"diagnostics\":${diagnostics}}" else "{\"ok\":false,\"diagnostics\":${diagnostics}}");
+        }
+        return if (ok) 0 else 1;
+    }
+}
+
+/// `print` of the program's own files, made to write a line of its host's console: a native library's writes to the
+/// output of the process, which an application rarely shows.
+fun printToConsole(program: BytecodeModule, host: FletHost) {
+    Map<Int, Int> printers = {};
+    for (id in 0..program.functions.length) {
+        String name = program.functions[id].name;
+        for (count in 1..4) {
+            if (name == "__lfe_print${count}") { printers[count] = id; }
+        }
+    }
+    for (i in 0..program.instructions.length) {
+        Instruction instruction = program.instructions[i];
+        if (instruction.opCode != OpCode.CallNative || !printers.containsKey(instruction.operand2) || program.sources[instruction.sourceIndex].filePath.startsWith("<")) { continue; }
+        if (host.getFunction(instruction.operand).qualifiedName != "std.print") { continue; }
+        program.instructions[i] = Instruction(OpCode.CallFlet, printers[instruction.operand2], instruction.operand2, instruction.span, instruction.sourceIndex);
+    }
+}
+
+/// Files written apart, then moved to their places in one go, in the order they were added.
+class Publication {
+    var folder: String;
+    var parts: List<String> = [];
+    var places: List<String> = [];
+    var failed: String? = null;
+
+    init(folder: String) {
+        this.folder = folder;
+    }
+
+    fun partFor(place: String): String {
+        String part = combine(this.folder, str(this.parts.length));
+        this.parts.add(part);
+        this.places.add(place);
+        return part;
+    }
+
+    fun putText(text: String, place: String) {
+        if (!writeAllText(this.partFor(place), text)) { this.failed = place; }
+    }
+
+    fun putBytes(bytes: List<UInt8>, place: String) {
+        if (!writeAllBytes(this.partFor(place), bytes)) { this.failed = place; }
+    }
+
+    fun putCopy(from: String, place: String) {
+        String part = this.partFor(place);
+        try {
+            Int status = if (isWindowsHost()) process.run("cmd", ["/d", "/c", "copy", "/y", "/b", from.replace("/", "\\"), part.replace("/", "\\"), ">nul"]) else process.run("cp", ["-f", from, part]);
+            if (status != 0) { this.failed = place; }
+        } catch (error: Error) {
+            this.failed = place;
+        }
+    }
+
+    /// Leaves nothing of what was not published.
+    fun discard() {
+        try {
+            if (isWindowsHost()) { process.run("cmd", ["/d", "/c", "rd", "/s", "/q", this.folder.replace("/", "\\")]); } else { process.run("rm", ["-rf", this.folder]); }
+        } catch (error: Error) {
+            // The files are frog's own, in a folder no other run uses.
+            this.failed = this.folder;
+        }
+    }
+
+    /// Null, or what went wrong. The folders of runs that were stopped an hour ago go with this one's.
+    fun publish(): String? {
+        if (this.failed != null) { return "'${this.failed as String}' cannot be written."; }
+        for (place in this.places) {
+            if (isDirectory(place)) { return "'${place}' is a folder, where frog embed writes a file."; }
+        }
+        try {
+            if (isWindowsHost()) {
+                for (i in 0..this.parts.length) {
+                    process.output("cmd", ["/d", "/c", "move", "/y", this.parts[i].replace("/", "\\"), this.places[i].replace("/", "\\")]);
+                }
+                process.run("cmd", ["/d", "/c", "rd", "/q", this.folder.replace("/", "\\")]);
+            } else {
+                List<String> arguments = ["-c", "while [ \$# -gt 1 ]; do mv -f \"\$1\" \"\$2\" || exit 1; shift 2; done; rmdir \"\$0\"; find \"\${0%/*}\" -maxdepth 1 -name '.new-*' -mmin +60 -exec rm -rf {} +; :", this.folder];
+                for (i in 0..this.parts.length) {
+                    arguments.add(this.parts[i]);
+                    arguments.add(this.places[i]);
+                }
+                if (process.run("sh", arguments) != 0) { return "The files of the program cannot be moved to '${getDirectoryName(this.places[this.places.length - 1]) ?? ""}'."; }
+            }
+        } catch (error: Error) {
+            return "The files of the program cannot be moved into place: ${error.message}";
+        }
+        for (i in 0..this.parts.length) {
+            if (fs.exists(this.parts[i])) { return "'${this.places[i]}' cannot be written."; }
+        }
+        return null;
+    }
+}
+
+/// Whether a value of the program may change with no message and no event: a file of the project speaks of a timer.
+fun usesTimers(graph: SourceModuleGraph): Bool {
+    for (module in graph.modules) {
+        if (!isProjectFile(module)) { continue; }
+        String text = module.syntaxTree.text.toString();
+        for (word in ["setTimeout", "setInterval", "requestAnimationFrame", "fetch", "await"]) {
+            if (text.contains(word)) { return true; }
+        }
+    }
+    return false;
+}
+
+/// The .css files the program's sources include, from the page's folder, in order.
+fun includedSheets(program: BytecodeModule, folder: String): List<String> {
+    List<String> sheets = [];
+    for (source in program.sources) {
+        if (source.filePath.startsWith("<")) { continue; }
+        for (line in cutAt(source.toString(), "\n")) {
+            String trimmed = line.trim();
+            if (!trimmed.startsWith("include \"")) { continue; }
+            String rest = trimmed.substring(9);
+            Int quote = rest.indexOf("\"");
+            if (quote <= 0 || !rest.substring(0, quote).toLower().endsWith(".css")) { continue; }
+            String file = getFullPath(combine(getDirectoryName(source.filePath) ?? "", rest.substring(0, quote)));
+            String path = pathFrom(folder, file);
+            if (fileExists(file) && !sheets.contains(path)) { sheets.add(path); }
+        }
+    }
+    return sheets;
+}
+
+/// The system this frog runs on, as the description names a native library's.
+fun systemName(): String {
+    if (isWindowsHost()) { return if ((environmentVariable("PROCESSOR_ARCHITECTURE") ?? "") == "ARM64") "windows-arm64" else "windows-x64"; }
+    var said = "";
+    try {
+        said = process.output("uname", ["-sm"]).trim();
+    } catch (error: Error) {
+        said = "Linux x86_64";
+    }
+    return "${if (said.startsWith("Darwin")) "macos" else "linux"}-${if (said.contains("arm64") || said.contains("aarch64")) "arm64" else "x64"}";
+}
+
+fun isOwnFile(name: String): Bool {
+    if (name.startsWith(".") || name == "project.pad" || name == "frog.lock") { return true; }
+    for (extension in [".fletx", ".flet", ".moss"]) {
+        if (name.toLower().endsWith(extension)) { return true; }
+    }
+    return false;
+}
+
+/// The files of a page's folder that are neither Froglet's nor frog's, from that folder. `out` is not looked into.
+fun othersIn(folder: String, relative: String, out: String, depth: Int, found: List<String>) {
+    if (depth > 32) { return; }
+    for (name in namesIn(folder)) {
+        String path = combine(folder, name);
+        if (isOwnFile(name) || path == out) { continue; }
+        String here = relative + name;
+        if (isDirectory(path)) {
+            othersIn(path, here + "/", out, depth + 1, found);
+            continue;
+        }
+        if (name.toLower().endsWith(".html")) {
+            FileText? page = readAllText(path);
+            if (page != null && (page as FileText).text.startsWith(pageMark)) { continue; }
+        }
+        found.add(here);
+    }
+}
+
+/// Copies them to `target.root`, a file that is there already as it is left alone. Null, or what went wrong.
+fun shipOthers(target: Target): String? {
+    List<String> others = [];
+    othersIn(target.folder, "", target.root, 0, others);
+    if (others.length == 0) { return null; }
+    try {
+        if (isWindowsHost()) {
+            for (other in others) {
+                String to = combine(target.root, other);
+                createFolder(getDirectoryName(to) ?? target.root);
+                fs.writeBytes(to, fs.readBytes(combine(target.folder, other)));
+            }
+            return null;
+        }
+        List<String> script = ["while IFS= read -r f; do", "a=\$1/\$f; b=\$2/\$f;",
+            "if [ -e \"\$b\" ] && ! [ \"\$a\" -nt \"\$b\" ] && ! [ \"\$a\" -ot \"\$b\" ]; then continue; fi;",
+            "mkdir -p \"\${b%/*}\" && cp -p \"\$a\" \"\$b.new\" && mv -f \"\$b.new\" \"\$b\" || exit 1; done < \"\$3\"; rm -f \"\$3\""];
+        String list = combine(target.descriptions(), ".ship-" + textTag("${target.entry} ${now()}"));
+        if (!createFolder(target.descriptions()) || !writeAllText(list, others.join("\n") + "\n")) { return "'${target.root}' cannot be written."; }
+        if (process.run("sh", ["-c", script.join(" "), "sh", target.folder, target.root, list]) != 0) { return "The files beside the page cannot be copied to '${target.root}'."; }
+    } catch (error: Error) {
+        return "The files beside the page cannot be copied to '${target.root}': ${error.message}";
+    }
+    return null;
+}
+
+fun counted(count: Int, one: String, many: String): String {
+    return "${count} ${if (count == 1) one else many}";
+}
+
+/// `frog embed`. `frog` is what this frog calls itself.
+export fun runEmbed(args: CliArguments, host: FletHost, format: String, frog: String): Int {
+    var started = now();
+    Embedding embedding = Embedding(args, host, format, frog);
+    startInputLog();
+    var ok = embedding.findTarget();
+    String? key = if (ok) embedding.runKey() else null;
+    String? before = if (ok) embedding.unchangedSince(key) else null;
+    if (ok && before == null) {
+        try { ok = embedding.build(key); } catch (error: Error) {
+            ok = embedding.fail("frog embed stopped on an error of its own: ${error.code}: ${error.message}", embedding.target.entry, null);
+        }
+    }
+    stopInputLog();
+    if (ok && embedding.target.isShipped) {
+        String? problem = shipOthers(embedding.target);
+        if (problem != null) { ok = embedding.fail(problem as String, embedding.target.entry, null); }
+    }
+    if (!embedding.json) {
+        printDiagnostics(embedding.problems, true, format);
+        if (ok && !args.hasFlag("quiet")) {
+            Target target = embedding.target;
+            print("Embedded ${getFileName(target.entry)}${if (before == null) "" else " (nothing changed)"}: ${target.description()}");
+        }
+        if (args.hasFlag("verbose")) { print("  in ${now() - started}"); }
+        return if (ok) 0 else 1;
+    }
+    return embedding.say(ok, if (before != null && ok) before as String else embedding.diagnosticsJson());
+}

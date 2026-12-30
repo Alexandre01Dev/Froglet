@@ -33,7 +33,7 @@ check() { # check <name> <got file> <expected file>
     else echo "FAIL $1: $(head -3 "$work/$1.diff" | tr '\n' ' ')"; fi
 }
 
-(cd "$work/program" && timeout 300 "$frog" run main.flet > "$work/llvm.out" 2>&1)
+(cd "$work/program" && timeout 300 "$frog" run --gc-warning off main.flet > "$work/llvm.out" 2>&1)
 check llvm "$work/llvm.out" "$expected"
 if [ -n "$fletvm" ]; then
     (cd "$work/program" && timeout 300 "$frog" build --bytecode main.flet -o "$work/main.fletbc" > "$work/bytecode.log" 2>&1)
@@ -71,7 +71,7 @@ said lenient.flet > "$work/lenient-again.got"
 check lenient-again "$work/lenient-again.got" "$here/nullable_locals/lenient.want"
 for name in lenient places; do
     want=$here/nullable_locals/$name.txt
-    (cd "$work/program" && timeout 300 "$frog" run $name.flet > "$work/$name-llvm.out" 2> "$work/$name-llvm.log")
+    (cd "$work/program" && timeout 300 "$frog" run --gc-warning off $name.flet > "$work/$name-llvm.out" 2> "$work/$name-llvm.log")
     check $name-llvm "$work/$name-llvm.out" "$want"
     (cd "$work/program" && timeout 300 "$frog" build --target web $name.flet -o "$work/$name-web" > "$work/$name-web.log" 2>&1)
     timeout 30 node "$here/shortcuts_web.mjs" "$work/$name-web/$name.js" > "$work/$name-web.out" 2>&1

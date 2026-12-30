@@ -1,0 +1,41 @@
+// The place of m[3] is kept over a search in ANOTHER table, whose key has a hashCode or an equals of the program that takes the key out of m.
+class Key {
+    var n: Int;
+    init(n: Int) { this.n = n; }
+    fun hashCode(): Int { act(); return 1; }
+    fun equals(o: Key): Bool { return this.n == o.n; }
+}
+class Same {
+    var n: Int;
+    init(n: Int) { this.n = n; }
+    fun hashCode(): Int { return 1; }
+    fun equals(o: Same): Bool { act(); return this.n == o.n; }
+}
+var armed = 0;
+Map<Int, Int> m = {};
+Map<Int, String> texts = {};
+fun act() {
+    if (armed == 1) { armed = 0; m.remove(3); }
+    if (armed == 2) { armed = 0; m.clear(); for (i in 100..140) { m[i] = i; } }
+    if (armed == 3) { armed = 0; texts.clear(); texts[900] = "nine hundred, a text of the heap ${m.length}"; }
+}
+fun again() { Map<Int, Int> a = {}; m = a; for (i in 1..4) { m[i] = 10 * i; }
+Map<Int, String> b = {}; texts = b; for (i in 0..64) { texts[i] = "text number ${i}, of the heap"; } }
+fun has(t: Map<Int, Int>, by: Map<Key, Int>, k: Key, how: Int): String { t[3] = 31; armed = how; Bool found = by.containsKey(k); t[3] = 5; return "${found} ${t.length} ${t.containsKey(3)}"; }
+fun gets(t: Map<Int, Int>, by: Map<Key, Int>, k: Key, how: Int): String { t[3] = 31; armed = how; Int found = by[k]; t[3] = 5; return "${found} ${t.length} ${t.containsKey(3)}"; }
+fun equalOnly(t: Map<Int, Int>, by: Map<Same, Int>, k: Same, how: Int): String { t[3] = 31; armed = how; Int found = by[k]; t[3] = 5; return "${found} ${t.length} ${t.containsKey(3)}"; }
+fun reads(t: Map<Int, Int>, by: Map<Key, Int>, k: Key, how: Int): String { Int before = t[3]; armed = how; Bool found = by.containsKey(k); try { return "${before} ${found} ${t[3]}"; } catch (e: Error) { return "${before} ${found} ${e.code}"; } }
+fun setHas(t: Map<Int, Int>, by: Set<Key>, k: Key, how: Int): String { t[3] = 31; armed = how; Bool found = by.contains(k); t[3] = 5; return "${found} ${t.length} ${t.containsKey(3)}"; }
+fun written(t: Map<Int, String>, by: Map<Key, Int>, k: Key): String { t[40] = "first text of the heap ${t.length}"; armed = 3; Bool found = by.containsKey(k); t[40] = "second text of the heap ${t.length}"; return "${found} ${t.length} ${t.containsKey(40)} ${t[900]}"; }
+Key k = Key(1); Same s = Same(1);
+Map<Key, Int> by = {}; by[k] = 7;
+Map<Same, Int> bySame = {}; bySame[s] = 8;
+Set<Key> keys = Set<Key>(); keys.add(k);
+for (how in 1..3) {
+    again(); print("has", has(m, by, Key(1), how));
+    again(); print("gets", gets(m, by, Key(1), how));
+    again(); print("equal", equalOnly(m, bySame, Same(1), how));
+    again(); print("reads", reads(m, by, Key(1), how));
+    again(); print("set", setHas(m, keys, Key(1), how));
+}
+again(); print(written(texts, by, Key(1))); print(texts[40]);

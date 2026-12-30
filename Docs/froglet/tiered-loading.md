@@ -246,16 +246,14 @@ changed nothing the program sees.
   most (a clock read per call, a system call per look) and at every call from the top level.
   `eager` builds before the program starts. `off` moves nothing. `FLETVM_FROG` is the command that starts frog
   (`frog` by default), and `FLETVM_TIER_VERBOSE=1` writes `#fletvm-tier` lines to the standard error, flushed.
-- **Pages reloaded in development.** FletVm's page runners (`PageLogic.flet`, `PageDom.flet`, which FrogLight's
-  `--watch` loads once and gives each new `.fletbc`) set up the tier of every page they open with
-  `prepareNativeTierForPage`. FrogLight opens each version of a page in a new world, so the handover lives in the
-  shim, which lists the builds of the whole process: `fletvm_tier_retire` stops the builds of the pages replaced
-  (with the compiler they started: a job object on Windows, a process group elsewhere), whose library is then never
-  loaded, and hands the build of the same bytes, when one runs, to the new page's machine. A page runs interpreted at once, and its pure functions move to
-  native code at their first call after the build, without a restart; `#fletvm-tier N function(s) native from
-  <folder>, <ms> ms after the build started` says when. The library of a replaced page stays loaded, for a listener
-  of the old page that might still run. The runners import `fletvm_tier`, which `frog build --lib` copies beside
-  them. Measured on a std.dom page (2026-12-12, PC): see LilyFrame's docs/froglight.md, "Hot reload".
+- **Not in the libraries a host opens.** FletVm's page runners and embedding library (`PageLogic.flet`, `PageDom.flet`,
+  `Embed.flet`) have neither this tier nor the JIT since 23 December 2026: they hold no C of their own, start no frog and
+  load no native code, whatever `FLETVM_TIER` and `FLETVM_JIT` say ([embed-machine.md](embed-machine.md)). Before, a page
+  opened by FrogLight's `--watch` moved its pure functions to a library built in the background; `prepareNativeTierForPage`
+  and the shim's `fletvm_tier_retire`, which stopped the builds of the pages replaced, are what is left of it.
+- **With a limit or in a sandbox** (`FletVirtualMachine.limit`, `sandboxed`) nothing leaves the machine, whatever the
+  variables say: native code counts neither steps nor memory. `FLETVM_TIER=off` alone stops the build and the library,
+  and leaves the JIT where there is one (x86-64), which `FLETVM_JIT=off` stops.
 - **Limits.** Only a call with no instruction budget leaves the machine; the budget's fuel is not counted natively.
   There is no on-stack replacement: a function already running when its library arrives finishes on the machine,
   and its next call is native. The C backend that builds the library is still C# (`frog`). FletVm on the C# machine or

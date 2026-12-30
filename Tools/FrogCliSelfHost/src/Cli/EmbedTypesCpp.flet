@@ -1,0 +1,276 @@
+// `frog embed --types cpp` (Docs/froglet/embed.md, "Typed bindings"): one header, C++17, a class over a lilyframe::Page or
+// Script. The records and the enums are inside it, so that two pages with an `Item` go in one program.
+import Cli.EmbedDescription.{EmbedDescription};
+import Cli.EmbedTypesModel.{Casing, LanguageNames, Names, TypedDeclared, TypedField, TypedFile, TypedFunction, TypedKind, TypedOption, TypedProgram, TypedType, TypedValue};
+
+const cppNames = LanguageNames(member: Casing.Snake, option: Casing.Snake, parameter: Casing.Snake, given: "define_",
+    words: "alignas alignof and and_eq asm assert atomic_cancel atomic_commit atomic_noexcept auto bitand bitor bool break case catch char char16_t char32_t char8_t class co_await co_return co_yield compl concept const const_cast consteval constexpr constinit continue decltype default delete do double dynamic_cast else enum errno explicit export extern false float for friend goto if inline int long mutable namespace new noexcept not not_eq nullptr operator or or_eq private protected public reflexpr register reinterpret_cast requires return short signed sizeof static static_assert static_cast struct switch synchronized template this thread_local throw true try typedef typeid typename union unsigned using virtual void volatile wchar_t while xor xor_eq",
+    types: "Style",
+    members: "base_ define from_json open own_ page script style to_json",
+    fields: "",
+    parameters: "answer");
+
+class CppBinding {
+    var program: TypedProgram;
+    var out: List<String> = [];
+    /// The headers used, and whether `define` is.
+    var needs: Set<String>;
+
+    init(program: TypedProgram) {
+        this.program = program;
+        this.needs = Set<String>();
+    }
+
+    fun need(name: String, header: String): String {
+        this.needs.add(header);
+        return name;
+    }
+
+    fun type(type: TypedType): String {
+        var text = "";
+        if (type.kind == TypedKind.Truth) { text = "bool"; }
+        if (type.kind == TypedKind.Whole) { text = this.need("std::int64_t", "cstdint"); }
+        if (type.kind == TypedKind.Decimal) { text = "double"; }
+        if (type.kind == TypedKind.Text) { text = this.need("std::string", "string"); }
+        if (type.kind == TypedKind.Sequence) { text = "${this.need("std::vector", "vector")}<${this.type(type.inside())}>"; }
+        if (type.kind == TypedKind.Table) { text = "${this.need("std::map", "map")}<${this.need("std::string", "string")}, ${this.type(type.inside())}>"; }
+        if (type.declared != null) { text = type.named().typed; }
+        return if (type.isOptional) "${this.need("std::optional", "optional")}<${text}>" else text;
+    }
+
+    /// The type of what a function here is given.
+    fun taken(type: TypedType): String {
+        if (type.kind == TypedKind.Text && !type.isOptional) { return this.need("std::string_view ", "string_view"); }
+        Bool isSmall = type.isPlain() && type.kind != TypedKind.Text || type.kind == TypedKind.Choice;
+        return if (isSmall) this.type(type) + " " else "const ${this.type(type)} &";
+    }
+
+    fun doc(lines: List<String>, before: String) {
+        // A line that ends in a backslash would take the next one with it.
+        for (line in lines) { this.out.add(if (line == "") "${before}///" else "${before}/// ${line}${if (line.endsWith("\\")) "." else ""}"); }
+    }
+
+    fun types() {
+        List<TypedDeclared> all = this.program.ordered();
+        List<String> known = [];
+        List<String> ahead = [];
+        for (one in all) {
+            known.add(one.name);
+            for (field in one.fields) { this.namesAhead(field.type, field.isBoxed, known, ahead); }
+        }
+        if (ahead.length > 0) {
+            for (name in ahead) { this.out.add("    struct ${name};"); }
+            this.out.add("");
+        }
+        for (one in all) {
+            if (one.isEnum) {
+                List<String> options = [];
+                for (option in one.options) { options.add(option.typed); }
+                this.out.add("    enum class ${one.typed} { ${options.join(", ")} };");
+            } else {
+                this.out.add("    struct ${one.typed} {");
+                for (field in one.fields) { this.field(field); }
+                this.out.add("    };");
+            }
+            this.out.add("");
+        }
+    }
+
+    /// The records a type names that are written further down.
+    fun namesAhead(type: TypedType, isBoxed: Bool, known: List<String>, ahead: List<String>) {
+        if (type.element != null) { this.namesAhead(type.inside(), false, known, ahead); }
+        if (type.kind != TypedKind.Record || known.contains(type.named().name) || ahead.contains(type.named().typed)) { return; }
+        ahead.add(type.named().typed);
+    }
+
+    fun field(field: TypedField) {
+        TypedType type = field.type;
+        if (field.isBoxed) {
+            this.out.add("        ${this.need("std::shared_ptr", "memory")}<${type.named().typed}> ${field.typed};  // or null");
+            return;
+        }
+        var start = "";
+        if (!type.isOptional) {
+            if (type.kind == TypedKind.Truth) { start = " = false"; }
+            if (type.kind == TypedKind.Whole || type.kind == TypedKind.Decimal) { start = " = 0"; }
+            if (type.kind == TypedKind.Choice) { start = " = ${type.named().typed}::${type.named().options[0].typed}"; }
+        }
+        this.out.add("        ${this.type(type)} ${field.typed}${start};");
+    }
+
+    fun value(value: TypedValue) {
+        String type = this.type(value.type);
+        this.out.add("");
+        this.doc(value.doc, "    ");
+        this.out.add("    ${type} ${value.typed}() const { return base_->get<${type}>(\"${value.name}\"); }");
+        this.out.add("    void ${this.program.members.give("set_" + value.plain)}(${this.taken(value.type)}value) { base_->set(\"${value.name}\", value); }");
+        this.out.add("    /// Calls listener(${value.plain}) when the page changes it.");
+        this.out.add("    void ${this.program.members.give("on_" + value.plain)}(${this.need("std::function", "functional")}<void(${type})> listener) { base_->on_change(\"${value.name}\", std::move(listener)); }");
+    }
+
+    /// One function for each number of arguments a call may have.
+    fun function(function: TypedFunction) {
+        TypedType? returns = function.returns;
+        String type = if (returns == null) "void" else this.type(returns as TypedType);
+        this.out.add("");
+        this.doc(function.doc, "    ");
+        for (count in function.least..function.parameters.length + 1) {
+            List<String> parameters = [];
+            List<String> given = ["\"${function.name}\""];
+            for (i in 0..count) {
+                TypedField parameter = function.parameters[i];
+                parameters.add(this.taken(parameter.type) + parameter.typed);
+                given.add(parameter.typed);
+            }
+            String call = "base_->call${if (returns == null) "" else "<${type}>"}(${given.join(", ")});";
+            this.out.add("    ${type} ${function.typed}(${parameters.join(", ")}) { ${if (returns == null) "" else "return "}${call} }");
+        }
+    }
+
+    /// A function the application gives.
+    fun given(function: TypedFunction) {
+        List<String> parameters = [];
+        for (parameter in function.parameters) { parameters.add("${this.type(parameter.type)} ${parameter.typed}"); }
+        TypedType? returns = function.returns;
+        TypedType? answers = function.answers;
+        if (answers != null) { parameters.add("lilyframe::Answer<${this.type(answers as TypedType)}> answer"); }
+        this.needs.add("define");
+        this.out.add("");
+        this.doc(function.doc, "    ");
+        this.out.add("    void ${function.typed}(${this.need("std::function", "functional")}<${if (returns == null) "void" else this.type(returns as TypedType)}(${parameters.join(", ")})> function) { define(\"${function.name}\", std::move(function)); }");
+    }
+
+    /// The records and the enums as JSON, found by lilyframe::json beside their types.
+    fun crossing() {
+        for (one in this.program.ordered()) {
+            this.out.add("");
+            if (one.isEnum) {
+                this.out.add("    friend void to_json(std::string &to, ${one.typed} value) {");
+                this.out.add("        switch (value) {");
+                for (option in one.options) { this.out.add("            case ${one.typed}::${option.typed}: to += \"\\\"${option.name}\\\"\"; return;"); }
+                this.out.add("        }");
+                this.out.add("        throw lilyframe::Error(LFE_INVALID_ARGUMENT, \"this is no ${one.name}\");");
+                this.out.add("    }");
+                this.out.add("    friend void from_json(const lilyframe::json::Value &from, ${one.typed} &value) {");
+                this.out.add("        const ${this.need("std::string", "string")} &name = from.as_text();");
+                for (i in 0..one.options.length) { this.out.add("        ${if (i > 0) "else " else ""}if (name == \"${one.options[i].name}\") value = ${one.typed}::${one.options[i].typed};"); }
+                this.out.add("        else throw lilyframe::Error(LFE_INVALID_ARGUMENT, name + \" is no ${one.name}\");");
+                this.out.add("    }");
+                continue;
+            }
+            List<String> fields = [];
+            for (field in one.fields) { fields.add("\"${field.name}\", value.${field.typed}"); }
+            this.need("std::string", "string");
+            if (fields.length == 0) {
+                this.out.add("    friend void to_json(std::string &to, const ${one.typed} &) { to += \"{}\"; }");
+                this.out.add("    friend void from_json(const lilyframe::json::Value &, ${one.typed} &) {}");
+                continue;
+            }
+            this.out.add("    friend void to_json(std::string &to, const ${one.typed} &value) {");
+            this.out.add("        lilyframe::json::fields(to, ${fields.join(", ")});");
+            this.out.add("    }");
+            this.out.add("    friend void from_json(const lilyframe::json::Value &from, ${one.typed} &value) {");
+            this.out.add("        lilyframe::json::fields(from, ${fields.join(", ")});");
+            this.out.add("    }");
+        }
+        List<String> boxed = [];
+        for (one in this.program.types) {
+            for (field in one.fields) {
+                String type = if (field.isBoxed) field.type.named().typed else "";
+                if (type == "" || boxed.contains(type)) { continue; }
+                boxed.add(type);
+                this.out.add("");
+                this.out.add("    friend void to_json(std::string &to, const std::shared_ptr<${type}> &value) {");
+                this.out.add("        if (value) to_json(to, *value);");
+                this.out.add("        else to += \"null\";");
+                this.out.add("    }");
+                this.out.add("    friend void from_json(const lilyframe::json::Value &from, std::shared_ptr<${type}> &value) {");
+                this.out.add("        value = from.is_null() ? nullptr : std::make_shared<${type}>(from.as<${type}>());");
+                this.out.add("    }");
+            }
+        }
+    }
+
+    fun style() {
+        TypedProgram program = this.program;
+        if (program.styles.length == 0) { return; }
+        this.need("std::string_view", "string_view");
+        this.out.add("");
+        this.out.add("    /// The tokens of the page's styles. Each is given a CSS value; \"\" gives it back the one written after it here.");
+        this.out.add("    class Style {");
+        this.out.add("    public:");
+        for (i in 0..program.styles.length) {
+            String name = program.styles[i].typed;
+            String value = program.styleValues[i];
+            this.out.add("        void ${name}(std::string_view value) { base_->set_style(\"${program.styles[i].name}\", value); }  // ${value}${if (value.endsWith("\\")) "." else ""}");
+        }
+        this.out.add("");
+        this.out.add("    private:");
+        this.out.add("        friend class ${program.typed};");
+        this.out.add("        explicit Style(lilyframe::Page *page) : base_(page) {}");
+        this.out.add("        lilyframe::Page *base_;");
+        this.out.add("    };");
+        this.out.add("    Style style() { return Style(base_); }");
+    }
+
+    fun main() {
+        TypedProgram program = this.program;
+        String name = program.typed;
+        String kind = program.kind();
+        String base = if (program.isPage) "lilyframe::Page" else "lilyframe::Script";
+        this.need("", "filesystem");
+        this.need("", "memory");
+        this.need("", "utility");
+        this.out.add("");
+        this.out.add("/// The ${kind} ${program.entry}.");
+        this.out.add("class ${name} {");
+        this.out.add("public:");
+        this.types();
+        this.out.add("    /// The ${kind} of this file, loaded.");
+        this.out.add("    static ${name} open(const std::filesystem::path &path, const lilyframe::Options &options = {}) {");
+        this.out.add("        return ${name}(${base}::open(path, options));");
+        this.out.add("    }");
+        this.out.add("    explicit ${name}(${base} &&${kind}) : own_(std::make_unique<${base}>(std::move(${kind}))), base_(own_.get()) {}");
+        this.out.add("    /// Over a ${kind} that something else keeps, and that outlives this.");
+        this.out.add("    explicit ${name}(${base} &${kind}) : base_(&${kind}) {}");
+        this.out.add("");
+        this.out.add("    ${base} &${kind}() { return *base_; }");
+        for (value in program.values) { this.value(value); }
+        for (function in program.functions) { this.function(function); }
+        for (function in program.application) { this.given(function); }
+        this.style();
+        this.out.add("");
+        this.out.add("private:");
+        this.crossing();
+        if (this.needs.contains("define")) {
+            this.out.add("");
+            this.out.add("    template <class F> void define(const char *name, F function) {");
+            this.out.add("        if (function) base_->define(name, std::move(function));");
+            this.out.add("        else base_->define(name, nullptr);  // taken back");
+            this.out.add("    }");
+        }
+        this.out.add("");
+        this.out.add("    std::unique_ptr<${base}> own_;");
+        this.out.add("    ${base} *base_;");
+        this.out.add("};");
+    }
+
+    fun text(): String {
+        this.main();
+        List<String> all = ["// " + this.program.heading, "#pragma once", "", "#include \"lilyframe.hpp\"", ""];
+        for (header in ["cstdint", "filesystem", "functional", "map", "memory", "optional", "string", "string_view", "utility", "vector"]) {
+            if (this.needs.contains(header)) { all.add("#include <${header}>"); }
+        }
+        for (line in this.out) {
+            // (Nothing after an opening line, whatever comes first.)
+            if (line == "" && all[all.length - 1] == "private:") { continue; }
+            all.add(line);
+        }
+        return all.join("\n") + "\n";
+    }
+}
+
+export fun cppBinding(description: EmbedDescription): TypedFile {
+    TypedProgram program = TypedProgram(description, "cpp", cppNames);
+    return TypedFile(name: Names(cppNames.words + " lilyframe lilyframe_embed lilyframe_json").give(program.file) + ".hpp", text: CppBinding(program).text());
+}

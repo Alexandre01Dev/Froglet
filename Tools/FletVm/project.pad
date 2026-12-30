@@ -5,8 +5,14 @@ project fletvm {
     description = "The Froglet bytecode virtual machine ported from C# to Froglet, to run mods without .NET"
     license     = "MIT OR Apache-2.0"
     include std
-    // The C runtime: the bytes of a file (fopen, fread) and the environment (getenv). Froglet's standard library
-    // reads no file as bytes and gives a program no arguments (GAPS.md §2).
+    // The bytecode a host names, read where it is, and the machine's own settings (Host/Files.flet). A program the
+    // machine runs gets neither: its natives are those of StandardLibrary/.
+    capability fs "/"
+    capability env
+    // Its host names a file as it would for itself: a relative path starts from the folder the host runs in, not from the
+    // one this library is in (Tools/FrogCliSelfHost/src/Cli/RuntimeGrants.flet).
+    capability froglet-native "It opens the bytecode that the program holding it names"
+    // The C runtime, for main.flet's exit (Host/Exit.flet).
     native c
     // FletVm's native tier (Host/NativeTier.flet): loads the library `frog tier` builds for a module, calls its
     // entries, and starts the build in the background. Froglet's extern has no function pointers and no processes.

@@ -19,7 +19,7 @@ import Syntax.SyntaxNodes.{FileSelectionHeader, ImportDeclarationSyntax, Include
 import Syntax.SyntaxNodes.{MatchArmSyntax, MatchExpressionSyntax, MatchStatementSyntax, MatchPatternSyntax, MatchWildcardPatternSyntax, MatchLiteralPatternSyntax, MatchBindingPatternSyntax, EnumVariantPatternSyntax, RecordPatternSyntax, RecordFieldPatternSyntax, TypePatternSyntax};
 import Syntax.SyntaxNodes.{ContextualMemberAccessExpressionSyntax, RecordWithExpressionSyntax, NewtypeDeclarationSyntax, ChildBlockSyntax, UsingStatementSyntax, ForeignImportDeclarationSyntax};
 import Syntax.SyntaxNodes.{WhenPlatformArmSyntax, WhenPlatformExpressionSyntax, WhenPlatformStatementSyntax, EventContractDeclarationSyntax, EventDeclarationSyntax, EmitStatementSyntax, AnnotationStatementSyntax, AnnotationArgumentSyntax};
-import Syntax.SyntaxNodes.{ExternBlockSyntax, ExternConstantDeclarationSyntax, ExternHandleDeclarationSyntax};
+import Syntax.SyntaxNodes.{tokenString, ExternBlockSyntax, ExternConstantDeclarationSyntax, ExternHandleDeclarationSyntax};
 import Workbench.CompiledGrammar.{CompiledGrammar, cellPlace, cellRule, markToken, linkRule, skipRule};
 import Workbench.Declaration.{LanguageDeclaration, OperatorDeclaration, OperatorFixity};
 import Workbench.FastLexer.{FastTokens, lexInto};
@@ -73,7 +73,7 @@ export class FrogletSyntax {
             "RecordHead", "LibraryPath", "ImportedNames", "SyntaxChoice", "Pattern", "ArmPattern", "VariantValues",
             "SignedNumber", "ChildStatement", "ResourceName", "WhenPlatformHead", "PlatformNames", "AnnotationArgument",
             "AnnotationArguments", "PlatformAnnotation", "CodeAnnotation", "StackedAnnotations", "ModuleDeclaration",
-            "ExternBlock", "ExternMember"
+            "ExternBlock", "ExternMember", "AppPart"
         ];
     }
 
@@ -106,7 +106,7 @@ export class FrogletSyntax {
                 action = "Variable";
             } else if (rule == "RecordUpdate") {
                 action = "NamedArgument";
-            } else if (rule == "PatternType") {
+            } else if (rule == "PatternType" || rule == "AppType") {
                 action = "Type";
             }
             this.actions.add(action);
@@ -1076,16 +1076,27 @@ class Builder {
         at += 1;
         List<TypeReferenceSyntax> args = [];
         List<SyntaxToken> commas = [];
-        var stop = if (function) this.nodes.length - 1 else this.nodes.length;
-        for (i in base..stop) {
-            args.add(this.nodes[i] as TypeReferenceSyntax);
-            at = this.ends[i];
+        var next = base;
+        // The `)` of a function type ends its parameters: the node after it is what it returns.
+        while (next < this.nodes.length && !(function && this.spelling(at) == ")")) {
+            args.add(this.nodes[next] as TypeReferenceSyntax);
+            at = this.ends[next];
+            next += 1;
             if (this.spelling(at) == ",") { commas.add(this.token(at)); at += 1; }
+        }
+        if (function && next == this.nodes.length) {
+            // Only in a function of the application (AppType), which the grammar cannot say. The Void not written ends where the `)` does, as in Parser.flet.
+            if (this.libraries.length == 0 || tokenString(this.libraries[this.libraries.length - 1]) != "app") { this.failed = true; }
+            var close = this.token(at);
+            Int closed = close.span().end();
+            return TypeReferenceSyntax(name, typeArguments: args, commaTokens: commas, functionOpenToken: open,
+                functionCloseToken: close, functionColonToken: SyntaxToken(SyntaxKind.ColonToken, closed, ""),
+                functionReturnType: TypeReferenceSyntax(SyntaxToken(SyntaxKind.IdentifierToken, closed - 4, "Void")), workerToken: worker);
         }
         if (function) {
             return TypeReferenceSyntax(name, typeArguments: args, commaTokens: commas, functionOpenToken: open,
                 functionCloseToken: this.token(at), functionColonToken: this.token(at + 1),
-                functionReturnType: this.nodes[stop] as TypeReferenceSyntax, workerToken: worker);
+                functionReturnType: this.nodes[next] as TypeReferenceSyntax, workerToken: worker);
         }
         return TypeReferenceSyntax(name, open, args, commas, this.token(at), question, names, dots);
     }

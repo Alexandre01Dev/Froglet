@@ -9,6 +9,9 @@
 - **The frames of an animation** end with a hash of them: `@keyframes rise` is `lf-kf-rise-d83fc2` in the page, `lf-kf-rise` in
   0.1.2. Two files may each have a `rise`. A script that compares `animationName` must look at the element instead.
   Both: Docs/froglet/fletx.md, "The class names", and Examples/Froglet/moss-names.
+- **Live tokens.** `frog build --moss-tokens live` writes `background:var(--lf-accent)` where it wrote the token's value, so
+  `document.documentElement.style.setProperty("--lf-accent", "#2f9e44")` restyles a running page; the build says what cannot
+  follow (FLET1354). Without the option nothing changes. Docs/froglet/fletx.md, "Live tokens".
 - **The `public` folder** is copied without its hidden files (`.env`, `.git`, `.DS_Store`, and also `.htaccess`; `.well-known`
   is kept) nor what a link takes from outside it. The build names each one it leaves out. On Windows links
   are not looked for: check that none of yours leads out of the folder.

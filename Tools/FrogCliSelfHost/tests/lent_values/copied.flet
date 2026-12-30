@@ -1,0 +1,23 @@
+// A copy that changes nothing is a new cell; the local that takes it is thought to hold its own parameter.
+record Big { a: String, b: Int, c: Int, d: Int, e: Int, f: Int, g: Int, h: Int, i: Int, j: Int, k: Int, l: Int }
+record Chain { name: String, n: Int, rest: Chain? }
+fun copied(p: Big, c: Bool): Int {
+    Big k = p with { };
+    String noise = "some noise ${c} in the place of the cell, long enough for the heap";
+    return k.a.length + k.b + k.l + noise.length;
+}
+fun chained(p: Chain, c: Bool): Int {
+    Chain k = p with { };
+    String noise = "some noise ${c} in the place of the cell, long enough for the heap";
+    return k.name.length + k.n + noise.length;
+}
+fun anyCopy(p: Any, c: Bool): Int {
+    Chain k = (p as Chain) with { };
+    String noise = "some noise ${c} in the place of the cell, long enough for the heap";
+    return k.name.length + k.n + noise.length;
+}
+for (i in 0..3) {
+    Big b = Big(a: "name${i}", b: i, c: 1, d: 1, e: 1, f: 1, g: 1, h: 1, i: 1, j: 1, k: 1, l: 7);
+    Chain ch = Chain(name: "chain${i}", n: i, rest: Chain(name: "x", n: 1, rest: null));
+    print(copied(b, i == 1), chained(ch, i == 1), anyCopy(ch, i == 2));
+}

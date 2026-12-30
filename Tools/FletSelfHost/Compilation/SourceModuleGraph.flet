@@ -380,6 +380,7 @@ export class EmptyExtensionPipeline {
                 Map<String, String> folders = {};
                 for (installed in this.syntaxPolicy.syntaxFeatures) { folders[installed.feature.name] = installed.folder; }
                 FletExtensionLowerer(lowered, active, this.grantedPermissions(), folders, loweringDiagnostics).lowerUnit(extended.root);
+                extended.loweredByPackages = true;
             }
             return extended;
         }
@@ -3832,7 +3833,7 @@ export class SourceModuleGraphBuilder {
                 declaration = exportValue.declaration;
             }
             if (declaration is FunctionDeclarationSyntax function) {
-                if (function.isExtern() && (glue < 0 || function.span().start < glue)) {
+                if (function.isExtern() && !function.isAppExtern() && (glue < 0 || function.span().start < glue)) {
                     externs.add(function);
                 }
             }

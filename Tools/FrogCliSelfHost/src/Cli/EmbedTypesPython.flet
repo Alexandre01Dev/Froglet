@@ -1,0 +1,345 @@
+// `frog embed --types python` (Docs/froglet/embed.md, "Typed bindings"): a class made from lilyframe.Page or
+// lilyframe.Script, whose members carry their types: dataclasses for the records, enums for the enums.
+import Cli.EmbedDescription.{EmbedDescription};
+import Cli.EmbedTypesModel.{Casing, LanguageNames, Names, TypedDeclared, TypedField, TypedFile, TypedFunction, TypedKind, TypedOption, TypedProgram, TypedType, TypedValue};
+
+const pythonNames = LanguageNames(member: Casing.Snake, option: Casing.Upper, parameter: Casing.Snake, given: "",
+    words: "False None True and as assert async await break class continue def del elif else except finally for from global if import in is lambda nonlocal not or pass raise return try while with yield",
+    types: "Any Callable Enum Future Mapping Sequence TypeVar",
+    // The members of lilyframe.Page: the class is one of them.
+    members: "alpha_at call clipboard close closed color_scheme compose define describe events focus from_sources get key load_file load_folder load_html on_change open picture pointer post refresh resize send set set_style show show_sources text update visible wait wheel style int float str bool list dict object property",
+    fields: "int float str bool list dict",
+    parameters: "self int float str bool list dict");
+
+// A file beside a program hides the module of Python's of the same name.
+const pythonModules = "abc argparse array ast asyncio atexit base64 bisect builtins calendar cmath cmd code codecs collections colorsys compileall concurrent configparser contextlib copy csv ctypes curses dataclasses datetime decimal difflib dis doctest email enum errno faulthandler filecmp fileinput fnmatch fractions ftplib functools gc getopt getpass gettext glob graphlib gzip hashlib heapq hmac html http imaplib importlib inspect io ipaddress itertools json keyword lilyframe linecache locale logging lzma mailbox marshal math mimetypes mmap multiprocessing netrc numbers opcode operator optparse os pathlib pdb pickle pkgutil platform plistlib poplib posix pprint profile pty queue quopri random re readline reprlib resource runpy sched secrets select selectors shelve shlex shutil signal site smtplib socket socketserver sqlite3 ssl stat statistics string stringprep struct subprocess symtable sys sysconfig syslog tarfile tempfile termios test textwrap threading time timeit tkinter token tokenize tomllib trace traceback tracemalloc tty turtle types typing unicodedata unittest urllib uuid venv warnings wave weakref webbrowser winreg winsound xml xmlrpc zipapp zipfile zipimport zlib zoneinfo";
+
+/// The name of the thing read or written, one a depth.
+fun letter(depth: Int): String {
+    return "abcdefghijklmnopqrstuvwxyz".substring(depth % 26, 1);
+}
+
+class PythonBinding {
+    var program: TypedProgram;
+    var out: List<String> = [];
+    /// What is imported from typing, and which of the file's own small functions are used.
+    var needs: Set<String>;
+    /// Of each record, its two functions.
+    var readers: Map<String, String> = {};
+    var writers: Map<String, String> = {};
+
+    init(program: TypedProgram) {
+        this.program = program;
+        this.needs = Set<String>();
+        Names functions = Names("_token");
+        for (one in program.types) {
+            if (one.isEnum) { continue; }
+            this.readers[one.name] = functions.give("_read_" + one.plain);
+            this.writers[one.name] = functions.give("_plain_" + one.plain);
+        }
+    }
+
+    fun need(name: String): String {
+        this.needs.add(name);
+        return name;
+    }
+
+    /// `taken`: a value the page is given, which any list or map will do for.
+    fun type(type: TypedType, taken: Bool): String {
+        var text = "";
+        if (type.kind == TypedKind.Truth) { text = "bool"; }
+        if (type.kind == TypedKind.Whole) { text = "int"; }
+        if (type.kind == TypedKind.Decimal) { text = "float"; }
+        if (type.kind == TypedKind.Text) { text = "str"; }
+        if (type.kind == TypedKind.Sequence) { text = "${if (taken) this.need("Sequence") else "list"}[${this.type(type.inside(), taken)}]"; }
+        if (type.kind == TypedKind.Table) { text = "${if (taken) this.need("Mapping") else "dict"}[str, ${this.type(type.inside(), taken)}]"; }
+        if (type.declared != null) { text = type.named().typed; }
+        return if (type.isOptional) text + " | None" else text;
+    }
+
+    /// The value of `type` that `from`, which came as JSON, is.
+    fun read(type: TypedType, from: String, depth: Int): String {
+        if (type.isOptional) { return "${this.need("_maybe")}(${this.reader(type.present(), depth)}, ${from})"; }
+        String one = letter(depth);
+        if (type.kind == TypedKind.Sequence) { return "[${this.read(type.inside(), one, depth + 1)} for ${one} in ${from}]"; }
+        if (type.kind == TypedKind.Table) { return "{str(key): ${this.read(type.inside(), one, depth + 1)} for key, ${one} in ${from}.items()}"; }
+        return "${this.reader(type, depth)}(${from})";
+    }
+
+    fun reader(type: TypedType, depth: Int): String {
+        if (type.isPlain() || type.kind == TypedKind.Choice) { return this.type(type, false); }
+        if (type.kind == TypedKind.Record) { return this.need(this.readers[type.named().name]); }
+        return "lambda ${letter(depth)}: ${this.read(type, letter(depth), depth + 1)}";
+    }
+
+    /// `from`, a value of `type`, as JSON takes it.
+    fun write(type: TypedType, from: String, depth: Int): String {
+        if (type.isPlain()) { return from; }
+        String one = letter(depth);
+        if (type.isOptional) {
+            Bool isNamed = type.kind == TypedKind.Record || (type.kind != TypedKind.Choice && type.inside().isPlain());
+            String writer = if (type.kind == TypedKind.Record) this.need(this.writers[type.named().name]) else if (!isNamed) "lambda ${one}: ${this.write(type.present(), one, depth + 1)}" else if (type.kind == TypedKind.Sequence) "list" else "dict";
+            return "${this.need("_maybe")}(${writer}, ${from})";
+        }
+        if (type.kind == TypedKind.Choice) { return from + ".value"; }
+        if (type.kind == TypedKind.Record) { return "${this.need(this.writers[type.named().name])}(${from})"; }
+        if (type.inside().isPlain()) { return "${if (type.kind == TypedKind.Sequence) "list" else "dict"}(${from})"; }
+        if (type.kind == TypedKind.Sequence) { return "[${this.write(type.inside(), one, depth + 1)} for ${one} in ${from}]"; }
+        return "{key: ${this.write(type.inside(), one, depth + 1)} for key, ${one} in ${from}.items()}";
+    }
+
+    /// Whether a value of `type` is, once its JSON is read, what the program wants. (A Float may come as `7`.)
+    fun isSame(type: TypedType): Bool {
+        if (type.isPlain()) { return type.kind != TypedKind.Decimal; }
+        return type.declared == null && this.isSame(type.inside());
+    }
+
+    fun docText(text: String): String {
+        return text.replace("\\", "\\\\").replace("\"\"\"", "\\\"\\\"\\\"");
+    }
+
+    /// A docstring, where there is something to say.
+    fun doc(lines: List<String>, before: String) {
+        if (lines.length == 0) { return; }
+        var text = this.docText(lines[0]);
+        for (i in 1..lines.length) { text = text + "\n" + (if (lines[i] == "") "" else before + this.docText(lines[i])); }
+        if (text.endsWith("\"")) { text = text.substring(0, text.length - 1) + "\\\""; }
+        this.out.add("${before}\"\"\"${text}\"\"\"");
+    }
+
+    fun types() {
+        for (one in this.program.ordered()) {
+            this.out.add("");
+            this.out.add("");
+            if (one.isEnum) {
+                this.out.add("class ${one.typed}(${this.need("Enum")}):");
+                for (option in one.options) { this.out.add("    ${option.typed} = \"${option.name}\""); }
+                continue;
+            }
+            this.out.add("@${this.need("dataclass")}");
+            this.out.add("class ${one.typed}:");
+            for (field in one.fields) { this.out.add("    ${field.typed}: ${this.type(field.type, false)}"); }
+            if (one.fields.length == 0) { this.out.add("    pass"); }
+        }
+    }
+
+    fun style() {
+        TypedProgram program = this.program;
+        if (program.styles.length == 0) { return; }
+        this.out.add("");
+        this.out.add("");
+        this.out.add("class _Token:");
+        this.out.add("    def __init__(self, name: str) -> None:");
+        this.out.add("        self.name = name");
+        this.out.add("");
+        this.out.add("    def __set__(self, style: ${program.typed}Style, value: str) -> None:");
+        this.out.add("        style.page.set_style(self.name, value)");
+        this.out.add("");
+        this.out.add("");
+        this.out.add("class ${program.typed}Style:");
+        this.out.add("    \"\"\"The tokens of the page's styles. Each is given a CSS value; \"\" gives it back the one written after it here.\"\"\"");
+        this.out.add("");
+        this.out.add("    __slots__ = (\"page\",)");
+        for (i in 0..program.styles.length) { this.out.add("    ${program.styles[i].typed} = _Token(\"${program.styles[i].name}\")  # ${program.styleValues[i]}"); }
+        this.out.add("");
+        this.out.add("    def __init__(self, page: lilyframe.Page) -> None:");
+        this.out.add("        self.page = page");
+    }
+
+    fun value(value: TypedValue) {
+        String type = this.type(value.type, true);
+        this.out.add("");
+        this.out.add("    @property");
+        this.out.add("    def ${value.typed}(self) -> ${type}:");
+        this.doc(value.doc, "        ");
+        this.out.add("        return ${this.read(value.type, "self.get(\"${value.name}\")", 0)}");
+        this.out.add("");
+        this.out.add("    @${value.typed}.setter");
+        this.out.add("    def ${value.typed}(self, value: ${type}) -> None:");
+        this.out.add("        self.set(\"${value.name}\", ${this.write(value.type, "value", 0)})");
+        this.out.add("");
+        this.out.add("    def ${this.program.members.give("on_" + value.plain)}(self, listener: ${this.need("Callable")}[[${this.type(value.type, false)}], object]) -> None:");
+        this.out.add("        \"\"\"Calls listener(${value.plain}) when the page changes it.\"\"\"");
+        this.out.add("        self.on_change(\"${value.name}\", ${if (this.isSame(value.type)) "listener" else "lambda a: listener(${this.read(value.type, "a", 1)})"})");
+    }
+
+    fun function(function: TypedFunction) {
+        List<String> parameters = ["self"];
+        List<String> given = [];
+        for (i in 0..function.parameters.length) {
+            TypedField parameter = function.parameters[i];
+            String written = this.write(parameter.type, parameter.typed, 0);
+            if (i < function.least) {
+                parameters.add("${parameter.typed}: ${this.type(parameter.type, true)}");
+                given.add(written);
+                continue;
+            }
+            parameters.add("${parameter.typed}: ${this.type(parameter.type, true)} = ${this.need("_LEFT_OUT")}");
+            given.add(if (written == parameter.typed) written else "_LEFT_OUT if ${parameter.typed} is _LEFT_OUT else ${written}");
+        }
+        String list = given.join(", ");
+        String called = "self.call(\"${function.name}\"${if (given.length == 0) "" else if (function.least < given.length) ", *_given(${list})" else ", " + list})";
+        TypedType? returns = function.returns;
+        this.out.add("");
+        this.out.add("    def ${function.typed}(${parameters.join(", ")}) -> ${if (returns == null) "None" else this.type(returns as TypedType, false)}:");
+        this.doc(function.doc, "        ");
+        this.out.add("        ${if (returns == null) called else "return " + this.read(returns as TypedType, called, 0)}");
+    }
+
+    /// The type of a function the application gives.
+    fun givenType(function: TypedFunction): String {
+        List<String> types = [];
+        for (parameter in function.parameters) { types.add(this.type(parameter.type, false)); }
+        TypedType? returns = function.returns;
+        TypedType? answers = function.answers;
+        var answer = "object";
+        if (returns != null) { answer = this.type(returns as TypedType, true); }
+        if (answers != null) {
+            String now = this.type(answers as TypedType, false);
+            answer = "${now} | ${this.need("Future")}[${now}]";
+        }
+        return "${this.need("Callable")}[[${types.join(", ")}], ${answer}] | None";
+    }
+
+    /// A function the application gives, by setting it.
+    fun given(function: TypedFunction) {
+        TypedType? returns = function.returns;
+        TypedType? answers = function.answers;
+        var isSame = returns != null;
+        List<String> steps = ["function", "_nothing"];
+        if (returns != null) {
+            isSame = this.write(returns as TypedType, "a", 1) == "a";
+            steps[1] = "lambda a: ${this.write(returns as TypedType, "a", 1)}";
+        }
+        if (answers != null) { steps[1] = "${this.need("_later")}(lambda a: ${this.write(answers as TypedType, "a", 1)})"; }
+        for (parameter in function.parameters) {
+            isSame = isSame && this.isSame(parameter.type);
+            steps.add(if (parameter.type.isOptional) "lambda a: ${this.read(parameter.type, "a", 1)}" else this.reader(parameter.type, 0));
+        }
+        if (returns == null && answers == null) { this.need("_nothing"); }
+        String type = this.givenType(function);
+        List<String> doc = ["${function.heading()}: ${if (function.doc.length > 0) function.doc[0] else "given by the program; None takes it back."}"];
+        for (i in 1..function.doc.length) { doc.add(function.doc[i]); }
+        this.out.add("");
+        this.out.add("    @property");
+        this.out.add("    def ${function.typed}(self) -> ${type}:");
+        this.doc(doc, "        ");
+        this.out.add("        return self.__${function.typed}");
+        this.out.add("");
+        this.out.add("    @${function.typed}.setter");
+        this.out.add("    def ${function.typed}(self, function: ${type}) -> None:");
+        this.out.add("        self.define(\"${function.name}\", ${if (isSame) "function" else "${this.need("_asked")}(${steps.join(", ")})"})");
+        this.out.add("        self.__${function.typed} = function");
+    }
+
+    fun main() {
+        TypedProgram program = this.program;
+        this.out.add("");
+        this.out.add("");
+        this.out.add("class ${program.typed}(lilyframe.${if (program.isPage) "Page" else "Script"}):");
+        this.doc(["The ${program.kind()} ${program.entry}: ${program.typed}.open(\"${program.entry}\")."], "    ");
+        for (value in program.values) { this.value(value); }
+        for (function in program.functions) { this.function(function); }
+        if (program.application.length > 0) { this.out.add(""); }
+        for (function in program.application) { this.out.add("    __${function.typed}: ${this.givenType(function)} = None"); }
+        for (function in program.application) { this.given(function); }
+        if (program.styles.length > 0) {
+            this.out.add("");
+            this.out.add("    @property");
+            this.out.add("    def style(self) -> ${program.typed}Style:");
+            this.out.add("        return ${program.typed}Style(self)");
+        }
+    }
+
+    /// The two functions of a record, those that are used.
+    fun crossingOf(one: TypedDeclared, done: Set<String>): Bool {
+        String reader = this.readers[one.name];
+        String writer = this.writers[one.name];
+        var any = false;
+        if (this.needs.contains(reader) && !done.contains(reader)) {
+            done.add(reader);
+            any = true;
+            List<String> read = [];
+            for (field in one.fields) { read.add(this.read(field.type, "given[\"${field.name}\"]", 0)); }
+            this.add(["", "", "def ${reader}(${if (read.length == 0) "_" else "given"}: ${this.need("Any")}) -> ${one.typed}:", "    return ${one.typed}(${read.join(", ")})"]);
+        }
+        if (this.needs.contains(writer) && !done.contains(writer)) {
+            done.add(writer);
+            any = true;
+            List<String> written = [];
+            for (field in one.fields) { written.add("\"${field.name}\": ${this.write(field.type, "one." + field.typed, 0)}"); }
+            this.add(["", "", "def ${writer}(${if (written.length == 0) "_" else "one"}: ${one.typed}) -> dict[str, ${this.need("Any")}]:", "    return {${written.join(", ")}}"]);
+        }
+        return any;
+    }
+
+    /// The records as JSON takes them, and the small functions used above.
+    fun crossing() {
+        Set<String> done = Set<String>();
+        var more = true;
+        while (more) {
+            more = false;
+            for (one in this.program.ordered()) {
+                if (!one.isEnum && this.crossingOf(one, done)) { more = true; }
+            }
+        }
+        if (this.needs.contains("_maybe")) {
+            this.need("TypeVar");
+            this.add(["", "", "def _maybe(make: ${this.need("Callable")}[[${this.need("Any")}], _T], given: Any) -> _T | None:", "    return None if given is None else make(given)"]);
+        }
+        if (this.needs.contains("_asked")) {
+            this.add(["", "", "def _asked(function: ${this.need("Callable")}[..., Any] | None, write: Callable[[Any], Any], *read: Callable[[${this.need("Any")}], Any]) -> Callable[..., Any] | None:",
+                "    \"\"\"The function as the page calls it: with plain values, for a plain answer.\"\"\"", "    if function is None:", "        return None", "",
+                "    def call(*given: Any) -> Any:", "        return write(function(*(make(one) for make, one in zip(read, given))))", "", "    return call"]);
+        }
+        if (this.needs.contains("_nothing")) {
+            this.add(["", "", "def _nothing(_: object) -> None:", "    \"\"\"The answer to a page that asks for none.\"\"\""]);
+        }
+        if (this.needs.contains("_LEFT_OUT")) {
+            this.add(["", "", "def _given(*arguments: ${this.need("Any")}) -> list[Any]:", "    \"\"\"The arguments of a call, without the last ones when they were left out.\"\"\"",
+                "    given = list(arguments)", "    while given and given[-1] is _LEFT_OUT:", "        given.pop()",
+                "    if any(one is _LEFT_OUT for one in given):", "        raise TypeError(\"an argument was left out before one that was given\")", "    return given"]);
+        }
+        if (this.needs.contains("_later")) {
+            this.add(["", "", "def _later(write: Callable[[Any], Any]) -> Callable[[Any], Any]:", "    \"\"\"The same for an answer that may be a Future: the page has it when it is there.\"\"\"", "",
+                "    def answered(answer: Any) -> Any:", "        if not isinstance(answer, Future):", "            return write(answer)", "        made: Future[Any] = Future()", "",
+                "        def done(one: Future[Any]) -> None:", "            try:", "                made.set_result(write(one.result()))",
+                "            except BaseException as error:", "                made.set_exception(error)", "", "        answer.add_done_callback(done)  # type: ignore[reportUnknownMemberType]", "        return made", "", "    return answered"]);
+        }
+    }
+
+    fun add(lines: List<String>) {
+        for (line in lines) { this.out.add(line); }
+    }
+
+    fun imported(from: String, names: List<String>): String? {
+        List<String> used = [];
+        for (name in names) {
+            if (this.needs.contains(name)) { used.add(name); }
+        }
+        return if (used.length == 0) null else "from ${from} import ${used.join(", ")}";
+    }
+
+    fun text(): String {
+        this.types();
+        this.style();
+        this.main();
+        this.crossing();
+        List<String> all = ["# " + this.program.heading, "\"\"\"${this.docText("The ${this.program.kind()} ${this.program.entry}")}, typed.\"\"\"", "", "from __future__ import annotations", ""];
+        for (line in [this.imported("collections.abc", ["Callable", "Mapping", "Sequence"]), this.imported("concurrent.futures", ["Future"]), this.imported("dataclasses", ["dataclass"]), this.imported("enum", ["Enum"]), this.imported("typing", ["Any", "TypeVar"])]) {
+            if (line != null) { all.add(line as String); }
+        }
+        if (all[all.length - 1] != "") { all.add(""); }
+        all.add("import lilyframe");
+        if (this.needs.contains("TypeVar") || this.needs.contains("_LEFT_OUT")) { all.add(""); }
+        if (this.needs.contains("TypeVar")) { all.add("_T = TypeVar(\"_T\")"); }
+        if (this.needs.contains("_LEFT_OUT")) { all.add("_LEFT_OUT: Any = object()"); }
+        for (line in this.out) { all.add(line); }
+        return all.join("\n") + "\n";
+    }
+}
+
+export fun pythonBinding(description: EmbedDescription): TypedFile {
+    TypedProgram program = TypedProgram(description, "python", pythonNames);
+    return TypedFile(name: Names("${pythonNames.words} ${pythonModules}").give(program.file) + ".py", text: PythonBinding(program).text());
+}

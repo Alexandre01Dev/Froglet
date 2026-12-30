@@ -1,0 +1,85 @@
+// A value read from a list and kept in a local, then each thing that runs a hashCode, an equals or a toString no call names, which empties the list; then the same of a value still on the operand stack, or an argument already evaluated.
+record Pair { name: String, n: Int }
+record Holds { key: Key, n: Int }
+enum Tag { some(Key), none }
+class Key {
+    var n: Int;
+    init(n: Int) { this.n = n; }
+    fun hashCode(): Int { act(); return 1; }
+    fun equals(o: Key): Bool { act(); return this.n == o.n; }
+    fun toString(): String { act(); return "key ${this.n}"; }
+}
+var armed = false;
+List<String> all = [];
+List<Pair> pairs = [];
+List<Any> anys = [];
+fun churn() { List<String> l = []; for (i in 0..200) { l.add("other text number ${i}, of the heap"); } }
+fun act() { if (armed) { armed = false; all.clear(); pairs.clear(); anys.clear(); churn(); } }
+fun again(i: Int) { armed = false; all.clear(); pairs.clear(); anys.clear(); all.add("text number ${i}, of the heap"); pairs.add(Pair(name: "pair number ${i}, of the heap", n: i)); anys.add(Pair(name: "any number ${i}, of the heap", n: i)); armed = true; }
+fun shown(l: List<String>, k: Key): String { String s = l[0]; String t = "${k}"; return s + t; }
+fun shownIn(l: List<Pair>, k: Key): String { Pair p = l[0]; String t = "${[k]}"; return p.name + t; }
+fun shownEnum(l: List<Any>, k: Key): String { Any p = l[0]; String t = str(Tag.some(k)); return (p as Pair).name + "${t.length > 0}"; }
+fun contains(l: List<String>, keys: List<Key>, k: Key): String { String s = l[0]; Bool f = keys.contains(k); return s + "${f}"; }
+fun indexOf(l: List<Pair>, keys: List<Key>, k: Key): String { Pair p = l[0]; Int f = keys.indexOf(k); return p.name + "${f}"; }
+fun records(l: List<String>, a: Holds, b: Holds): String { String s = l[0]; Bool f = a == b; return s + "${f}"; }
+fun enums(l: List<Any>, a: Tag, b: Tag): String { Any p = l[0]; Bool f = a != b; return (p as Pair).name + "${f}"; }
+fun lists(l: List<String>, a: List<Key>, b: List<Key>): String { String s = l[0]; Bool f = a == b; return s + "${f}"; }
+fun get(l: List<Pair>, m: Map<Key, Int>, k: Key): String { Pair p = l[0]; Int? f = m.get(k); return p.name + "${f}"; }
+fun getAny(l: List<String>, m: Map<Key, Any>, k: Key): String { String s = l[0]; Any? f = m.get(k); return s + "${f}"; }
+fun has(l: List<Any>, m: Map<Key, Int>, k: Key): String { Any p = l[0]; Bool f = m.containsKey(k); return (p as Pair).name + "${f}"; }
+fun kept(l: List<String>, m: PersistentMap<Key, Int>, k: Key): String { String s = l[0]; Int f = m[k]; return s + "${f}"; }
+fun keptGet(l: List<Pair>, m: PersistentMap<Key, Int>, k: Key): String { Pair p = l[0]; Int? f = m.get(k); return p.name + "${f}"; }
+fun keptMissing(l: List<String>, m: PersistentMap<Key, Int>, k: Key): String { String s = l[0]; var f = "found"; try { f = "${m[k]}"; } catch (e: Error) { f = e.code; }
+return s + f; }
+fun written(l: List<String>, m: Map<Key, Int>, k: Key): String { String s = l[0]; m[k] = 3; return s + "${m.length}"; }
+fun removed(l: List<Pair>, m: Map<Key, Int>, k: Key): String { Pair p = l[0]; m.remove(k); return p.name + "${m.length}"; }
+fun gathered(l: List<String>, keys: List<Key>): String { String s = l[0]; Set<Key> m = Set<Key>(); for (x in keys) { m.add(x); }
+ return s + "${m.length}"; }
+fun ordered(l: List<Pair>, k: Any): String { Pair p = l[0]; var f = "added"; try { SortedSet<Any> m = SortedSet<Any>(); m.add(k); } catch (e: Error) { f = "refused"; }
+return p.name + f; }
+fun error(l: List<String>, k: Any): String { String s = l[0]; Error e = Error("${k}"); return s + e.message; }
+fun closure(l: List<Pair>, m: Map<Key, Int>, k: Key): String { Pair p = l[0]; fun(): Int find = fun(): Int { return m[k]; }; Int f = find(); return p.name + "${f}"; }
+fun deep(l: List<String>, m: Map<Key, Int>, k: Key): String { String s = l[0]; Int f = down(m, k, 3); return s + "${f}"; }
+fun down(m: Map<Key, Int>, k: Key, n: Int): Int { return if (n == 0) m[k] else down(m, k, n - 1); }
+fun chosen(l: List<Any>, m: Map<Key, Int>, k: Key): String { Any p = l[0]; Int f = match (m[k]) { 7 => 1, _ => 2 }; return (p as Pair).name + "${f}"; }
+fun two(a: Any?, b: Any?): String { churn(); return say(a) + say(b); }
+fun say(v: Any?): String { if (v is Pair) { return v.name + "${v.n}"; }
+if (v is Error) { return v.message; }
+return "${v}"; }
+fun texts(a: String, b: String): String { return a + b; }
+fun byError(l: List<String>, k: Any): String { return two(l[0], Error("X", "${k}")); }
+fun byShown(l: List<Pair>, k: Key): String { return two(l[0], "${k}"); }
+fun byIndex(l: List<String>, m: Map<Key, Int>, k: Key): String { return two(l[0], m[k]); }
+fun byPart(l: List<Pair>, m: Map<Key, Int>, k: Key): String { return texts(l[0].name, "${m[k]}"); }
+fun byEqual(l: List<Any>, a: Key, b: Key): String { return two(l[0], a == b); }
+fun byRecord(l: List<Any>, a: Holds, b: Holds): String { return two(l[0], a == b); }
+fun byContains(l: List<String>, keys: List<Key>, k: Key): String { return two(l[0], keys.contains(k)); }
+fun byGet(l: List<Pair>, m: Map<Key, Int>, k: Key): String { return two(l[0], m.get(k)); }
+fun byKept(l: List<String>, m: PersistentMap<Key, Int>, k: Key): String { return two(l[0], m[k]); }
+fun byMap(l: List<String>, k: Key): String { return two(l[0], {k: 1, Key(2): 2}.length); }
+fun bySet(l: List<Any>, set: Set<Key>, k: Key): String { return two(l[0], set.add(k)); }
+fun byPrint(l: List<String>, k: Key): String { return two(l[0], print(k)); }
+fun inList(l: List<String>, m: Map<Key, Int>, k: Key): String { List<Any> r = [l[0], m[k], l.length]; churn(); return say(r[0]) + "${r[1]}${r[2]}"; }
+fun inRecord(l: List<String>, m: Map<Key, Int>, k: Key): String { Pair r = Pair(name: l[0], n: m[k]); churn(); return r.name + "${r.n}"; }
+fun joined(l: List<String>, k: Key): String { return l[0] + "${k}"; }
+fun asKey(l: List<String>, m: Map<Key, String>, k: Key): String { m[k] = l[0]; churn(); return m[Key(1)]; }
+fun changed(l: List<String>, m: Map<Key, String>, k: Key): String { String s = l[0]; m[k] += s; churn(); return m[Key(1)]; }
+fun stack_chosen(l: List<String>, m: Map<Key, Int>, k: Key): String { return two(l[0], if (m[k] == 7) "seven" else "none"); }
+fun tried(l: List<String>, m: Map<Key, Int>, k: Key): String { try { return two(l[0], m[k]); } catch (e: Error) { churn(); return e.code; } }
+Key k = Key(1); Map<Key, Int> by = {}; by[k] = 7; Map<Key, Any> byAny = {}; byAny[k] = "seven"; PersistentMap<Key, Int> kept1 = PersistentMap<Key, Int>().set(k, 7); List<Key> keys = [Key(1)];
+for (i in 0..3) {
+    Key a = Key(1); Key b = Key(2); Map<Key, Int> m = {}; m[k] = 1;
+    again(i); print(shown(all, a)); again(i); print(shownIn(pairs, a)); again(i); print(shownEnum(anys, a)); again(i); print(contains(all, keys, a)); again(i); print(indexOf(pairs, keys, b));
+    again(i); print(records(all, Holds(key: a, n: 1), Holds(key: Key(1), n: 1))); again(i); print(enums(anys, Tag.some(a), Tag.some(Key(1)))); again(i); print(lists(all, keys, [Key(1)]));
+    again(i); print(get(pairs, by, a)); again(i); print(getAny(all, byAny, a)); again(i); print(has(anys, by, a)); again(i); print(kept(all, kept1, a)); again(i); print(keptGet(pairs, kept1, a)); again(i); print(keptMissing(all, kept1, b));
+    again(i); print(written(all, m, b)); again(i); print(removed(pairs, m, b)); again(i); print(gathered(all, [a, b])); again(i); print(ordered(pairs, a)); again(i); print(error(all, a));
+    again(i); print(closure(pairs, by, a)); again(i); print(deep(all, by, a)); again(i); print(chosen(anys, by, a));
+}
+for (i in 0..3) {
+    Key a = Key(1); Key b = Key(2); Map<Key, String> named = {}; named[k] = "none";
+    again(i); print(byError(all, a)); again(i); print(byShown(pairs, a)); again(i); print(byIndex(all, by, a)); again(i); print(byPart(pairs, by, a)); again(i); print(byEqual(anys, a, Key(1)));
+    again(i); print(byRecord(anys, Holds(key: a, n: 1), Holds(key: b, n: 1))); again(i); print(byContains(all, keys, a)); again(i); print(byGet(pairs, by, a)); again(i); print(byKept(all, kept1, a));
+    again(i); print(byMap(all, a)); again(i); print(bySet(anys, Set<Key>(), a)); again(i); print(byPrint(all, a)); again(i); print(inList(all, by, a)); again(i); print(inRecord(all, by, a)); again(i); print(joined(all, a));
+    again(i); print(asKey(all, named, a)); again(i); print(changed(all, named, a)); again(i); print(stack_chosen(all, by, a)); again(i); print(tried(all, by, a)); again(i); print(tried(all, by, b));
+}
+print("done");

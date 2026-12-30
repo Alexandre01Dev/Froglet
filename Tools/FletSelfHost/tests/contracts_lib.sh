@@ -20,6 +20,7 @@ if [ -n "$fletvm" ]; then fletvm=$(cd "$(dirname "$fletvm")" && pwd)/$(basename 
 mkdir -p "$work/home"; work=$(cd "$work" && pwd)
 export FROG_REPO_ROOT=$root HOME=$work/home
 unset FROG_FLETVM
+. "$(cd "$(dirname "$0")" && pwd)/plain_errors.sh"
 passed=0; total=0
 check() { # check <name> <got file> <expected file>
     total=$((total + 1))
@@ -39,12 +40,13 @@ codes() {
 # run_all <name> <folder> <file>: its output and exit status natively, on FletVm and on the web (the web's output is
 # its printed lines and the first uncaught error, as contracts.sh reads it).
 run_all() {
-    (cd "$2" && timeout 300 "$frog" run "$3" > "$work/$1.llvm" 2>&1; echo "exit $?" >> "$work/$1.llvm")
+    (cd "$2" && timeout 300 "$frog" run --gc-warning off "$3" > "$work/$1.llvm" 2>&1; echo "exit $?" >> "$work/$1.llvm")
+    plain_errors "$work/$1.llvm"
     if [ -n "$fletvm" ]; then
         (cd "$2" && timeout 300 "$frog" build --bytecode "$3" -o "$work/$1.fletbc" > "$work/$1.bclog" 2>&1)
         FLETVM_FILE=$work/$1.fletbc timeout 30 "$fletvm" > "$work/$1.fletvm" 2>&1 < /dev/null
         echo "exit $?" >> "$work/$1.fletvm"
-        sed -i 's/^error FLET/FLET/' "$work/$1.fletvm"
+        plain_errors "$work/$1.fletvm"
     fi
     mkdir -p "$work/$1-web"
     (cd "$2" && timeout 300 "$frog" build --target web "$3" -o "$work/$1-web" > "$work/$1.weblog" 2>&1)
@@ -104,8 +106,8 @@ fun average(xs: List<Int>): Int
 print(average([2, 4]));
 print(average([]));
 FLET
-(cd "$work/file" && timeout 300 "$frog" run main.flet > "$work/file.got" 2>&1; echo "exit $?" >> "$work/file.got")
-sed -i 's/^error FLET/FLET/' "$work/file.got"
+(cd "$work/file" && timeout 300 "$frog" run --gc-warning off main.flet > "$work/file.got" 2>&1; echo "exit $?" >> "$work/file.got")
+plain_errors "$work/file.got"
 cat > "$work/file.want" <<'WANT'
 3
 FLET2016: average(xs = []) breaks its requires: NonEmpty(xs)
@@ -190,8 +192,8 @@ project "$work/checks-requires" "    syntax = [contracts]
         checks = requires
     }"
 cp "$work/checks.flet" "$work/checks-requires/main.flet"
-(cd "$work/checks-requires" && timeout 300 "$frog" run main.flet > "$work/checks-requires.got" 2>&1; echo "exit $?" >> "$work/checks-requires.got")
-sed -i 's/^error FLET/FLET/' "$work/checks-requires.got"
+(cd "$work/checks-requires" && timeout 300 "$frog" run --gc-warning off main.flet > "$work/checks-requires.got" 2>&1; echo "exit $?" >> "$work/checks-requires.got")
+plain_errors "$work/checks-requires.got"
 cat > "$work/checks-requires.want" <<'WANT'
 6
 FLET2016: twice(n = -1) breaks its requires: n >= 0
@@ -203,7 +205,7 @@ project "$work/checks-off" "    syntax = [contracts]
         checks = off
     }"
 cp "$work/checks.flet" "$work/checks-off/main.flet"
-(cd "$work/checks-off" && timeout 300 "$frog" run main.flet > "$work/checks-off.got" 2>&1; echo "exit $?" >> "$work/checks-off.got")
+(cd "$work/checks-off" && timeout 300 "$frog" run --gc-warning off main.flet > "$work/checks-off.got" 2>&1; echo "exit $?" >> "$work/checks-off.got")
 printf '6\n-3\nend\nexit 0\n' > "$work/checks-off.want"
 check checks-off "$work/checks-off.got" "$work/checks-off.want"
 project "$work/checks-bad" "    syntax = [contracts]
@@ -233,8 +235,8 @@ print(Percent(50));
 print(discount(200, 25));
 print(discount(200, 150));
 FLET
-(cd "$work/named" && timeout 300 "$frog" run main.flet > "$work/named.got" 2>&1; echo "exit $?" >> "$work/named.got")
-sed -i 's/^error FLET/FLET/' "$work/named.got"
+(cd "$work/named" && timeout 300 "$frog" run --gc-warning off main.flet > "$work/named.got" 2>&1; echo "exit $?" >> "$work/named.got")
+plain_errors "$work/named.got"
 cat > "$work/named.want" <<'WANT'
 true
 50
@@ -298,8 +300,8 @@ class Account {
 Account account = Account(-5);
 print(account.balance);
 FLET
-(cd "$work/invariant" && timeout 300 "$frog" run init.flet > "$work/invariant-init.got" 2>&1; echo "exit $?" >> "$work/invariant-init.got")
-sed -i 's/^error FLET/FLET/' "$work/invariant-init.got"
+(cd "$work/invariant" && timeout 300 "$frog" run --gc-warning off init.flet > "$work/invariant-init.got" 2>&1; echo "exit $?" >> "$work/invariant-init.got")
+plain_errors "$work/invariant-init.got"
 printf 'FLET2017: Account(balance = -5) breaks the invariant of Account: this.balance >= 0\nexit 2\n' > "$work/invariant-init.want"
 check invariant-after-init "$work/invariant-init.got" "$work/invariant-init.want"
 
@@ -310,7 +312,7 @@ import std.contracts.*;
 print([NonEmpty([1]), NotBlank(" "), InRange(5, 1, 5), Positive(0), NonNegative(0)]);
 print([Sorted([1, 2, 2]), Distinct([1, 2, 1]), SameLength([1], [2]), SameElements([3, 1, 2], [1, 2, 3]), OneOf(4, [1, 2])]);
 FLET
-(cd "$work/set" && timeout 300 "$frog" run main.flet > "$work/set.got" 2>&1; echo "exit $?" >> "$work/set.got")
+(cd "$work/set" && timeout 300 "$frog" run --gc-warning off main.flet > "$work/set.got" 2>&1; echo "exit $?" >> "$work/set.got")
 printf '[true, false, true, false, true]\n[true, false, true, true, false]\nexit 0\n' > "$work/set.want"
 check standard-set "$work/set.got" "$work/set.want"
 
@@ -321,7 +323,7 @@ check library-in-surface "$work/surface.flet" "$work/library.flet"
 
 # 12. The example project prints expected.txt natively and on FletVm; its refused/ project shows FLET1709.
 example=$root/Examples/Froglet/contracts-lib
-(cd "$example" && timeout 300 "$frog" run main.flet > "$work/example.llvm" 2>&1)
+(cd "$example" && timeout 300 "$frog" run --gc-warning off main.flet > "$work/example.llvm" 2>&1)
 check example-llvm "$work/example.llvm" "$example/expected.txt"
 if [ -n "$fletvm" ]; then
     (cd "$example" && timeout 300 "$frog" build --bytecode main.flet -o "$work/example.fletbc" > "$work/example.bclog" 2>&1)

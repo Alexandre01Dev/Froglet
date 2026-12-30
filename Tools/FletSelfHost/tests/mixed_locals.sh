@@ -42,9 +42,9 @@ check() { # check <name> <got file> <expected file>
 
 for place in turns failure parameter returned field element map captured reference global payload generic tested; do
     { cat "$here/mixed_locals/$place.txt"; echo "exit 0"; } > "$work/$place.want"
-    timeout 300 "$frog" run $place.flet > "$work/$place.out" 2>&1; echo "exit $?" >> "$work/$place.out"
+    timeout 300 "$frog" run --gc-warning off $place.flet > "$work/$place.out" 2>&1; echo "exit $?" >> "$work/$place.out"
     check $place "$work/$place.out" "$work/$place.want"
-    FROG_CHECK_KINDS=1 timeout 300 "$frog" run $place.flet > "$work/$place.kinds" 2>&1; echo "exit $?" >> "$work/$place.kinds"
+    FROG_CHECK_KINDS=1 timeout 300 "$frog" run --gc-warning off $place.flet > "$work/$place.kinds" 2>&1; echo "exit $?" >> "$work/$place.kinds"
     check $place-kinds "$work/$place.kinds" "$work/$place.want"
     if [ -n "$fletvm" ]; then
         timeout 300 "$frog" build --bytecode $place.flet -o "$work/$place.fletbc" > "$work/$place.log" 2>&1
@@ -56,9 +56,9 @@ for place in turns failure parameter returned field element map captured referen
     check $place-web "$work/$place.web" "$here/mixed_locals/$place.txt"
 done
 
-timeout 300 "$frog" run wrong.flet > "$work/wrong.out" 2>&1; echo "exit $?" >> "$work/wrong.out"
-grep -E '^(before$|FLET|exit)' "$work/wrong.out" > "$work/wrong.got"
-printf 'before\nFLET2401: Field access requires a Froglet object.\nexit 2\n' > "$work/wrong.want"
+timeout 300 "$frog" run --gc-warning off wrong.flet > "$work/wrong.out" 2>&1; echo "exit $?" >> "$work/wrong.out"
+grep -E '^(before$|error FLET|exit)' "$work/wrong.out" > "$work/wrong.got"
+printf 'before\nerror FLET2401: Field access requires a Froglet object.\nexit 2\n' > "$work/wrong.want"
 check wrong-type "$work/wrong.got" "$work/wrong.want"
 
 echo "$passed of $total checks passed"

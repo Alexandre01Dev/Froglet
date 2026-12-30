@@ -1,0 +1,43 @@
+// Names and lengths that the languages of `frog embed --types` have no room for (tests/EmbedTypes.sh): the binding has to be one
+// their compilers take. The comments of its styles say values that end a comment or a text.
+include std.dom;
+include "2048.moss" as s;
+
+export enum Map { list, write, _1 }
+export record _2048Été { value: Int, equals: Int, gethashcode: Int, santé: Float, Self: Int, self: Int }
+export record Task { done: Bool, func: Map, all: List<Map> }
+export record Json { value: Int }
+
+store {
+    santé: Float = 1.0
+    tile: _2048Été? = null
+    json: Json = Json(value: 1)
+    str: List<Int> = []
+    dict: Map<String, Int> = {}
+    object: Int = 1
+    task: Task? = null
+    value: Int = 1
+    std: Int = 1
+    lilyframe: Int = 1
+    base: Int = 1
+    own: Int = 1
+    __init__: Int = 1
+    a: Int = 1
+    HTTPServerURL2: Int = 1
+}
+
+extern "app" fun answer(answer: Int, function: Int, maybe: Int, later: Int, then: fun(Map<String, List<Task?>>?));
+extern "app" fun turn(arguments: String, given: Int, value: Int, self: Int): Task?;
+extern "app" fun many(a1: Int, a2: Int, a3: Int, a4: Int, a5: Int, a6: Int, a7: Int, a8: Int, a9: Int, a10: Int, a11: Int, a12: Int, a13: Int, a14: Int, a15: Int, a16: Int, a17: Int): Int;
+extern "app" fun most(a1: Int, a2: Int, a3: Int, a4: Int, a5: Int, a6: Int, a7: Int, a8: Int, a9: Int, a10: Int, a11: Int, a12: Int, a13: Int, a14: Int, a15: Int, a16: Int): Int;
+extern "app" fun tooLate(a1: Int, a2: Int, a3: Int, a4: Int, a5: Int, a6: Int, a7: Int, then: fun(Int));
+
+export fun maybe(maybe: Int = 1, function: Int? = null, answer: String = ""): Int { return maybe; }
+export fun args(arguments: Int, page: Int, to: Int, self: Int, name: String = "a"): Json { return Json(value: 1); }
+export fun lots(a1: Int, a2: Int, a3: Int, a4: Int, a5: Int, a6: Int, a7: Int, a8: Int, a9: Int, a10: Int, a11: Int, a12: Int, a13: Int, a14: Int, a15: Int, a16: Int, a17: Int): Int { return a1; }
+export fun getType(): Int { return 1; }
+export fun toString(): Int { return 1; }
+export fun Style(): Int { return 1; }
+export fun onA(): Int { return 1; }
+
+export fun App(): Node { return <p class={s.a}>2048</p>; }

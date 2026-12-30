@@ -28,8 +28,9 @@ import Llvm.Ir.FullEmitter.{stableHash, hexDigits};
 import Host.FileSystem.{combine, getDirectoryName, getFullPath, isPathRooted};
 
 /// The module the IR emitter reads, from the front end's module compiled against `host`. `moves`: it is for a program or a
-/// library that leaves the project, whose files are those beside it (Cli/RuntimeGrants.flet).
-export fun nativeModuleOf(module: BytecodeModule, host: FletHost, moves: Bool = false): Module {
+/// library that leaves the project, whose files are those beside it (Cli/RuntimeGrants.flet). `entryPath`: the entry's file,
+/// when the module names its sources otherwise (frog embed).
+export fun nativeModuleOf(module: BytecodeModule, host: FletHost, moves: Bool = false, entryPath: String? = null): Module {
     Module out = Module();
     out.hasSourceText = true;
     for (source in module.sources) {
@@ -100,7 +101,7 @@ export fun nativeModuleOf(module: BytecodeModule, host: FletHost, moves: Bool = 
     }
     if (module.sources.length > 0) {
         // The entry file is the first source.
-        out.grants = programGrants(module.sources[0].filePath, moves);
+        out.grants = programGrants(entryPath ?? module.sources[0].filePath, moves);
     }
     if (module.externs.length > 0) {
         // The function that is an extern to the program takes its parameters, calls it and returns

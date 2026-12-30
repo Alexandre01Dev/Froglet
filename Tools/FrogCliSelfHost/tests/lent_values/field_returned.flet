@@ -1,0 +1,10 @@
+// The text of a record that a local holds whole is returned without a count, and the record is never given back.
+record Pair { name: String, n: Int }
+fun nameOf(all: List<Any>, i: Int): String { Any k = i; if (i >= 0) { k = all[i]; }
+all[1] = i; return (k as Pair).name; }
+fun churn() { List<String> l = []; for (i in 0..200) { l.add("other text number ${i}, of the heap"); } }
+List<Any> all = [];
+all.add(Pair(name: "the name number ${all.length}, of the heap", n: 1));
+all.add(0);
+for (i in 0..3) { print(nameOf(all, 0)); churn(); }
+print((all[0] as Pair).name);

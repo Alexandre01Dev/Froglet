@@ -1,0 +1,4 @@
+/// How rare a thing is.
+export enum Rank { common, rare, epic }
+export record Item { name: String, count: Int, rank: Rank, tags: List<String>, price: Float? }
+export record Chest { items: Map<String, List<Item>>, best: Item?, locked: Bool }

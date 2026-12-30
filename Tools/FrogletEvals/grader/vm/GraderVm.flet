@@ -121,6 +121,7 @@ fun main(): Int {
         return 1;
     }
     FletVirtualMachine vm = FletVirtualMachine(module, CappedOutput(StandardFletModule(), digits(arguments[2])));
+    vm.maxNesting = 4000;
     FletExecutionResult result = vm.executeWithBudget(digits(arguments[1]));
     FletRuntimeError? failure = result.error;
     if (!result.isSuccess && failure != null) {

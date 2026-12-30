@@ -1,0 +1,5 @@
+// frog build --target web --moss-tokens live main.flet
+include std.dom;
+import panel.{App};
+
+document.body.append(App());

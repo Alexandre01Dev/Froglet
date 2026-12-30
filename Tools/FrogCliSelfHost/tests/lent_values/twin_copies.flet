@@ -1,0 +1,10 @@
+// What a call gives is copied by `with { }`: it is read after its last count was given back, unless the local that has it keeps one.
+record Node { value: Int, name: String, left: Node?, right: Node? }
+fun churn() { List<String> l = []; for (i in 0..100) { l.add("other text number ${i}, of the heap"); } }
+fun twin(n: Node): Node { return n with { }; }
+fun fresh(i: Int): Node { return Node(value: i, name: "fresh ${i}, of the heap", left: null, right: null); }
+fun copied(n: Node): Int { Node k = twin(n); Node j = k with { }; churn(); return k.name.length + j.value; }
+fun made(i: Int): String { Node k = fresh(i); Node j = k with { }; churn(); return j.name; }
+fun changed(i: Int): String { Node k = fresh(i); Node j = k with { value: 7 }; churn(); return "${j.name} ${j.value} ${k.value}"; }
+for (i in 0..3) { print(copied(fresh(i)), made(i), changed(i)); }
+print("done");

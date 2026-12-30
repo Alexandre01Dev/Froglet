@@ -546,6 +546,11 @@ Type?, body: Statements)` reads so:
   operation (`core.nullable(core.Int)`; without parentheses when it takes nothing). It goes to the parameter at its place, or
   to the one it names, `value: total`; those come last. What is left goes to the last parameter, when that one is a list.
 
+A label given to an operation of `core` as an `Expression` keeps its own value beside an operator, a member or a call:
+`core.multiply(value, 2)` over a Froglet hole that holds `1 + 2` writes `((1 + 2) * 2)`. Parentheses are only written where
+they may be needed. A text that you write, quoted or in an operation of your own, stays as it is: put them there,
+`"(({value}) / 2)"`. Of a path that names several things in a document, a parameter that takes one gets the first.
+
 A call is checked when the grammar is read: the name of the operation, how many arguments it has, their kinds, the labels
 they name, and whether a label that may be missing, or be several, is given to a parameter that takes exactly one.
 

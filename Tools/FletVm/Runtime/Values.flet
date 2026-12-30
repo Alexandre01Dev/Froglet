@@ -1323,7 +1323,8 @@ export class FletHostValue {
     var length: Int = 0;
     /// What it holds that a program may read by name.
     var fields: List<Any?>? = null;
-    /// Opaque data kept alive by this handle alone. Never exposed as a field of the program's value.
+    /// Opaque data kept alive by this handle alone, a Json for one. Never exposed as a field of the program's value; it
+    /// says by itself what it is equal to.
     var payload: Any? = null;
 
     init(typeName: String) {
@@ -1331,7 +1332,7 @@ export class FletHostValue {
     }
 
     fun names(other: FletHostValue): Bool {
-        return this.id == other.id && this.kind == other.kind && this.owner == other.owner && this.era == other.era && this.more == other.more && this.link == other.link && this.typeName == other.typeName;
+        return this.id == other.id && this.kind == other.kind && this.owner == other.owner && this.era == other.era && this.more == other.more && this.link == other.link && this.typeName == other.typeName && this.payload == other.payload;
     }
 }
 
@@ -1556,6 +1557,8 @@ export class FletRuntimeError {
     var filePath: String;
     var spanStart: Int;
     var spanLength: Int;
+    /// The instruction that failed, when it is known, or -1: where a file without its source's text has the line.
+    var instruction: Int;
 
     init(code: String, message: String, filePath: String, spanStart: Int, spanLength: Int) {
         this.code = code;
@@ -1563,6 +1566,7 @@ export class FletRuntimeError {
         this.filePath = filePath;
         this.spanStart = spanStart;
         this.spanLength = spanLength;
+        this.instruction = -1;
     }
 }
 

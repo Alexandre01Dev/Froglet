@@ -1,0 +1,35 @@
+// Parameters that come by their parts and are stored again take a cell each as the function starts: refused, the way out gives back
+// what no parameter holds yet. The texts of the caller are read again after it.
+include std.memory as memory;
+record Pair { name: String, n: Int }
+record Other { name: String, n: Int, m: Int }
+fun fill(n: Int): Int { return if (n == 0) 7 else fill(n - 1) + n; }
+fun same(a: Pair, b: Other, x: String, y: String) { if (a.name != x || b.name != y) { print("BROKEN texts"); } }
+fun last(p: Any, q: Any, r: Any, s: Any, n: Int): Int {
+    var total = 0;
+    for (i in 0..n) {
+        if (p is Pair) { total += p.n; }
+        if (r is Other) { total += r.m; }
+        p = q; q = r; r = s;
+        s = if (i % 2 == 0) "text ${i}" else total;
+    }
+    return total;
+}
+fun tried(k: Int) {
+    try {
+        Pair a = Pair(name: "the name ${fill(3 + k)}, of the heap", n: 1);
+        Other b = Other(name: "the other ${fill(9 + k)}, of the heap", n: 1, m: 2);
+        String x = "the name ${fill(3 + k)}, of the heap"; String y = "the other ${fill(9 + k)}, of the heap";
+        try { last(a, b, b, a, 3 + k); } catch (e: Error) { }
+        same(a, b, x, y);
+        List<String> more = []; for (i in 0..6) { more.add("more text ${i}, of the heap"); }
+        same(a, b, x, y);
+    } catch (e: Error) { }
+}
+for (k in 0..2) { tried(k); }
+memory.collect();
+Int before = memory.bytes();
+for (k in 0..2) { tried(k); }
+memory.collect();
+if (memory.bytes() != before) { print("BROKEN bytes lost"); }
+print("done");

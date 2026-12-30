@@ -27,7 +27,7 @@ check() { # check <name> <got file> <expected file>
 }
 
 # The forms that work, on each backend.
-(cd "$example" && timeout 300 "$frog" run main.flet > "$work/llvm.out" 2>&1)
+(cd "$example" && timeout 300 "$frog" run --gc-warning off main.flet > "$work/llvm.out" 2>&1)
 check llvm "$work/llvm.out" "$example/expected.txt"
 if [ -n "$fletvm" ]; then
     (cd "$example" && timeout 300 "$frog" build --bytecode main.flet -o "$work/late.fletbc" > "$work/bytecode.log" 2>&1)
@@ -46,7 +46,7 @@ check web "$work/web.out" "$example/expected.txt"
 status=$?
 {
     grep -o '^error FLET[0-9]*' "$work/refused.out"
-    grep -o 'refused/main.flet:[0-9]*:[0-9]*' "$work/refused.out"
+    grep -oE '^ *--> main\.flet:[0-9]+:[0-9]+$' "$work/refused.out" | sed 's/^ *--> //'
     echo "exit $status"
 } > "$work/refused.got"
 cat > "$work/refused.want" <<'WANT'
@@ -58,14 +58,14 @@ error FLET2002
 error FLET2503
 error FLET1224
 error FLET1224
-refused/main.flet:4:12
-refused/main.flet:8:12
-refused/main.flet:16:12
-refused/main.flet:20:12
-refused/main.flet:24:20
-refused/main.flet:29:5
-refused/main.flet:37:12
-refused/main.flet:44:16
+main.flet:4:12
+main.flet:8:12
+main.flet:16:12
+main.flet:20:12
+main.flet:24:20
+main.flet:29:5
+main.flet:37:12
+main.flet:44:16
 exit 1
 WANT
 check refused "$work/refused.got" "$work/refused.want"

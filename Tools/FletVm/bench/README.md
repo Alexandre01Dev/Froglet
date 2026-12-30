@@ -31,6 +31,9 @@ on Linux the binary carries that folder as its run path; on Windows a binary sta
 Run the bench with `FLETVM_TIER=off`, then `eager` twice: the first builds every program's tier, the second
 measures with the cache warm.
 
+`calls.sh <frog> <work folder> <runners>` times what a host written in C pays: one call into bytecode and one into a
+native library, and a loop in each ([embed-machine.md](../../../Docs/froglet/embed-machine.md)).
+
 ## Driver variables
 
 | Variable | Effect |

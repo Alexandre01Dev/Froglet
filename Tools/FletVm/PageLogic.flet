@@ -5,22 +5,23 @@
 // its .fletbc (`frog build --bytecode`), which `open` reads, and opening the next version in the same process is how
 // FrogLight's --watch reloads a page's logic without starting again or compiling native code.
 //
-// Each page gets FletVm's native tier (Host/NativeTier.flet, FLETVM_TIER, auto by default): the functions of its
-// bytecode that may leave the machine are compiled to a library in the background, and its calls move there once
-// the library is built, the page still running; opening a newer bytecode stops the build of the one it replaces,
-// even when the host opened that one in another world.
+// The whole of the page's code runs in the machine: this library holds no C of its own, so that `frog build --lib`
+// makes it on any computer, and it neither starts a frog nor loads native code, whatever FLETVM_TIER and FLETVM_JIT
+// say (Docs/froglet/tiered-loading.md).
 //
 // A failure of the page's code is not the host's: it comes back as a `log` effect (the console's line), and the page
 // keeps running. A page that does not have an entry point answers no effect for it, as its library would not export it.
+//
+// What each call may spend and reach is its host's to say, as for the std.dom runner (Host/Limits.flet): `limits`,
+// `sandbox`, or the environment. A `print` of a page in the sandbox comes back as a `log` effect too.
 import Host.Files.{readAllBytes};
-import Host.NativeTier.{prepareNativeTierForPage, retireNativeTierBuilds};
-import Host.JitTier.{prepareJitTier};
+import Host.Limits.{HostLimits, limitsOfEnvironment};
 import Bytecode.Serialization.FletBytecodeReader.{readBytecode};
 import Bytecode.BytecodeModule.{BytecodeModule};
-import Runtime.FletVirtualMachine.{FletVirtualMachine, FletExecutionResult};
+import Runtime.FletVirtualMachine.{FletVirtualMachine, FletExecutionResult, FletPlace};
 import Bytecode.FletFunction.{FletFunction};
 import Runtime.Values.{FletClosure, FletReferenceCell, FletRuntimeError};
-import StandardLibrary.StandardFletModule.{StandardFletModule};
+import StandardLibrary.StandardFletModule.{StandardFletModule, FletTextOutput};
 
 /// The page's machine, once `open` ran its top level.
 var page: FletVirtualMachine? = null;
@@ -33,11 +34,57 @@ fun field(text: String): String {
     return text.replace("\\", "\\\\").replace("\t", "\\t").replace("\n", "\\n");
 }
 
-fun failureText(error: FletRuntimeError?): String {
+fun failureText(machine: FletVirtualMachine, error: FletRuntimeError?): String {
     if (error == null) {
         return "the page's logic failed";
     }
-    return error.code + ": " + error.message;
+    return "${error.code}: ${error.message} (${machine.placeOf(error).text()})";
+}
+
+/// The lines a page in the sandbox printed since its last effects, up to 64 KB of them.
+class PrintedLines : FletTextOutput {
+    var effects: String = "";
+
+    init() {}
+
+    fun write(text: String) {
+        String line = if (text.endsWith("\n")) text.substring(0, text.length - 1) else text;
+        if (this.effects.length + line.length < 65536) {
+            this.effects = this.effects + "log\t" + field(line) + "\n";
+        }
+    }
+
+    fun take(): String {
+        String taken = this.effects;
+        this.effects = "";
+        return taken;
+    }
+}
+
+var printed: PrintedLines = PrintedLines();
+
+/// What each call of the page may spend and reach.
+var allowed: HostLimits = limitsOfEnvironment();
+
+/// The page's module of natives, kept to change what the page may reach.
+var natives: StandardFletModule = StandardFletModule();
+
+/// The most each call of the page may spend from now on: `steps` turns of loops and calls, `memory` bytes held by the
+/// runtime. 0 for no limit.
+export fun limits(steps: Int, memory: Int) {
+    allowed.steps = steps;
+    allowed.memory = memory;
+    FletVirtualMachine? machine = page;
+    if (machine != null) {
+        allowed.apply(machine);
+    }
+}
+
+/// Nothing of the machine for the page, from now on: what is left to it is to compute.
+export fun sandbox() {
+    allowed.sandbox = true;
+    natives.sandboxed = true;
+    natives.output = printed;
 }
 
 /// Reads the bytecode at `path` and runs its top level, in place of the page opened before (its state let go). Answers
@@ -45,31 +92,32 @@ fun failureText(error: FletRuntimeError?): String {
 export fun open(path: String): String {
     page = null;
     pagePath = path;
-    List<UInt8>? bytes = readAllBytes(path);
-    if (bytes == null) {
-        retireNativeTierBuilds();
-        return "cannot read " + path;
-    }
-    var module: BytecodeModule? = null;
+    printed.take();
     try {
-        module = readBytecode(bytes);
+        List<UInt8>? bytes = readAllBytes(path);
+        if (bytes == null) {
+            return "cannot read " + path;
+        }
+        BytecodeModule module = readBytecode(bytes);
+        String? refusal = allowed.refusal(module);
+        if (refusal != null) {
+            return refusal;
+        }
+        natives = StandardFletModule();
+        if (allowed.sandbox) {
+            sandbox();
+        }
+        FletVirtualMachine machine = FletVirtualMachine(module, natives);
+        allowed.apply(machine);
+        FletExecutionResult result = machine.execute();
+        if (!result.isSuccess) {
+            return failureText(machine, result.error);
+        }
+        page = machine;
     } catch (error: Error) {
-        retireNativeTierBuilds();
+        // Bytecode no compiler writes, or no memory for the page's tables.
         return error.code + ": " + error.message;
     }
-    if (module == null) {
-        retireNativeTierBuilds();
-        return path + " is not a bytecode file";
-    }
-    FletVirtualMachine machine = FletVirtualMachine(module, StandardFletModule());
-    // (Its tier stops the builds of the pages replaced, and hands this page the build of the same bytes.)
-    prepareNativeTierForPage(machine, bytes);
-    prepareJitTier(machine);
-    FletExecutionResult result = machine.execute();
-    if (!result.isSuccess) {
-        return failureText(result.error);
-    }
-    page = machine;
     return "";
 }
 
@@ -107,15 +155,16 @@ fun call(name: String, arguments: List<Any?>): String {
         return "";
     }
     List<FletReferenceCell> cells = [];
-    FletExecutionResult result = machine.invokeClosure(FletClosure(id, cells, 0), arguments);
+    FletExecutionResult result = machine.callFromHost(FletClosure(id, cells, 0), arguments);
+    String lines = printed.take();
     if (!result.isSuccess) {
-        return "log\t" + field("fletvm: " + name + ": " + failureText(result.error)) + "\n";
+        return lines + "log\t" + field("fletvm: " + name + ": " + failureText(machine, result.error)) + "\n";
     }
     Any? value = result.value;
     if (value is String effects) {
-        return effects;
+        return lines + effects;
     }
-    return "log\t" + field("fletvm: " + name + " did not answer its effects as a String") + "\n";
+    return lines + "log\t" + field("fletvm: " + name + " did not answer its effects as a String") + "\n";
 }
 
 /// The page is loaded.

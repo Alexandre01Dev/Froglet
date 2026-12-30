@@ -1,0 +1,29 @@
+// The typed bindings of `frog embed --types` (Docs/froglet/embed.md, "Typed bindings"): a file in the application's own
+// language, made from the description alone, where a wrong name or a wrong type is an error of that language's compiler.
+// One generator a language; what they share is in Cli/EmbedTypesModel.flet.
+import Cli.EmbedDescription.{EmbedDescription};
+import Cli.EmbedTypesModel.{TypedFile, typedCommand};
+import Cli.EmbedTypesCpp.{cppBinding};
+import Cli.EmbedTypesCsharp.{csharpBinding};
+import Cli.EmbedTypesPython.{pythonBinding};
+import Cli.EmbedTypesRust.{rustBinding};
+
+/// The languages `typedFile` writes.
+export fun typedLanguages(): List<String> {
+    return ["csharp", "rust", "cpp", "python"];
+}
+
+/// The binding of the program `description` describes in `language`; null for a language that has none.
+export fun typedFile(description: EmbedDescription, language: String): TypedFile? {
+    if (language == "csharp") { return csharpBinding(description); }
+    if (language == "rust") { return rustBinding(description); }
+    if (language == "cpp") { return cppBinding(description); }
+    if (language == "python") { return pythonBinding(description); }
+    return null;
+}
+
+/// Whether `text`, found where the binding goes, is a binding of this program: frog's to write again.
+export fun isTypedFile(text: String, description: EmbedDescription, language: String): Bool {
+    Int end = text.indexOf("\n");
+    return (if (end < 0) text else text.substring(0, end)).contains(typedCommand(description, language));
+}

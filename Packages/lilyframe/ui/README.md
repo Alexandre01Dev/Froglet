@@ -51,3 +51,9 @@ Froglet and back once per call: a picture of 8192 x 8192 is 256 MiB each way.
 
 `native/<platform>/` holds `liblilyframe_ui.so` (linux-x64) or `lilyframe_ui.dll` (win-x64), built by
 `Packages/lilyframe/build-natives.sh`; not committed. No macOS build exists yet.
+
+## Licences
+
+For LilyFrame's own files, choose [GNU Affero GPL v3 only](LICENSES/AGPL-3.0-only.txt),
+[Community](LICENSES/Community.md) if eligible, or [Enterprise](LICENSES/Enterprise.md) by written agreement.
+See the [licence notice](LICENSE) and [exclusions](LICENSES/EXCLUSIONS.md) for what each route covers.

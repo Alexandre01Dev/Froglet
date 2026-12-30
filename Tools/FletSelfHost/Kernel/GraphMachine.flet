@@ -10,7 +10,7 @@ import Vm.Bytecode.BytecodeModule.{BytecodeModule};
 import Vm.Bytecode.FletFunction.{FletFunction, FletParameterInfo};
 import Vm.Bytecode.Serialization.FletBytecodeReader.{readBytecode};
 import Vm.Runtime.FletVirtualMachine.{FletVirtualMachine, FletExecutionResult};
-import Vm.Runtime.Values.{FletClosure, FletReferenceCell, FletRuntimeError};
+import Vm.Runtime.Values.{FletRuntimeError};
 import Vm.StandardLibrary.StandardFletModule.{StandardFletModule};
 
 /// Serialize only verified graphs. The host supplies no callable functions.
@@ -41,9 +41,7 @@ export fun runGraphInputs(builder: Builder, inputs: List<Any?>, budget: Int = 10
     FletVirtualMachine machine = FletVirtualMachine(read, StandardFletModule());
     FletExecutionResult start = machine.executeWithBudget(budget);
     if (!start.isSuccess) { throw Error("BuilderBytecode", "Could not initialize the generated module."); }
-    machine.resetExecutionState(false);
-    List<FletReferenceCell> cells = [];
-    FletExecutionResult result = machine.finish(machine.invokeClosure(FletClosure(0, cells, 0), arguments));
+    FletExecutionResult result = machine.executeFunction(0, arguments);
     if (!result.isSuccess) {
         FletRuntimeError? failure = result.error;
         // VM failure codes such as FLET5001 are reserved by the host runtime.

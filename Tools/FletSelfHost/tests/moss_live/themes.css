@@ -1,0 +1,56 @@
+@layer lf-page,lf-elements,lf-base,lf-variants.v0,lf-combos.c0;:root{--lf-big:var(--lf-big--light,6px);--lf-edge:1px solid var(--lf-line);--lf-edge--plain:var(--lf-edge);--lf-ink:var(--lf-ink--light,#1b2130);--lf-ink--plain:var(--lf-ink);--lf-line:var(--lf-ink);--lf-r:var(--lf-r--light,3px);--lf-ring:2px solid var(--lf-soft);--lf-soft:var(--lf-soft--dark,#4d7fb3);--lf-soft--plain:var(--lf-soft);}
+:where(:root)[data-theme=dark]{--lf-big:var(--lf-big--dark,10px);--lf-edge--plain:1px solid #1b2130;--lf-ink:var(--lf-ink--dark,#dfe6f3);--lf-ink--plain:#1b2130;--lf-r:var(--lf-r--dark,5px);}
+@media (prefers-color-scheme:dark){:where(:root):not([data-theme]){--lf-big:var(--lf-big--dark,10px);--lf-edge--plain:1px solid #1b2130;--lf-ink:var(--lf-ink--dark,#dfe6f3);--lf-ink--plain:#1b2130;--lf-r:var(--lf-r--dark,5px);}
+}
+:where(:root)[data-theme=light]{--lf-soft:var(--lf-soft--light,#336699);--lf-soft--plain:#4d7fb3;}
+@media (prefers-color-scheme:light){:where(:root):not([data-theme]){--lf-soft:var(--lf-soft--light,#336699);--lf-soft--plain:#4d7fb3;}
+}
+@layer lf-elements{body{background:linear-gradient(90deg, var(--lf-soft), var(--lf-ink));color:var(--lf-ink);}
+:where(:root)[data-theme=light] body{background:linear-gradient(90deg, var(--lf-soft), var(--lf-ink));}
+@media (prefers-color-scheme:light){:where(:root):not([data-theme]) body{background:linear-gradient(90deg, var(--lf-soft), var(--lf-ink));}
+}
+:where(:root)[data-theme=dark] body{background:linear-gradient(90deg, var(--lf-soft), var(--lf-ink));color:var(--lf-ink);}
+@media (prefers-color-scheme:dark){:where(:root):not([data-theme]) body{background:linear-gradient(90deg, var(--lf-soft), var(--lf-ink));color:var(--lf-ink);}
+}
+}
+@layer lf-base{.lf-39a18a595cfd{border:var(--lf-edge);}
+.lf-bbc32979a66b{border-radius:var(--lf-big);}
+.lf-888269fbb2aa{outline:var(--lf-ring);}
+.lf-580b3d0712a9{animation:lf-kf-glow-3fafde 1000ms ease 0ms 1 normal none;}
+.lf-9be240e647bb{border-left-width:4px;}
+:where(:root)[data-theme=light] .lf-4cf69869e58f{background:var(--lf-ink);}
+@media (prefers-color-scheme:light){:where(:root):not([data-theme]) .lf-4cf69869e58f{background:var(--lf-ink);}
+}
+:where(:root)[data-theme=light] .lf-039fbd320458{outline:var(--lf-ring);}
+@media (prefers-color-scheme:light){:where(:root):not([data-theme]) .lf-039fbd320458{outline:var(--lf-ring);}
+}
+:where(:root)[data-theme=dark] .lf-61524c0a3422{background:var(--lf-soft);}
+@media (prefers-color-scheme:dark){:where(:root):not([data-theme]) .lf-61524c0a3422{background:var(--lf-soft);}
+}
+:where(:root)[data-theme=dark] .lf-42451a052f1f{border:var(--lf-edge);}
+@media (prefers-color-scheme:dark){:where(:root):not([data-theme]) .lf-42451a052f1f{border:var(--lf-edge);}
+}
+:where(:root)[data-theme=dark] .lf-0da50019b4a9{border-radius:var(--lf-big);}
+@media (prefers-color-scheme:dark){:where(:root):not([data-theme]) .lf-0da50019b4a9{border-radius:var(--lf-big);}
+}
+:where(:root)[data-theme=dark] .lf-e19dc8e4d7ce{border-left-width:4px;}
+@media (prefers-color-scheme:dark){:where(:root):not([data-theme]) .lf-e19dc8e4d7ce{border-left-width:4px;}
+}
+.lf-fe2663d406f9:hover{color:var(--lf-soft);}
+:where(:root)[data-theme=light] .lf-854ff0dbaef9:hover{color:var(--lf-soft);}
+@media (prefers-color-scheme:light){:where(:root):not([data-theme]) .lf-854ff0dbaef9:hover{color:var(--lf-soft);}
+}
+}
+@layer lf-variants.v0{.lf-19ba6fd01f07{color:var(--lf-ink);}
+:where(:root)[data-theme=dark] .lf-46a5b72315fe{color:var(--lf-ink);}
+@media (prefers-color-scheme:dark){:where(:root):not([data-theme]) .lf-46a5b72315fe{color:var(--lf-ink);}
+}
+}
+@layer lf-combos.c0{.lfm-box-8c786c.lfm-box-strong-107df3 .lf-8f7b67ed50c8{color:var(--lf-ink);}
+:where(:root)[data-theme=dark] .lfm-box-8c786c.lfm-box-strong-107df3 .lf-72bdcb0d1c4c{color:var(--lf-ink);}
+@media (prefers-color-scheme:dark){:where(:root):not([data-theme]) .lfm-box-8c786c.lfm-box-strong-107df3 .lf-72bdcb0d1c4c{color:var(--lf-ink);}
+}
+}
+@keyframes lf-kf-glow-3fafde{0%{color:var(--lf-ink--plain);}
+100%{border:var(--lf-edge--plain);color:var(--lf-soft--plain);}
+}

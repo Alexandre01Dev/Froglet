@@ -1216,6 +1216,9 @@ export class Lexer {
             String text = this.source.getText(TextSpan.fromBounds(start, this.position));
             SyntaxKind kind = SyntaxFacts.getKeywordKind(text);
             Any? value = null;
+            if (kind == SyntaxKind.UseKeyword) {
+                kind = this.useKind(this.position);
+            }
             if (kind == SyntaxKind.TrueKeyword) {
                 value = true;
             } else if (kind == SyntaxKind.FalseKeyword) {
@@ -1317,6 +1320,8 @@ export class Lexer {
                 }
                 var spelling = this.text.substring(start, width);
                 var classification = SyntaxFacts.getKeywordKind(spelling);
+                // (What `use` is depends on what follows it: it is never kept in the table.)
+                if (classification == SyntaxKind.UseKeyword) { return SyntaxToken(this.useKind(at), start, spelling); }
                 var made = SyntaxToken(classification, start, spelling);
                 if (classification == SyntaxKind.TrueKeyword) { made.value = true; }
                 else if (classification == SyntaxKind.FalseKeyword) { made.value = false; }
@@ -1330,6 +1335,9 @@ export class Lexer {
             }
             if (c == 102 && word == "false") {                                          // 'f'
                 return SyntaxToken(kind, start, word, false);
+            }
+            if (c == 117 && word == "use") {                                            // 'u'
+                kind = this.useKind(at);
             }
             return SyntaxToken(kind, start, word);
         }
@@ -1534,6 +1542,40 @@ export class Lexer {
     /// other lexers, so a lexer with markup never says so).
     fun madeNoBadToken(): Bool {
         return !this.markup && this.badTokens == 0;
+    }
+
+    /// `use` is the word of a directive (`use frog.gpu;`) where a name follows it on its line, and a name of the
+    /// program's own anywhere else: `use(item)`, `fun use(item: String)`. `at` is the position after it. After a
+    /// comment the name has its dot, as every feature's: `for (use /* each */ in items)` has a variable.
+    fun useKind(at: Int): SyntaxKind {
+        Int next = this.pastSpaces(at);
+        var commented = false;
+        for (i in at..next) { commented = commented || this.codes[i] == 47; }
+        Int c = if (next < this.limit) this.codes[next] else 0;
+        if (!isLetter(c) && c != 95) { return SyntaxKind.IdentifierToken; }
+        if (commented) {
+            while (next < this.limit && (isLetter(this.codes[next]) || this.codes[next] == 95 || (this.codes[next] >= 48 && this.codes[next] <= 57))) { next += 1; }
+            next = this.pastSpaces(next);
+            if (next >= this.limit || this.codes[next] != 46) { return SyntaxKind.IdentifierToken; }
+        }
+        return SyntaxKind.UseKeyword;
+    }
+
+    /// The position after the spaces, tabs and block comments at `at`.
+    fun pastSpaces(at: Int): Int {
+        var next = at;
+        while (next < this.limit) {
+            if (this.codes[next] == 32 || this.codes[next] == 9) {
+                next += 1;
+            } else if (this.codes[next] == 47 && next + 1 < this.limit && this.codes[next + 1] == 42) {
+                next += 2;
+                while (next + 1 < this.limit && !(this.codes[next] == 42 && this.codes[next + 1] == 47)) { next += 1; }
+                next += 2;
+            } else {
+                break;
+            }
+        }
+        return if (next < this.limit) next else this.limit;
     }
 
     // The table lives for one lexAll call. No caller can mutate its tokens

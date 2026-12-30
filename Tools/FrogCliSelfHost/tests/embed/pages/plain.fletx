@@ -1,0 +1,6 @@
+// A second page beside the first: neither touches what the other's build wrote.
+include std.dom;
+
+store { count: Int = 1 }
+
+export fun App(): Node { return <p id="line">{count()}</p>; }

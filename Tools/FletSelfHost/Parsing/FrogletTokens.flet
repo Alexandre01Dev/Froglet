@@ -29,7 +29,8 @@ export class FrogletVocabulary {
                 this.fixed.add(null);
                 continue;
             }
-            Lexer lexer = Lexer(SourceText.from(text, "word.flet"));
+            // `use` alone is a name: its token is the one of a directive, which a name follows (Lexer.useKind).
+            Lexer lexer = Lexer(SourceText.from(if (name == "USE") text + " x" else text, "word.flet"));
             SyntaxToken token = lexer.lex();
             this.fixed.add(if (token.text == text && lexer.diagnostics.items.length == 0) token else null);
         }
@@ -77,7 +78,7 @@ export class FrogletTokens {
                     spellings[word] = word;
                 }
             }
-            return SyntaxToken(SyntaxFacts.getKeywordKind(word), start, word);
+            return SyntaxToken(if (word == "use") SyntaxKind.IdentifierToken else SyntaxFacts.getKeywordKind(word), start, word);
         }
         if (name == "NUMBER") {
             var digits = this.text.substring(start, end - start);

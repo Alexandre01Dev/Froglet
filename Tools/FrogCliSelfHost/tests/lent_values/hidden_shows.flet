@@ -1,0 +1,55 @@
+// A program with a toString and no hashCode nor equals: what shows a value in a message runs it. Locals, loops, slices, returns out of a try.
+record Pair { name: String, n: Int }
+class Key {
+    var n: Int;
+    init(n: Int) { this.n = n; }
+    fun toString(): String { act(); return "key ${this.n}"; }
+}
+var armed = false;
+List<String> all = [];
+List<Pair> pairs = [];
+List<Int> numbers = [0];
+fun churn() { List<String> l = []; for (i in 0..200) { l.add("other text number ${i}, of the heap"); } }
+fun act() { if (armed) { armed = false; all.clear(); pairs.clear(); numbers.clear(); numbers.add(9); churn(); } }
+fun fill(n: Int): List<Int> { List<Int> l = [0, 0, 0, 0, 0, 0, 0, 0]; for (k in 0..8) { l[k] = 100 * n + k; }
+return l; }
+fun again(i: Int) { armed = false; all.clear(); pairs.clear(); for (k in 0..3) { all.add("text number ${i + k}, of the heap"); pairs.add(Pair(name: "pair number ${i + k}, of the heap", n: i)); }
+numbers = fill(i); armed = true; }
+fun missing(l: List<String>, m: Map<Key, Int>, k: Key): String { String s = l[0]; var f = 0; try { f = m[k]; } catch (e: Error) { f = 1; }
+return s + "${f}"; }
+fun missingDeep(l: List<Pair>, m: Map<Key, Int>, k: Key): String { Pair p = l[0]; Int f = looked(m, k); return p.name + "${f}"; }
+fun looked(m: Map<Key, Int>, k: Key): Int { try { return m[k]; } catch (e: Error) { return 1; } }
+fun missingKept(l: List<String>, m: PersistentMap<Key, Int>, k: Key): String { String s = l[0]; var f = 0; try { f = m[k]; } catch (e: Error) { f = 1; }
+return s + "${f}"; }
+fun missingAdded(l: List<Pair>, m: Map<Key, Int>, k: Key): String { Pair p = l[0]; var f = 0; try { m[k] += 1; } catch (e: Error) { f = 1; }
+return p.name + "${f}"; }
+fun ordered(l: List<String>, m: SortedSet<Any>, k: Any): String { String s = l[0]; var f = 0; try { m.add(k); } catch (e: Error) { f = 1; }
+return s + "${f}"; }
+fun thrown(l: List<Pair>, k: Any): String { Pair p = l[0]; var f = ""; try { throw k; } catch (e: Error) { f = e.message; }
+return p.name + f; }
+fun shown(l: List<String>, k: Any): String { String s = l[0]; String t = "${k}"; return s + t; }
+fun printed(l: List<Pair>, k: Any): String { Pair p = l[0]; print(k); return p.name; }
+fun loop(l: List<String>, k: Key): String { var r = ""; try { for (s in l) { r += "${k}"; r += s; } } catch (e: Error) { r += e.code; }
+return r; }
+fun loopMissing(l: List<Pair>, m: Map<Key, Int>, k: Key): String { var r = ""; try { for (p in l) { Int f = looked(m, k); r += p.name + "${f}"; } } catch (e: Error) { r += e.code; }
+return r; }
+fun loopNumbers(k: Key): String { var t = 0; try { for (v in numbers) { if (v % 100 == 2) { print(k); }
+t += v; } } catch (e: Error) { return "${t} ${e.code}"; }
+return "${t}"; }
+fun index(l: List<String>, k: Key): String { var r = ""; var i = 0; while (i < l.length) { String s = l[i]; r += "${k}"; r += s; i += 1; }
+return r; }
+fun slice(k: Key): Int { List<Int> l = numbers; List<Int> s = l[2:6]; String t = "${k}"; return s[0] * 1000 + s[3] + t.length; }
+fun sliceGiven(l: List<Int>, m: Map<Key, Int>, k: Key): Int { List<Int> s = l[2:6]; Int f = looked(m, k); return s[0] * 1000 + s[3] + f; }
+fun returned(l: List<String>, k: Key): String { String s = l[0]; try { return s; } finally { print(k); churn(); } }
+fun returnedPart(l: List<Pair>, m: Map<Key, Int>, k: Key): String { Pair p = l[0]; try { return p.name + "${m[k]}"; } catch (e: Error) { return p.name + e.code; } finally { churn(); } }
+fun handled(l: List<Pair>, k: Any): String { try { Pair p = l[0]; String t = "${k}"; if (p.n >= 0) { throw Error("X", p.name + t); }
+return t; } catch (e: Error) { churn(); return e.message; } }
+fun closure(l: List<String>, k: Key): String { String s = l[0]; fun(): String f = fun(): String { String t = s; print(k); return t; }; return f() + s; }
+Map<Key, Int> none = {}; none[Key(5)] = 5; PersistentMap<Key, Int> kept = PersistentMap<Key, Int>().set(Key(5), 5);
+for (i in 0..3) {
+    Key a = Key(1);
+    again(i); print(missing(all, none, a)); again(i); print(missingDeep(pairs, none, a)); again(i); print(missingKept(all, kept, a)); again(i); print(missingAdded(pairs, none, a)); again(i); print(ordered(all, SortedSet<Any>(), a));
+    again(i); print(thrown(pairs, a)); again(i); print(shown(all, a)); again(i); print(printed(pairs, a)); again(i); print(loop(all, a)); again(i); print(loopMissing(pairs, none, a)); again(i); print(loopNumbers(a)); again(i); print(index(all, a));
+    again(i); print(slice(a)); again(i); print(sliceGiven(numbers, none, a)); again(i); print(returned(all, a)); again(i); print(returnedPart(pairs, none, a)); again(i); print(handled(pairs, a)); again(i); print(closure(all, a));
+}
+print("done");

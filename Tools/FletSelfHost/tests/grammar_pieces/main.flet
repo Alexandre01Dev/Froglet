@@ -456,6 +456,13 @@ fun checkLongChains(work: String, report: Report) {
             }
         }
     }
+    // One operator in two needs parentheses around what is on its left: still a loop, and not the square of the length.
+    writeFile(folder + "/held.fgram", "language held { start = File }\n" + head + "operators Sum over N { left \"+\" = \"{left} | {right}\" / \"^\" = core.add(left, right) }\n");
+    LanguageDeclaration? held = localGrammar(folder, "held.fgram", [".x"]).language;
+    List<String> turns = ["0"];
+    for (index in 0..2500) { turns.add("1 ^ 2"); }
+    String said = if (held == null) "no language" else lowerDocument(held, SourceText.from(turns.join(" + "), folder + "/held.x")).froglet ?? "nothing";
+    report.check("5,000 operators, one in two between parentheses", "((((((((0 | 1) + 2) | 1) + 2) … | 1) + 2)", if (said.length < 60) said else "((((((((" + said.substring(said.indexOf("0"), 21) + " … " + said.substring(said.length - 9, 9));
 }
 
 /// Files that each include the next one twice are read once each, and what is wrong is said once.
@@ -965,7 +972,7 @@ fun main(): Int {
     String only = env.get("PIECES_ONLY") ?? "";
     Report report = Report();
     var number = 0;
-    for (file in ["pieces", "layout", "extends", "operators", "cut", "tokens", "lists", "words", "recover", "open", "core", "operations", "named", "modules", "names", "reuse", "checks"]) {
+    for (file in ["pieces", "layout", "extends", "operators", "cut", "tokens", "lists", "words", "recover", "open", "core", "operations", "named", "modules", "names", "reuse", "checks", "operands"]) {
         for (one in readCases(readFile(folder + "/" + file + ".cases"))) {
             number += 1;
             if (one.name.startsWith(only)) {

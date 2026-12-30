@@ -1,0 +1,38 @@
+tokens {
+    accent: #e5484d
+    ink: #1b2130
+    line: #d0d4dc
+    space: 8px
+    edge: 1px solid line
+    fast: 120ms
+}
+
+tokens @dark {
+    ink: #e6e9ef
+    line: #3a4150
+}
+
+breakpoints {
+    small: 0px
+    large: 700px
+}
+
+style panel {
+    display: flex
+    gap: space
+    padding: space (space * 2)
+    border: edge
+    // Kept as built: LilyFrame reads no calc() in a radius, and the build says so (FLET1354).
+    radius: space * 1.5
+    color: ink
+}
+
+style button {
+    padding: space
+    background: accent
+    color: #ffffff
+    transition: background fast
+    :hover {
+        opacity: 0.8
+    }
+}

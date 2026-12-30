@@ -481,6 +481,10 @@ export class SplicePart extends TemplatePart {
     var path: List<String> = [];
     var transforms: List<String> = [];
     var type: String? = null;
+    /// The argument of an operation, an expression, next to an operator or a member in its body: between parentheses unless
+    /// it holds together (Operands.holdsTogether). 0: apart from all; 1: spaces around it; 2: it touches its neighbour;
+    /// -1: a name, which nothing cuts.
+    var operand: Int = 0;
 
     init(path: List<String>, transforms: List<String>, type: String?) {
         this.path = path;
@@ -494,6 +498,8 @@ export class EachPart extends TemplatePart {
     var path: List<String> = [];
     var separator: String = "";
     var empty: String? = null;
+    /// As a splice's, of each.
+    var operand: Int = 0;
 
     init(path: List<String>, separator: String, empty: String?) {
         this.path = path;

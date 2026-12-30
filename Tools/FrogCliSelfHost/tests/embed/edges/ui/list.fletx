@@ -1,0 +1,7 @@
+include std.dom;
+store {
+    rows: List<Int> = [1]
+    effect: Int = 2
+    show: Bool = false
+}
+export fun App(): Node { return <p>{rows().length}</p>; }

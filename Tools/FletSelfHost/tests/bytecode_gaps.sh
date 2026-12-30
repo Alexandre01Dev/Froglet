@@ -34,7 +34,7 @@ on_fletvm() { # on_fletvm <name> <folder> <expected file>
 }
 
 # The forms that work, on each backend.
-(cd "$example" && timeout 300 "$frog" run main.flet > "$work/llvm.out" 2>&1)
+(cd "$example" && timeout 300 "$frog" run --gc-warning off main.flet > "$work/llvm.out" 2>&1)
 check llvm "$work/llvm.out" "$example/expected.txt"
 on_fletvm fletvm "$example" "$example/expected.txt"
 mkdir -p "$work/web"
@@ -43,7 +43,7 @@ timeout 30 node "$here/shortcuts_web.mjs" "$work/web/bytecode_gaps.js" > "$work/
 check web "$work/web.out" "$example/expected.txt"
 
 # The refused forms run with the LLVM backend, and compile without --bytecode.
-(cd "$example/refused" && timeout 300 "$frog" run main.flet > "$work/refused-llvm.out" 2>&1)
+(cd "$example/refused" && timeout 300 "$frog" run --gc-warning off main.flet > "$work/refused-llvm.out" 2>&1)
 check refused-llvm "$work/refused-llvm.out" "$example/expected.txt"
 (cd "$example/refused" && timeout 300 "$frog" check --no-fix main.flet > "$work/refused-plain.out" 2>&1)
 echo "exit $?" > "$work/refused-plain.got"
@@ -55,7 +55,7 @@ check refused-plain "$work/refused-plain.got" "$work/refused-plain.want"
 status=$?
 {
     grep -o '^error FLET[0-9]*' "$work/refused.out"
-    grep -o 'refused/main.flet:[0-9]*:[0-9]*' "$work/refused.out"
+    grep -oE '^ *--> main\.flet:[0-9]+:[0-9]+$' "$work/refused.out" | sed 's/^ *--> //'
     grep -c '= write: ' "$work/refused.out"
     echo "exit $status"
 } > "$work/refused.got"
@@ -63,9 +63,9 @@ cat > "$work/refused.want" <<'WANT'
 error FLET2503
 error FLET2005
 error FLET2006
-refused/main.flet:5:12
-refused/main.flet:23:13
-refused/main.flet:10:12
+main.flet:5:12
+main.flet:23:13
+main.flet:10:12
 3
 exit 1
 WANT

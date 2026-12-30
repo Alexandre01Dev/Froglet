@@ -12,6 +12,8 @@ import Bytecode.FletFunction.{FletFunction, FletParameterInfo, FletCapture};
 import Bytecode.FletClass.{FletClass, FletField, FletMethod};
 import Bytecode.FletEnum.{FletEnumDefinition, FletEnumVariantDefinition, FletRecordDefinition, FletRecordFieldDefinition, FletEventHandler};
 import Bytecode.OpCode.{opCodeName};
+import Bytecode.DebugTable.{DebugTable};
+import Runtime.Work.{forwardReach, longestCall, longestTurn};
 import Runtime.Values.{FletList, FletMap, FletSet, FletDeque, FletPriorityQueue, FletSlotMap, FletSortedSet, FletSortedMap, FletPersistentList, FletPersistentMap, FletFuture, askNext, askTold, askBelow, askEnded, FletScheduledTask, FletObject, FletEnumValue, FletRecordValue, FletReferenceCell, FletClosure, FletReference, FletRuntimeError, CallFrame, ExceptionHandler, FletThrownError, DisplayContext, FletHostValue, referenceLocal, referenceGlobal, referenceObjectField, referenceIndex, referenceExternal, isOrderableKey, areKeysComparable, compareSortedKeys};
 import Runtime.Length.{FletLength, FletLengthUnit, lengthUnitText};
 import Runtime.FletTypeFacts.{typeNameOf, describeFailedCast, isFunctionType, functionTypeParts, isNullableType, nonNullableTypeName, resultTypes, numericType, FletNumericType, isTypeAssignableTo, displayRuntimeTypeName};
@@ -19,6 +21,7 @@ import Runtime.FastProgram.{FastProgram, compileFastProgram};
 import Runtime.TypedProgram.{TypedProgram, compileTypedProgram};
 import Host.Floats.{isNaN, positiveInfinity};
 import Host.Text.{recordKeyMarker, recordDisplaySeparator};
+include std.memory as memory;
 
 /// What the machine asks of its host: the native functions and members a module may call, by name (C#'s FletHost
 /// with the modules registered on it). A function or member id is the host's own; -1 means the host has none of that
@@ -39,6 +42,25 @@ export interface IFletHostModule {
 /// returns false, having changed nothing, and the machine runs the call itself. Host/NativeTier.flet is one.
 export interface FletCallRedirect {
     fun tryCall(vm: FletVirtualMachine, functionId: Int, basePointer: Int, argumentCount: Int): Bool
+}
+
+/// A place in a file of the author: `line` and `column` from 1, 0 when they are not known.
+export class FletPlace {
+    var file: String;
+    var line: Int = 0;
+    var column: Int = 0;
+
+    init(file: String) {
+        this.file = file;
+    }
+
+    /// "hud.fletx:12:5", or the file alone.
+    fun text(): String {
+        if (this.line == 0) {
+            return this.file;
+        }
+        return "${this.file}:${this.line}:${this.column}";
+    }
 }
 
 /// FletExecutionResult.
@@ -312,6 +334,9 @@ export class FletVirtualMachine {
     /// 1 for a function the loop may enter without enterFunction when the fast flags refuse it: a valid entry point, no
     /// captures, no captured locals, no ref parameter. Its parameters are checked through their type plans.
     var funcPlanCalls: List<Int> = [];
+    /// What a call takes beside its step, in elements for `charge`: for a function with more locals or a longer way
+    /// without a step than calls have, which only enterFunction enters. 0 for the others.
+    var funcWeights: List<Int> = [];
     /// 1 for a ref parameter, parallel to funcParamSlots.
     var funcParamRefs: List<Int> = [];
     var funcCaptureCounts: List<Int> = [];
@@ -414,7 +439,11 @@ export class FletVirtualMachine {
     var currentSourceIndex: Int = 0;
     var spanStart: Int = 0;
     var spanLength: Int = 0;
+    /// The instruction the span is of.
+    var spanInstruction: Int;
     var nextObjectIdentity: Int = 1;
+    /// How many values of std.json the program was given: each has its number, as in a native program.
+    var jsonMade: Int = 0;
     var nextSerial: Int = 1;
     var executedInstructionCount: Int = 0;
     var entryPoint: Int = 0;
@@ -490,16 +519,45 @@ export class FletVirtualMachine {
     var typedFailed: Bool = false;
     var typedError: FletRuntimeError? = null;
 
+    // What a host lets the program spend (limit, callFromHost). A step is a turn of a loop, a call, or a return; a
+    // native that walks a long list or text counts for its length.
+    /// The steps left before the machine looks at the limits again (checkpoint). Its loops take one from it at each
+    /// turn: the one cost of the limits, whether there are any or not.
+    var steps: Int = 4000000000000000000;
+    /// What `steps` started from, the steps the call spent before that, and the most it may (0: no limit).
+    var stepsGiven: Int = 4000000000000000000;
+    var stepsSpent: Int = 0;
+    var maxSteps: Int = 0;
+    /// Whether this call went past its steps, past its memory, and whether a `catch` was given one of these errors: each
+    /// happens once a call, with a last few steps and a last megabyte to tell the host (handedToCatch).
+    var pastSteps: Bool = false;
+    var pastMemory: Bool = false;
+    var caughtLimit: Bool = false;
+    /// The program may reach nothing of the machine (StandardFletModule.sandboxed): no native code is loaded for it.
+    var sandboxed: Bool = false;
+    /// The most bytes the runtime may hold (0: no limit), and what the call may reach: that, or what the runtime held
+    /// when the call began if it is more, so that a program at its limit may still be asked to let go of something.
+    var maxMemory: Int = 0;
+    var callMemory: Int = 0;
+    /// The calls of the host under way: a call the page makes to its host may come back in one.
+    var hostCalls: Int = 0;
+    /// The most calls one inside another, and the most stack slots they take.
+    var maxFrames: Int = 100000;
+    var maxSlots: Int = 4000000;
+    /// How deep the machine's own code is in calls of itself (a comparator, a toString, a value inside a value), about
+    /// one a KB of the thread's stack, and the most it may be: 300 leaves room on a thread of 512 KB. A program that
+    /// has the 8 MB of a main thread raises it.
+    var nesting: Int = 0;
+    var maxNesting: Int = 300;
+
     init(module: BytecodeModule, host: IFletHostModule) {
         this.timers = FletPriorityQueue(0);
         this.module = module;
         this.host = host;
         this.instructionBudget = -1;
+        this.spanInstruction = -1;
         this.strNativeIndex = -1;
-        // Start with one operand block. Deep calls and translated functions
-        // extend the same lists before using their extra slots.
-        this.ensureStackLength(256);
-        this.ensureFrameCapacity(64);
+        this.startStacks();
         // Pre-unpack constants.
         for (c in module.constants) {
             if (c == null) {
@@ -520,13 +578,22 @@ export class FletVirtualMachine {
             }
         }
         // Pre-compute fast-call metadata per function.
+        List<Int> reach = forwardReach(module.ops, module.operands);
         for (function in module.functions) {
+            var weight = 0;
+            if (function.entryPoint >= 0 && function.entryPoint < reach.length && reach[function.entryPoint] - function.entryPoint > longestCall()) {
+                weight = reach[function.entryPoint] - function.entryPoint;
+            }
+            if (function.localCount > 256 || function.capturedLocals.length > 256) {
+                weight += function.localCount + function.capturedLocals.length;
+            }
+            this.funcWeights.add(weight);
             this.funcEntries.add(function.entryPoint);
             this.funcParamCounts.add(function.parameters.length);
             this.funcLocalCounts.add(function.localCount);
             this.funcCaptureCounts.add(function.captures.length);
             var fast = 1;
-            if (function.entryPoint < 0 || function.entryPoint >= module.ops.length || function.capturedLocals.length > 0 || function.parameters.length > 2) {
+            if (function.entryPoint < 0 || function.entryPoint >= module.ops.length || function.capturedLocals.length > 0 || function.parameters.length > 2 || function.localCount < function.parameters.length || weight > 0) {
                 fast = 0;
             } else if (function.captures.length > 0) {
                 fast = 2;
@@ -562,7 +629,7 @@ export class FletVirtualMachine {
             }
             this.funcFastFlags.add(fast);
             var planCall = 1;
-            if (function.entryPoint < 0 || function.entryPoint >= module.ops.length || function.capturedLocals.length > 0 || function.captures.length > 0 || function.localCount < function.parameters.length) {
+            if (function.entryPoint < 0 || function.entryPoint >= module.ops.length || function.capturedLocals.length > 0 || function.captures.length > 0 || function.localCount < function.parameters.length || weight > 0) {
                 planCall = 0;
             }
             this.funcPlanCalls.add(planCall);
@@ -767,21 +834,318 @@ export class FletVirtualMachine {
         }
         this.instructionBudget = budget;
         this.executedInstructionCount = 0;
+        this.beginCall();
         this.scheduledTasks.clear();
         this.failedFutures.clear();
         this.continuationFailures.clear();
         this.inSettle = false;
         this.resetExecutionState(true);
         this.nextObjectIdentity = 1;
-        return this.finish(this.executeInstructions(0, false, 0));
+        this.jsonMade = 0;
+        this.hostCalls += 1;
+        var outcome: FletExecutionResult? = null;
+        try {
+            outcome = this.finish(this.executeInstructions(0, false, 0));
+        } catch (error: Error) {
+            outcome = this.stoppedBy(error, 0, 0);
+        }
+        this.hostCalls -= 1;
+        return outcome as FletExecutionResult;
     }
 
     /// Runs a function that takes nothing once the top level has run, its globals kept: a program's entry function.
-    fun executeFunction(functionId: Int): FletExecutionResult {
+    /// `given`: what a host calls another function with. Whatever stops the machine is a failed result here too.
+    fun executeFunction(functionId: Int, given: List<Any?>? = null): FletExecutionResult {
+        this.beginCall();
         this.resetExecutionState(false);
         List<FletReferenceCell> noCells = [];
-        List<Any?> noArguments = [];
-        return this.finish(this.invokeClosure(FletClosure(functionId, noCells, this.takeSerial()), noArguments));
+        List<Any?> none = [];
+        this.hostCalls += 1;
+        var outcome: FletExecutionResult? = null;
+        try {
+            outcome = this.finish(this.invokeClosure(FletClosure(functionId, noCells, this.takeSerial()), given ?? none));
+        } catch (error: Error) {
+            outcome = this.stoppedBy(error, 0, 0);
+        }
+        this.hostCalls -= 1;
+        return outcome as FletExecutionResult;
+    }
+
+    // ---------------------------------------------------------------------------------------------------------------
+    // A host's calls and their limits
+    // ---------------------------------------------------------------------------------------------------------------
+
+    /// What each call of the host may spend from the next one on: `steps` turns of loops and calls, `bytes` held by the
+    /// runtime (this library's world: the program's values and the machine's own tables); 0 for no limit. A call that
+    /// passes one ends with FLET5006 or FLET5007, which no `catch` of the program ends, and the next one runs.
+    fun limit(steps: Int, bytes: Int) {
+        this.maxSteps = if (steps > 0) steps else 0;
+        this.maxMemory = if (bytes > 0) bytes else 0;
+        if (!this.mayLeave()) {
+            this.callRedirect = null;
+        }
+    }
+
+    /// Calls `closure` for the host: invokeClosure with the limits of a call, and whatever stops the machine (a limit,
+    /// bytecode that is not what a compiler writes) as a failed result, after which the machine takes the next call. A
+    /// call that comes from inside another one spends what is left of it.
+    fun callFromHost(closure: FletClosure, arguments: List<Any?>): FletExecutionResult {
+        if (this.hostCalls == 0) {
+            this.beginCall();
+        }
+        Int savedDepth = this.frameCount;
+        Int savedStack = this.stackPointer;
+        Int savedNesting = this.nesting;
+        Int savedHandlers = this.exceptionHandlers.length;
+        Int savedCaught = this.caughtErrors.length;
+        this.hostCalls += 1;
+        var outcome: FletExecutionResult? = null;
+        try {
+            // The frames of the host and of what is between it and the machine.
+            this.nest(8);
+            outcome = this.invokeClosure(closure, arguments);
+        } catch (error: Error) {
+            outcome = this.stoppedBy(error, savedDepth, savedStack);
+        }
+        this.hostCalls -= 1;
+        this.nesting = savedNesting;
+        while (this.exceptionHandlers.length > savedHandlers) {
+            this.exceptionHandlers.removeAt(this.exceptionHandlers.length - 1);
+        }
+        while (this.caughtErrors.length > savedCaught) {
+            this.caughtErrors.removeAt(this.caughtErrors.length - 1);
+        }
+        return outcome as FletExecutionResult;
+    }
+
+    /// Whether this machine's functions may run as native code (Host/NativeTier.flet, Host/JitTier.flet): not in a
+    /// sandbox, nor under a limit, since native code counts neither steps nor memory.
+    fun mayLeave(): Bool {
+        return !this.sandboxed && this.maxSteps == 0 && this.maxMemory == 0;
+    }
+
+    /// Whether a limit is set, so that a native has to say what it walks.
+    fun isLimited(): Bool {
+        return this.maxSteps > 0 || this.maxMemory > 0;
+    }
+
+    /// A new call of the host: its steps and its memory start here.
+    fun beginCall() {
+        this.stepsSpent = 0;
+        this.pastSteps = false;
+        this.pastMemory = false;
+        this.caughtLimit = false;
+        this.nesting = 0;
+        this.callMemory = this.maxMemory;
+        if (this.maxMemory > 0) {
+            // The machine's own tables are held before the call begins, not made on what it may spend.
+            this.ensurePrograms();
+            Int held = memory.bytes();
+            if (held > this.maxMemory) {
+                memory.collect();
+                held = memory.bytes();
+            }
+            if (held > this.maxMemory) {
+                this.callMemory = held;
+            }
+        }
+        this.giveSteps();
+    }
+
+    /// `steps` until the next checkpoint: few enough that a loop is caught soon after a limit.
+    fun giveSteps() {
+        var given = 4000000000000000000;
+        if (this.maxMemory > 0) {
+            given = 1024;
+        }
+        if (this.maxSteps > 0) {
+            Int left = this.maxSteps - this.stepsSpent;
+            if (left < 0) {
+                left = 0;
+            }
+            if (left < given) {
+                given = left;
+            }
+        }
+        this.steps = given;
+        this.stepsGiven = given;
+    }
+
+    /// `steps` ran out before instruction `ip`: the limits are looked at, and more steps given. False when one is
+    /// passed: abortError holds the error. The first time past the steps gives a last few, past those the next
+    /// checkpoint fails again.
+    fun checkpoint(ip: Int): Bool {
+        this.syncSpan(ip);
+        this.stepsSpent += this.stepsGiven - this.steps;
+        this.stepsGiven = 0;
+        this.steps = 0;
+        if (this.maxSteps > 0 && this.stepsSpent > this.maxSteps) {
+            this.abortError = this.error("FLET5006", this.stepsMessage());
+            if (!this.pastSteps) {
+                this.pastSteps = true;
+                this.stepsSpent = this.maxSteps - 4096 - this.maxSteps / 16;
+                this.giveSteps();
+            }
+            return false;
+        }
+        if (!this.reserve(0)) {
+            return false;
+        }
+        this.giveSteps();
+        return true;
+    }
+
+    fun stepsMessage(): String {
+        return "The call ran past its limit of ${this.maxSteps} steps (a turn of a loop, or a call).";
+    }
+
+    /// Whether the runtime may hold `bytes` more. False: abortError holds FLET5007. Asked before anything large is
+    /// made; what is small is seen at the next checkpoint.
+    fun reserve(bytes: Int): Bool {
+        if (this.maxMemory == 0) {
+            return true;
+        }
+        if (memory.bytes() + bytes <= this.callMemory) {
+            return true;
+        }
+        memory.collect();
+        Int held = memory.bytes();
+        if (held + bytes <= this.callMemory) {
+            return true;
+        }
+        this.abortError = this.error("FLET5007", this.memoryMessage(held + bytes));
+        if (!this.pastMemory) {
+            this.pastMemory = true;
+            this.callMemory = (if (held > this.callMemory) held else this.callMemory) + 1048576;
+        }
+        return false;
+    }
+
+    /// Whether a `catch` of the run whose root is at `root` (-1: the module's top level) takes the limit that stopped
+    /// it, as it would an error of the program: once a call, so that a page's bridge can tell its host what happened.
+    /// The machine is then at `entryPoint`. Anything else in abortError passes every catch.
+    fun handedToCatch(root: Int): Bool {
+        FletRuntimeError? error = this.abortError;
+        if (error == null || this.caughtLimit || this.exceptionHandlers.length == 0) {
+            return false;
+        }
+        if (error.code != "FLET5006" && error.code != "FLET5007") {
+            return false;
+        }
+        if (this.exceptionHandlers[this.exceptionHandlers.length - 1].callFrameDepth <= root) {
+            return false;
+        }
+        this.abortError = null;
+        if (!this.tryHandleThrownError(FletThrownError(error, error))) {
+            this.abortError = error;
+            return false;
+        }
+        this.caughtLimit = true;
+        return true;
+    }
+
+    fun memoryMessage(needed: Int): String {
+        return "The runtime would hold ${needed} bytes, past its limit of ${this.maxMemory}.";
+    }
+
+    /// The work of a native on `count` elements or characters, in steps: 64 take about as long as a turn of a loop.
+    fun charge(count: Int) {
+        if (count >= 64) {
+            this.steps -= count / 64;
+        }
+    }
+
+    /// One more level (`cost` of them) of the machine's own calls. Past maxNesting, or past a limit when the walk
+    /// itself took the steps, the call is over: an Error that leaves the machine whole and that callFromHost answers,
+    /// since a value inside a value has nowhere to hand an error to. unnest(cost) when the level is done.
+    fun nest(cost: Int) {
+        this.nesting += cost;
+        this.steps -= 1;
+        if (this.nesting > this.maxNesting) {
+            throw Error("FLET5003", "The call stack is too deep: values, comparators or value methods nest more than this thread's stack holds.");
+        }
+        if (this.steps <= 0) {
+            this.stepsSpent += this.stepsGiven - this.steps;
+            this.stepsGiven = 0;
+            this.steps = 0;
+            if (this.maxSteps > 0 && this.stepsSpent > this.maxSteps) {
+                throw Error("FLET5006", this.stepsMessage());
+            }
+            if (this.maxMemory > 0 && memory.bytes() > this.callMemory) {
+                throw Error("FLET5007", this.memoryMessage(memory.bytes()));
+            }
+            this.giveSteps();
+        }
+    }
+
+    fun unnest(cost: Int) {
+        this.nesting -= cost;
+    }
+
+    /// The stacks as a new machine has them, the long ones let go. Between calls only: the loops hold the lists.
+    fun freshStacks() {
+        List<Int> stackKinds = [];
+        List<Int> stackInts = [];
+        List<Float> stackFloats = [];
+        List<Any?> stackRefs = [];
+        List<Int> frameReturnIps = [];
+        List<Int> frameBases = [];
+        List<Int> frameLocalCounts = [];
+        List<Int> frameFuncIds = [];
+        List<Int> frameHasCells = [];
+        List<List<FletReferenceCell?>?> frameLocalCells = [];
+        List<List<FletReferenceCell>?> frameUpvalues = [];
+        this.stackKinds = stackKinds;
+        this.stackInts = stackInts;
+        this.stackFloats = stackFloats;
+        this.stackRefs = stackRefs;
+        this.frameReturnIps = frameReturnIps;
+        this.frameBases = frameBases;
+        this.frameLocalCounts = frameLocalCounts;
+        this.frameFuncIds = frameFuncIds;
+        this.frameHasCells = frameHasCells;
+        this.frameLocalCells = frameLocalCells;
+        this.frameUpvalues = frameUpvalues;
+        this.startStacks();
+    }
+
+    /// Short stacks, one operand block, that deep calls and translated functions lengthen before they use more: the
+    /// collector looks at each slot after a call of the host (Embed.flet).
+    fun startStacks() {
+        this.ensureStackLength(256);
+        this.ensureFrameCapacity(64);
+    }
+
+    /// The failed result of a call that `error` stopped from inside the machine, whose state goes back to `depth` frames
+    /// and `stack` slots. The place given is the function that was running.
+    fun stoppedBy(error: Error, depth: Int, stack: Int): FletExecutionResult {
+        if (this.frameCount > 0) {
+            Int running = this.frameFuncIds[this.frameCount - 1];
+            if (running >= 0 && running < this.module.functions.length) {
+                this.syncSpan(this.module.functions[running].entryPoint);
+            }
+        }
+        FletRuntimeError reported = this.error(error.code, error.message);
+        this.abortError = null;
+        this.nativeFailure = null;
+        this.typedError = null;
+        this.typedFailed = false;
+        this.activeDisplay = null;
+        this.activeObjectHooks.clear();
+        this.inSettle = false;
+        this.popFramesTo(depth);
+        // (The loops keep the stack pointer to themselves: whatever is above `stack` goes.)
+        this.stackPointer = this.stackKinds.length;
+        this.truncateStack(stack);
+        if (this.hostCalls <= 1) {
+            this.memberArgumentDepth = 0;
+            this.memberArgumentLists.clear();
+            if (this.stackKinds.length > 65536) {
+                // A recursion without end left them long.
+                this.freshStacks();
+            }
+        }
+        return this.failure(reported);
     }
 
     /// The end of a run: the continuations it queued, then the program's `runtime.error` handlers when it failed.
@@ -811,7 +1175,9 @@ export class FletVirtualMachine {
             this.truncateStack(savedStack);
             return this.failure(enterError);
         }
+        this.nest(8);
         FletExecutionResult result = this.executeInstructions(this.entryPoint, true, savedDepth);
+        this.unnest(8);
         if (!result.isSuccess) {
             this.popFramesTo(savedDepth);
             this.truncateStack(savedStack);
@@ -1006,7 +1372,7 @@ export class FletVirtualMachine {
         }
         if (receiver is String) {
             if (receiver is String text) {
-                return this.fastStringMember(km, text, bp, argCount);
+                return this.fastStringMember(km * 4294967296 + argCount, text, bp);
             }
         }
         if (receiver is FletDeque) {
@@ -1178,6 +1544,7 @@ export class FletVirtualMachine {
             if (position < 0) {
                 return -1;
             }
+            this.charge((list.items.length - position) / 8);
             return this.answerValue(bp, 1, list.removeAtIndex(position));
         }
         if (km == 27 && argCount == 0) {
@@ -1408,6 +1775,7 @@ export class FletVirtualMachine {
             if (!smap.tryAccept(key)) {
                 return -1;
             }
+            this.charge(smap.count() / 4);
             smap.setEntry(key, this.readSlot(bp + 2));
             return this.answerArgument(bp, 2, bp + 2);
         }
@@ -1452,6 +1820,7 @@ export class FletVirtualMachine {
             if (!ss.tryAccept(key)) {
                 return -1;
             }
+            this.charge(ss.count() / 4);
             return this.answerBool(bp, 1, ss.add(key));
         }
         if (km == 10) {
@@ -1478,6 +1847,7 @@ export class FletVirtualMachine {
     /// PersistentList.add and set in place (StandardFletModule.persistentListMember).
     fun fastPersistentListMember(km: Int, pl: FletPersistentList, bp: Int, argCount: Int): Int {
         if (km == 2 && argCount == 1) {
+            this.charge(pl.count());
             return this.answerValue(bp, 1, pl.withAdded(this.readSlot(bp + 1), this.takeIdentity()));
         }
         if (km == 4 && argCount == 2 && this.stackKinds[bp + 1] == 2) {
@@ -1485,6 +1855,7 @@ export class FletVirtualMachine {
             if (position < 0) {
                 return -1;
             }
+            this.charge(pl.count());
             return this.answerValue(bp, 2, pl.withSet(position, this.readSlot(bp + 2), this.takeIdentity()));
         }
         return -1;
@@ -1518,8 +1889,16 @@ export class FletVirtualMachine {
     }
 
     /// String.contains, startsWith, endsWith, indexOf, substring, replace, trim, toUpper and toLower in place
-    /// (StandardFletModule.stringMember); an argument of another type goes to the host, which reports it.
-    fun fastStringMember(km: Int, text: String, bp: Int, argCount: Int): Int {
+    /// (StandardFletModule.stringMember); an argument of another type goes to the host, which reports it. `member` is the
+    /// member and, in its lower 32 bits, how many arguments: a fourth parameter would travel on the stack, and reading
+    /// it back costs a call a fifth of its time.
+    fun fastStringMember(member: Int, text: String, bp: Int): Int {
+        Int km = member / 4294967296;
+        Int argCount = member % 4294967296;
+        if (text.length > 4096) {
+            // The host's member, which asks for what a long result takes.
+            return -1;
+        }
         if (argCount == 0) {
             if (km == 22) {
                 return this.answerText(bp, 0, text.trim());
@@ -1552,7 +1931,9 @@ export class FletVirtualMachine {
                 }
                 if (km == 25 && argCount == 2 && search.length > 0 && this.stackKinds[bp + 2] == 4) {
                     if (this.stackRefs[bp + 2] is String replacement) {
-                        return this.answerText(bp, 2, text.replace(search, replacement));
+                        if (replacement.length <= 64) {
+                            return this.answerText(bp, 2, text.replace(search, replacement));
+                        }
                     }
                 }
             }
@@ -2351,6 +2732,7 @@ export class FletVirtualMachine {
 
     fun syncSpan(ip: Int) {
         if (ip >= 0 && ip < this.module.sourceIndexes.length) {
+            this.spanInstruction = ip;
             this.currentSourceIndex = this.module.sourceIndexes[ip];
             this.spanStart = this.module.spanStarts[ip];
             this.spanLength = this.module.spanLengths[ip];
@@ -2559,6 +2941,14 @@ export class FletVirtualMachine {
                         // FOP_ARITH_LOCAL_LOCAL_STORE
                         fcOp = fastC[ip];
                         fdOp = fastD[ip];
+                        if (fnext <= ip) {
+                            // The Jump at the end of a loop, taken with the addition.
+                            this.steps -= 1;
+                            if (this.steps <= 0) {
+                                this.stackPointer = sp;
+                                return ip;
+                            }
+                        }
                         if (faOp >= 0 && faOp < curLocalCount && fbOp >= 0 && fbOp < curLocalCount && fcOp >= 0 && fcOp < curLocalCount) {
                             sIdx = base + faOp;
                             sEnd = base + fbOp;
@@ -2591,6 +2981,14 @@ export class FletVirtualMachine {
                     } else if (fop == 5) {
                         // FOP_ARITH_LOCAL_CONST_STORE (Add Int)
                         fcOp = fastC[ip];
+                        if (fnext <= ip) {
+                            // The Jump at the end of a loop, taken with the addition.
+                            this.steps -= 1;
+                            if (this.steps <= 0) {
+                                this.stackPointer = sp;
+                                return ip;
+                            }
+                        }
                         if (faOp >= 0 && faOp < curLocalCount && fcOp >= 0 && fcOp < curLocalCount) {
                             sIdx = base + faOp;
                             bp = base + fcOp;
@@ -2695,6 +3093,8 @@ export class FletVirtualMachine {
                                     if (ia > 0 && ia < 1000000000 && ib > -9007199254740992 && ib < 9007199254740992 && lk > -9007199254740992 && lk < 9007199254740992) {
                                         if (stackRefs[base + sEnd] is FletList list) {
                                             rk = list.items.length;
+                                            this.steps -= 1;
+                                            if (ib >= 0) { this.charge(rk - ib); }
                                             while (ib < lk) {
                                                 if (ib < 0 || ib >= rk) {
                                                     stackInts[bp] = ib;
@@ -2945,6 +3345,11 @@ export class FletVirtualMachine {
                         return ip;
                     } else if (fop == 25) {
                         // FOP_JUMP
+                        this.steps -= 1;
+                        if (this.steps <= 0) {
+                            this.stackPointer = sp;
+                            return ip;
+                        }
                         ip = fnext;
                         continue;
                     } else if (fop == 26) {
@@ -2998,6 +3403,11 @@ export class FletVirtualMachine {
                 } else {
                     if (fop == 29 || fop == 31 || fop == 34) {
                         // FOP_CALL_FLET / FOP_CALL_VALUE / FOP_LOAD_LOCAL_CONST_CALL_OBJ
+                        this.steps -= 1;
+                        if (this.steps <= 0) {
+                            this.stackPointer = sp;
+                            return ip;
+                        }
                         ok = false;
                         fid = 0;
                         ia = 0;
@@ -3161,7 +3571,7 @@ export class FletVirtualMachine {
                                     ia = stackInts[base + fbOp];
                                     ib = stackInts[base + fcOp];
                                     lcount = stackInts[base + fdOp];
-                                    if (lcount > 0 && ia > -4000000000000000000 && ib < 4000000000000000000 && lcount < 4000000000000000000) {
+                                    if (lcount > 0 && ia > -4000000000000000000 && ib < 4000000000000000000 && lcount < 4000000000000000000 && (this.maxMemory == 0 || ib - ia < 65536)) {
                                         Any? fillVal = moduleConstants[fastE[ip]];
                                         sIdx = 0;
                                         while (ia < ib) {
@@ -3170,6 +3580,7 @@ export class FletVirtualMachine {
                                             sIdx += 1;
                                         }
                                         list.version += sIdx;
+                                        this.steps -= sIdx;
                                         stackInts[base + fbOp] = ia;
                                         ip = fnext;
                                         continue;
@@ -3186,6 +3597,10 @@ export class FletVirtualMachine {
                                 ia = stackInts[sp - 1];
                                 var rs = "";
                                 if (ia >= 0 && ia < 256) { rs = smallIntStrings[ia]; } else { rs = "${ia}"; }
+                                if (ls.length > 65536) {
+                                    this.stackPointer = sp;
+                                    return ip;
+                                }
                                 bp = base + faOp;
                                 stackKinds[bp] = 4;
                                 stackRefs[bp] = ls + rs;
@@ -3218,6 +3633,7 @@ export class FletVirtualMachine {
                                             sIdx += 1;
                                         }
                                         list.version += sIdx;
+                                        this.steps -= sIdx;
                                         stackInts[base + fbOp] = ia;
                                         ip = fnext;
                                         continue;
@@ -3545,9 +3961,11 @@ export class FletVirtualMachine {
                         if (rv is String ls) {
                             Any? right = this.typedOperandValue(code[q + 2], base);
                             if (right is String rs) {
-                                rv = ls + rs;
-                                resultKind = 4;
-                                ok = true;
+                                if (ls.length + rs.length <= 65536) {
+                                    rv = ls + rs;
+                                    resultKind = 4;
+                                    ok = true;
+                                }
                             }
                         }
                         if (!ok) { rv = null; }
@@ -3590,7 +4008,12 @@ export class FletVirtualMachine {
                 if (op == 4) {
                     // JUMP
                     x = code[q + 1];
-                    if (x >= 0) {
+                    this.steps -= 1;
+                    if (this.steps <= 0) {
+                        ip = code[q + 5];
+                        sp = base + lc + code[q + 6];
+                        pc = minusOne;
+                    } else if (x >= 0) {
                         pc = x;
                     } else {
                         ip = minusOne - x;
@@ -3767,8 +4190,10 @@ export class FletVirtualMachine {
                         fid = x;
                         sp = base + lc;
                         pc = code[q + 7];
-                        if (pc < 0) {
+                        this.steps -= 1;
+                        if (pc < 0 || this.steps <= 0) {
                             ip = funcEntries[x];
+                            pc = minusOne;
                         }
                     }
                 } else {
@@ -3935,6 +4360,12 @@ export class FletVirtualMachine {
                 }
                 if (ok) {
                     pc += 1;
+                    if (op == 16 && this.steps <= 0) {
+                        // The native walked something long: the limits are looked at before the next instruction.
+                        ip = code[q + 5] + 1;
+                        sp = base + lc + tDepth[ip];
+                        pc = minusOne;
+                    }
                 } else if (!called && pc >= 0) {
                     ip = code[q + 5];
                     pc = minusOne;
@@ -3950,7 +4381,8 @@ export class FletVirtualMachine {
                 fid = frameFuncIds[fc];
                 ip = this.entryPoint;
                 pc = minusOne;
-                if (ip >= 0 && ip < tOwner.length && tOwner[ip] == fid) {
+                this.steps -= 1;
+                if (this.steps > 0 && ip >= 0 && ip < tOwner.length && tOwner[ip] == fid) {
                     pc = tEntry[ip];
                 }
                 if (pc >= 0 && base + lc + tMaxDepth[fid] + 1 > stackKinds.length) {
@@ -4074,11 +4506,12 @@ export class FletVirtualMachine {
     /// gave its ip straight back 16 times in a row is not tried there again.
     fun runTyped(ip: Int, countOps: Bool): Int {
         TypedProgram tp = this.typedProgram;
+        // (Before the misses: a call that failed leaves it true, and the next one would fail for it.)
+        this.typedFailed = false;
         if (tp.misses[ip] >= 16) {
             return ip;
         }
         if (countOps) { this.typedEntries += 1; }
-        this.typedFailed = false;
         Int stop = this.executeTyped(ip, tp, this.constKinds, this.constInts, this.constFloats, this.constRefs, this.constMemberKind, this.stackKinds, this.stackInts, this.stackFloats, this.stackRefs, this.frameReturnIps, this.frameBases, this.frameLocalCounts, this.frameFuncIds, this.frameHasCells, this.funcEntries, this.funcLocalCounts, this.funcReturnKind, this.funcFastFlags, this.funcParamCounts, this.funcParamKind0, this.funcParamKind1);
         this.countTypedMiss(ip, stop);
         return stop;
@@ -4453,6 +4886,31 @@ export class FletVirtualMachine {
         // executeFast is entered once per loop turn instead of once for each instruction it does not run.
         var tryFast = true;
         while (ip < count) {
+            if (tryFast) {
+                this.steps -= 1;
+                if (this.steps <= 0) {
+                    this.executedInstructionCount = executed;
+                    this.stackPointer = sp;
+                    if (!this.checkpoint(ip)) {
+                        if (!this.handedToCatch(if (stopOnRootReturn) rootCallFrameDepth else -1)) {
+                            return this.takeAbort();
+                        }
+                        sp = this.stackPointer;
+                        if (this.frameCount > 0) {
+                            fc = this.frameCount - 1;
+                            base = frameBases[fc];
+                            curLocalCount = frameLocalCounts[fc];
+                            hasCells = frameHasCells[fc];
+                        } else {
+                            base = 0;
+                            curLocalCount = 0;
+                            hasCells = 0;
+                        }
+                        ip = this.entryPoint;
+                        continue;
+                    }
+                }
+            }
             if (tryFast && budget < 0 && this.frameCount > 0 && !(countOps && this.debugHook != null)) {
                 if (countOps && fastOp.length == 0) { this.ensurePrograms(); }
                 this.stackPointer = sp;
@@ -4835,8 +5293,8 @@ export class FletVirtualMachine {
                             } else if (op == 17 && lk == 4 && rk == 4) {
                                 if (stackRefs[sp - 2] is String ls) {
                                     if (stackRefs[sp - 1] is String rs) {
-                                        // A text past longestText's least value goes to executeBinary, which holds it to it.
-                                        if (ls.length + rs.length < 67108864) {
+                                        // (A long text is made in executeBinary only, which holds it to longestText and to the limits.)
+                                        if (ls.length + rs.length <= 65536) {
                                             stackRefs[sp - 2] = ls + rs;
                                             sp -= 1;
                                             stackRefs[sp] = null;
@@ -5353,7 +5811,24 @@ export class FletVirtualMachine {
             if (this.abortError != null) {
                 this.executedInstructionCount = executed;
                 this.stackPointer = sp;
-                return this.takeAbort();
+                if (!this.handedToCatch(if (stopOnRootReturn) rootCallFrameDepth else -1)) {
+                    return this.takeAbort();
+                }
+                sp = this.stackPointer;
+                if (this.frameCount > 0) {
+                    fc = this.frameCount - 1;
+                    base = frameBases[fc];
+                    curLocalCount = frameLocalCounts[fc];
+                    hasCells = frameHasCells[fc];
+                } else {
+                    base = 0;
+                    curLocalCount = 0;
+                    hasCells = 0;
+                }
+                error = null;
+                tryFast = true;
+                ip = this.entryPoint;
+                continue;
             }
             if (error != null) {
                 this.executedInstructionCount = executed;
@@ -5387,7 +5862,10 @@ export class FletVirtualMachine {
                 error = null;
                 errReset = false;
             }
-            tryFast = next != ip + 1;
+            tryFast = next != ip + 1 || this.steps <= 0;
+            if (ip - next > longestTurn()) {
+                this.charge(ip - next);
+            }
             ip = next;
         }
         this.executedInstructionCount = executed;
@@ -5421,7 +5899,48 @@ export class FletVirtualMachine {
     /// Error(code, message, span): the current instruction's source and span.
     fun error(code: String, message: String): FletRuntimeError {
         FletSourceText source = this.module.sources[this.currentSourceIndex];
-        return FletRuntimeError(code, message, source.filePath, this.spanStart, this.spanLength);
+        FletRuntimeError made = FletRuntimeError(code, message, source.filePath, this.spanStart, this.spanLength);
+        made.instruction = this.spanInstruction;
+        return made;
+    }
+
+    /// Where an error happened in the author's file. The line and the column, from 1, come from the text the bytecode
+    /// carries, else from its debug table; 0 when it has neither, or when the program gave the error its file.
+    fun placeOf(error: FletRuntimeError): FletPlace {
+        FletPlace place = FletPlace(error.filePath);
+        for (source in this.module.sources) {
+            if (source.filePath == error.filePath && source.text.length > 0) {
+                if (error.instruction < 0 && error.spanLength == 0) {
+                    return place;
+                }
+                String before = source.text.substring(0, if (error.spanStart < source.text.length) error.spanStart else source.text.length);
+                List<UInt8> bytes = toUtf8(before);
+                var line = 1;
+                var lineStart = 0;
+                for (index in 0..bytes.length) {
+                    if (bytes[index] == 10) {
+                        line += 1;
+                        lineStart = index + 1;
+                    }
+                }
+                place.line = line;
+                place.column = fromUtf8(bytes[lineStart:bytes.length]).length + 1;
+                return place;
+            }
+        }
+        DebugTable? table = this.module.debugTable;
+        if (table != null && error.instruction >= 0 && error.instruction < table.pointAt.length) {
+            var at = error.instruction;
+            while (at > 0 && table.pointAt[at] < 0) {
+                at -= 1;
+            }
+            Int point = table.pointAt[at];
+            if (point >= 0 && this.module.sources[table.pointSources[point]].filePath == error.filePath) {
+                place.line = table.pointLines[point];
+                place.column = table.pointColumns[point];
+            }
+        }
+        return place;
     }
 
     /// For a native function or member: the call fails with this error.
@@ -5549,6 +6068,9 @@ export class FletVirtualMachine {
 
     /// Makes the stack at least `required` long, so slots up to it can be written.
     fun ensureStackLength(required: Int) {
+        if (required > this.maxSlots) {
+            throw Error("FLET5003", "The call stack is too deep: a function calls itself without end, or nests too many calls.");
+        }
         while (this.stackKinds.length < required) {
             this.stackKinds.add(0);
             this.stackInts.add(0);
@@ -5571,6 +6093,9 @@ export class FletVirtualMachine {
     }
 
     fun ensureFrameCapacity(required: Int) {
+        if (required > this.maxFrames + 512) {
+            throw Error("FLET5003", "The call stack is too deep: a function calls itself without end, or nests too many calls.");
+        }
         while (this.frameReturnIps.length < required) {
             this.frameReturnIps.add(0);
             this.frameBases.add(0);
@@ -5714,6 +6239,7 @@ export class FletVirtualMachine {
         if (argumentCount > this.stackPointer) {
             return this.error("FLET9010", "Function call requires more arguments than the stack contains.");
         }
+        this.charge(this.funcWeights[functionId]);
         Int basePointer = this.stackPointer - argumentCount;
         FletCallRedirect? redirect = this.callRedirect;
         if (redirect != null && returnInstructionPointer >= 0 && redirect.tryCall(this, functionId, basePointer, argumentCount)) {
@@ -6005,12 +6531,7 @@ export class FletVirtualMachine {
         Int k = this.stackKinds[slot];
         if (k == 4) {
             Any? value = this.stackRefs[slot];
-            if (value is String) {
-                if (value is String text) {
-                    return text.length <= 16370;
-                }
-            }
-            return false;
+            return value is String;
         }
         if (k == 2) {
             this.stackRefs[slot] = "${this.stackInts[slot]}";
@@ -6175,7 +6696,9 @@ export class FletVirtualMachine {
                 String code = this.readErrorString(errorObject, "code", className);
                 String message = this.readErrorString(errorObject, "message", className);
                 String filePath = this.readErrorString(errorObject, "filePath", this.module.sources[this.currentSourceIndex].filePath);
-                return FletThrownError(value, FletRuntimeError(code, message, filePath, this.spanStart, this.spanLength));
+                FletRuntimeError described = FletRuntimeError(code, message, filePath, this.spanStart, this.spanLength);
+                described.instruction = this.spanInstruction;
+                return FletThrownError(value, described);
             }
         }
         FletRuntimeError wrapped = this.error("FLET4000", this.toDisplayString(value));
@@ -6266,6 +6789,14 @@ export class FletVirtualMachine {
                 if (right is String rightText) {
                     if (this.longestText > 0 && leftText.length + rightText.length > this.longestText) {
                         return this.error("FLET5002", "A text of more than ${this.longestText} characters was made.");
+                    }
+                    // A long text is made here only: the loops' own paths leave it to this one.
+                    Int length = leftText.length + rightText.length;
+                    if (length > 65536) {
+                        this.charge(length);
+                        if (!this.reserve(length)) {
+                            return null;
+                        }
                     }
                     this.push(leftText + rightText);
                     return null;
@@ -6453,6 +6984,7 @@ export class FletVirtualMachine {
     /// IsRuntimeValueAssignableTo (FletVirtualMachine.Records.cs, the unresolved path; the resolved one is a cache of
     /// the same answers, FletRuntimeTypeCheck.cs).
     fun isRuntimeValueAssignableTo(start: Any?, expected: String): Bool {
+        this.charge(expected.length);
         Int? known = this.assignableKinds.get(expected);
         if (known == null) {
             Int learned = this.assignableKindOf(expected);
@@ -6591,8 +7123,10 @@ export class FletVirtualMachine {
                 // isRuntimeValueAssignableTo's Result step: Ok's payload against A, Err's against B. The plans of A
                 // and B come after this one's, so this one is complete before they are made.
                 this.typePlanKinds[slot] = 11;
+                this.nest(1);
                 Int okSlot = this.typeSlotOf(results[0]);
                 Int errSlot = this.typeSlotOf(results[1]);
+                this.unnest(1);
                 this.typePlanResultOk[slot] = okSlot;
                 this.typePlanResultErr[slot] = errSlot;
             }
@@ -6890,7 +7424,13 @@ export class FletVirtualMachine {
             return this.isFunctionValueAssignableTo(value, targetTypeName);
         }
         if (isNullableType(targetTypeName)) {
-            return value == null || this.isValueAssignableTo(value, nonNullableTypeName(targetTypeName));
+            if (value == null) {
+                return true;
+            }
+            this.nest(1);
+            Bool accepted = this.isValueAssignableTo(value, nonNullableTypeName(targetTypeName));
+            this.unnest(1);
+            return accepted;
         }
         List<String>? results = resultTypes(targetTypeName);
         if (results != null) {
@@ -6898,11 +7438,11 @@ export class FletVirtualMachine {
                 if (result.enumName != "Result" || result.payload.length != 1) {
                     return false;
                 }
-                if (result.variantName == "Ok") {
-                    return this.isValueAssignableTo(result.payload[0], results[0]);
-                }
-                if (result.variantName == "Err") {
-                    return this.isValueAssignableTo(result.payload[0], results[1]);
+                if (result.variantName == "Ok" || result.variantName == "Err") {
+                    this.nest(1);
+                    Bool accepted = this.isValueAssignableTo(result.payload[0], if (result.variantName == "Ok") results[0] else results[1]);
+                    this.unnest(1);
+                    return accepted;
                 }
             }
             return false;
@@ -7121,6 +7661,7 @@ export class FletVirtualMachine {
     /// source's lists element by element, a struct in a field copied in its turn, in field order.
     fun copyObject(source: FletObject, identity: Int): FletObject {
         FletClass classDefinition = source.classDefinition;
+        this.nest(1);
         if (this.objectTemplateStart(classDefinition) >= 0) {
             FletObject copied = FletObject(classDefinition, identity);
             List<Int> kinds = copied.fieldKinds;
@@ -7155,12 +7696,14 @@ export class FletVirtualMachine {
                 }
                 index += 1;
             }
+            this.unnest(1);
             return copied;
         }
         FletObject copy = this.createObject(classDefinition, identity);
         for (index in 0..source.fieldKinds.length) {
             copy.setField(index, this.copyValue(source.getField(index)));
         }
+        this.unnest(1);
         return copy;
     }
 
@@ -7271,7 +7814,9 @@ export class FletVirtualMachine {
         if (callError != null) {
             this.abortError = callError;
         } else {
+            this.nest(8);
             FletExecutionResult run = this.executeInstructions(this.entryPoint, true, callFrameBase);
+            this.unnest(8);
             if (run.isSuccess) {
                 result = run.value;
             } else {
@@ -7358,13 +7903,22 @@ export class FletVirtualMachine {
         }
         if (left is String s) {
             if (right is String t) {
+                if (s.length > 4096 && s.length == t.length) {
+                    this.charge(s.length);
+                }
                 return s == t;
             }
             return false;
         }
         if (left is FletObject leftObject) {
             if (right is FletObject rightObject) {
-                return this.areObjectsEqual(leftObject, rightObject);
+                if (leftObject.identity == rightObject.identity) {
+                    return true;
+                }
+                this.nest(1);
+                Bool same = this.areObjectsEqual(leftObject, rightObject);
+                this.unnest(1);
+                return same;
             }
             return false;
         }
@@ -7424,11 +7978,15 @@ export class FletVirtualMachine {
                 if (leftPl.count() != rightPl.count()) {
                     return false;
                 }
+                this.nest(1);
+                this.charge(leftPl.count() * 8);
                 for (index in 0..leftPl.count()) {
                     if (!this.valuesEqual(leftPl.getAt(index), rightPl.getAt(index))) {
+                        this.unnest(1);
                         return false;
                     }
                 }
+                this.unnest(1);
                 return true;
             }
             return false;
@@ -7442,15 +8000,16 @@ export class FletVirtualMachine {
                     return false;
                 }
                 leftPm.table.compact();
+                this.nest(1);
+                this.charge(leftPm.count() * 16);
                 for (index in 0..leftPm.table.keys.length) {
                     Int pos = this.mapFind(rightPm.table, leftPm.table.keys[index]);
-                    if (pos < 0) {
-                        return false;
-                    }
-                    if (!this.valuesEqual(leftPm.table.values[index], rightPm.table.values[pos])) {
+                    if (pos < 0 || !this.valuesEqual(leftPm.table.values[index], rightPm.table.values[pos])) {
+                        this.unnest(1);
                         return false;
                     }
                 }
+                this.unnest(1);
                 return true;
             }
             return false;
@@ -7475,11 +8034,14 @@ export class FletVirtualMachine {
                 if (leftEnum.enumName != rightEnum.enumName || leftEnum.variantName != rightEnum.variantName || leftEnum.payload.length != rightEnum.payload.length) {
                     return false;
                 }
+                this.nest(1);
                 for (index in 0..leftEnum.payload.length) {
                     if (!this.valuesEqual(leftEnum.payload[index], rightEnum.payload[index])) {
+                        this.unnest(1);
                         return false;
                     }
                 }
+                this.unnest(1);
                 return true;
             }
             return false;
@@ -7492,11 +8054,14 @@ export class FletVirtualMachine {
                 if (leftRecord.definition.id != rightRecord.definition.id || leftRecord.fields.length != rightRecord.fields.length) {
                     return false;
                 }
+                this.nest(1);
                 for (index in 0..leftRecord.fields.length) {
                     if (!this.valuesEqual(leftRecord.fields[index], rightRecord.fields[index])) {
+                        this.unnest(1);
                         return false;
                     }
                 }
+                this.unnest(1);
                 return true;
             }
             return false;
@@ -7607,6 +8172,10 @@ export class FletVirtualMachine {
         if (existing != null) {
             return this.displayValue(value, existing, 0);
         }
+        // A String alone is itself, whole, as in a native program: the bound is for what a list or a record shows.
+        if (value is String text) {
+            return text;
+        }
         DisplayContext context = DisplayContext();
         this.activeDisplay = context;
         String text = this.displayValue(value, context, 0);
@@ -7637,13 +8206,22 @@ export class FletVirtualMachine {
             return context.append(s);
         }
         if (value is FletObject objectValue) {
-            return this.formatObject(objectValue, context, depth);
+            this.nest(1);
+            String shown = this.formatObject(objectValue, context, depth);
+            this.unnest(1);
+            return shown;
         }
         if (value is FletList list) {
-            return this.formatList(list, context, depth);
+            this.nest(1);
+            String shown = this.formatList(list, context, depth);
+            this.unnest(1);
+            return shown;
         }
         if (value is FletMap map) {
-            return this.formatMap(map, context, depth);
+            this.nest(1);
+            String shown = this.formatMap(map, context, depth);
+            this.unnest(1);
+            return shown;
         }
         if (value is FletSet s) {
             s.table.compact();
@@ -7695,7 +8273,9 @@ export class FletVirtualMachine {
             if (!context.enterComposite(key)) {
                 return context.cycle();
             }
+            this.nest(1);
             String shown = this.formatNamedValues(enumValue.variantName, enumValue.payload, context, depth);
+            this.unnest(1);
             context.leaveComposite(key);
             return shown;
         }
@@ -7704,7 +8284,9 @@ export class FletVirtualMachine {
             if (!context.enterComposite(key)) {
                 return context.cycle();
             }
+            this.nest(1);
             String shown = this.formatNamedValues(recordValue.definition.name, recordValue.fields, context, depth);
+            this.unnest(1);
             context.leaveComposite(key);
             return shown;
         }
@@ -8052,6 +8634,7 @@ export class FletVirtualMachine {
         if (candidates == null) {
             return -1;
         }
+        this.charge(candidates.length * 8);
         for (position in candidates) {
             if (this.valuesEqual(map.keys[position], key)) {
                 return position;
@@ -8167,6 +8750,8 @@ export class FletVirtualMachine {
                 }
             }
             active.add(list.identity);
+            this.nest(1);
+            this.charge(list.items.length * 4);
             // A snapshot: C# pushes the items before it appends any of them.
             List<Any?> items = [];
             for (item in list.items) {
@@ -8178,6 +8763,7 @@ export class FletVirtualMachine {
                 }
             }
             active.removeAt(active.length - 1);
+            this.unnest(1);
             return true;
         }
         if (value is FletObject) {
@@ -8208,6 +8794,7 @@ export class FletVirtualMachine {
     }
 
     fun persistentMapSet(pm: FletPersistentMap, key: Any?, value: Any?): FletPersistentMap {
+        this.charge(pm.count() * 16);
         FletMap copy = pm.cloneTable(this.takeIdentity());
         this.mapSet(copy, key, value);
         return FletPersistentMap(copy, this.takeIdentity());
@@ -8217,6 +8804,7 @@ export class FletVirtualMachine {
         if (this.mapFind(pm.table, key) < 0) {
             return pm;
         }
+        this.charge(pm.count() * 16);
         FletMap copy = pm.cloneTable(this.takeIdentity());
         this.mapRemove(copy, key);
         return FletPersistentMap(copy, this.takeIdentity());
@@ -8230,6 +8818,7 @@ export class FletVirtualMachine {
         future.completed = true;
         future.result = result;
         future.wait = null;
+        this.charge(future.pending.length * 4);
         if (future.cancelled && this.isCancelledResult(result)) {
             future.observed = true;
         }
@@ -8296,6 +8885,7 @@ export class FletVirtualMachine {
             return false;
         }
         future.cancelled = true;
+        this.charge(future.pending.length * 4);
         for (i in 1..future.pending.length step 2) {
             Any? waiting = future.pending[i];
             if (waiting is FletFuture task) {
@@ -8335,6 +8925,7 @@ export class FletVirtualMachine {
         FletEnumValue result = FletEnumValue("Result", "Err", payload, this.takeSerial());
         List<FletFuture> stops = [start];
         while (stops.length > 0) {
+            this.nest(0);
             FletFuture future = stops[stops.length - 1];
             stops.removeAt(stops.length - 1);
             if (future.completed) {
@@ -8380,6 +8971,7 @@ export class FletVirtualMachine {
 
     /// Ends the wait of `task` for `future`, which goes on: its continuation, taken off, gets `result`.
     fun detachTask(future: FletFuture, task: FletFuture, result: FletEnumValue) {
+        this.charge(future.pending.length * 4);
         for (i in 1..future.pending.length step 2) {
             Any? waiting = future.pending[i];
             if (waiting is FletFuture other) {
@@ -8398,6 +8990,7 @@ export class FletVirtualMachine {
     /// Adds the pending Futures of `children` that only the Future made of them waits for, the first one last. False when
     /// another is pending: that Future then has to end without it.
     fun addStops(stops: List<FletFuture>, children: FletList, start: FletFuture): Bool {
+        this.charge(children.items.length * 4);
         var alone = true;
         var index = children.items.length - 1;
         while (index >= 0) {
@@ -8407,6 +9000,8 @@ export class FletVirtualMachine {
                     var waits = future.pending.length / 2;
                     var first = index;
                     if (waits > 1) {
+                        this.charge(children.items.length * 4);
+                        this.nest(0);
                         for (i in 0..children.items.length) {
                             Any? other = children.items[i];
                             if (other is FletFuture same) {
@@ -8446,13 +9041,26 @@ export class FletVirtualMachine {
         var clock = this.clockNow();
         while (clock < deadline) {
             var seconds = deadline - clock;
-            if (this.debugHook != null && seconds > 0.016) {
+            if ((this.debugHook != null || this.maxSteps > 0) && seconds > 0.016) {
                 seconds = 0.016;
             }
             // Host sleep uses the runtime's blocking clock. Only the duration crosses the worker boundary.
             var sleeper = Worker.spawn(waitForVmTimer, seconds);
             sleeper.joinBlocking();
             clock = this.clockNow();
+            this.steps -= 1;
+            if (this.maxSteps > 0) {
+                // The call holds its host while it waits: as many steps as the turns of a loop would take meanwhile.
+                this.steps -= Int(seconds * 10000000.0);
+            }
+            if (this.steps <= 0 && !this.checkpoint(if (this.spanInstruction < 0) 0 else this.spanInstruction)) {
+                FletRuntimeError? stopped = this.abortError;
+                this.abortError = null;
+                if (stopped != null) {
+                    this.continuationFailures.add(stopped);
+                }
+                return true;
+            }
             FletDebugHook? hook = this.debugHook;
             if (hook != null && !hook.whileWaiting()) {
                 this.continuationFailures.add(this.error(debuggerStopCode(), "The debugger ended the program."));
@@ -8470,6 +9078,7 @@ export class FletVirtualMachine {
             }
             if (this.timers.pop() is FletFuture fired) {
                 this.liveTimerCount -= 1;
+                this.steps -= 1;
                 fired.timer = 0;
                 List<Any?> payload = [null];
                 this.completeFutureValue(fired, FletEnumValue("Result", "Ok", payload, this.takeSerial()));
@@ -8593,6 +9202,12 @@ export class FletVirtualMachine {
 
     fun sortList(list: FletList, hasComparator: Bool, comparator: Any?): FletRuntimeError? {
         Int count = list.items.length;
+        // (About twenty passes over a long list; the comparator's own calls count for themselves.)
+        this.charge(count * 64);
+        if (count > 4096 && !this.reserve(count * 32)) {
+            FletRuntimeError? over = this.abortError;
+            return over;
+        }
         if (!hasComparator) {
             for (i in 0..count) {
                 Any? v = list.items[i];
@@ -9028,8 +9643,17 @@ export class FletVirtualMachine {
                     List<Any?> none = [];
                     this.push(this.newList(none));
                 } else {
+                    Int taken = sliceEnd - sliceStart;
+                    this.charge(taken);
+                    if (taken > 4096 && !this.reserve(taken * 16)) {
+                        return null;
+                    }
                     this.push(this.newList(sourceItems[sliceStart:sliceEnd]));
                 }
+                return null;
+            }
+            this.charge(count * 4);
+            if (count > 4096 && !this.reserve(count * 16)) {
                 return null;
             }
             List<Any?> items = [];
@@ -9857,12 +10481,13 @@ fun fastBinary(op: Int, sp: Int, stackKinds: List<Int>, stackInts: List<Int>, st
     if (op == 17 && lk == 4 && rk == 4) {
         if (stackRefs[sp - 2] is String ls) {
             if (stackRefs[sp - 1] is String rs) {
-                if (ls.length + rs.length < 67108864) {
-                    stackRefs[sp - 2] = ls + rs;
-                    stackRefs[sp - 1] = null;
-                    stackKinds[sp - 1] = 0;
-                    return sp - 1;
+                if (ls.length + rs.length > 65536) {
+                    return -1;
                 }
+                stackRefs[sp - 2] = ls + rs;
+                stackRefs[sp - 1] = null;
+                stackKinds[sp - 1] = 0;
+                return sp - 1;
             }
         }
     }

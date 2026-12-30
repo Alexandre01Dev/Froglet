@@ -1,0 +1,51 @@
+// A captured variable, a method, a function value, a finally: the ways out of a cell that somebody else made.
+record Pair { name: String, n: Int }
+record Other { name: String, n: Int, m: Int }
+fun size(v: Any?): Int {
+    if (v is Pair) { return v.name.length + v.n; }
+    if (v is Other) { return v.name.length + v.n + v.m; }
+    return -1;
+}
+class Base { fun give(p: Any): Any { return p; } }
+class Opens extends Base { override fun give(p: Any): Any { if (p is Pair) { return p; }
+return p; } }
+fun method(b: Base, x: Any, y: Any, p: Any): Int {
+    x = b.give(p);
+    Any k = x;
+    x = y;
+    String noise = "some noise ${b is Opens} in the place of the cell";
+    return size(k) + noise.length;
+}
+fun value(f: fun(Any): Any, x: Any, y: Any, p: Any): Int {
+    x = f(p);
+    Any k = x;
+    x = y;
+    String noise = "some noise ${size(y)} in the place of the cell";
+    return size(k) + noise.length;
+}
+fun opens(p: Any): Any { if (p is Pair) { return p; }
+return p; }
+fun other(p: Any): Any { return p; }
+fun ending(x: Any, y: Any, p: Any): Int {
+    Any k = y;
+    try { x = opens(p); k = x; } finally { x = y; }
+    String noise = "some noise ${size(x)} in the place of the cell";
+    return size(k) + noise.length;
+}
+fun turning(x: Any, p: Any, n: Int): Int {
+    var total = 0;
+    for (i in 0..n) {
+        Any k = x;
+        x = opens(p);
+        String noise = "x${i}";
+        total = total * 10 + size(k) + noise.length;
+    }
+    return total;
+}
+List<Any> all = [Pair(name: "name", n: 1), Other(name: "other", n: 1, m: 2), "text"];
+List<Base> bases = [Base(), Opens()];
+List<fun(Any): Any> gives = [opens, other];
+for (i in 0..2) {
+    all[0] = Pair(name: "name${i}", n: i);
+    print(method(bases[i], all[1], all[2], all[0]), value(gives[i], all[1], all[2], all[0]), ending(all[1], all[2], all[0]), turning(all[1], all[0], 4));
+}

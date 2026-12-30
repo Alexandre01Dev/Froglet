@@ -2,7 +2,7 @@
 
 LilyFrame's six native libraries as Froglet packages, each the library's C API bound by `frog bind` (the raw module,
 regenerated, never edited) under a facade written by hand (the module named after the package), plus a pack that adds
-them all.
+five of the six in version 0.1.0.
 
 | Package | Library (LilyFrame) | What a Froglet program can do with it |
 |---|---|---|
@@ -12,7 +12,7 @@ them all.
 | [lilyframe.webview](webview/README.md) | `native/lilyframe-webview` | the life cycle that creates, suspends, unloads and restores web views |
 | [lilyframe.host](host/README.md) | `native/lilyframe-host` | the page host's settings; a page bundle laid out and read back (not drawn) |
 | [lilyframe.cronet](cronet/README.md) | `native/lilyframe-cronet` (`lfnet.h`) | versions, net error names, engines; **no request yet** |
-| [lilyframe.all](all/README.md) | | the six, added together (a pack: no code) |
+| [lilyframe.all](all/README.md) | | the five above Cronet, added together in version 0.1.0 |
 
 ## What is bound and what is not
 
@@ -104,6 +104,42 @@ without its folder). A project that installed the package is not concerned: its 
 
 ## Licences
 
-LilyFrame's packages follow LilyFrame's licensing options (each package's `LICENSE`). Third-party code keeps its own licence, given in the same file:
-quickjs-ng (MIT) in `jsbridge/LICENSE`, Microsoft's WebView2Loader.dll in `webview/LICENSE`. The deprecated
-`legacy/` packages stay under MIT: they ship the 0.1.0 libraries, published under MIT.
+The six current packages and the `lilyframe.all` pack follow [LilyFrame’s terms](LICENSE). Choose one route for the
+first-party files in the version you use.
+
+- [GNU Affero GPL v3 only](LICENSES/AGPL-3.0-only.txt) is available to organisations of any size. If you
+  modify the program and users interact with that version remotely over a network, section 13 requires a
+  prominent offer of its Corresponding Source to those users at no charge.
+- [Community](LICENSES/Community.md) allows proprietary use under its terms. For production, group revenue
+  must be below EUR 1,000,000 in the last completed financial year.
+- [Enterprise](LICENSES/Enterprise.md) requires a separate signed agreement.
+
+The revenue test applies only to Community production use. Each archive contains `LICENSE`, the full terms in
+`LICENSES/` and the [exclusions](LICENSES/EXCLUSIONS.md). Third-party components keep their own licences.
+The [QuickJS notice](jsbridge/LICENSE) and [WebView2 loader notice](webview/LICENSE) travel with their packages.
+The two [legacy packages](legacy/README.md) keep their original MIT terms.
+
+### Contributing to the shared code
+
+Before merging first-party code or documentation for these seven packages, maintainers verify each contributor’s
+acceptance of the [LilyFrame Core CLA 2.1](CLA.md). If an organisation controls rights in the submission,
+obtain its authorised signature on the [corporate schedule](LICENSES/Corporate-CLA.md) as well.
+
+You retain copyright. Section 3 commits the maintainer to making the corresponding contributed source public
+under AGPL-3.0-only by the time the contribution is distributed, including in commercial releases. Follow
+section 5 to record acceptance against an immutable revision. Keep legal identities and authorisations private.
+
+This process covers intentional contributions to the shared code, including submissions through a public repository.
+It does not cover ordinary discussion, bug reports, legacy packages or Froglet itself. You do not need to sign
+to use, modify, fork or distribute the software under the AGPL.
+
+### Updating the copies
+
+Use the matching LilyFrame source release to check the licence texts, CLA and corporate schedule from the
+Froglet repository root. After an approved change, run the second command, review the diff and repeat the check.
+The tool leaves `legacy/` untouched and preserves package-specific third-party notices.
+
+```sh
+python3 -I Packages/lilyframe/tools/licences.py ../LilyFrame --check
+python3 -I Packages/lilyframe/tools/licences.py ../LilyFrame --write
+```

@@ -135,9 +135,10 @@ class Client:
                     return None
                 self.changed.wait(left)
 
-    def diagnostics(self, uri, since, timeout=120):
-        message = self.wait(lambda m: m.get("method") == "textDocument/publishDiagnostics"
-                            and same_uri(m["params"]["uri"], uri), since, timeout)
+    def diagnostics(self, uri, since, timeout=120, version=None):
+        """The first published for a file from `since` on; with `version`, the first for that version of its text or a later one."""
+        message = self.wait(lambda m: m.get("method") == "textDocument/publishDiagnostics" and same_uri(m["params"]["uri"], uri)
+                            and (version is None or (m["params"].get("version") or 0) >= version), since, timeout)
         return None if message is None else message["params"]["diagnostics"]
 
     def stop(self, timeout=30):
@@ -722,6 +723,7 @@ class Program:
         self.legend = answer["result"]["capabilities"]["semanticTokensProvider"]["legend"]["tokenTypes"] if "result" in answer else []
         self.client.notify("initialized", {})
         self.version = 1
+        self.edits = {}  # (file, mark) -> the version of the text sent then (shown)
 
     def path(self, name):
         return os.path.join(self.folder, name)
@@ -745,6 +747,7 @@ class Program:
         self.version += 1
         self.texts[name] = text
         since = self.client.mark()
+        self.edits[name, since] = self.version
         self.client.notify("textDocument/didChange", {"textDocument": {"uri": self.uri(name), "version": self.version},
                                                       "contentChanges": [{"text": text}]})
         return since
@@ -823,8 +826,9 @@ class Program:
         return since
 
     def shown(self, name, since, timeout=60):
-        """The diagnostics published for a file from `since` on, as (code, line from 1, text underlined, message)."""
-        found = self.client.diagnostics(self.uri(name), since, timeout)
+        """The diagnostics published for a file from `since` on, as (code, line from 1, text underlined, message). When `since` is
+        an edit of this file, those of the text it sent: the server may still be publishing the text before it."""
+        found = self.client.diagnostics(self.uri(name), since, timeout, self.edits.get((name, since)))
         if found is None:
             return None
         lines = (self.texts.get(name) or read_text(self.path(name))).split("\n")
