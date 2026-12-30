@@ -1,0 +1,15 @@
+// A sentence of the home page with the words that matter in it: they stand between stars, as in "it is already *a whole program*".
+// The page can also write the class itself: .fluo is a stroke of marker, and .trait a line under the words (home/style.css).
+include std.dom;
+
+export fun Said(text: String): Node {
+    List<String> parts = [];
+    String rest = text;
+    while (rest.contains("*")) {
+        const star = rest.indexOf("*");
+        parts.add(rest.substring(0, star));
+        rest = rest.substring(star + 1);
+    }
+    parts.add(rest);
+    return <p>{for (at in 0..parts.length) key(at) <span class={if (at % 2 == 1) "fluo" else null}>{parts[at]}</span>}</p>;
+}

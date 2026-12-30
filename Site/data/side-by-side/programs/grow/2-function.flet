@@ -1,0 +1,6 @@
+fun land(score, points) {
+    return score + points
+}
+
+const score = 7
+print(land(score, 3))

@@ -1,0 +1,8 @@
+func add(a int) int { return a + 1; }
+
+func share(jump int) int {
+    pond := []int{3, 8, 5};
+    view := pond[1:2];
+    view[0] = jump;
+    return pond[1];
+}

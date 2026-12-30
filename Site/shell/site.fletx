@@ -157,6 +157,15 @@ export fun Code(text: String): Node {
     return <figure data-code={text}></figure>;
 }
 
+// Two programs that do the same work, side by side on a wide screen, under one name and one figure. A reader opens the one that
+// matters to them; shown says that it is open at first. The styles are in web/site.css, under data-beside.
+export fun Beside(name: String, figure: String, says: String, left: String, leftCode: String, right: String, rightCode: String, shown: Bool = false): Node {
+    return <details data-beside="" open={if (shown) "" else null}>
+        <summary><span>{name}</span><small>{says}</small><b>{figure}</b></summary>
+        <div data-both=""><div><p>{left}</p><Code text={leftCode}/></div><div><p>{right}</p><Code text={rightCode}/></div></div>
+    </details>;
+}
+
 // How to install Froglet. Until the day of the release it says that nothing can be installed yet; from that day on it has
 // the command for each system. All of it comes from one setting (tools/settings.json, release), and the build refuses an
 // install command that a page writes by hand.

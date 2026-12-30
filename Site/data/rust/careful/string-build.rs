@@ -1,0 +1,1 @@
+fn kernel(n: i64) -> i64 { let mut c = 0i64; let mut line = String::new(); for i in 0..n { line.push((b'0' + (i % 10) as u8) as char); if line.len() >= 64 { c += line.find('9').map_or(-1, |p| p as i64) + line.len() as i64; line.clear(); } } c + line.len() as i64 }

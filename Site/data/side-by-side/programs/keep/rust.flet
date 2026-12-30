@@ -1,0 +1,11 @@
+enum Jump { Landed(Int), Missed }
+
+fun say(jump: Jump): String {
+    return match (jump) {
+        .Landed(m) => "${m} m",
+        .Missed => "splash"
+    }
+}
+
+print(say(Jump.Landed(3)))
+print(say(Jump.Missed))

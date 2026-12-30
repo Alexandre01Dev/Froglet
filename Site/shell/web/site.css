@@ -49,6 +49,25 @@ tbody tr:last-child > * { border-bottom: 0; }
 @media (max-width: 759.98px) { main table { display: block; overflow-x: auto; } }
 main details > summary { font-weight: 700; color: var(--lf-ink); }
 
+/* Two programs side by side (Beside, in site.fletx). They need the width of the list of the page's titles, which then stays at the top. */
+[data-beside] { margin: 0 0 8px; border-radius: 14px; background: color-mix(in oklab, var(--lf-ink) 6%, transparent); }
+main [data-beside] > summary { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 0 20px; padding: 13px 20px 14px; cursor: pointer; list-style: none; font-size: 17px; }
+[data-beside] > summary::-webkit-details-marker { display: none; }
+[data-beside] > summary small { grid-row: 2; font-size: 14.5px; font-weight: 500; opacity: .78; }
+[data-beside] > summary b { grid-row: 1 / 3; grid-column: 2; font-size: 26px; font-weight: 900; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
+[data-both] { display: grid; gap: 0 10px; padding: 0 12px 4px; }
+[data-both] p { margin: 4px 8px 6px; font-weight: 800; font-size: 15px; }
+[data-both] > div { min-width: 0; }
+[data-both] :is(pre, code) { font-size: 12px; line-height: 1.65; }
+[data-beside] > summary span::before { content: ""; display: inline-block; width: 7px; height: 7px; margin: 0 13px 3px 2px; border: solid currentColor; border-width: 0 2.5px 2.5px 0; border-radius: 1px; rotate: -45deg; transition: rotate .15s; }
+[data-beside][open] > summary span::before { rotate: 45deg; }
+[data-beside] > summary small { padding-left: 24px; }
+@media (min-width: 1240px) {
+  [data-beside] { margin-right: -252px; }
+  [data-both] { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  body:has([data-beside]) [data-ui~="onPageBox"] { position: static; }
+}
+
 /* The frog of today writes the dark colour of a ::before ahead of its light one, which wins: said again here. */
 [data-ui~="railStep"]::before { background: var(--lf-way); }
 [data-ui~="railStep"]::after { background: var(--lf-way); border-color: var(--lf-paper); }
@@ -233,7 +252,7 @@ html[data-light] :is([data-theme-turn], .theme-choice) { display: none; }
 tr:target { background: color-mix(in srgb, var(--lf-frog) 22%, transparent); }
 
 /* The page in the reader's own language, offered once under the top bar (web/site.js). */
-.language-offer { display: block; padding: 10px 24px; text-align: center; background: var(--lf-soft); font-weight: 700; }
+.language-offer { position: relative; z-index: 1; display: block; padding: 10px 24px; text-align: center; background: var(--lf-soft); font-weight: 700; }
 
 /* ---- Other languages. Code is written from left to right in every one, and a title in English stays in its order in an Arabic
    menu. */

@@ -1,0 +1,5 @@
+fun size(name: String?): Int {
+    return name?.length ?? 0
+}
+
+print("${size("Lily")} ${size(null)}")

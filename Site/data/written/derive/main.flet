@@ -1,0 +1,16 @@
+import syntax my.serialization
+import std.json as json
+
+derive Json, Validate, FieldNames
+record Player {
+    @JsonName("playerName")
+    @NotEmpty
+    name: String,
+    @Range(0, 100)
+    score: Int
+}
+
+const lina = Player(name: "Lina", score: 42)
+print(encodePlayer(lina))
+print(validatePlayer(lina))
+print(fieldNamesPlayer())

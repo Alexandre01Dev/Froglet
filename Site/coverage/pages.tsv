@@ -393,6 +393,7 @@ workbench/lowering	advanced	Lowering to Froglet
 workbench/editor	advanced	Editor support for a new language	
 workbench/tutorial	advanced	Tutorial: a small language	
 workbench/extension-packages	advanced	Add a word to Froglet	
+workbench/metaprogramming	advanced	Code that writes code	
 perf/index	advanced	Performance and memory	
 perf/fast-code	advanced	Code that stays fast	
 perf/automatic	advanced	How Froglet speeds up your code	
@@ -435,4 +436,5 @@ internals/18-testing	internals	How frog is tested
 changelog/index	all	Changelog	
 contributing	all	Contributing to Froglet and to this site	
 ai	all	Where we stand on AI	
+author	all	Who am I?	
 glossary	all	Glossary	

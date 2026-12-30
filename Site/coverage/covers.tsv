@@ -393,6 +393,7 @@ workbench/lowering	workbench.embedded-form-use-syntax workbench.frog-lower workb
 workbench/editor	editors.feature.dialogue-workbench editors.language.dialogue editors.language.package-languages lsp.analyzer.workbench lsp.workbench-languages workbench.corpus-testing workbench.layout-hints workbench.lsp-features workbench.node-annotations workbench.registry-entry	editors.language-registry editors.language.registry editors.lsp-language-registry toolchain-cli.new-language tools.frog-new-language workbench.name-binding
 workbench/tutorial	examples.workbench-dialogue-language	editors.language.dialogue workbench.corpus-testing workbench.whole-file-form
 workbench/extension-packages	lang.modules.use-features language.extension-packages manifest.feature-and-use manifest.feature-lines manifest.features mods.annotation-handler-categories mods.core-ecs-package mods.executable-plugins mods.extension-pattern-model mods.json-language-extension-packages mods.package-source-resolution-froglet-lock packages.core-ecs security.extension-package-limits security.extension-package-names-keywords workbench.extension-packages.today workbench.lowering-handlers	internals.parser.extension-pipeline manifest.extensions toolchain-cli.diagnostics.17 language.project-rules std.plugins
+workbench/metaprogramming	-	-
 perf/index	perf.start	web.build.output backends.today
 perf/fast-code	perf.fast.typed-signatures perf.fast.functions-not-methods perf.fast.pure-core perf.fast.records perf.fast.float-places perf.fast.limits perf.fast.native-c	types.int-in-a-float-place std.parallel perf.start perf.fast.native
 perf/automatic	perf.auto.ladder perf.auto.register-code perf.auto.jit perf.auto.native-tier perf.auto.tier-serve perf.auto.hot-reload perf.auto.declared-types perf.auto.float-store perf.auto.call-promotion perf.auto.fallback perf.auto.simd perf.auto.llvm perf.auto.il-frozen perf.auto.verbose	types.int-in-a-float-place perf.auto.native perf.auto.kept-work internals.native.llvm-generator
@@ -435,4 +436,5 @@ internals/18-testing	editors.language.drift-tests editors.neovim.tests editors.v
 changelog/index	history.changelog	-
 contributing	docs-tooling.design-tokens docs-tooling.docsite.rust-book-site docs-tooling.frog-site.publishing process.english-only process.english-only~f process.everything-documented process.examples-rule process.examples-rule~f process.contributing	backends.repository-layout process.licences internals.start internals.selfhost.today internals.testing.native-llvm
 ai	-	-
+author	-	-
 glossary	-	language.editions

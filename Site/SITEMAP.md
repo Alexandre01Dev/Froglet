@@ -19,9 +19,9 @@
 | | Other languages, `ffi/` | 21 | Froglet calls C, Rust, Python, Java and C#; they call Froglet |
 | | Platforms, `platforms/` | 6 | one program for several systems |
 | | Security, `security/` | 11 | what is guaranteed, what a project may allow, and what is not held |
-| | Your own syntax, `workbench/` | 7 | grammars, words and modules of one's own |
+| | Your own syntax, `workbench/` | 8 | grammars, words, modules and generated code of one's own |
 | | Speed and memory, `perf/` | 13 | what is fast, how to measure, how to write fast code |
-| **Inside Froglet** | `backends/`, `internals/`, `selfhost/`, `changelog/`, `contributing`, `ai`, `glossary` | 31 | how Froglet is made, and how to take part |
+| **Inside Froglet** | `backends/`, `internals/`, `selfhost/`, `changelog/`, `contributing`, `ai`, `author`, `glossary` | 32 | how Froglet is made, and how to take part |
 
 The build reads the two tables (`tools/pages.mjs`): the menu of a page has the pages of its part, by group. The
 pages of a group stand together in `pages.tsv`. Not counted: `compare/<language>`, 20 pages to make from

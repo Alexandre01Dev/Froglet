@@ -1,7 +1,7 @@
 // The languages that one plugs into the same Froglet program, on the home page: a socket for each language, a cord, and the
 // window of the program with one line for each. Froglet draws all of it when the site is built, the cords too, with the
 // languages that are plugged in at the start. In the page, home/plugs.js only plugs and unplugs: it moves data-on, and puts
-// in each socket the small drawing of home/charms.js. The styles are in home/style.css, under #brancher.
+// in each socket the small drawing of home/charms.js, in each line the one of home/answers.js. The styles are in home/style.css, under #brancher.
 //
 // There is no text here: the page gives the words, in its own language.
 include std.dom;
@@ -44,6 +44,7 @@ fun Line(plug: Plug, empty: String): Node {
         <div class="appel">
             <p class="importe"><code><b>import</b> {plug.brings}</code><small>{plug.file}</small></p>
             <p class="reponse"><b>{plug.name}</b><span>{plug.says}</span></p>
+            <i class="dessin-dit" aria-hidden="true"></i>
         </div>
     </li>;
 }

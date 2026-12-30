@@ -1,0 +1,6 @@
+record Frog { name: String, score: Int }
+
+const lily = Frog(name: "Lily", score: 7)
+const after = lily with { score: 10 }
+
+print("${lily.score} ${after.score}")

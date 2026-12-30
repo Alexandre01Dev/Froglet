@@ -1,0 +1,173 @@
+{
+ "date": "2026-12-29",
+ "machine": "Apple M1 Pro",
+ "frog": "frog 0.1.0-selfhost (native Froglet, zero .NET)",
+ "rustc": "rustc 1.98.1 (48a229cea 2026-09-01) (Homebrew)",
+ "programs": {
+  "string-build": {
+   "rounds": 30000000,
+   "froglet_ms": 95.1,
+   "rust_ms": 965.8,
+   "times": 10.16,
+   "froglet_bytes": 105144,
+   "rust_bytes": 435016
+  },
+  "strings": {
+   "rounds": 6000000,
+   "froglet_ms": 96.0,
+   "rust_ms": 767.3,
+   "times": 8.0,
+   "froglet_bytes": 105240,
+   "rust_bytes": 435288
+  },
+  "map-int": {
+   "rounds": 40000000,
+   "froglet_ms": 51.3,
+   "rust_ms": 322.5,
+   "times": 6.28,
+   "froglet_bytes": 105224,
+   "rust_bytes": 435704
+  },
+  "map-string": {
+   "rounds": 7500000,
+   "froglet_ms": 75.4,
+   "rust_ms": 508.4,
+   "times": 6.74,
+   "froglet_bytes": 105352,
+   "rust_bytes": 453304
+  },
+  "set-int": {
+   "rounds": 16000000,
+   "froglet_ms": 69.9,
+   "rust_ms": 306.7,
+   "times": 4.39,
+   "froglet_bytes": 105192,
+   "rust_bytes": 435704
+  },
+  "priority-queue": {
+   "rounds": 4000000,
+   "froglet_ms": 65.8,
+   "rust_ms": 213.8,
+   "times": 3.25,
+   "froglet_bytes": 121896,
+   "rust_bytes": 434952
+  },
+  "text": {
+   "rounds": 2400000,
+   "froglet_ms": 92.0,
+   "rust_ms": 354.9,
+   "times": 3.86,
+   "froglet_bytes": 121928,
+   "rust_bytes": 451848
+  },
+  "sort": {
+   "rounds": 800000,
+   "froglet_ms": 78.1,
+   "rust_ms": 74.2,
+   "times": 0.95,
+   "froglet_bytes": 88552,
+   "rust_bytes": 434872
+  },
+  "widths": {
+   "rounds": 60000000,
+   "froglet_ms": 151.7,
+   "rust_ms": 163.3,
+   "times": 1.08,
+   "froglet_bytes": 105128,
+   "rust_bytes": 434808
+  }
+ },
+ "memory": {
+  "date": "2026-12-29",
+  "machine": "Apple M1 Pro",
+  "what": "Bytes for each of a million, the empty program taken off: Froglet, then Rust. From Docs/benchmarks/languages/memory.py --only shapes.",
+  "bytes_each": {
+   "map-int": [
+    26,
+    72
+   ],
+   "map-text": [
+    58,
+    155
+   ],
+   "set-int": [
+    19,
+    38
+   ],
+   "long-texts": [
+    139,
+    251
+   ],
+   "texts": [
+    43,
+    56
+   ],
+   "objects": [
+    42,
+    59
+   ],
+   "records": [
+    42,
+    59
+   ],
+   "enums": [
+    31,
+    58
+   ],
+   "lists": [
+    83,
+    91
+   ],
+   "ints": [
+    11,
+    10
+   ],
+   "queue": [
+    26,
+    18
+   ],
+   "sorted-map": [
+    30,
+    25
+   ],
+   "flags": [
+    51,
+    42
+   ],
+   "closures": [
+    83,
+    50
+   ]
+  }
+ },
+ "small_rust": {
+  "what": "map-int with opt-level=z, lto, panic=abort, one codegen unit and no symbols",
+  "rust_bytes": 286096
+ },
+ "careful": {
+  "map-int": {
+   "froglet_ms": 53.2,
+   "rust_ms": 342.7,
+   "tuned_ms": 73.9,
+   "times": 1.39
+  },
+  "map-string": {
+   "froglet_ms": 85.5,
+   "rust_ms": 550.8,
+   "tuned_ms": 180.3,
+   "times": 2.11
+  },
+  "set-int": {
+   "froglet_ms": 85.3,
+   "rust_ms": 401.7,
+   "tuned_ms": 118.5,
+   "times": 1.39
+  },
+  "string-build": {
+   "froglet_ms": 93.6,
+   "rust_ms": 1025.5,
+   "tuned_ms": 30.2,
+   "times": 0.32
+  }
+ }
+}

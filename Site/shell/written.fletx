@@ -1,0 +1,42 @@
+// Code that writes code, on the home page: what the reader writes on the left, what frog writes from it on the right, and what the
+// program prints under them. One idea at a time. Froglet draws all of them when the site is built, with the first one in view;
+// home/written.js only shows another one and colours the code. The styles are in home/style.css, under .face and .ecrit.
+//
+// The programs, the lines that frog writes and the answers are in pieces.flet, which tools/written.mjs writes by running them.
+// There is no text here: the page gives the words, in its own language.
+include std.dom;
+import pieces.{Sheet, Sheets, sheets};
+import said.{Said};
+
+// mark is the part of the program that makes frog write. right names the second window. sees is the answer under them. words is what the choice of the words of derive says, none what the right says without any, and more the button that adds a field.
+export record Piece { id: String, mark: String, tab: String, title: String, says: String, right: String, sees: String, opens: String, words: String, none: String, more: String }
+
+fun hides(shown: Bool): String? { return if (shown) null else ""; }
+
+fun Lines(name: String, text: String): Node {
+    return <pre class="extrait" data-ink={if (name.endsWith(".csv")) "csv" else "froglet"} tabindex="0" aria-label={name}><code>{text}</code></pre>;
+}
+
+fun One(piece: Piece, shown: Bool): Node {
+    const all = sheets(piece.id);
+    return <article class="venu" data-piece={piece.id} data-mark={piece.mark} aria-label={piece.tab} hidden={hides(shown)}>
+        <h3>{piece.title}</h3>
+        <Said text={piece.says}/>
+        {if (piece.words != "") <div class="mots-derive" role="group" aria-label={piece.words} hidden=""><span>{piece.words}</span>{for (one in all.its) key(one.name) <button type="button" data-word={one.name} aria-pressed="true">{one.name}</button>}</div>}
+        {if (piece.more != "") <div class="mots-derive"><button type="button" data-more={all.more} aria-pressed="false" hidden="">{piece.more}</button></div>}
+        <div class="jumeaux">
+            <div class="ribbit">{for (one in all.yours) key(one.name) <div class="feuille"><div class="onglets"><span class="puce">{one.name}</span></div><Lines name={one.name} text={one.text}/></div>}</div>
+            <span class="vers" aria-hidden="true"></span>
+            <div class="leur">{for (one in all.its) key(one.name) <div class="feuille"><p class="nom">{if (one.name == "") piece.right else one.name}</p><Lines name={if (one.name == "") piece.right else one.name} text={one.text}/></div>}{if (piece.none != "") <p class="rien" hidden="">{piece.none}</p>}</div>
+        </div>
+        <div class="reponses"><p class="pareil"><b>{piece.sees}</b><samp>{all.prints}</samp></p></div>
+        {if (all.writer != "") <details><summary>{piece.opens}</summary><div class="ribbit"><div class="onglets"><span class="puce">lower.flet</span></div><Lines name="lower.flet" text={all.writer}/></div></details>}
+    </article>;
+}
+
+export fun Written(all: List<Piece>, label: String): Node {
+    return <div class="face ecrit t-frog" id="ecriture">
+        <div class="viens" role="group" aria-label={label}>{for (at in 0..all.length) key(at) <button type="button" data-idea={all[at].id} aria-pressed={if (at == 0) "true" else "false"}>{all[at].tab}</button>}</div>
+        {for (at in 0..all.length) key(at) <One piece={all[at]} shown={at == 0}/>}
+    </div>;
+}

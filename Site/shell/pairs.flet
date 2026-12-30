@@ -1,0 +1,90 @@
+// Written by tools/side-by-side.mjs from data/side-by-side/: change the programs there, run check.mjs, then this tool.
+//
+// A pair is one small task in Froglet and beside it in other languages. A turn is what the reader can choose in it, and says what
+// the program printed, or how it was refused. marks and ours are the words that answer each other, on their side and on ours.
+export record Turn { id: String, file: String, shows: String, program: String, prints: String, refused: String, says: String, running: Bool, warned: String }
+export record Side { language: String, name: String, marks: List<String>, ours: List<String>, turns: List<Turn> }
+export record Pair { id: String, given: String, guide: String, froglet: Side, beside: List<Side> }
+
+export const SEEN = "2026-12-29";
+
+const NONE: List<String> = [];
+const ALONE: List<Side> = [];
+const PAIRS: List<Pair> = [
+    Pair(id: "javascript", given: "", guide: "",
+        froglet: Side(language: "froglet", name: "Froglet", marks: NONE, ours: NONE, turns: [
+            Turn(id: "all", file: "javascript.flet", shows: "const all = [3, 8, 12]\n\nconst far = all.filter(n -> n > 5).map(n -> \"\${n} m\")\n\nprint(far.join(\", \"))", program: "const all = [3, 8, 12]\n\nconst far = all.filter(n -> n > 5).map(n -> \"\${n} m\")\n\nprint(far.join(\", \"))", prints: "8 m, 12 m", refused: "", says: "", running: false, warned: "")]),
+        beside: [
+        Side(language: "javascript", name: "JavaScript", marks: ["n => n > 5", "n => `\${n} m`"], ours: ["n -> n > 5", "n -> \"\${n} m\""], turns: [
+            Turn(id: "all", file: "javascript.mjs", shows: "const all = [3, 8, 12];\n\nconst far = all.filter(n => n > 5).map(n => `\${n} m`);\n\nconsole.log(far.join(\", \"));", program: "const all = [3, 8, 12];\n\nconst far = all.filter(n => n > 5).map(n => `\${n} m`);\n\nconsole.log(far.join(\", \"));", prints: "8 m, 12 m", refused: "", says: "", running: false, warned: "")])]),
+    Pair(id: "python", given: "", guide: "",
+        froglet: Side(language: "froglet", name: "Froglet", marks: NONE, ours: NONE, turns: [
+            Turn(id: "all", file: "python.flet", shows: "for (frog in [\"Lily\", \"Moss\"]) {\n    print(\"\${frog} jumps\")\n}", program: "for (frog in [\"Lily\", \"Moss\"]) {\n    print(\"\${frog} jumps\")\n}", prints: "Lily jumps\nMoss jumps", refused: "", says: "", running: false, warned: "")]),
+        beside: [
+        Side(language: "python", name: "Python", marks: ["for frog in", "{frog} jumps"], ours: ["for (frog in", "\${frog} jumps"], turns: [
+            Turn(id: "all", file: "python.py", shows: "for frog in [\"Lily\", \"Moss\"]:\n    print(f\"{frog} jumps\")", program: "for frog in [\"Lily\", \"Moss\"]:\n    print(f\"{frog} jumps\")", prints: "Lily jumps\nMoss jumps", refused: "", says: "", running: false, warned: "")])]),
+    Pair(id: "typescript", given: "", guide: "",
+        froglet: Side(language: "froglet", name: "Froglet", marks: NONE, ours: NONE, turns: [
+            Turn(id: "all", file: "typescript.flet", shows: "fun land(score: Int, points = 3): Int {\n    return score + points\n}\n\nconst total = land(7)\nprint(total)", program: "fun land(score: Int, points = 3): Int {\n    return score + points\n}\n\nconst total = land(7)\nprint(total)", prints: "10", refused: "", says: "", running: false, warned: "")]),
+        beside: [
+        Side(language: "typescript", name: "TypeScript", marks: ["score: number, points = 3", "const total"], ours: ["score: Int, points = 3", "const total"], turns: [
+            Turn(id: "all", file: "typescript.ts", shows: "function land(score: number, points = 3): number {\n    return score + points;\n}\n\nconst total = land(7);\nconsole.log(total);", program: "function land(score: number, points = 3): number {\n    return score + points;\n}\n\nconst total = land(7);\nconsole.log(total);", prints: "10", refused: "", says: "", running: false, warned: "")])]),
+    Pair(id: "java", given: "", guide: "",
+        froglet: Side(language: "froglet", name: "Froglet", marks: NONE, ours: NONE, turns: [
+            Turn(id: "all", file: "java.flet", shows: "interface Jumper {\n    fun jump(): String\n}\n\nclass Frog : Jumper {\n    fun jump(): String { return \"Hop!\" }\n}\n\nconst lily: Jumper = Frog()\nprint(lily.jump())", program: "interface Jumper {\n    fun jump(): String\n}\n\nclass Frog : Jumper {\n    fun jump(): String { return \"Hop!\" }\n}\n\nconst lily: Jumper = Frog()\nprint(lily.jump())", prints: "Hop!", refused: "", says: "", running: false, warned: "")]),
+        beside: [
+        Side(language: "java", name: "Java", marks: ["interface Jumper", "implements Jumper"], ours: ["interface Jumper", ": Jumper"], turns: [
+            Turn(id: "all", file: "java.java", shows: "interface Jumper {\n    String jump();\n}\n\nclass Frog implements Jumper {\n    public String jump() { return \"Hop!\"; }\n}\n\nvoid main() {\n    Jumper lily = new Frog();\n    IO.println(lily.jump());\n}", program: "interface Jumper {\n    String jump();\n}\n\nclass Frog implements Jumper {\n    public String jump() { return \"Hop!\"; }\n}\n\nvoid main() {\n    Jumper lily = new Frog();\n    IO.println(lily.jump());\n}", prints: "Hop!", refused: "", says: "", running: false, warned: "")])]),
+    Pair(id: "kotlin", given: "", guide: "",
+        froglet: Side(language: "froglet", name: "Froglet", marks: NONE, ours: NONE, turns: [
+            Turn(id: "all", file: "kotlin.flet", shows: "fun size(name: String?): Int {\n    return name?.length ?? 0\n}\n\nprint(\"\${size(\"Lily\")} \${size(null)}\")", program: "fun size(name: String?): Int {\n    return name?.length ?? 0\n}\n\nprint(\"\${size(\"Lily\")} \${size(null)}\")", prints: "4 0", refused: "", says: "", running: false, warned: "")]),
+        beside: [
+        Side(language: "kotlin", name: "Kotlin", marks: ["String?", "name?.length ?: 0"], ours: ["String?", "name?.length ?? 0"], turns: [
+            Turn(id: "all", file: "kotlin.kt", shows: "fun size(name: String?): Int {\n    return name?.length ?: 0\n}\n\nfun main() {\n    println(\"\${size(\"Lily\")} \${size(null)}\")\n}", program: "fun size(name: String?): Int {\n    return name?.length ?: 0\n}\n\nfun main() {\n    println(\"\${size(\"Lily\")} \${size(null)}\")\n}", prints: "4 0", refused: "", says: "", running: false, warned: "")])]),
+    Pair(id: "csharp", given: "", guide: "",
+        froglet: Side(language: "froglet", name: "Froglet", marks: NONE, ours: NONE, turns: [
+            Turn(id: "all", file: "csharp.flet", shows: "record Frog { name: String, score: Int }\n\nconst lily = Frog(name: \"Lily\", score: 7)\nconst after = lily with { score: 10 }\n\nprint(\"\${lily.score} \${after.score}\")", program: "record Frog { name: String, score: Int }\n\nconst lily = Frog(name: \"Lily\", score: 7)\nconst after = lily with { score: 10 }\n\nprint(\"\${lily.score} \${after.score}\")", prints: "7 10", refused: "", says: "", running: false, warned: "")]),
+        beside: [
+        Side(language: "csharp", name: "C#", marks: ["lily with { Score = 10 }"], ours: ["lily with { score: 10 }"], turns: [
+            Turn(id: "all", file: "csharp.cs", shows: "var lily = new Frog(\"Lily\", 7);\nvar after = lily with { Score = 10 };\n\nConsole.WriteLine(\$\"{lily.Score} {after.Score}\");\n\nrecord Frog(string Name, int Score);", program: "var lily = new Frog(\"Lily\", 7);\nvar after = lily with { Score = 10 };\n\nConsole.WriteLine(\$\"{lily.Score} {after.Score}\");\n\nrecord Frog(string Name, int Score);", prints: "7 10", refused: "", says: "", running: false, warned: "")])]),
+    Pair(id: "rust", given: "", guide: "",
+        froglet: Side(language: "froglet", name: "Froglet", marks: NONE, ours: NONE, turns: [
+            Turn(id: "all", file: "rust.flet", shows: "enum Jump { Landed(Int), Missed }\n\nfun say(jump: Jump): String {\n    return match (jump) {\n        .Landed(m) => \"\${m} m\",\n        .Missed => \"splash\"\n    }\n}\n\nprint(say(Jump.Landed(3)))\nprint(say(Jump.Missed))", program: "enum Jump { Landed(Int), Missed }\n\nfun say(jump: Jump): String {\n    return match (jump) {\n        .Landed(m) => \"\${m} m\",\n        .Missed => \"splash\"\n    }\n}\n\nprint(say(Jump.Landed(3)))\nprint(say(Jump.Missed))", prints: "3 m\nsplash", refused: "", says: "", running: false, warned: "")]),
+        beside: [
+        Side(language: "rust", name: "Rust", marks: ["Landed(i32)", "Jump::Landed(m)"], ours: ["Landed(Int)", ".Landed(m)"], turns: [
+            Turn(id: "all", file: "rust.rs", shows: "enum Jump { Landed(i32), Missed }\n\nfn say(jump: Jump) -> String {\n    match jump {\n        Jump::Landed(m) => format!(\"{m} m\"),\n        Jump::Missed => \"splash\".to_string(),\n    }\n}\n\nfn main() {\n    println!(\"{}\", say(Jump::Landed(3)));\n    println!(\"{}\", say(Jump::Missed));\n}", program: "enum Jump { Landed(i32), Missed }\n\nfn say(jump: Jump) -> String {\n    match jump {\n        Jump::Landed(m) => format!(\"{m} m\"),\n        Jump::Missed => \"splash\".to_string(),\n    }\n}\n\nfn main() {\n    println!(\"{}\", say(Jump::Landed(3)));\n    println!(\"{}\", say(Jump::Missed));\n}", prints: "3 m\nsplash", refused: "", says: "", running: false, warned: "")])]),
+    Pair(id: "swift", given: "", guide: "",
+        froglet: Side(language: "froglet", name: "Froglet", marks: NONE, ours: NONE, turns: [
+            Turn(id: "all", file: "swift.flet", shows: "fun visit() {\n    print(\"open the gate\")\n    defer print(\"close the gate\")\n\n    print(\"feed the frogs\")\n}\n\nvisit()", program: "fun visit() {\n    print(\"open the gate\")\n    defer print(\"close the gate\")\n\n    print(\"feed the frogs\")\n}\n\nvisit()", prints: "open the gate\nfeed the frogs\nclose the gate", refused: "", says: "", running: false, warned: "")]),
+        beside: [
+        Side(language: "swift", name: "Swift", marks: ["defer { print(\"close the gate\") }"], ours: ["defer print(\"close the gate\")"], turns: [
+            Turn(id: "all", file: "swift.swift", shows: "func visit() {\n    print(\"open the gate\")\n    defer { print(\"close the gate\") }\n\n    print(\"feed the frogs\")\n}\n\nvisit()", program: "func visit() {\n    print(\"open the gate\")\n    defer { print(\"close the gate\") }\n\n    print(\"feed the frogs\")\n}\n\nvisit()", prints: "open the gate\nfeed the frogs\nclose the gate", refused: "", says: "", running: false, warned: "")])]),
+    Pair(id: "also", given: "", guide: "",
+        froglet: Side(language: "froglet", name: "Froglet", marks: NONE, ours: NONE, turns: [
+            Turn(id: "all", file: "also.flet", shows: "record Lily { name: String }\nclass Animal { fun noise(): String { return \"…\" } }\nclass Toad extends Animal { override fun noise(): String { return \"croak\" } }\nfun name(lily: Lily?): String { return lily?.name ?? \"nobody\" }\nfun add(a, b) { return a + b }\nasync fun load(): Int { return 3 }\nfun half(n: Int): Result<Int, String> { if (n % 2 == 1) { return Err(\"odd\") }; return Ok(n / 2) }\nfun quarter(n: Int): Result<Int, String> { const once = half(n)?; return half(once) }\nfun apply(change: fun(Int): Int): Int { return change(4) }\nconst jumps = [3, 8, 12]\nprint(name(null), jumps[0:2], add(1, 2), Toad().noise())\nfor (i in 1..4) { print(i) }\nconst toad: Animal = Toad()\nif (toad is Toad found) { print(found.noise()) }\nfun main() { const got = await load(); print(got) }\nmain()\nprint(quarter(8), quarter(6), apply(n -> n + 1))\nvar nick: String? = null\nnick ??= \"Lily\"\nprint(nick ?? \"nobody\")\nconst wait = 1s + 250ms\nprint(wait)\nfun shout(text: String, loud: Bool = false): String { return if (loud) text.toUpper() else text }\nprint(shout(\"hop\", loud: true))\nstruct Spot { var x: Int = 0 }\nvar here = Spot()\nvar there = here\nthere.x = 5\nprint(here.x, there.x)", program: "record Lily { name: String }\nclass Animal { fun noise(): String { return \"…\" } }\nclass Toad extends Animal { override fun noise(): String { return \"croak\" } }\nfun name(lily: Lily?): String { return lily?.name ?? \"nobody\" }\nfun add(a, b) { return a + b }\nasync fun load(): Int { return 3 }\nfun half(n: Int): Result<Int, String> { if (n % 2 == 1) { return Err(\"odd\") }; return Ok(n / 2) }\nfun quarter(n: Int): Result<Int, String> { const once = half(n)?; return half(once) }\nfun apply(change: fun(Int): Int): Int { return change(4) }\nconst jumps = [3, 8, 12]\nprint(name(null), jumps[0:2], add(1, 2), Toad().noise())\nfor (i in 1..4) { print(i) }\nconst toad: Animal = Toad()\nif (toad is Toad found) { print(found.noise()) }\nfun main() { const got = await load(); print(got) }\nmain()\nprint(quarter(8), quarter(6), apply(n -> n + 1))\nvar nick: String? = null\nnick ??= \"Lily\"\nprint(nick ?? \"nobody\")\nconst wait = 1s + 250ms\nprint(wait)\nfun shout(text: String, loud: Bool = false): String { return if (loud) text.toUpper() else text }\nprint(shout(\"hop\", loud: true))\nstruct Spot { var x: Int = 0 }\nvar here = Spot()\nvar there = here\nthere.x = 5\nprint(here.x, there.x)", prints: "nobody [3, 8] 3 croak\n1\n2\n3\ncroak\nOk(2) Err(odd) 5\nLily\n1.25\nHOP\n0 5\n3", refused: "", says: "", running: false, warned: "")]),
+        beside: ALONE),
+    Pair(id: "grow", given: "", guide: "",
+        froglet: Side(language: "froglet", name: "Froglet", marks: NONE, ours: NONE, turns: [
+            Turn(id: "line", file: "1-line.flet", shows: "print(7 + 3)", program: "print(7 + 3)", prints: "10", refused: "", says: "", running: false, warned: ""),
+            Turn(id: "function", file: "2-function.flet", shows: "fun land(score, points) {\n    return score + points\n}\n\nconst score = 7\nprint(land(score, 3))", program: "fun land(score, points) {\n    return score + points\n}\n\nconst score = 7\nprint(land(score, 3))", prints: "10", refused: "", says: "", running: false, warned: ""),
+            Turn(id: "types", file: "3-types.flet", shows: "fun land(score: Int, points: Int): Int {\n    return score + points\n}\n\nconst score = 7\nprint(land(score, 3))", program: "fun land(score: Int, points: Int): Int {\n    return score + points\n}\n\nconst score = 7\nprint(land(score, 3))", prints: "10", refused: "", says: "", running: false, warned: ""),
+            Turn(id: "test", file: "4-test.flet", shows: "record Frog { name: String, score: Int }\n\nfun land(frog: Frog, points: Int): Frog {\n    return frog with { score: frog.score + points }\n}\n\nfun testLand() {\n    const lily = Frog(name: \"Lily\", score: 7)\n    assert(land(lily, 3).score == 10, \"a landing adds its points\")\n    assert(lily.score == 7, \"the score before stays\")\n}", program: "record Frog { name: String, score: Int }\n\nfun land(frog: Frog, points: Int): Frog {\n    return frog with { score: frog.score + points }\n}\n\nfun testLand() {\n    const lily = Frog(name: \"Lily\", score: 7)\n    assert(land(lily, 3).score == 10, \"a landing adds its points\")\n    assert(lily.score == 7, \"the score before stays\")\n}", prints: "1 test passed", refused: "", says: "", running: false, warned: ""),
+            Turn(id: "object", file: "5-object.flet", shows: "record Frog { name: String, score: Int }\n\nfun land(frog: Frog, points: Int): Frog {\n    return frog with { score: frog.score + points }\n}\n\nclass Contest {\n    var winner: String = \"nobody\"\n    var best: Int = 0\n\n    fun enter(frog: Frog) {\n        if (frog.score > this.best) {\n            this.winner = frog.name\n            this.best = frog.score\n        }\n    }\n}\n\nconst contest = Contest()\ncontest.enter(land(Frog(name: \"Lily\", score: 7), 3))\ncontest.enter(Frog(name: \"Moss\", score: 8))\nprint(contest.winner, contest.best)", program: "record Frog { name: String, score: Int }\n\nfun land(frog: Frog, points: Int): Frog {\n    return frog with { score: frog.score + points }\n}\n\nclass Contest {\n    var winner: String = \"nobody\"\n    var best: Int = 0\n\n    fun enter(frog: Frog) {\n        if (frog.score > this.best) {\n            this.winner = frog.name\n            this.best = frog.score\n        }\n    }\n}\n\nconst contest = Contest()\ncontest.enter(land(Frog(name: \"Lily\", score: 7), 3))\ncontest.enter(Frog(name: \"Moss\", score: 8))\nprint(contest.winner, contest.best)", prints: "Lily 10", refused: "", says: "", running: false, warned: "")]),
+        beside: ALONE)
+];
+
+export fun pair(id: String): Pair {
+    for (one in PAIRS) { if (one.id == id) { return one; } }
+    throw Error("SITE", "no such pair: " + id);
+}
+
+export fun sideOf(one: Pair, language: String): Side {
+    for (it in one.beside) { if (it.language == language) { return it; } }
+    return one.froglet;
+}
+
+// The turn of a side, or its first one when it has none of that name.
+export fun turnOf(side: Side, id: String): Turn {
+    for (it in side.turns) { if (it.id == id) { return it; } }
+    return side.turns[0];
+}

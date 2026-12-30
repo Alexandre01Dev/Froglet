@@ -1,0 +1,10 @@
+int add(int a) { return a + 1; }
+
+int climb(int step) {
+    int *p = &step;
+    goto jump;
+jump:
+    *p = *p + 3;
+    if (*p < 10) goto jump;
+    return step;
+}

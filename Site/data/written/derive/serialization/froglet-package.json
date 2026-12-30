@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "id": "my.serialization",
+  "version": "1.0.0",
+  "froglet": { "minimumVersion": "0.1" },
+  "features": [{
+    "name": "my.serialization",
+    "permissions": ["declarative", "lowering-code"],
+    "generators": [
+      { "name": "FieldNames", "module": "fields.flet", "function": "fieldNames", "targets": ["record", "struct", "class"] },
+      { "name": "Json", "module": "codec.flet", "function": "codec", "targets": ["record"], "annotations": ["JsonName", "Skip", "Default"] },
+      { "name": "Validate", "module": "validate.flet", "function": "validate", "targets": ["record"], "annotations": ["NotEmpty", "Range"] },
+      { "name": "Equality", "module": "value.flet", "function": "equality", "targets": ["class", "struct", "record"], "requires": ["Hash"] },
+      { "name": "Hash", "module": "value.flet", "function": "hashValue", "targets": ["class", "struct", "record"] }
+    ]
+  }]
+}

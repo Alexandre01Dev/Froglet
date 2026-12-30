@@ -1,0 +1,6 @@
+var lily = new Frog("Lily", 7);
+var after = lily with { Score = 10 };
+
+Console.WriteLine($"{lily.Score} {after.Score}");
+
+record Frog(string Name, int Score);

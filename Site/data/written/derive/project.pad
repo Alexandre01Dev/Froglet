@@ -1,0 +1,5 @@
+project player {
+    include std
+    extensions = ["serialization"]
+    features { my.serialization = [lowering-code] }
+}

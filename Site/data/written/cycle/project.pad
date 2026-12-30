@@ -1,0 +1,6 @@
+project pond {
+    include std
+    extensions = ["cycle"]
+    features { pond.cycle = [lowering-code] }
+    startup = "main.flet"
+}

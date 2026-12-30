@@ -1,0 +1,10 @@
+interface Jumper {
+    fun jump(): String
+}
+
+class Frog : Jumper {
+    fun jump(): String { return "Hop!" }
+}
+
+const lily: Jumper = Frog()
+print(lily.jump())

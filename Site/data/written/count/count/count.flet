@@ -1,0 +1,8 @@
+import std.meta.*
+
+export fun fieldCount(item: Declaration): Generation {
+    var out = Generation()
+    const count = integer(item.fields.length)
+    out.function("fieldCount" + item.name, [], "Int", [give(count)])
+    return out
+}

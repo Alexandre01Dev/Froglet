@@ -1,0 +1,46 @@
+// A first program for a reader who is new to programming: five steps on a path of water lilies, one small idea at a time. Each step is
+// a whole program (pairs.flet has them, with what they print), a sentence, and one thing to change in it. home/first.js lets the
+// reader change it, and frog answers in the page. Froglet draws every step when the site is built, so the page reads without a script.
+// There is no text here: the page gives the words, in its own language. The styles are in home/style.css, under .debut.
+include std.dom;
+import pairs.{pair, turnOf};
+import said.{Said};
+
+// A step: its program in pairs.flet, its name, its idea, what to try, the words to change with what replaces them, and the way on.
+export record Lesson { turn: String, name: String, says: String, does: String, old: String, new: String, next: String }
+
+export record FirstWords { title: String, path: String, yours: String, change: String, back: String, book: String, page: String }
+
+fun hides(shown: Bool): String? { return if (shown) null else ""; }
+
+fun Leaf(one: Lesson, at: Int): Node {
+    return <button type="button" data-step={one.turn} aria-pressed={if (at == 0) "true" else "false"}><i>{at + 1}</i><b>{one.name}</b></button>;
+}
+
+fun Taught(one: Lesson, at: Int, last: Bool, words: FirstWords): Node {
+    const turn = turnOf(pair("grow").froglet, one.turn);
+    return <div class="lecon" data-lesson={one.turn} data-old={one.old} data-new={one.new} hidden={hides(at == 0)}>
+        <div>
+            <h4>{one.name}</h4>
+            <Said text={one.says}/>
+            <div class="essai"><b>{words.yours}</b><p>{one.does}</p><button type="button" class="lien-bouton" data-change="" data-back={words.back}>{words.change}</button></div>
+            <p class="gestes">{if (last) <a class="plein" href={words.page}>{words.book}</a> else <button type="button" class="plein" data-next="">{one.next}</button>}</p>
+        </div>
+        <div class="ribbit">
+            <div class="onglets"><span class="puce">main.flet</span></div>
+            <div class="volet" data-langue="froglet" data-modifiable=""><pre class="brut">{turn.program}</pre></div>
+            <div class="rend"><p class="tape"><i>$</i>{if (one.turn == "test") " frog test main.flet" else " frog run main.flet"}</p><p data-prints="" aria-live="polite">{turn.prints}</p></div>
+        </div>
+    </div>;
+}
+
+export fun First(steps: List<Lesson>, words: FirstWords): Node {
+    return <div class="debut" id="debut">
+        <h3>{words.title}</h3>
+        <div class="chemin" role="group" aria-label={words.path}>
+            {for (at in 0..steps.length) key(at) <Leaf one={steps[at]} at={at}/>}
+            <svg class="passe" viewBox="0 0 60 44" aria-hidden="true"><path d="M8 24a22 17 0 0 1 44 0v4a22 14 0 0 1-44 0z" fill="#5FA52A"/><circle cx="17" cy="12" r="9" fill="#5FA52A"/><circle cx="43" cy="12" r="9" fill="#5FA52A"/><circle cx="17" cy="11" r="6.4" fill="#FFD25A"/><circle cx="43" cy="11" r="6.4" fill="#FFD25A"/><circle cx="18" cy="12" r="3" fill="#10271F"/><circle cx="42" cy="12" r="3" fill="#10271F"/><path d="M19 29q11 7 22 0" fill="none" stroke="#10271F" stroke-width="2.6" stroke-linecap="round"/></svg>
+        </div>
+        {for (at in 0..steps.length) key(at) <Taught one={steps[at]} at={at} last={at == steps.length - 1} words={words}/>}
+    </div>;
+}

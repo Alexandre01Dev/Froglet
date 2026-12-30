@@ -1,0 +1,11 @@
+record Frog { name: String, score: Int }
+
+fun land(frog: Frog, points: Int): Frog {
+    return frog with { score: frog.score + points }
+}
+
+fun testLand() {
+    const lily = Frog(name: "Lily", score: 7)
+    assert(land(lily, 3).score == 10, "a landing adds its points")
+    assert(lily.score == 7, "the score before stays")
+}

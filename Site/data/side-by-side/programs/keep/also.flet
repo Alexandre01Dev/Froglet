@@ -1,0 +1,29 @@
+record Lily { name: String }
+class Animal { fun noise(): String { return "…" } }
+class Toad extends Animal { override fun noise(): String { return "croak" } }
+fun name(lily: Lily?): String { return lily?.name ?? "nobody" }
+fun add(a, b) { return a + b }
+async fun load(): Int { return 3 }
+fun half(n: Int): Result<Int, String> { if (n % 2 == 1) { return Err("odd") }; return Ok(n / 2) }
+fun quarter(n: Int): Result<Int, String> { const once = half(n)?; return half(once) }
+fun apply(change: fun(Int): Int): Int { return change(4) }
+const jumps = [3, 8, 12]
+print(name(null), jumps[0:2], add(1, 2), Toad().noise())
+for (i in 1..4) { print(i) }
+const toad: Animal = Toad()
+if (toad is Toad found) { print(found.noise()) }
+fun main() { const got = await load(); print(got) }
+main()
+print(quarter(8), quarter(6), apply(n -> n + 1))
+var nick: String? = null
+nick ??= "Lily"
+print(nick ?? "nobody")
+const wait = 1s + 250ms
+print(wait)
+fun shout(text: String, loud: Bool = false): String { return if (loud) text.toUpper() else text }
+print(shout("hop", loud: true))
+struct Spot { var x: Int = 0 }
+var here = Spot()
+var there = here
+there.x = 5
+print(here.x, there.x)

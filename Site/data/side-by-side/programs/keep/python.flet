@@ -1,0 +1,3 @@
+for (frog in ["Lily", "Moss"]) {
+    print("${frog} jumps")
+}

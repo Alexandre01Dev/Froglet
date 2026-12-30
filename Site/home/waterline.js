@@ -2,20 +2,20 @@
 const NS = 'http://www.w3.org/2000/svg', { sin, cos, max, min, abs, round, random: alea, exp } = Math
 const el = (n, p, a = {}) => { const e = document.createElementNS(NS, n); for (const k in a) e.setAttribute(k, a[k]); p?.append(e); return e }
 const f1 = v => v.toFixed(1), calme = matchMedia('(prefers-reduced-motion: reduce)').matches, EAU = '#138A7A'
-export function ligneDeau(hero, ou, { papier = '#FBFCF9' } = {}) {
-  const fond = hero.querySelector('#eau'), devant = hero.querySelector('#devant'), papierSous = document.createElement('div'), HAUT = 130; devant.after(papierSous); papierSous.style.cssText = `position:absolute;z-index:3;right:0;pointer-events:none;background:${papier}`; let W, N, h, v, traits = [], cache, gouttes = [], t = 0
+export function ligneDeau(hero, ou, { papier = '#F5FAFE' } = {}) {
+  const fond = hero.querySelector('#eau'), devant = hero.querySelector('#devant'), papierSous = document.createElement('div'), HAUT = 130; devant.after(papierSous); papierSous.style.cssText = `position:absolute;z-index:3;right:0;pointer-events:none;background:${papier}`; const nappe = papierSous.cloneNode(); hero.prepend(nappe); nappe.style.zIndex = 0; nappe.style.left = 0; let W, N, h, v, traits = [], caches = [], gouttes = [], t = 0
   function peins() {
     const r = hero.getBoundingClientRect(), { ligne: L, falaise } = ou(), y = L - 60, e = r.width > 900 ? 7 : 5; W = r.width; traits = []
     for (const s of [fond, devant]) { s.setAttribute('viewBox', `0 0 ${W} ${HAUT}`); s.style.top = y + 'px'; s.style.height = HAUT + 'px'; s.replaceChildren() }
     // L'onde est une bande a part, haute de 130 px. Le papier dessous ne bouge pas : on ne le repeint jamais.
-    papierSous.style.top = y + 99 + 'px'; papierSous.style.left = falaise + 'px'; papierSous.style.height = max(0, r.height - y - 99) + 'px'
+    papierSous.style.top = y + 99 + 'px'; papierSous.style.left = falaise + 'px'; papierSous.style.height = nappe.style.height = max(0, r.height - y - 99) + 'px'; nappe.style.top = papierSous.style.top
     devant.style.clipPath = `inset(-900px 0 -900px ${falaise}px)`; N = round(W / 11) + 2; h = new Float32Array(N); v = new Float32Array(N)
-    cache = el('path', devant, { fill: papier }); for (const s of [fond, devant]) traits.push(el('path', s, { fill: 'none', stroke: EAU, 'stroke-width': e, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' })); dessine()
+    caches = [fond, devant].map(s => el('path', s, { fill: papier })); for (const s of [fond, devant]) traits.push(el('path', s, { fill: 'none', stroke: EAU, 'stroke-width': e, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' })); dessine()
   }
   const niveau = x => { const i = x / W * (N - 1), a = max(0, min(N - 2, i | 0)); return h[a] + (h[a + 1] - h[a]) * (i - a) + 2.6 * sin(x / 88 + t * .9) + 1.6 * sin(x / 37 - t * 1.25) }
   function dessine() {
     let d = ''; let a, b; for (let i = 0; i < N; i++) { const x = i / (N - 1) * W, y = 60 + niveau(x); d += i ? `Q${f1(a)},${f1(b)} ${f1((a + x) / 2)},${f1((b + y) / 2)}` : `M${f1(x)},${f1(y)}`; a = x; b = y } d += `L${f1(a)},${f1(b)}`
-    for (const p of traits) p.setAttribute('d', d); cache.setAttribute('d', d + `L${W},100L0,100Z`)
+    for (const p of traits) p.setAttribute('d', d); for (const c of caches) c.setAttribute('d', d + `L${W},100L0,100Z`)
   }
   function pas(dt) {
     t += dt; for (let k = 0; k < 2; k++) { const q = dt / 2; for (let i = 0; i < N; i++) v[i] += (-26 * h[i] + 473 * ((h[i - 1] ?? h[i]) + (h[i + 1] ?? h[i]) - 2 * h[i]) - 1.5 * v[i]) * q; for (let i = 0; i < N; i++) h[i] = max(-30, min(30, h[i] + v[i] * q)) }

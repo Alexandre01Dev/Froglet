@@ -1,0 +1,31 @@
+// A small language of one's own, on the home page: a program written in it, the Froglet that uses it, its grammar, and what the whole
+// prints. The window is the one of the dice, which home/dice.js fills. home/tongues.js lets the reader change the three files and
+// goes from one language to the next. The programs are in pieces.flet, which tools/written.mjs writes by running them.
+// There is no text here: the page gives the words, in its own language.
+include std.dom;
+import pieces.{Small, small};
+
+export record TongueWords { yours: String, uses: String, rules: String, fine: String }
+
+fun Sheet(part: String, language: String, text: String): Node {
+    return <div class="volet" data-part={part} data-langue={language} data-modifiable=""><pre class="brut">{text}</pre></div>;
+}
+
+// ink is how the program is coloured.
+export fun Tongue(id: String, ink: String, words: TongueWords): Node {
+    const one = small(id);
+    return <div class={"ribbit syntaxe t-" + id} data-window={id} data-file={one.file} hidden="">
+        <div class="colonne">
+            <div class="onglets"><span class="puce">{one.file}</span><small>{words.yours}</small></div>
+            <Sheet part="program" language={ink} text={one.program}/>
+            <div class="onglets milieu"><span class="puce">main.flet</span><small>{words.uses}</small></div>
+            <Sheet part="main" language="froglet" text={one.main}/>
+            <pre class="sortie" data-part="prints">{one.prints}</pre>
+        </div>
+        <div class="colonne">
+            <div class="onglets"><span class="puce">{one.rules}</span><small>{words.rules}</small></div>
+            <Sheet part="rules" language="fgram" text={one.grammar}/>
+        </div>
+        <div class="etat"><span class="ok" aria-live="polite">{words.fine}</span></div>
+    </div>;
+}

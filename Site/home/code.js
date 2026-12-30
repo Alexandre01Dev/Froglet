@@ -7,13 +7,13 @@ const L = {
   froglet: ['extends state derived effect fun var const return for in if else while match using import export include class struct record enum throw try catch finally ref null true false is as await async move let', 'Int Float String Bool List Map Set Node Error Vec2 Point Path Any Music Move Drink'],
   rust: ['pub fn let mut for in struct use impl return if else match self as', 'Vec String HashMap usize i64 f64 str Count Result Self'],
   python: ['def return import from for in if else try except raise class as with None True False', 'str int float list dict'],
-  c: ['return struct typedef const if else for while auto using namespace', 'Vec2 double int void char float wheel_runtime std'],
+  c: ['return struct typedef const if else for while goto auto using namespace', 'Vec2 double int void char float wheel_runtime std'],
   java: ['public static class record return new if throw for final private', 'List Point Path Predicate String double int Wheel'],
   cs: ['public static record class return new var', 'List Count int string double Wheel'],
   js: ['import from export const let function return if else for of in new class async await', 'number string'], go: ['package import func return var const for if else range', 'float64 string int error'], swift: ['import func return let var if else for in struct class try', 'Double String Int'],
   kotlin: ['import fun val var return package class object if else for in when', 'String Int Double Unit'], php: ['require use function return echo if else foreach as namespace new', 'string int float'], ruby: ['require def end puts if else do return module class', ''],
   zig: ['const var pub fn return try export struct if else for while', 'f64 void u8'], nim: ['proc import echo result let var return if else for in', 'cdouble float int string'], lua: ['local function return end if then else for do require', ''], dart: ['import void return final var class if else for in', 'String double int'],
-  vieux: ['let const var func fn def for in of if else return while foreach and or not int string String List mut', ''], loot: ['drop at level chance', ''], regles: ['', ''], fgram: ['language tokens rules lower forms start skip keywords token as export fun return each sep match', 'NUMBER WORD EOF Int String module'],
+  vieux: ['let const var func fn def for in of if else return while foreach and or not int string String List mut', ''], loot: ['drop at level chance', ''], regles: ['', ''], fgram: ['language tokens rules lower forms start skip keywords token as export fun return each sep match include operators operations', 'NUMBER WORD EOF Int String module'],
 }
 const ens = {}; for (const k in L) ens[k] = L[k].map(s => new Set(s.split(' ')))
 export function teinte(txt, l) {

@@ -7,7 +7,7 @@ import { LANGUAGES, FLET } from './interop.js'
 import { charm, wink } from './charms.js'
 const $ = id => document.getElementById(id), still = matchMedia('(prefers-reduced-motion: reduce)').matches, OURS = '#86C440'
 /** The colour one knows each language by, a little softer: the card and the cords take it. */
-const TONES = { java: '#E8762D', rust: '#B9552F', python: '#3B7DB3', csharp: '#9A54A0', c: '#6F84A6', cpp: '#1E66A8', go: '#14A9CF', swift: '#F0623F', zig: '#F2A32B', nim: '#EACB2C', javascript: '#F2D73A', typescript: '#3178C6', kotlin: '#7F52FF', php: '#7B80BC', ruby: '#CC413A', lua: '#40429A', dart: '#12A59B' }
+export const TONES = { java: '#E8762D', rust: '#B9552F', python: '#3B7DB3', csharp: '#9A54A0', c: '#6F84A6', cpp: '#1E66A8', go: '#14A9CF', swift: '#F0623F', zig: '#F2A32B', nim: '#EACB2C', javascript: '#F2D73A', typescript: '#3178C6', kotlin: '#7F52FF', php: '#7B80BC', ruby: '#CC413A', lua: '#40429A', dart: '#12A59B' }
 const light = c => { const [r, g, b] = [1, 3, 5].map(i => { const v = parseInt(c.slice(i, i + 2), 16) / 255; return v <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4 }); return .2126 * r + .7152 * g + .0722 * b }
 
 /** The program, with a note above each line that brings something in: what it is, and where it comes from. */

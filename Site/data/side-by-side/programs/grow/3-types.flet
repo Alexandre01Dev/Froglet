@@ -1,0 +1,6 @@
+fun land(score: Int, points: Int): Int {
+    return score + points
+}
+
+const score = 7
+print(land(score, 3))

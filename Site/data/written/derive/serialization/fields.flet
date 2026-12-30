@@ -1,0 +1,11 @@
+import std.meta.*
+
+export fun fieldNames(item: Declaration): Generation {
+    var out = Generation()
+    List<Expr> fields = []
+    for (field in item.fields) {
+        fields.add(literal(field.name))
+    }
+    out.function("fieldNames" + item.name, [], "List<String>", [give(arrayOf(fields))])
+    return out
+}

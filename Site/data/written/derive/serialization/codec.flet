@@ -1,0 +1,98 @@
+import std.meta.*
+
+fun wireKey(name: String): Bool {
+    var allowed = "_abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ"
+    for (i in 0..name.length) {
+        if (!allowed.contains(name.substring(i, 1))) { return false }
+        if (i == 0) { allowed += "0123456789" }
+    }
+    return name.length > 0
+}
+
+fun fallbackValue(arg: MetaArgument): Expr {
+    if (arg.kind == "string") { return literal(arg.value) }
+    if (arg.kind == "bool") { return boolean(arg.value == "true") }
+    if (arg.kind == "null") { return nothing() }
+    // A numeric token, already lexed by Froglet. Assignment is checked in the generated constructor.
+    return reference(arg.value)
+}
+
+// Use the existing specialized codec on the original type or on a generated wire record.
+export fun codec(item: Declaration): Generation {
+    var out = Generation()
+    var wire = item.name + "Wire"
+    var mapped = false
+    List<Param> columns = []
+    List<String> keys = []
+    List<Expr> inputs = []
+    List<Expr> outputs = []
+    for (field in item.fields) {
+        var key = field.name
+        var omitted = false
+        var renamed = false
+        var fallback = nothing()
+        var hasDefault = false
+        for (tag in field.annotations) {
+            if (tag.name == "JsonName") {
+                if (renamed || tag.arguments.length != 1 || tag.arguments[0].kind != "string" || !wireKey(tag.arguments[0].value)) {
+                    out.report(field.name, "JsonName requires one valid Froglet identifier")
+                    return out
+                }
+                key = tag.arguments[0].value
+                renamed = true
+            }
+            if (tag.name == "Skip") {
+                if (omitted || tag.arguments.length != 0) {
+                    out.report(field.name, "Skip takes no arguments and can only appear once")
+                    return out
+                }
+                omitted = true
+            }
+            if (tag.name == "Default") {
+                if (hasDefault || tag.arguments.length != 1) {
+                    out.report(field.name, "Default requires a single literal")
+                    return out
+                }
+                fallback = fallbackValue(tag.arguments[0])
+                hasDefault = true
+            }
+        }
+        if (omitted || renamed || hasDefault) { mapped = true }
+        var result = fallback
+        if (omitted) {
+            if (renamed || (!hasDefault && !field.type.nullable)) {
+                out.report(field.name, "Skip requires a nullable field or Default and cannot use JsonName")
+                return out
+            }
+        } else {
+            if (keys.contains(key)) {
+                out.report(field.name, "Duplicate JSON key " + key)
+                return out
+            }
+            keys.add(key)
+            var spelling = field.type.spelling
+            if (hasDefault && !field.type.nullable) { spelling += "?" }
+            columns.add(param(key, spelling))
+            inputs.add(named(key, access(reference("value"), field.name)))
+            result = access(reference("decoded"), key)
+            if (hasDefault) { result = binary(result, "??", fallback) }
+        }
+        outputs.add(named(field.name, result))
+    }
+    var value = reference("value")
+    var target = item.name
+    if (mapped) {
+        target = wire
+        out.recordType(wire, columns)
+        value = invoke(reference(wire), inputs)
+    }
+    var encoded = invoke(reference("json.encode<" + target + ">"), [value])
+    var decoded = invoke(reference("json.decode<" + target + ">"), [reference("text")])
+    out.function("encode" + item.name, [param("value", item.name)], "String", [give(encoded)])
+    List<Stmt> body = [give(decoded)]
+    if (mapped) {
+        body = [bind("decoded", decoded), give(invoke(reference(item.name), outputs))]
+    }
+    out.function("decode" + item.name, [param("text", "String")], item.name, body)
+    return out
+}

@@ -1,0 +1,34 @@
+// Who Froglet is for, on the home page: a card for each reader, with the frog dressed for the part, what they get, and where to go.
+// There is no text here: the page gives the words, in its own language. The styles are in home/style.css, under .gens.
+include std.dom;
+import said.{Said};
+
+// kind is how the frog is dressed: beginner, developer, company or angel.
+export record Person { kind: String, who: String, says: String, gets: List<String>, link: String, page: String }
+
+fun worn(shown: Bool): String? { return if (shown) null else "none"; }
+
+fun Frog(kind: String): Node {
+    return <svg viewBox="0 0 160 130" aria-hidden="true">
+        <g display={worn(kind == "angel")}><ellipse cx="80" cy="9" rx="25" ry="6.5" fill="none" stroke="#FFC93C" stroke-width="5"/><path d="M42 112C16 118 4 98 8 78q8 8 14 6-4-6-2-13 12 14 26 18zM118 112c26 6 38-14 34-34q-8 8-14 6 4-6 2-13-12 14-26 18z" fill="#fff" stroke="#CFDcc6" stroke-width="2.5" stroke-linejoin="round"/></g>
+        <path d="M46 130q2-32 34-32t34 32z" fill="#6FAE30"/>
+        <path d="M34 66a46 32 0 0 1 92 0v6a46 28 0 0 1-92 0z" fill="#86C440"/>
+        <circle cx="54" cy="40" r="18" fill="#86C440"/><circle cx="106" cy="40" r="18" fill="#86C440"/>
+        <circle cx="54" cy="39" r="12.5" fill="#FFD25A"/><circle cx="106" cy="39" r="12.5" fill="#FFD25A"/>
+        <rect x="51" y="33" width="11" height="12" rx="3" fill="#10271F"/><rect x="98" y="33" width="11" height="12" rx="3" fill="#10271F"/>
+        <path d="M58 76q22 14 44 0" fill="none" stroke="#17382A" stroke-width="4" stroke-linecap="round"/>
+        <g display={worn(kind == "beginner")}><path d="M80 24V8" stroke="#3F7D1E" stroke-width="4" stroke-linecap="round"/><path d="M80 12q-4-14-22-12q2 15 22 12zM80 10q4-12 20-9q-3 13-20 9z" fill="#86C440"/></g>
+        <g display={worn(kind == "developer")}><path d="M33 58C30 4 130 4 127 58" fill="none" stroke="#10271F" stroke-width="7"/><rect x="22" y="48" width="17" height="30" rx="8" fill="#0F7F70"/><rect x="121" y="48" width="17" height="30" rx="8" fill="#0F7F70"/></g>
+        <g display={worn(kind == "company")}><path d="M46 130q4-26 22-30l12 12 12-12q18 4 22 30z" fill="#17382A"/><path d="M68 100l12 12 12-12-5-3H73z" fill="#fff"/><path d="M76 111h8l-2 6 4 13H74l4-13z" fill="#FF6F61"/></g>
+    </svg>;
+}
+
+export fun People(all: List<Person>): Node {
+    return <div class="gens">{for (one in all) key(one.kind) <article>
+        <Frog kind={one.kind}/>
+        <h3>{one.who}</h3>
+        <Said text={one.says}/>
+        <ul>{for (it in one.gets) key(it) <li>{it}</li>}</ul>
+        <a href={one.page}>{one.link}</a>
+    </article>}</div>;
+}

@@ -1,0 +1,10 @@
+record Frog { name: String, jumps: Int }
+record Pond { place: String, depth: Float }
+
+fun table(type: TypeInfo): String {
+    const fields = type.fields.map(f -> f.name)
+    return "${type.name}: ${fields.join(", ")}"
+}
+
+print(table(typeOf<Frog>()))
+print(table(typeOf<Pond>()))

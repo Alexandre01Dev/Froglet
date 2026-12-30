@@ -1,0 +1,55 @@
+// The section of the home page that says what Froglet keeps from the languages that a reader knows: one language at a time, one good
+// idea of it, that idea in both languages, and the answer that both programs give. Under them, two more small things that are kept.
+// A reader who is new to programming gets a first program instead (first.fletx). Froglet draws all of it when the site is built, with the first
+// language in view; home/compare.js only shows another one, colours the code and marks the words that answer each other. The styles
+// are in home/style.css, under .face.
+//
+// The programs and their answers are in pairs.flet, which tools/side-by-side.mjs writes from data/side-by-side/. There is no
+// text here: the page gives the words, in its own language.
+include std.dom;
+import pairs.{Pair, Side, pair, sideOf};
+import first.{First, Lesson, FirstWords};
+import said.{Said};
+
+// One more thing that is kept: what it is for, and how it is written.
+export record More { what: String, code: String }
+
+// A language that the reader knows. takes is the good idea, and says is why it is one. id is its pair in pairs.flet.
+export record From { id: String, name: String, takes: String, says: String, more: List<More> }
+
+export record Labels { from: String, new: String, same: String, more: String }
+
+fun hides(shown: Bool): String? { return if (shown) null else ""; }
+
+fun File(name: String, text: String, language: String, marks: List<String>): Node {
+    return <pre class="extrait" data-ink={language} data-marks={marks.join("\n")} tabindex="0" aria-label={name}><code>{text}</code></pre>;
+}
+
+fun Kept(one: From, shown: Bool, words: Labels): Node {
+    const both = pair(one.id);
+    const theirs = sideOf(both, one.id);
+    const ours = both.froglet.turns[0];
+    return <article class={"venu t-" + one.id} data-venu={one.id} aria-label={one.name} hidden={hides(shown)}>
+        <h3>{one.takes}</h3>
+        <Said text={one.says}/>
+        <div class="jumeaux">
+            <div class="leur"><p class="nom">{one.name}</p><File name={one.name} text={theirs.turns[0].program} language={one.id} marks={theirs.marks}/></div>
+            <span class="vers" aria-hidden="true"></span>
+            <div class="ribbit"><div class="onglets"><span class="puce">Froglet</span></div><File name="Froglet" text={ours.program} language="froglet" marks={theirs.ours}/></div>
+        </div>
+        <div class="accord"><b>{words.same}</b><samp>{theirs.turns[0].prints}</samp><samp aria-hidden="true">{ours.prints}</samp></div>
+        <p class="aussi"><b>{words.more}</b>{for (it in one.more) key(it.code) <span>{it.what}{" "}<code data-ink="froglet">{it.code}</code></span>}</p>
+    </article>;
+}
+
+export fun Compare(all: List<From>, steps: List<Lesson>, words: Labels, first: FirstWords): Node {
+    return <div class="face" id="comparaison">
+        <div class="viens" role="group" aria-label={words.from}>
+            <button type="button" class="t-new" data-from="new" aria-pressed="false"><svg viewBox="0 0 26 24" aria-hidden="true"><path d="M13 23V11" fill="none" stroke="#3F7F1E" stroke-width="2.600" stroke-linecap="round"/><path d="M13 13C4 14 1 8 1 3c7-1 12 2 12 10z" fill="#5FA02C"/><path d="M13 11c0-7 5-10 12-9 0 6-4 10-12 9z" fill="#86C440"/><path d="M6 23.500q7-4 14 0z" fill="#8A5A2E"/></svg>{words.new}</button>
+            <span aria-hidden="true">{words.from}</span>
+            {for (at in 0..all.length) key(at) <button type="button" class={"t-" + all[at].id} data-from={all[at].id} aria-pressed={if (at == 0) "true" else "false"}>{all[at].name}</button>}
+        </div>
+        {for (at in 0..all.length) key(at) <Kept one={all[at]} shown={at == 0} words={words}/>}
+        <article class="venu" data-venu="new" aria-label={words.new} hidden=""><First steps={steps} words={first}/></article>
+    </div>;
+}

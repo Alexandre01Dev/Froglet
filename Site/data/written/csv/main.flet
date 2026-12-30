@@ -1,0 +1,5 @@
+include "frogs.csv" using interop.csv as frogs
+
+for (frog in frogs.all()) {
+    print("${frog.name}: ${frog.jumps + 1}")
+}

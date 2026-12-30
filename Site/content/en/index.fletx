@@ -4,15 +4,21 @@ import site.{Home, href};
 import newwords.{Library, NewWords, Browser, Race, Calls, Together};
 import plugs.{Plug, Plugs};
 import unroll.{Unroll};
+import compare.{Compare, From, More, Labels};
+import first.{Lesson, FirstWords};
+import people.{People, Person};
+import rivals.{Rivals, Measure, Duel};
+import written.{Written, Piece};
+import tongue.{Tongue, TongueWords};
 
 // The languages of the first section on them, and what each file answers. The program was run: these are its answers.
 const PLUGS = [
-    Plug(id: "python", name: "Python", strength: "data and AI", file: "weather.py", brings: "weather.{weather}", says: "rain on the pond", plugged: true),
+    Plug(id: "python", name: "Python", strength: "data and AI", file: "weather.py", brings: "weather.{weather}", says: "rain, 12 °C", plugged: true),
     Plug(id: "rust", name: "Rust", strength: "speed and safety", file: "jump.rs", brings: "jump.{jump}", says: "a 3 m jump", plugged: true),
     Plug(id: "java", name: "Java", strength: "the enterprise", file: "Tongue.java", brings: "Tongue.{reach}", says: "a 3 cm tongue", plugged: true),
     Plug(id: "c", name: "C", strength: "systems", file: "weight.c", brings: "weight.{weight}", says: "20 grams", plugged: false),
     Plug(id: "csharp", name: "C#", strength: "apps and games", file: "Flies.cs", brings: "Flies.{Left}", says: "7 flies left", plugged: false),
-    Plug(id: "typescript", name: "TypeScript", strength: "the web", file: "song.ts", brings: "song.{song}", says: "ribbit ribbit", plugged: false),
+    Plug(id: "typescript", name: "TypeScript", strength: "the web", file: "song.ts", brings: "song.{song}", says: "do re mi", plugged: false),
 ];
 
 // The libraries that bring words, each with its program, with those words and without them. All of these programs were run,
@@ -43,6 +49,87 @@ const LIBRARIES = [
 // How the words of web.routes become ordinary Froglet.
 const ROUTES = "/// server 8080 { get \"/\" => \"text\" } becomes an ordinary HTTP server.\nexport fun lower(text: String, file: String): String {\n    const open = text.indexOf(\"{\")\n    var out = \"const site = HttpServer()\\n\"\n    var line = \"\"\n    for (i in open + 1..text.length) {\n        const c = text.substring(i, 1)\n        if (c == \"\\n\" || c == \"}\" && i == text.length - 1) {\n            out = out + route(line.trim())\n            line = \"\"\n        } else {\n            line = line + c\n        }\n    }\n    return out + \"site.listen(\" + text.substring(6, open - 6).trim() + \")\\n\"\n}\n\nfun route(line: String): String {\n    const arrow = line.indexOf(\"=>\")\n    if (arrow < 0) { return \"\" }\n    const space = line.indexOf(\" \")\n    const path = line.substring(space, arrow - space).trim()\n    const reply = line.substring(arrow + 2, line.length - arrow - 2).trim()\n    return \"site.\" + line.substring(0, space) + \"(\" + path +\n        \", fun(request: HttpRequest, response: HttpResponse): Void { response.text(\" + reply + \") })\\n\"\n}";
 
+
+// What Froglet keeps from the languages that a reader knows. The programs and their answers are in data/side-by-side/, where all of
+// them were run on 29 December 2026, the small lines of `more` too.
+const FROM = [
+    From(id: "javascript", name: "JavaScript", takes: "Small functions that you chain.", says: "Filter, transform, join: the line *reads from left to right*.",
+        more: [More(what: "Read safely", code: "lily?.name ?? \"nobody\""), More(what: "A button in the code", code: "<button onClick={jump}>Hop</button>")]),
+    From(id: "python", name: "Python", takes: "Write it, run it.", says: "No class, no entry point: *the file is the program*.",
+        more: [More(what: "Part of a list", code: "jumps[0:2]"), More(what: "Check an idea", code: "assert(total == 10)")]),
+    From(id: "typescript", name: "TypeScript", takes: "Types where you want them.", says: "Write them where they help. *frog works out the others*.",
+        more: [More(what: "Without any type", code: "fun add(a, b) { return a + b }"), More(what: "Take a function", code: "change: fun(Int): Int")]),
+    From(id: "java", name: "Java", takes: "Interfaces that say it all.", says: "You know what an object can do *without opening its code*.",
+        more: [More(what: "Extend a class", code: "class Toad extends Animal"), More(what: "Make a jar", code: "frog build --target jvm main.flet")]),
+    From(id: "kotlin", name: "Kotlin", takes: "A null that warns you.", says: "The ? says that the value may be missing, and what to do then *fits in the same line*.",
+        more: [More(what: "Recognise a type", code: "if (toad is Toad found) { … }"), More(what: "Name your arguments", code: "shout(\"hop\", loud: true)")]),
+    From(id: "csharp", name: "C#", takes: "A copy with one thing changed.", says: "The first value *stays as it was*.",
+        more: [More(what: "Wait without blocking", code: "const got = await load()"), More(what: "Fill in what is missing", code: "nick ??= \"Lily\"")]),
+    From(id: "rust", name: "Rust", takes: "Cases that carry a value.", says: "A landing keeps its distance, a miss has none, and *no case can be forgotten*.",
+        more: [More(what: "A result or an error", code: "Result<Int, String>"), More(what: "Pass the error on", code: "const once = half(n)?")]),
+    From(id: "swift", name: "Swift", takes: "Tidying up, written right away.", says: "You open the gate and write at once that it closes. It will, at the end, *whatever happens*.",
+        more: [More(what: "Short names", code: ".Landed(m)"), More(what: "Values that are copied", code: "struct Spot { var x: Int = 0 }")]),
+];
+// The first program of someone who is new to programming, step by step. The words between stars are the ones that matter.
+const STEPS = [
+    Lesson(turn: "line", name: "One line", says: "print writes on the screen. This single line is already *a whole program*.", does: "Put 20 in place of the 7.", old: "7", new: "20", next: "Next: a function"),
+    Lesson(turn: "function", name: "A function", says: "land adds the points of a jump to a score. It has a name: you *write it once*, and use it everywhere.", does: "Give 10 points instead of 3.", old: "land(score, 3)", new: "land(score, 10)", next: "Next: types"),
+    Lesson(turn: "types", name: "Types", says: "Int means a whole number. If you slip, frog tells you *before the program starts*.", does: "Write a word instead of the 3, and read what frog answers.", old: "land(score, 3)", new: "land(score, \"three\")", next: "Next: a test"),
+    Lesson(turn: "test", name: "A test", says: "It checks the rule *for you*, as many times as you like.", does: "Expect 11 instead of 10: the test sees it.", old: "== 10", new: "== 11", next: "Next: an object"),
+    Lesson(turn: "object", name: "An object", says: "The contest *remembers the best score* from one jump to the next.", does: "Give Moss 12 points.", old: "score: 8", new: "score: 12", next: ""),
+];
+
+// Froglet beside Rust. The figures are those of data/rust/recorded.json, written here by hand: perf/benchmarks has all of them.
+const MEASURES = [
+    Measure(id: "speed", tab: "Speed", before: "Up to", big: "6.7×", after: "faster than Rust.", says: "To count 7.5 million words, Froglet takes *75 milliseconds*. Rust takes 508.", better: "faster", races: [
+        Duel(what: "Counting words", times: "6.7×", share: 15, ours: "75 ms", theirs: "508 ms"),
+        Duel(what: "Spotting duplicates", times: "4.4×", share: 23, ours: "70 ms", theirs: "307 ms"),
+        Duel(what: "Cutting and joining text", times: "3.9×", share: 26, ours: "92 ms", theirs: "355 ms"),
+        Duel(what: "Running a priority queue", times: "3.2×", share: 31, ours: "66 ms", theirs: "214 ms"),
+    ], notes: "Ordinary programs, each language with its own library, Apple M1 Pro, 29 December 2026. Beside a Rust tuned by hand, the word count is still 2.1× faster. On a sort, Rust is 5% ahead."),
+    Measure(id: "memory", tab: "Memory", before: "Up to", big: "2.8×", after: "less memory than Rust.", says: "In a map of a million numbers, each entry takes *26 bytes*. In Rust, 72.", better: "less", races: [
+        Duel(what: "A map of numbers", times: "2.8×", share: 36, ours: "26 bytes", theirs: "72 bytes"),
+        Duel(what: "A map of words", times: "2.7×", share: 37, ours: "58 bytes", theirs: "155 bytes"),
+        Duel(what: "A set of numbers", times: "2.0×", share: 50, ours: "19 bytes", theirs: "38 bytes"),
+        Duel(what: "Texts of 102 characters", times: "1.8×", share: 55, ours: "139 bytes", theirs: "251 bytes"),
+    ], notes: "What one element takes out of a million, Apple M1 Pro, 29 December 2026. A closure takes less in Rust."),
+    Measure(id: "size", tab: "File size", before: "Up to", big: "4.9×", after: "smaller than with Rust.", says: "A program that sorts fits in *89 KB*. With Rust, 435.", better: "smaller", races: [
+        Duel(what: "A sort", times: "4.9×", share: 20, ours: "89 KB", theirs: "435 KB"),
+        Duel(what: "A calculation", times: "4.1×", share: 24, ours: "105 KB", theirs: "435 KB"),
+        Duel(what: "A map", times: "4.1×", share: 24, ours: "105 KB", theirs: "436 KB"),
+        Duel(what: "A priority queue", times: "3.6×", share: 28, ours: "122 KB", theirs: "435 KB"),
+    ], notes: "Files ready to run on macOS, both built for speed, 29 December 2026. Built to be small instead, Rust goes down to 286 KB."),
+];
+
+// What each window of a small language holds.
+const TONGUE = TongueWords(yours: "your language", uses: "the program that uses it", rules: "the rules of this language", fine: "No problems");
+
+// Code that writes code: the programs, and what frog writes from them, are in data/written/, and tools/written.mjs runs them.
+const PIECES = [
+    Piece(id: "derive", mark: "", tab: "derive", title: "Three words, and frog writes the rest.", says: "Each word asks a package to write code for your type. *Take a word away, and its code goes with it*.", right: "", sees: "The program prints", opens: "", words: "derive", none: "Nothing to write.", more: ""),
+    Piece(id: "count", mark: "", tab: "Your own derive", title: "Six lines, and frog can count your fields.", says: "count.flet is ordinary Froglet. *frog runs it while it compiles*: it reads your type, and gives code back.", right: "What frog writes", sees: "The program prints", opens: "", words: "", none: "", more: "Add a field"),
+    Piece(id: "cycle", mark: "cycle Life { Egg -> Tadpole -> Frog }", tab: "A word of yours", title: "One line writes eight.", says: "You say in what order things go. *A small function in Froglet writes the rest*.", right: "What frog writes", sees: "After the egg", opens: "See the function that writes these lines", words: "", none: "", more: ""),
+    Piece(id: "csv", mark: "using interop.csv", tab: "A table", title: "A table becomes code.", says: "Each row is *checked before the program starts*. Put a word where a number goes, and frog tells you which row.", right: "What frog writes", sees: "One more jump", opens: "", words: "", none: "", more: ""),
+    Piece(id: "types", mark: "typeOf<Frog>()", tab: "Your types", title: "One function for all your types.", says: "typeOf gives the name of a type and its fields. Add a field, and *the function follows*.", right: "The function", sees: "Same function", opens: "", words: "", none: "", more: ""),
+];
+
+// The two programs of the AI: the one that it gets wrong, and the one that it puts right.
+const WRONG = "enum Weather { Sun, Rain, Storm }\n\nfun plan(weather: Weather): String {\n    return match (weather) {\n        .Sun => \"nap on a leaf\",\n        .Rain => \"catch flies\",\n    };\n}\n\nprint(plan(Weather.Storm));\n";
+const RIGHT = "enum Weather { Sun, Rain, Storm }\n\nfun plan(weather: Weather): String {\n    return match (weather) {\n        .Sun => \"nap on a leaf\",\n        .Rain => \"catch flies\",\n        .Storm => \"hide under a stone\"\n    };\n}\n\nprint(plan(Weather.Storm));\n";
+
+// Who Froglet is for. What a company pays for, and does not, is on the enterprise page.
+const PEOPLE = [
+    Person(kind: "beginner", who: "Beginners", says: "You are starting out, or you have *never written code*.", gets: ["Your first program is one line long.", "When something is wrong, frog says where and why.", "The book explains the words that others take for granted."], link: "Start the book", page: href("book/01-hello")),
+    Person(kind: "developer", who: "Developers", says: "You already have code, and *habits of your own*.", gets: ["Your Python, Rust, Java or C files import as they are.", "The same code makes a program, a web page or a library.", "Your AI gets clear answers from frog, and puts itself right."], link: "Compare with my language", page: href("compare/index")),
+    Person(kind: "company", who: "Companies", says: "You have a team, and code *that has to last*.", gets: ["One file at a time: what you have stays in place.", "The project says what its packages are allowed to do.", "Free for every company, whatever its size. Still experimental: begin with a small tool."], link: "Froglet in a company", page: href("enterprise")),
+    Person(kind: "angel", who: "Investors", says: "You look for a project *to back early*.", gets: ["Froglet is free. LilyFrame, the engine made with it, will have a paid licence for larger companies.", "The compiler is written in Froglet itself.", "The measurements are public, even those that Rust wins."], link: "See the licences and write to us", page: href("enterprise")),
+];
+
+// The three programs that one can start from. Each of them was run.
+const COUNTER = "include std.dom;\n\nstate jumps = 0;\n\nfun jump(e: Event) { jumps += 1; }\n\nexport fun App(): Node {\n    return <button onClick={jump}>\n        Jumps: {jumps}\n    </button>;\n}";
+const RULE = "drop ruby at level 5 chance 20%\ndrop crown at level 10 chance 3%";
+const ORDERS = "include std.fs as fs;\ninclude std.json as json;\n\nrecord Order { paid: Bool, cents: Int }\n\nconst text = fs.readText(\"orders.json\");\nvar total = 0;\nfor (order in json.decode<List<Order>>(text)) {\n    if (order.paid) { total += order.cents; }\n}\nprint(total);";
+
 // The home page. Its text is here; its drawings, its small editors and what they do are the scripts of Site/home, which find
 // their places by the ids.
 export fun App(): Node {
@@ -50,9 +137,9 @@ export fun App(): Node {
         <section class="tete" id="tete">
           <svg id="eau" aria-hidden="true"></svg>
           <div class="large">
+            <p class="genre">Froglet · Programming language</p>
             <h1>It is time to reinvent the wheel.</h1>
-            <p class="chapeau">Froglet is a multi-paradigm, extensible, all-terrain programming language, designed for humans and AI agents to build reliable software together. It teaches the agents how to use it.</p>
-            <p class="gestes"><a class="plein" href={href("book/index")}>Learn Froglet</a><a class="lien" href={href("reference/index")}>Open the reference</a></p>
+            <p class="chapeau">Froglet is a multi-paradigm, extensible, all-terrain programming language, designed for humans and AI agents to build <span class="fluo">reliable software</span> together. It teaches the agents how to use it.</p>
             <div class="falaise">
               <div class="route"><svg id="decor" aria-hidden="true"></svg><svg id="route" role="img" aria-label="The frog of Froglet pushes a wheel: you choose how many sides it has"></svg></div>
               <div class="ribbit" id="hero">
@@ -67,29 +154,18 @@ export fun App(): Node {
           </div>
           <svg id="devant" aria-hidden="true"></svg>
         </section>
-        <section class="bloc" id="tadpole">
-          <div class="danse-tete">
-            <div>
-              <h2>Make it dance, in code or with nodes.</h2>
-              <p>Pick the steps in the nodes. Pull a wire into the empty space, and a menu offers what comes next. Pull it onto a node, and the order changes. The code writes itself beside them; change the code, and the nodes follow. It is one program, and the tool is called <a href={href("tadpole")}>Tadpole</a>.</p>
-              <p class="gestes"><button class="plein" type="button" id="lance">Play</button></p>
-            </div>
-            <svg id="piste" role="img" aria-label="The frog, headphones on, dances on a record"></svg>
-          </div>
-          <div class="danse">
-            <div class="ribbit">
-              <div class="onglets"><span class="puce">main.flet</span></div>
-              <div class="volet" data-langue="froglet" data-modifiable="" id="danse"></div>
-              <div class="etat"><span class="ok" id="danseEtat" aria-live="polite">No problems</span></div>
-            </div>
-            <div>
-              <div class="toile" id="toile"></div>
-            </div>
-          </div>
+        <section class="bloc" id="langage">
+          <h2>Keep the best of every language.</h2>
+          <p>Choose one that you know, and see what you will <span class="trait">feel at home with</span>.</p>
+          <Compare all={FROM} steps={STEPS} words={Labels(from: "I know", new: "I’m new", same: "Same answer", more: "And also")} first={FirstWords(title: "Your first program, one step at a time.", path: "The five steps", yours: "Your turn", change: "Do it for me", back: "Put it back", book: "Go on with the book", page: href("book/01-hello"))}/>
+        </section>
+        <section class="bloc" id="vitesse">
+          <div class="rapide" id="rapide"><p class="rapide-mot">Fast<i class="rapide-point"></i></p><p class="rapide-dit">One leap, and the fly never saw it coming.</p><svg aria-hidden="true"></svg></div>
+          <Rivals all={MEASURES} rival="Rust" tabs="What is measured" link="All the results" page={href("perf/benchmarks#rust")}/>
         </section>
         <section class="bloc" id="brancher">
-          <h2>Combine the power of other languages in Froglet.</h2>
-          <p>Each language has its strengths. Plug one in, then another: they work together in the same program, and your code stays where it is.</p>
+          <h2>Combine the <span class="puissance">power</span> of other languages in Froglet.</h2>
+          <p>Each language has its strengths. Plug one in, then another: <span class="fluo">they work together</span> in the same program, and <span class="trait">your code stays where it is</span>.</p>
           <Plugs plugs={PLUGS} label="Languages to plug in" count="languages plugged in:" all="Six languages, one program." empty="nothing plugged in"/>
         </section>
         <section class="bloc" id="autres" aria-label="Each language, both ways">
@@ -117,14 +193,17 @@ export fun App(): Node {
         <section class="bloc" id="syntaxe">
           <div class="danse-tete">
             <div>
-              <h2>Invent your own syntax.</h2>
-              <p>One sentence for each side of the die, and you decide how it is written. Froglet reads that file, checks it and compiles it with the rest of the program.</p>
-              <p>Change a sentence, then throw the die again.</p>
-              <p class="gestes"><button class="plein" type="button" id="lancer">Throw the die</button></p>
+              <h2>Create your own <span class="compile">compiled</span> language.</h2>
+              <p><span class="fluo">You write the rules.</span> frog reads them, checks your files and <span class="trait">compiles them</span> with the rest of your program.</p>
+              <div class="face"><div class="viens" role="group" aria-label="Languages"><button type="button" class="t-dice" data-tongue="dice" aria-pressed="true">A treasure</button><button type="button" class="t-minic" data-tongue="minic" aria-pressed="false">Mini-C</button><button type="button" class="t-minigo" data-tongue="minigo" aria-pressed="false">Mini-Go</button></div></div>
+              <div data-about="dice"><p><span class="fluo">One sentence for each face of the dice</span>. Change one, then roll.</p><p class="gestes"><button class="plein" type="button" id="lancer">Roll the dice</button></p></div>
+              <div data-about="minic" hidden=""><p>Pointers, a goto and 32-bit numbers. Past the largest one, + <span class="fluo">starts again below zero</span>.</p><p class="gestes"><button class="plein" type="button">Run the program</button></p></div>
+              <div data-about="minigo" hidden=""><p>A slice that shares the memory of its array. Here the same + goes on counting: <span class="fluo">you decide what it means</span>.</p><p class="gestes"><button class="plein" type="button">Run the program</button></p></div>
             </div>
             <svg id="coffre" role="img" aria-label="The frog waits on a chest, a die in its hand"></svg>
           </div>
-          <div class="ribbit syntaxe">
+          <div class="cartes">
+          <div class="ribbit syntaxe t-dice" data-window="dice">
             <div class="colonne">
               <div class="onglets"><span class="puce">chest.prizes</span><small>your syntax</small></div>
               <div class="volet" data-modifiable="" id="regles"></div>
@@ -138,10 +217,13 @@ export fun App(): Node {
             </div>
             <div class="etat"><span class="ok" id="regleEtat" aria-live="polite">No problems</span></div>
           </div>
+          <Tongue id="minic" ink="c" words={TONGUE}/>
+          <Tongue id="minigo" ink="go" words={TONGUE}/>
+          </div>
         </section>
         <section class="bloc" id="agrandir">
-          <h2>A library can make the language bigger.</h2>
-          <p>A library usually brings functions. In Froglet, it can also bring words of its own. You add it to the project, and you write with them.</p>
+          <h2>A library can make the language <span class="grandir"><i style="font-size: 0.80em">b</i><i style="font-size: 0.88em">i</i><i style="font-size: 0.97em">g</i><i style="font-size: 1.05em">g</i><i style="font-size: 1.14em">e</i><i style="font-size: 1.22em">r</i></span>.</h2>
+          <p>A library usually brings functions. In Froglet, it can also bring <span class="fluo">words of its own</span>. You add it to the project, and you write with them.</p>
           <NewWords libraries={LIBRARIES} shows={[
               <Browser label="Address" addresses={["/", "/flies"]} answers={["Welcome to the pond", "7 flies left"]}/>,
               <Race steps={4} ends={[4, 12]}/>,
@@ -151,27 +233,33 @@ export fun App(): Node {
             <details data-lib="http"><summary>See how a library adds “server”: 26 lines of Froglet</summary><p>This small library, web.routes, was written for this page. It turns the words into ordinary Froglet, which frog then checks like the rest. <a href={href("workbench/extension-packages")}>Write your own</a></p><div class="ribbit"><pre class="programme-court"><code>{ROUTES}</code></pre></div></details>
           </NewWords>
         </section>
+        <section class="bloc" id="ecrit">
+          <h2>Code that writes code.</h2>
+          <p>This is metaprogramming. You give the idea, frog writes the code, <span class="fluo">checks it like yours</span>, and only then builds your program.</p>
+          <Written all={PIECES} label="Ways to write code with code"/>
+          <p class="suite"><code>derive</code> is brand new: the published <code>frog</code> does not have it yet. <a href={href("workbench/metaprogramming")}>Read the guide</a></p>
+        </section>
         <section class="bloc ia" id="ia">
           <div>
-            <h2>Your AI already writes it.</h2>
-            <p><code>frog new</code> puts the rules of the language in the project, beside the code. When your AI hesitates, it asks <code>frog</code>, which reads the code again, explains and repairs. Ask it something yourself.</p>
-            <div class="questions" role="group" aria-label="What your AI asks">
-              <button type="button" data-commande="frog new shop"><b>Let's start a shop.</b><code>frog new shop</code></button>
-              <button type="button" data-commande="cat shop/AGENTS.md" data-avant="frog new shop"><b>Which rules do I follow?</b><code>cat shop/AGENTS.md</code></button>
-              <button type="button" data-commande="frog doc std.json"><b>How do I read JSON?</b><code>frog doc std.json</code></button>
-              <button type="button" data-commande="frog check main.flet"><b>Read my code and repair it.</b><code>frog check main.flet</code></button>
-              <button type="button" data-commande="frog explain FLET1103"><b>What does FLET1103 mean?</b><code>frog explain FLET1103</code></button>
-              <button type="button" data-commande="frog run main.flet"><b>Run it.</b><code>frog run main.flet</code></button>
+            <h2>Your AI learns from its mistakes.</h2>
+            <p>It writes, <code>frog</code> reads it over. For each mistake, it says <span class="fluo">where, what is wrong and what is missing</span>. Your AI understands, puts it right and tries again, <span class="trait">on its own</span>.</p>
+            <div class="questions" id="apprend" data-wrong={WRONG} data-right={RIGHT} role="group" aria-label="What your AI does">
+              <button type="button" data-asks="cat main.flet"><b>I wrote this.</b><code>cat main.flet</code></button>
+              <button type="button" data-asks="frog check main.flet"><b>frog, is it right?</b><code>frog check main.flet</code></button>
+              <button type="button" data-asks="frog check main.flet"><b>I see, I forgot the storm!</b><code>frog check main.flet</code></button>
+              <button type="button" data-asks="frog run main.flet"><b>It works.</b><code>frog run main.flet</code></button>
             </div>
+            <p class="gestes"><button type="button" class="plein" id="rejoue">Play it again</button><a href={href("tools/for-ai-agents")}>Set up a project for your AI</a></p>
           </div>
           <div class="poste">
-            <svg id="robot" role="img" aria-label="A robot types code while the frog drinks its chocolate in a deck chair"></svg>
+            <svg id="robot" role="img" aria-label="A robot types code while the frog drinks a hot chocolate in a deckchair"></svg>
             <div class="ecran-ia"><div class="terminal2" id="terminal"></div></div>
+            <p class="sous">The robot plays a part. frog is the real one, in your browser.</p>
           </div>
         </section>
         <section class="bloc" id="reflexes">
-          <h2>Old habits? frog takes care of them.</h2>
-          <p>Do you come from another language? Write the way you are used to. <code>frog check</code> puts the words of Froglet in their place and shows you every line it changed.</p>
+          <h2>Old habits, yours or your AI’s: frog takes care of them.</h2>
+          <p>An AI has read a lot of JavaScript and Python, so it mixes them in. <code>frog check</code> puts Froglet’s words back <span class="fluo">by itself</span>, before you even see the mistake, and shows each line that it changed. It does <span class="trait">the same for you</span>.</p>
           <div class="pastilles" id="origines" role="tablist" aria-label="The language you come from"></div>
           <div class="reflexe">
             <div class="ribbit">
@@ -186,7 +274,7 @@ export fun App(): Node {
           <div class="danse-tete">
             <div>
               <h2>A program, a page or a library.</h2>
-              <p>One file is enough. frog makes it an app compiled to machine code, a web page, or a library that C and Python call like one of theirs.</p>
+              <p><span class="fluo">One file is enough.</span> frog makes it an app compiled to machine code, a web page, or a library that C and Python call like one of theirs.</p>
               <div class="pastilles" id="cibles" role="tablist" aria-label="What you want to get"></div>
             </div>
             <svg id="magie" role="img" aria-label="The frog, a magician tonight, pulls a program out of its hat"></svg>
@@ -228,7 +316,7 @@ export fun App(): Node {
         </section>
         <section class="bloc" id="bibliotheque">
           <h2>A whole library, one hop away.</h2>
-          <p>It comes with frog. Take a book and change its example: it runs right here. The rest is on <a href={href("tools/frogpkg/overview")}>frogpkg</a>.</p>
+          <p>It comes with frog. Take a book and change its example: it <span class="fluo">runs right here</span>. The rest is on <a href={href("tools/frogpkg/overview")}>frogpkg</a>.</p>
           <div class="etagere"><div class="rayon" id="rayon"></div></div>
           <div class="ribbit livre-ouvert">
             <div class="onglets"><span class="puce" id="nomLivre"></span><small id="dit"></small></div>
@@ -237,23 +325,80 @@ export fun App(): Node {
             <div class="sortie page-livre" id="pageLivre" hidden=""></div>
           </div>
         </section>
-        <section class="bloc apprendre">
-          <div class="intro">
-            <h2>From tadpole to frog.</h2>
-            <p>Twenty-seven chapters, from the first <code>print</code> to a whole project. You can change the examples and run them in the page.</p>
+        <section class="bloc" id="tadpole">
+          <div class="danse-tete">
+            <div>
+              <h2>See your code, and make nodes of your own.</h2>
+              <p>Write a function: <span class="fluo">it becomes a node</span>. Change a node, and the code follows. Change the code, and the node follows.</p>
+              <p class="gestes"><button class="plein" type="button" id="monNoeud" data-cree="Create my node" data-retire="Remove my node">Create my node</button><button class="lien-bouton" type="button" id="lance">Run</button><a href={href("tadpole")}>Learn Tadpole, the tool with the nodes</a></p>
+            </div>
+            <svg id="piste" role="img" aria-label="The frog, in headphones, dances on a record"></svg>
           </div>
-          <ol class="etapes">
-            <li><b>First hops</b><span>install, run, write small programs</span></li>
-            <li><b>Shapes of data</b><span>records, structs, classes, enums</span></li>
-            <li><b>Many things at once</b><span>lists, maps, lambdas</span></li>
-            <li><b>Sharing and changing</b><span>who holds a value, who may change it</span></li>
-            <li><b>When things go wrong</b><span>errors you can see coming, tests</span></li>
-            <li><b>Bigger programs</b><span>modules, projects, packages</span></li>
-            <li><b>At the same time</b><span>waiting without blocking, working in parallel</span></li>
-            <li><b>Out of the pond</b><span>the web, C, the final project</span></li>
-          </ol>
-          <p class="gestes"><a class="plein" href={href("book/01-hello")}>Start</a><a href={href("compare/index")}>Compare with your language</a></p>
+          <div class="danse">
+            <div class="ribbit">
+              <div class="onglets"><span class="puce">main.flet</span></div>
+              <div class="volet" data-langue="froglet" data-modifiable="" id="danse"></div>
+              <div class="etat"><span class="ok" id="danseEtat" aria-live="polite">No problems</span></div>
+            </div>
+            <div>
+              <div class="toile" id="toile"></div>
+            </div>
+          </div>
         </section>
-        <p class="auteur"><b>Froglet is created by Alexandre Taillet.</b> <small>Kodee, the Kotlin mascot, is by JetBrains s.r.o., under the CC BY 4.0 licence. Redrawn here, smaller and rounder.</small></p>
+        <section class="bloc" id="pour-qui">
+          <h2>Who is Froglet for?</h2>
+          <People all={PEOPLE}/>
+        </section>
+        <section class="bloc" id="contribuer">
+          <div class="lily" id="lily">
+            <svg class="lily-elle" aria-hidden="true"></svg>
+            <svg class="lily-nom" viewBox="0 0 330 124" role="img" aria-label="Lily"><path class="boucle" pathLength="1" d="M8 92C30 34 92 4 112 40C126 68 82 88 78 56C74 22 132 22 166 60"/><path class="pointe" pathLength="1" d="M146 58L168 62L169 39"/><path class="nom-1" pathLength="1" d="M196 88C220 78 238 44 233 26C229 12 215 18 216 40C217 66 212 90 199 93C188 95 191 82 203 84C218 87 228 98 243 90"/><path class="nom-2" pathLength="1" d="M243 90C250 85 254 74 257 62C253 78 252 92 262 91C276 88 292 44 287 26C282 14 273 32 273 54C273 76 274 92 284 91C293 90 297 76 299 62"/><path class="nom-3" pathLength="1" d="M299 62C296 78 297 90 305 89C313 88 317 74 320 62C317 88 313 116 299 118C288 118 294 101 324 88"/><path class="nom-4" d="M259 46v.1"/></svg>
+            <h2>Help Lily improve the language.</h2>
+          </div>
+          <div class="aide">
+            <div>
+              <p>Lily dreams of <span class="fluo">a bigger pond</span>. Every word that you teach makes it grow.</p>
+              <div class="viens" role="group" aria-label="Words to try"><button type="button" data-de="ruby" data-line="print(&quot;hop&quot;.upcase())" aria-pressed="true">upcase</button><button type="button" data-de="javascript" data-line="print(&quot;hop&quot;.toUpperCase())" aria-pressed="false">toUpperCase</button><button type="button" data-de="javascript" data-line="console.log(&quot;hop&quot;)" aria-pressed="false">console.log</button><button type="button" data-de="php" data-line="echo(&quot;hop&quot;)" aria-pressed="false">echo</button></div>
+            </div>
+            <div class="ribbit">
+              <div class="onglets"><span class="puce">main.flet</span></div>
+              <div class="volet" data-langue="froglet" data-modifiable="">{"print(\"hop\".upcase())"}</div>
+              <div class="rend" data-said="" data-knows="Lily knows this one, and writes" data-misses="Lily does not know this one yet." data-fine="This is Froglet already."><p aria-live="polite">Lily does not know this one yet.</p><a href={href("contributing")}>Teach it</a></div>
+            </div>
+          </div>
+          <div class="etang">
+            <article><i aria-hidden="true">Aa</i><h3>Teach Lily a word</h3><p>One line in a small function is enough. You need not know the compiler.</p><a href={href("contributing")}>See how</a></article>
+            <article><i aria-hidden="true">!</i><h3>Tell what goes wrong</h3><p>Send the program, and say what you expected.</p><a href="mailto:ata@taillet.net">Write to me</a></article>
+            <article><i aria-hidden="true">é</i><h3>Translate a page</h3><p>The site speaks English and French. Which language is next?</p><a href={href("contributing")}>Change this site</a></article>
+            <article><i aria-hidden="true">{"{ }"}</i><h3>Share a package</h3><p>A tool, a grammar, a small language: others can add it to their project.</p><a href={href("tools/frogpkg/publishing")}>Make a package</a></article>
+          </div>
+          <p class="sous">The sources will be on GitHub with the first version. Until then, a question or a suggestion? Contact me: <a href="mailto:ata@taillet.net">ata@taillet.net</a></p>
+        </section>
+        <section class="bloc" id="plus">
+          <h2>Want more?</h2>
+          <p>Combine Froglet with LilyFrame, and <span class="fluo">see what the web can really do</span>.</p>
+          <div class="lf-cadre" id="lilyframe">
+            <div class="lf-etang" role="img" aria-label="A drawing application open on a laptop, at the edge of a pond at night"></div>
+            <div class="lf-mots">
+              <div><p class="lf-nom"><svg class="lf-nenuphar" viewBox="0 0 20 20" aria-hidden="true"><path fill="#4FB36B" d="M10 1.500a8.500 8.500 0 1 0 8.500 8.500H10z"/><circle fill="#F78BB6" cx="14.4" cy="5.600" r="2.900"/></svg>LilyFrame</p><p class="lf-gros">Your site becomes an app.<br/>Without Chrome inside.</p></div>
+              <div><p>Write the screen, the colours and the server in Froglet, and frog compiles them. LilyFrame opens your app in a window of its own, and draws every pixel with its own engine.</p><a class="lf-lien" href="https://lilyframe.dev/">Discover LilyFrame</a></div>
+            </div>
+            <dl class="lf-poids"><div><dt>LilyFrame</dt><dd style="--part:9%"><b>33.7 MB</b></dd></div><div><dt>Electron</dt><dd style="--part:100%"><b>375.1 MB</b></dd></div></dl>
+            <p class="lf-poids-dit">The folder to ship for an app of one line of text, on Windows x64. One run, on 6 December 2026, with Electron 45.6.1. LilyFrame opens apps on macOS and Windows; Linux and phones come later.</p>
+          </div>
+        </section>
+        <section class="bloc departs" id="commencer">
+          <h2>Start with something of yours.</h2>
+          <div class="trois">
+            <article><h3>Build a web page</h3><p>A button that counts. <span class="fluo">The page is the program.</span></p><pre class="programme-court"><code data-ink="froglet">{COUNTER}</code></pre><p class="resultat"><samp>Jumps: 3</samp></p><a href={href("notes/web-page")}>Build this page</a></article>
+            <article><h3>Make a game rule</h3><p>Two rewards, in <span class="fluo">words that the project chose</span>.</p><pre class="programme-court"><code data-ink="loot">{RULE}</code></pre><p class="resultat"><code>rewards.ruby(5, 19)</code> <samp>true</samp></p><a href={href("workbench/grammars")}>Write the grammar</a></article>
+            <article><h3>Automate a task</h3><p>Out of 100,000 orders, add up the ones that are paid, in cents.</p><pre class="programme-court"><code data-ink="froglet">{ORDERS}</code></pre><p class="resultat"><samp>449739000</samp></p><a href={href("notes/json-tasks")}>Work with JSON</a></article>
+          </div>
+        </section>
+        <section class="bloc fin">
+          <p class="devise">Go simple, go far.</p>
+          <p class="gestes"><a class="plein" href={href("book/01-hello")}>Write my first program</a><a href={href("compare/index")}>Compare with my language</a><a href={href("reference/index")}>Open the reference</a></p>
+        </section>
+        <p class="auteur"><b>Froglet is created by <a href={href("author")}>Alexandre Taillet</a>.</b></p>
     </Home>;
 }

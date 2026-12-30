@@ -1,0 +1,9 @@
+import syntax demo.count
+
+derive FieldCount
+record Player {
+    name: String,
+    score: Int
+}
+
+print(fieldCountPlayer())

@@ -161,7 +161,12 @@
     "footer.written": "1e4af959",
     "footer.also": "f772cb61",
     "footer.ai": "dac14c6e",
+    "footer.who": "0a19d13d",
     "footer.glossary": "2367879e",
+    "footer.licence": "51e43a51",
+    "footer.licenceRest": "190ae235",
+    "footer.licenceOr": "2bbdb472",
+    "footer.licenceChoice": "b0452b3a",
     "theme.label": "da50c773",
     "theme.auto": "f445234e",
     "theme.light": "df58d788",
@@ -686,6 +691,7 @@
     "page/workbench/editor": "7d0f8f4b",
     "page/workbench/tutorial": "b91a5d79",
     "page/workbench/extension-packages": "c79e080c",
+    "page/workbench/metaprogramming": "7fc055d3",
     "page/perf/index": "0d7e435f",
     "page/perf/fast-code": "085c962c",
     "page/perf/automatic": "9f50e539",
@@ -728,6 +734,7 @@
     "page/changelog/index": "5d7e93c7",
     "page/contributing": "bc4400da",
     "page/ai": "dac14c6e",
+    "page/author": "0a19d13d",
     "page/glossary": "2367879e",
     "reason/It needs the packages json and text, which a page does not have.": "551ea443",
     "reason/The warning is printed by frog check --warnings.": "ed40c032",
@@ -819,5 +826,6 @@
     "reason/The program needs pond.html around it, and a block has no page. The command above makes one.": "d3b05e9d",
     "reason/The mistakes are in pond.moss, and frog run takes main.flet.": "9d1a2273",
     "reason/This is a site, and it asks a server. The command above makes the page.": "97732760",
-    "reason/This is a site, and a block has no HTML page around it. The command above makes the page.": "ac7919cf"
+    "reason/This is a site, and a block has no HTML page around it. The command above makes the page.": "ac7919cf",
+    "reason/The frog of this page does not know derive yet.": "109d8c53"
 }

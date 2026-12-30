@@ -1,0 +1,22 @@
+record Frog { name: String, score: Int }
+
+fun land(frog: Frog, points: Int): Frog {
+    return frog with { score: frog.score + points }
+}
+
+class Contest {
+    var winner: String = "nobody"
+    var best: Int = 0
+
+    fun enter(frog: Frog) {
+        if (frog.score > this.best) {
+            this.winner = frog.name
+            this.best = frog.score
+        }
+    }
+}
+
+const contest = Contest()
+contest.enter(land(Frog(name: "Lily", score: 7), 3))
+contest.enter(Frog(name: "Moss", score: 8))
+print(contest.winner, contest.best)

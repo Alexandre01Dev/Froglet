@@ -1,0 +1,28 @@
+import std.meta.*
+
+// Records already implement both hooks. Match ByValue for the other two kinds.
+export fun equality(item: Declaration): Generation {
+    var out = Generation()
+    if (item.kind == "record") { return out }
+    var same = boolean(true)
+    for (field in item.fields) {
+        var left = access(reference("this"), field.name)
+        var right = access(reference("other"), field.name)
+        same = binary(same, "&&", binary(left, "==", right))
+    }
+    out.method("equals", [param("other", item.name)], "Bool", [give(same)])
+    return out
+}
+
+export fun hashValue(item: Declaration): Generation {
+    var out = Generation()
+    if (item.kind == "record") { return out }
+    var hash = integer(0)
+    for (field in item.fields) {
+        if (field.type.spelling == "Int") {
+            hash = binary(binary(hash, "*", integer(31)), "+", access(reference("this"), field.name))
+        }
+    }
+    out.method("hashCode", [], "Int", [give(hash)])
+    return out
+}

@@ -1,0 +1,8 @@
+{
+  "schemaVersion": 1, "id": "pond.cycle", "version": "0.1.0", "froglet": { "minimumVersion": "0.1" },
+  "features": [{ "name": "pond.cycle", "permissions": ["declarative", "lowering-code"], "syntaxes": [{
+    "id": "cycle", "category": "topLevelDeclaration", "contexts": ["topLevel"],
+    "pattern": [{ "kind": "keyword", "text": "cycle" }, { "kind": "identifier", "capture": "name" }, { "kind": "tokens", "capture": "body" }],
+    "lowering": { "declarations": [{ "kind": "froglet", "module": "lower.flet", "function": "lower" }] }
+  }] }]
+}

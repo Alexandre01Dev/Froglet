@@ -1,0 +1,30 @@
+// Froglet beside one other language, on the home page: how fast, how much memory, how big a file, one tab each. In each of them the
+// same number of rows, a bar for each language, and a short one is a good one. Froglet draws the three when the site is built, with
+// the first one in view; home/rivals.js moves the bars and the numbers from one to the other. The styles are in home/style.css,
+// under .rivaux. There is no text here, and no figure: the page gives them, with the machine and the day.
+include std.dom;
+import said.{Said};
+
+// times is what the reader reads ("9.6×"), and share is how long Froglet's bar is, out of 100 for the other language.
+export record Duel { what: String, times: String, share: Int, ours: String, theirs: String }
+
+// before, big and after make the title. notes says where the figures come from, and where the other language does better.
+export record Measure { id: String, tab: String, before: String, big: String, after: String, says: String, better: String, races: List<Duel>, notes: String }
+
+fun Row(one: Duel, rival: String, better: String): Node {
+    return <tr>
+        <th scope="row">{one.what}</th>
+        <td class="barres"><span class="barre-a" style={{"--w": "${one.share}%"}}><b>Froglet</b><i></i><small>{one.ours}</small></span><span class="barre-b"><b>{rival}</b><i></i><small>{one.theirs}</small></span></td>
+        <td class="fois"><b>{one.times}</b><small>{better}</small></td>
+    </tr>;
+}
+
+export fun Rivals(all: List<Measure>, rival: String, tabs: String, link: String, page: String): Node {
+    return <div class="rivaux" id="rivaux">
+        <div class="mesures" role="group" aria-label={tabs}>{for (at in 0..all.length) key(at) <button type="button" data-measure={all[at].id} aria-pressed={if (at == 0) "true" else "false"}>{all[at].tab}</button>}</div>
+        <div class="pile">{for (at in 0..all.length) key(at) <div class="rival" data-rival={all[at].id} data-vu={if (at == 0) "" else null}>
+            <div class="dit"><h2>{all[at].before}{" "}<b>{all[at].big}</b>{" "}{all[at].after}</h2><Said text={all[at].says}/><p class="sous">{all[at].notes}{" "}<a href={page}>{link}</a></p></div>
+            <table class="vite" aria-label={all[at].tab}><tbody>{for (one in all[at].races) key(one.what) <Row one={one} rival={rival} better={all[at].better}/>}</tbody></table>
+        </div>}</div>
+    </div>;
+}

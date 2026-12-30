@@ -1,0 +1,4 @@
+include "pond.minigo" as go;
+
+print(go.share(12));
+print(go.add(2147483647));

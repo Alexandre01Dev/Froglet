@@ -1,30 +1,30 @@
+// The home page: the wheel, then what each section does. The wheel starts at once; the others start when the page has nothing else to do, or
+// as soon as the reader comes near one.
 import './repos.js'
-import { phrase, langue, maison, FROGLET, RIBBIT } from './words.js'
+import { phrase, maison, langue } from './words.js'
 import { scene } from './walk.js'
-import { tadpole, ENUMS } from './tadpole.js'
-import { danse } from './dance.js'
-import { coffre } from './chest.js'
-import { lien, mot as mot_ } from './stroke.js'
-import { filet } from './net.js'
-import { DE } from './dice-languages.js'
-import { REFLEXES } from './reflexes.js'
-import { robot } from './robot.js'
-import { terminal } from './terminal.js'
-import { magie } from './magic.js'
-import { rayon } from './library.js'
-import { sandbox } from './sandbox.js'
-import { SORTIES, LIVRES } from './outputs.js'
-import { joueFrog, range } from './frog-books.js'
-import { etapes } from './stages.js'
-import { newWords } from './newwords.js'
-import { plugs } from './plugs.js'
-import { unroll } from './unroll.js'
-import { languages } from './languages.js'
-import { ech, teinte, volet } from './code.js'
-import { menu } from './menu.js'
-import { execute, repare, compile, lance_, dis, charge, la } from './compiler.js'
+import { volet, teinte } from './code.js'
+import { compile, lance_, dis, charge, la } from './compiler.js'
 import { ressort } from './spring.js'
 import { ligneDeau } from './waterline.js'
+import { openRibbit, warmRibbit, hasRibbit } from './ribbit.js'
+import { compare } from './compare.js'
+import { rivals } from './rivals.js'
+import { written } from './written.js'
+import { plugs } from './plugs.js'
+import { gulp } from './gulp.js'
+import { depths } from './depths.js'
+import { languages } from './languages.js'
+import { unroll } from './unroll.js'
+import { helping } from './helping.js'
+import { tongues } from './tongues.js'
+import { newWords } from './newwords.js'
+import { targets } from './targets.js'
+import { sandbox } from './sandbox.js'
+import { shelf } from './shelf.js'
+import { learning } from './learning.js'
+import { habits } from './habits.js'
+import { dancing } from './dancing.js'
 const $ = i => document.getElementById(i)
 // ---------- la roue
 const ROUE_ = phrase('wheelFile') + '.flet'
@@ -108,9 +108,9 @@ const depart = +q.get('n') || 4, GABARIT = etroit ? ECRAN.replace(';\n\nexport',
 const er = volet($('roueflet'), ROUE, { change: () => lis(ed.texte), propose: { nom: ROUE_, fichiers: () => ({ 'main.fletx': ed.texte, [ROUE_]: er.texte }) } }), bulle = document.createElement('div'); bulle.className = 'tuto'; bulle.setAttribute('role', 'status')
 const ed = volet($('ecran'), GABARIT.replace('= 4', '= ' + depart), { change: lis, propose: { nom: 'main.fletx', fichiers: () => ({ 'main.fletx': ed.texte, [ROUE_]: er.texte }) }, apres: h => h.replace(/(sides<?\/?\w*>? ?<span class="op">=<\/span> )<span class="nu2">(\d+)/, '$1<span class="nu2 mut">$2') })
 const recadre = () => { c0 = cadre(); sc.cadre(c0); mare.peins() }; recadre(); lis(ed.texte, false)
-const ide = () => import(RIBBIT + 'ribbit-ide.js'), vraiFrog = () => import(FROGLET + 'frog-cli.js'), rendu = () => import(RIBBIT + 'maker.js') // le meme frog dans Ribbit et dans le terminal plus bas
-const boutonsR = document.querySelectorAll('.ouvre-ribbit'); for (const b of boutonsR) b.addEventListener('pointerenter', () => ide().then(m => m.precharge?.()).catch(() => {}), { once: true })
-for (const b of boutonsR) b.onclick = async () => { const [m, { maker }] = await Promise.all([ide(), rendu()]); m.ouvre({ files: { 'main.fletx': ed.texte, [ROUE_]: er.texte }, actif: 'main.fletx', projet: phrase('wheelFile'), depuis: $('hero'), ...maker({ froglet: FROGLET, locale: langue }), frog: vraiFrog, onFerme(f) { let change = false; for (const [v, n] of [[ed, 'main.fletx'], [er, ROUE_]]) if (f[n] !== undefined && f[n] !== v.texte) { v.mets(f[n]); change = true } if (change) { lis.vite = true; lis(ed.texte) } } }) }
+// l'editeur s'ouvre sur cet exemple, et ce qu'on y change revient dans la page
+const ouvre = () => openRibbit({ 'main.fletx': ed.texte, [ROUE_]: er.texte }, 'main.fletx', phrase('wheelFile'), $('hero'), f => { let change = false; for (const [v, n] of [[ed, 'main.fletx'], [er, ROUE_]]) if (f[n] !== undefined && f[n] !== v.texte) { v.mets(f[n]); change = true } if (change) { lis.vite = true; lis(ed.texte) } })
+for (const b of document.querySelectorAll('.ouvre-ribbit')) if (hasRibbit) { b.addEventListener('pointerenter', warmRibbit, { once: true }); b.addEventListener('click', e => { e.preventDefault(); ouvre() }) } else b.hidden = true
 for (const z of document.querySelectorAll('[data-modifiable]')) z.addEventListener('pointerenter', () => charge().catch(() => {}), { once: true })
 // ---------- le petit tuto, accroche au nombre
 $('ecran').append(bulle)
@@ -135,125 +135,35 @@ addEventListener('resize', () => { recadre(); pose() }); document.fonts.ready.th
 tuto(depart)
 await document.fonts.ready; recadre(); pose()
 if (q.get('t')) { mare.simule(.5); sc.fige(+q.get('t')); mare.simule(+q.get('eau') || .25) } else { sc.demarre(); setTimeout(() => sc.va(2.7), 1400) }
-// ---------- Tadpole : la grenouille danse le programme, en code ou en noeuds
-const SCENE = `export enum Music { Disco, Slow }
-export enum Move { Jump, Spin, Split, Wave, Moonwalk, Robot }
-export enum Drink { HotChocolate, Tea, Lemonade }
-export fun dance(move: Move) { print("dance \${move}"); }
-export fun drink(what: Drink) { print("drink \${what}"); }
-`
-const pd = $('piste'), largeurPiste = () => Math.round(pd.clientWidth / Math.min(.31, pd.clientHeight / 900 || .31))
-const piste = danse(pd, { largeur: largeurPiste() }); piste.fige(.9); piste.demarre()
-const lecture = document.createElement('div'); lecture.className = 'lecture'
-const td = tadpole($('toile'), { change: t => { dd?.mets(t); etatDanse(null) }, musique: n => piste.musique(n), joue: (f, a) => f ? piste.fait(f, a) : piste.stop(), ligne: n => { lecture.style.opacity = n ? 1 : 0; if (n) lecture.style.transform = `translateY(${(n - 1) * 100}%)` } })
-const etatDanse = f => { $('danseEtat').className = f ? 'ok non' : 'ok'; $('danseEtat').textContent = f || phrase('ok') }
-let libre = 0
-async function libreDanse(t) {                                                  // un programme que les noeuds de cette page ne savent pas dessiner : on l'execute pour de vrai
-  const moi = ++libre; td.arrete(); const r = await execute({ 'main.flet': t, 'stage.flet': SCENE }, 'main.flet'); if (r.annule || moi !== libre) return
-  if (r.fautes) { etatDanse(dis(r.fautes[0])); return } etatDanse(null); const mus = t.match(/show\([^)]*Music\.(\w+)/); piste.musique(mus ? mus[1] : 'Disco')
-  for (const l of r.lignes.slice(0, 60)) { const m = l.match(/^(dance|drink) (?:\w+\.)?(\w+)$/); if (moi !== libre) return; if (m) await piste.fait(m[1], m[2]) }
+// ---------- the pond goes on, on the sides of the page
+depths(document.querySelector('.home'), $('tete'))
+// ---------- the sections, one after the other
+const pulled = []                                                              // what the scroll pulls on a little: { tire }
+const sections = [
+  ['langage', () => compare($('comparaison'))], ['vitesse', () => { gulp($('rapide')); return rivals($('rivaux')) }],
+  ['brancher', () => plugs($('branche'))],
+  ['autres', () => { const others = languages(q); unroll(document.querySelector('.deroule'), q.has('langage') || q.has('sens') || location.hash === '#autres'); return others }],
+  ['syntaxe', () => tongues(q)], ['agrandir', () => newWords($('agrandit'))], ['ecrit', () => written($('ecriture'))], ['ia', learning], ['reflexes', () => habits()], ['sorties', targets], ['scripts', sandbox], ['bibliotheque', shelf], ['tadpole', dancing],
+  ['contribuer', helping],
+  ['plus', () => {                                                              // the picture of LilyFrame's pond, for this width and language
+    const box = $('lilyframe'), at = size => new URL(`./lilyframe/${size}-${langue}.webp`, import.meta.url).href
+    box.querySelector('.lf-etang').innerHTML = `<picture><source media="(max-width:560px)" srcset="${at('tall')}"><img src="${at('wide')}" alt="" loading="lazy" decoding="async"></picture>`
+    new IntersectionObserver((seen, eye) => { if (seen.at(-1).isIntersecting) { box.dataset.vu = ''; eye.disconnect() } }, { threshold: .3 }).observe(box) }],
+  ['commencer', () => { for (const code of $('commencer').querySelectorAll('[data-ink]')) code.innerHTML = teinte(code.textContent, code.dataset.ink) }],
+], started = new Set()
+function start([id, begin]) {
+  if (started.has(id)) return; started.add(id); near.unobserve($(id))
+  try { const part = begin(); if (part?.tire) pulled.push(part) } catch (error) { console.error(id, error) }   // one that fails leaves the others alone: its text is in the page
+  for (const z of $(id).querySelectorAll('[data-modifiable]')) z.addEventListener('pointerenter', () => charge().catch(() => {}), { once: true })
 }
-const dd = volet($('danse'), td.code(), { propose: { nom: 'main.flet', fichiers: () => ({ 'main.flet': dd.texte }) }, change: t => { clearTimeout(libreDanse.t); libre++; const x = td.recoit(t); td.libre(!!x); if (!x) { etatDanse(null); return } if (x.faute) { etatDanse(phrase('line', { line: x.faute[0], message: x.faute[1] })); return } libreDanse.t = setTimeout(() => libreDanse(t), 350) }, apres: h => h.replace(/(<span class="ty">(?:Music|Move|Drink)<\/span><span class="pu">\.<\/span>)<span class="pr">(\w+)<\/span>/g, '$1<span class="pr choisir">$2</span>') })
-$('danse').querySelector('pre').parentNode.prepend(lecture)
-dd.zone.addEventListener('click', () => {                                       // un clic sur une valeur d'enum ouvre la liste
-  const v = dd.zone.value, i = dd.zone.selectionStart; if (i !== dd.zone.selectionEnd) return; const re = /\b(Music|Move|Drink)\.(\w+)/g; let m; while ((m = re.exec(v)) && !(i >= m.index && i <= m.index + m[0].length)); if (!m || v.slice(0, m.index).split('\n').pop().startsWith('import')) return
-  const code = $('danse').querySelector('code'), w = document.createTreeWalker(code, 4), deb = m.index + m[1].length + 1; let n, k = 0; while ((n = w.nextNode()) && k + n.data.length <= deb) k += n.data.length; if (!n) return; const r = document.createRange(); r.selectNodeContents(n)
-  menu(r.getBoundingClientRect(), ENUMS[m[1]], m[2], { titre: m[1], choisir: o => { const z = dd.zone; z.value = v.slice(0, deb) + o + v.slice(deb + m[2].length); z.selectionStart = z.selectionEnd = deb + o.length; z.dispatchEvent(new Event('input')) }, survole: m[1] === 'Music' ? null : o => { td.arrete(); piste.fait(m[1] === 'Move' ? 'dance' : 'drink', o) } })
-})
-$('lance').onclick = () => { libre++; $('toile').classList.contains('libre') ? libreDanse(dd.zone.value) : td.lance() }
-addEventListener('resize', () => { piste.cadre(largeurPiste()); td.range() }); td.range()
-// ---------- plusieurs langages branches sur le meme programme : plugs.js
-newWords($('agrandit')); plugs($('branche'))
-// ---------- les autres langages, dans les deux sens : languages.js
-const others = languages(q)
-unroll(document.querySelector('.deroule'), q.has('langage') || q.has('sens') || location.hash === '#autres')
-// ---------- votre propre syntaxe : une phrase par face du de. Le compilateur de la page lit la grammaire, le fichier et le programme pour de vrai
-const LD = DE[q.get('langue') || langue] || DE.en, PROG_DE = LD['main.flet'].trim(), avecDe = (t, n) => t.replace(/(const dice = )\d+/, '$1' + n)
-let faceDe = 6, essaiDe = 0
-const motsCles = () => { const m = new Set(); for (const [, l] of (vm?.texte ?? LD['prizes.fgram']).matchAll(/keywords((?:\s+"[^"]*")+)/g)) for (const [, w] of l.matchAll(/"([^"]*)"/g)) for (const x of w.split(/\s+/)) m.add(x); return m }
-let vm = null; const teinteRegles = h => { const m = motsCles(); return h.replace(/[\p{L}\p{M}’']+/gu, (w, i, s) => s[i - 1] !== '<' && s[i - 1] !== '/' && !/<[^>]*$/.test(s.slice(0, i)) && m.has(w) ? `<span class="kw">${w}</span>` : w) }
-const etatDe = f => { $('regleEtat').className = f ? 'ok non' : 'ok'; $('regleEtat').textContent = f || phrase('ok') }
-const fichiersDe = () => ({ 'project.pad': LD['project.pad'], 'prizes.fgram': vm.texte, 'chest.prizes': vg.texte, 'main.flet': vd.texte })
-async function ouvreCoffre() { const moi = ++essaiDe, r = await execute(fichiersDe(), 'main.flet').catch(() => null); if (!r || r.annule || moi !== essaiDe) return null; etatDe(r.fautes ? dis(r.fautes[0], true) : null); return r.lignes?.join('\n') ?? null }
-const change = () => { clearTimeout(change.t); change.t = setTimeout(async () => { const s = await ouvreCoffre(); if (s !== null) $('tirage').textContent = s }, 260) }
-const vg = volet($('regles'), LD['chest.prizes'].trim(), { langue: 'regles', change, apres: teinteRegles })
-vm = volet($('gram'), LD['prizes.fgram'].trim(), { change: () => { vg.mets(vg.texte); change() } }); vg.mets(vg.texte)
-const vd = volet($('progDe'), PROG_DE, { change, apres: h => h.replace(/(dice <span class="op">=<\/span> )<span class="nu2">(\d+)/, '$1<span class="nu2 mut">$2') })
-const simple = n => { for (const l of LD['chest.prizes'].trim().split('\n')) { const m = l.match(/(\d+)/); if (m && +m[1] === n) return l.slice(m.index + m[1].length).trim().replace(/^on gagne /, '') } return LD['chest.prizes'].trim().split('\n').pop().replace(/^sinon /, '') }
-const caisse = coffre($('coffre'), { quand: async (quoi, face) => {
-  if (quoi !== 'face') return; faceDe = face; vd.mets(avecDe(vd.texte, face)); let s = await Promise.race([ouvreCoffre(), new Promise(r => setTimeout(r, 6000, null))]); if (s === null && vg.texte === LD['chest.prizes'].trim()) s = simple(face)
-  $('tirage').textContent = s ?? ''; caisse.ouvre(s || 'mouche').then(() => { $('lancer').disabled = false })
-} }); caisse.fige(.9); caisse.demarre()
-$('lancer').addEventListener('pointerenter', () => charge().catch(() => {}), { once: true })
-$('lancer').onclick = () => { if (caisse.lance(1 + Math.floor(Math.random() * 6))) { $('lancer').disabled = true; $('tirage').textContent = '…' } }
-// ---------- les vieux reflexes : on ecrit comme avant, frog met ses mots a la place
-const VIEUX = REFLEXES
-const lr = $('origines'), chasseur = filet($('filet')); chasseur.fige(.9); chasseur.demarre(); let or = 0, ronde = 0
-const vr = volet($('reflexe'), VIEUX[0].avant, { langue: 'vieux', change: () => { ronde++; chasseur.vide(); auRepos() } })
-const etatReflexe = (t, bien) => { $('corrigeEtat').className = bien ? 'ok' : 'ok non'; $('corrigeEtat').textContent = t }
-const auRepos = () => { $('corrige').textContent = 'frog check'; $('corrige').disabled = false; etatReflexe(phrase('habit', { name: VIEUX[or].nom }), false) }
-function origine(i) { or = i; ronde++; chasseur.vide(); vr.mets(VIEUX[i].avant); [...lr.children].forEach((b, j) => b.setAttribute('aria-selected', j === i)); auRepos() }
-VIEUX.forEach((v, i) => { const b = document.createElement('button'); b.type = 'button'; b.setAttribute('role', 'tab'); b.textContent = v.nom; b.onclick = () => origine(i); lr.append(b) }); origine(0)
-$('corrige').onclick = async () => {
-  const moi = ++ronde, avant = vr.texte, v = VIEUX[or]; if (avant === v.apres || $('corrige').textContent === phrase('again')) { origine(or); return } $('corrige').disabled = true
-  let apres, mots, reste = []; if (avant === v.avant) { apres = v.apres; mots = v.mots } else { const r = await repare(avant).catch(() => null); if (!r || r.annule || moi !== ronde) { $('corrige').disabled = false; return } apres = r.texte; reste = r.restent; const vus = new Set(); mots = []; for (const f of r.faits) { const a = f.avant.trim().split(/(\s+|[()\[\]{},;])/), b = f.apres, m = a.find(x => x.trim() && !b.includes(x.trim())); if (m && !vus.has(m)) { vus.add(m); mots.push([f.ligne, m.trim().slice(0, 18)]) } } }
-  const A = avant.split('\n'), B = apres.split('\n'), code = $('reflexe').querySelector('code'), H = parseFloat(getComputedStyle(code).lineHeight) || 23; const peins = faites => { code.innerHTML = A.map((l, i) => l === (B[i] ?? l) ? teinte(l, 'froglet') : faites.has(i) ? `<span class="neuve">${teinte(B[i], 'froglet')}</span>` : `<span class="vieille">${ech(l)}</span>`).join('\n') }
-  const faites = new Set(); peins(faites); etatReflexe(phrase('reads'), false); const r = code.getBoundingClientRect(), base = new Map(); for (const [l, m] of mots) base.set(l, (base.get(l) || 0) + 1)
-  const col = (l, m) => { const i = A[l - 1].indexOf(m.replace(/ … /g, ' ').split(' ')[0]); return r.left + Math.max(0, i) * 8.1 + 20 }
-  await chasseur.chasse(mots.slice(0, 7).map(([l, m]) => ({ mot: m, x: Math.min(col(l, m), r.left + 420), y: r.top + (l - .5) * H, la: () => { const k = base.get(l) - 1; base.set(l, k); if (!k) { faites.add(l - 1); if (moi === ronde) peins(faites) } } }))); if (moi !== ronde) return
-  vr.mets(apres); $('corrige').disabled = false; $('corrige').textContent = phrase('again'); const n = A.filter((l, i) => l !== B[i]).length; reste.length ? etatReflexe((n ? phrase('repaired', { count: n }) + '. ' : '') + phrase('line', { line: reste[0].line, message: reste[0].message }), false) : etatReflexe(n ? phrase('isFroglet', { count: n }) : phrase('nothing'), true)
+const near = new IntersectionObserver(seen => { for (const e of seen) if (e.isIntersecting) start(sections.find(([id]) => id === e.target.id)) }, { rootMargin: '700px' }), idle = window.requestIdleCallback ?? (go => setTimeout(go, 60))
+start(sections[0]); for (const [id] of sections) if (!started.has(id)) near.observe($(id))
+const others = () => { const next = sections.find(([id]) => !started.has(id)); if (next) { start(next); idle(others, { timeout: 900 }) } else arrive() }
+/** Everything has its size now: an address that asks for a section goes back to it. */
+function arrive() {
+  const id = decodeURIComponent(location.hash.slice(1)), there = id && document.getElementById(id); if (there && scrollY < 40 + there.offsetTop + innerHeight) there.scrollIntoView({ block: 'start', behavior: 'instant' })
 }
-// ---------- l'IA : le vrai frog, dans un terminal de la page
-const machine = robot($('robot')); machine.fige(.9); machine.demarre()
-const questions = [...document.querySelectorAll('[data-commande]')]
-const term = terminal($('terminal'), {
-  module: vraiFrog, fichiers: { 'main.flet': 'let frogs = ["Lily", "Mint", "Moss"];\nfor (const frog of frogs) {\n    console.log("Coâ, " + frog);\n}\n' }, humeur: h => machine.est(h),
-  debut(cmd) { const q = questions.find(q => q.dataset.commande === cmd); q?.classList.remove('fait', 'rate'); q?.classList.add('court'); for (const x of questions) x.classList.remove('suivante') },
-  fini(cmd, ok) {                                                                // une coche si frog a reussi, une croix sinon ; et ce qu'il vaut mieux demander ensuite
-    const i = questions.findIndex(q => q.dataset.commande === cmd), q = questions[i]; q?.classList.remove('court'); q?.classList.add(ok ? 'fait' : 'rate')
-    const relis = questions.find(x => x.dataset.commande.startsWith('frog check')), suite = !ok && q !== relis && /\.flet\b/.test(cmd) ? relis : questions.slice(i + 1).concat(questions).find(x => x !== q && !x.classList.contains('fait'))
-    if (!ok && suite === relis) machine.dit(phrase('askCheck')); suite?.classList.add('suivante'); term.propose(suite ? suite.dataset.commande : 'frog help')
-  },
-})
-async function demande(q, moi = true) {                                          // le robot pose la question, frog repond
-  for (const x of questions) x.setAttribute('aria-pressed', x === q); machine.dit(q.querySelector('b').textContent); const avant = q.dataset.avant
-  if (avant && !term.disque[q.dataset.commande.replace(/^\S+ /, '')]) await term.tape(avant, moi); await term.tape(q.dataset.commande, moi)
-}
-term.propose(questions[0].dataset.commande); for (const q of questions) q.onclick = () => demande(q)
-$('terminal').addEventListener('pointerenter', () => vraiFrog().then(m => m.charge({ files: term.disque, cwd: '/pond' })).catch(() => {}), { once: true })
-if (!navigator.connection?.saveData) { const guet = new IntersectionObserver(e => { if (!e[e.length - 1].isIntersecting) return; guet.disconnect(); if (!questions.some(q => q.getAttribute('aria-pressed') === 'true')) demande(questions[0], false) }, { threshold: .7 }); guet.observe($('terminal')) } // la premiere question se pose toute seule
-// ---------- les sorties : un seul fichier, quatre usages
-const lc = $('cibles'), mage = magie($('magie')); mage.fige(.9); mage.demarre(); const fil2 = lien($('fenetres2')); let cb = 0
-volet($('roueFlet'), SORTIES.wheel, { apres: h => h.replace('<span class="fn">turn</span>', '<span class="fn relie">turn</span>') })
-const relie2 = a => fil2.trace(mot_($('roueFlet').querySelector('code'), 'turn('), mot_($('usage').querySelector('code'), SORTIES.usages[cb].mot), a)
-function sortie(i, anime = true) { cb = i; const u = SORTIES.usages[i]; $('nomUsage').textContent = u.fichier; volet($('usage'), u.code, { langue: u.langue, apres: h => h.replace(new RegExp(`(<span class="fn">)(${u.mot})(</span>)`), '<span class="fn relie">$2$3') }); $('faire').textContent = u.sortie; [...lc.children].forEach((b, j) => b.setAttribute('aria-selected', j === i)); if (anime) mage.sors(u.cle); relie2(anime); vitrine(u) }
-// la page web est la vraie : compilee et lancee ici, le bouton compte
-let montree = null; async function vitrine(u) {
-  const ou = $('pageSortie'); montree?.stop?.(); montree = null; ou.hidden = u.cle !== 'page'; if (ou.hidden) return; ou.innerHTML = '<button type="button">Rolled 0.00 m</button>'
-  try { let r; do { r = await compile({ 'main.fletx': u.code, 'wheel.flet': SORTIES.wheel }, 'main.fletx'); if (r.cancelled) await new Promise(q => setTimeout(q, 90)) } while (r.cancelled && !ou.hidden); if (!r.ok || ou.hidden) return; ou.replaceChildren(); montree = lance_(r.module, ou) } catch { /* sans compilateur, on garde l'image de la page */ }
-}
-SORTIES.usages.forEach((u, i) => { const b = document.createElement('button'); b.type = 'button'; b.setAttribute('role', 'tab'); b.textContent = phrase(u.nom); b.onclick = () => sortie(i); lc.append(b) }); sortie(0, false)
-addEventListener('resize', () => relie2(false)); document.fonts.ready.then(() => relie2(false)); new IntersectionObserver((e, o) => { if (e[0].isIntersecting) { o.disconnect(); sortie(cb) } }, { threshold: .5 }).observe($('fenetres2'))
-// ---------- a running program loads scripts, each in its sandbox : sandbox.js
-const sand = sandbox()
-// ---------- la bibliotheque : on prend un livre sur l'etagere, son exemple tourne pour de vrai dans la page
-const et = $('rayon'), COUL = ['#138A7A', '#86C440', '#FFD25A', '#FF6F61', '#1E5138', '#8FDCCB', '#E9C48F', '#C9E3A8']
-LIVRES.forEach((l, i) => { const b = document.createElement('button'), c = COUL[(i * 5 + (i >> 3) * 3) % 8]; b.type = 'button'; b.className = 'livre'; b.style.cssText = `--c:${c};--h:${76 + (i * 37) % 24}%;color:${['#138A7A', '#FF6F61', '#1E5138'].includes(c) ? '#fff' : '#15261D'}`; b.innerHTML = `<span>${l.nom}</span>`; b.setAttribute('aria-pressed', 'false'); b.onclick = () => prends(l); et.append(b); l.b = b })
-const biblio = rayon(et), page = $('pageLivre'); biblio.demarre(); let ouvertL = null, lectureL = 0, court = null
-async function joueLivre(l, texte) {                                            // le vrai compilateur, puis le programme, ligne par ligne
-  const moi = ++lectureL, f = l.fichier || 'main.flet'; court?.stop?.(); court = null; if (l.frog) { joueFrog(l, texte, { page, encore: () => ouvertL === l, ecris(t, rouge) { $('resultat').textContent = t; $('resultat').hidden = t === ''; $('resultat').classList.toggle('rouge', rouge) } }); return } let r; try { r = await compile({ [f]: texte }, f) } catch { if (moi === lectureL && texte === l.code) $('resultat').textContent = l.sortie; return }
-  if (r.cancelled) { if (moi === lectureL) setTimeout(() => moi === lectureL && joueLivre(l, texte), 90); return } if (moi !== lectureL) return
-  const faute = r.problems.find(p => p.severity !== 'warning'); $('resultat').classList.toggle('rouge', !r.ok); page.replaceChildren(); page.hidden = !(r.ok && r.module.screen); $('resultat').hidden = !page.hidden; if (!r.ok) { $('resultat').textContent = dis(faute); return }
-  const S = []; $('resultat').textContent = ''; const dehors = page.hidden ? atelier2 : page; dehors.replaceChildren(); court = lance_(r.module, dehors, { onPrint: t => { if (moi !== lectureL || S.length > 60) return; S.push(t); $('resultat').textContent = S.join('\n') }, onProblem: p => { if (moi === lectureL) { $('resultat').hidden = false; $('resultat').textContent = [...S, dis(p)].join('\n'); $('resultat').classList.add('rouge') } } })
-}
-const atelier2 = document.createElement('div'); atelier2.className = 'atelier'; maison().append(atelier2)
-const vl = volet($('exemple'), '', { propose: { nom: 'main.flet', fichiers: () => ({ [ouvertL?.fichier || 'main.flet']: vl.texte }), get fichier() { return ouvertL?.fichier } }, change: t => { clearTimeout(joueLivre.t); joueLivre.t = setTimeout(() => ouvertL && joueLivre(ouvertL, t), 220) } })
-function prends(l, direct) {
-  ouvertL = l; for (const x of LIVRES) { x.b.classList.toggle('sorti', x === l); x.b.setAttribute('aria-pressed', x === l) } biblio.va(l.b.offsetLeft + l.b.offsetWidth / 2, direct); $('nomLivre').textContent = l.nom; $('dit').textContent = phrase(l.dit); vl.mets(l.code); range(); page.replaceChildren(); $('resultat').classList.remove('rouge'); $('resultat').hidden = false; page.hidden = true
-  if (direct) $('resultat').textContent = l.sortie; else { $('resultat').textContent = la() && !l.frog ? '' : l.sortie; $('resultat').hidden = !!l.dessin; joueLivre(l, l.code) }
-}
-prends(LIVRES[0], true); addEventListener('resize', () => biblio.cadre()); document.fonts.ready.then(() => { biblio.cadre(); biblio.va(ouvertL.b.offsetLeft + ouvertL.b.offsetWidth / 2, true) })
-etapes(document.querySelector('.etapes'))
+if (location.hash) others(); else idle(others, { timeout: 1500 })
 // ---------- le defilement tire un peu sur l'eau et sur les personnages
-const tire = (s, d = 0) => { const r = document.documentElement.style; r.setProperty('--tire', s.toFixed(2) + 'px'); r.setProperty('--pli', (s / 10).toFixed(3)); sc.tire(s / 8, d); piste.tire(s / 8, d); caisse.tire(s / 8, d); others.tire(s / 8, d); chasseur.tire(s / 8, d); machine.tire(s / 8, d); mage.tire(s / 8, d); sand.pull(s / 8, d); biblio.tire(s / 8, d) }
+const tire = (s, d = 0) => { const r = document.documentElement.style; r.setProperty('--tire', s.toFixed(2) + 'px'); r.setProperty('--pli', (s / 10).toFixed(3)); sc.tire(s / 8, d); for (const one of pulled) one.tire(s / 8, d) }
 ressort((s, d, dt) => { mare.tire(d * dt); tire(s, d) }); if (q.get('tire')) setTimeout(() => tire(+q.get('tire')), 700); if (q.get('saut')) { sc.tire(-1, -2400); sc.simule(.05); sc.tire(-1); sc.simule(+q.get('saut')) }

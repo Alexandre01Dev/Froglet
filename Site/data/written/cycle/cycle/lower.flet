@@ -1,0 +1,18 @@
+/// cycle Life { Egg -> Tadpole -> Frog } becomes an enum, and a function that gives what comes next.
+export fun lower(text: String, file: String): String {
+    const open = text.indexOf("{")
+    const name = text.substring(5, open - 5).trim()
+    var rest = text.substring(open + 1, text.length - open - 2)
+    var steps: List<String> = []
+    while (rest.contains("->")) {
+        const arrow = rest.indexOf("->")
+        steps.add(rest.substring(0, arrow).trim())
+        rest = rest.substring(arrow + 2, rest.length - arrow - 2)
+    }
+    steps.add(rest.trim())
+
+    var out = "enum ${name} { ${steps.join(", ")} }\n\n"
+    out += "fun next(now: ${name}): ${name} {\n    return match (now) {\n"
+    for (i in 0..steps.length) { out += "        .${steps[i]} => .${steps[(i + 1) % steps.length]},\n" }
+    return out + "    }\n}\n"
+}

@@ -389,8 +389,8 @@
    ],
    "pattern": "\\bas fast as (native |hand-written )?(C|C\\+\\+|Rust|Go|Java)(?![\\w#+])|\\bfaster than (native |hand-written )?(C|C\\+\\+|Rust|Go|Java|JavaScript)(?![\\w#+])|\\bat the speed of C(?![\\w#+])|\\bC-like speed\\b",
    "fr": "\\b(aussi|plus) rapides? que (du |le |la )?(C|C\\+\\+|Rust|Go|Java|JavaScript)(?![\\w#+])",
-   "why": "The good figures are the frozen C# frog's, and a quick test of today's frog is still far from C on objects, maps, enums and closures.",
-   "instead": "Nothing, until the benchmark page has figures for today's frog.",
+   "why": "It depends on the program: today's frog is ahead of Rust on text and maps, and behind on a sort.",
+   "instead": "The program, the figure, the machine and the day, as perf/benchmarks#rust gives them for nine programs.",
    "from": [
     "plan"
    ]

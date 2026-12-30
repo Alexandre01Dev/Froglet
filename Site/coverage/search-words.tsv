@@ -68,8 +68,8 @@ recursion | recursive | stack overflow | tail call	notes/functions#recursion not
 pass by reference | out parameter | inout | &mut | ref | by reference	reference/memory/safety#ref-parameters book/15-ref notes/functions#ref-parameters	
 varargs | variadic | rest parameters | *args	reference/items/functions#parameters	
 decorator | decorators | annotation | annotations | attribute | attributes | pragma	reference/items/attributes	
-macro | macros | metaprogramming | dsl | preprocessor | #define | syntax extension	workbench/index reference/library-syntax tools/manifest/directives#features-and-extensions	
-eval | reflection | dynamic import | introspection	book/26-capabilities notes/mods	
+macro | macros | metaprogramming | dsl | preprocessor | #define | syntax extension | derive	workbench/metaprogramming workbench/index reference/library-syntax tools/manifest/directives#features-and-extensions	
+eval | reflection | dynamic import | introspection	workbench/metaprogramming#ask-a-type-what-it-holds book/26-capabilities notes/mods	
 # Types one declares
 class | classes | oop | object-oriented | object oriented programming | object	reference/items/classes notes/classes	
 constructor | constructors | __init__ | new | initializer | factory method	reference/items/classes#constructors notes/classes#several-constructors	

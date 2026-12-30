@@ -1,0 +1,87 @@
+{
+ "about": "What each program of cases.mjs printed, or how it was refused. Written by check.mjs --record.",
+ "date": "2026-12-29",
+ "machine": "macOS arm64",
+ "versions": {
+  "froglet": "frog 0.1.0-selfhost (native Froglet, zero .NET)",
+  "javascript": "v26.5.0",
+  "python": "Python 3.14.7",
+  "java": "openjdk 25.0.2 2026-01-20 LTS",
+  "kotlin": "",
+  "typescript": "Version 5.9.3",
+  "rust": "rustc 1.98.1 (48a229cea 2026-09-01) (Homebrew)",
+  "swift": "Apple Swift version 6.4.2 (swiftlang-6.4.2.1.9 clang-2100.4.1.1)",
+  "csharp": "10.0.103"
+ },
+ "seen": {
+  "javascript/all/froglet": {
+   "prints": "8 m, 12 m"
+  },
+  "javascript/all/javascript": {
+   "prints": "8 m, 12 m"
+  },
+  "python/all/froglet": {
+   "prints": "Lily jumps\nMoss jumps"
+  },
+  "python/all/python": {
+   "prints": "Lily jumps\nMoss jumps"
+  },
+  "typescript/all/froglet": {
+   "prints": "10"
+  },
+  "typescript/all/typescript": {
+   "prints": "10"
+  },
+  "java/all/froglet": {
+   "prints": "Hop!"
+  },
+  "java/all/java": {
+   "prints": "Hop!"
+  },
+  "kotlin/all/froglet": {
+   "prints": "4 0"
+  },
+  "kotlin/all/kotlin": {
+   "prints": "4 0"
+  },
+  "csharp/all/froglet": {
+   "prints": "7 10"
+  },
+  "csharp/all/csharp": {
+   "prints": "7 10"
+  },
+  "rust/all/froglet": {
+   "prints": "3 m\nsplash"
+  },
+  "rust/all/rust": {
+   "prints": "3 m\nsplash"
+  },
+  "swift/all/froglet": {
+   "prints": "open the gate\nfeed the frogs\nclose the gate"
+  },
+  "swift/all/swift": {
+   "prints": "open the gate\nfeed the frogs\nclose the gate"
+  },
+  "also/all/froglet": {
+   "prints": "nobody [3, 8] 3 croak\n1\n2\n3\ncroak\nOk(2) Err(odd) 5\nLily\n1.25\nHOP\n0 5\n3"
+  },
+  "grow/line/froglet": {
+   "prints": "10"
+  },
+  "grow/function/froglet": {
+   "prints": "10"
+  },
+  "grow/types/froglet": {
+   "prints": "10"
+  },
+  "grow/test/froglet": {
+   "prints": "1 test passed"
+  },
+  "grow/object/froglet": {
+   "prints": "Lily 10"
+  },
+  "grow/parallel/froglet": {
+   "prints": "[10, 11]"
+  }
+ }
+}
