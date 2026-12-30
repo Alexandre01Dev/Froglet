@@ -1,0 +1,47 @@
+name: Native Froglet CLI
+on:
+  push:
+    branches: [release/native-froglet-20261230]
+    tags: ['frog-native-v*']
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: froglet-native
+    timeout-minutes: 45
+    steps:
+      - name: Fetch this commit from Forgejo
+        shell: bash
+        env:
+          REVISION: ${{ forgejo.sha }}
+          REPO: ${{ forgejo.repository }}
+          FORGE: ${{ forgejo.server_url }}
+          READ_TOKEN: ${{ secrets.FORGEJO_TOKEN }}
+        run: |
+          set -euo pipefail
+          test "$REPO" = alexandre/froglet
+          [[ "$FORGE" == https://* && "$REVISION" =~ ^[0-9a-f]{40}$ ]]
+          test -n "$READ_TOKEN"
+          test "$(id -u)" != 0
+          test ! -r /etc/froglet-ci/runner.yml
+          git init -q .
+          export GIT_TERMINAL_PROMPT=0
+          export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.extraHeader
+          GIT_CONFIG_VALUE_0="Authorization: Basic $(printf 'x-access-token:%s' "$READ_TOKEN" | base64 -w0)"
+          export GIT_CONFIG_VALUE_0
+          git -c http.followRedirects=false fetch --depth=1 --no-tags "${FORGE%/}/$REPO.git" "$REVISION"
+          unset GIT_CONFIG_COUNT GIT_CONFIG_KEY_0 GIT_CONFIG_VALUE_0 READ_TOKEN
+          git checkout -q --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$REVISION"
+      - name: Check installer and build environment
+        shell: bash
+        run: |
+          set -euo pipefail
+          clang --version | head -1
+          test "$(uname -m)" = x86_64
+          sh -n installer/native/install.sh
+          python3 -m py_compile installer/native/package.py
+          test -s Tools/FrogCliSelfHost/selfcompile.sh
+          test -s Tools/FrogCliSelfHost/src/Cli/Install.flet
+          ! grep -F '192.168.' Tools/FrogCliSelfHost/src/Cli/HelpTopics.flet
+          echo "Native release checks passed on $(hostname)"
