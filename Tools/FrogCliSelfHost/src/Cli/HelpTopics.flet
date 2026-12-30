@@ -408,7 +408,7 @@ fun referenceHelp(name: String): List<String>? {
             "frog setup [--only registry,lsp,vscode,froglight,pond] [--no-pond] [--yes] [--from <release>] [--force] [--registry <url|folder>] [--allow-new]",
             "",
             "  Installs what goes around frog, asking before each part:",
-            "  registry   the package registry http://192.168.0.81:8790, written to @home/config",
+            "  registry   https://frogpkg.com (this native preview installs local folders only)",
             "  lsp        the language server froglet-lsp, in @home/bin (no .NET needed)",
             "  vscode     the VS Code extension (code --install-extension)",
             "  froglight  FrogLight, LilyFrame pages in a window, in @home/bin",
