@@ -181,7 +181,10 @@ compiler; without it the include reports FLET1280).
 
 A class is named by what it declares, not by its style: `card` gives `lf-` and twelve digits for each of its declarations, and
 nothing in the page is called `card`. So two `.moss` files may each have a `card`, and a declaration written twice is one
-class. The frames of an animation keep its name and end with a hash of them: `rise` is `lf-kf-rise-d83fc2`.
+class. Where a style counts on the order of its own rules (a breakpoint over what the style says outside it, `padding-left` over
+`padding`, `:active` over `:hover`), the names of those rules hold the whole group, and only a style that says the same group
+shares them: the order of a page's sheets changes nothing. A breakpoint counts as its width, so `wide` may be 700px in one file and
+500px in another. The frames of an animation keep its name and end with a hash of them: `rise` is `lf-kf-rise-d83fc2`.
 
 **The names change when the style changes: never write one in a script, a style sheet or a test.** A frog built from this
 repository before 23 December 2026 wrote `.moss-card`; what looked for it finds nothing now, and nothing at build time says so.

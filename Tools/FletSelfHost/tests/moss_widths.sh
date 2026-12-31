@@ -55,4 +55,35 @@ check "of two sheets that name a style and an animation alike, only what they bo
 check "and each program gets its own card" "different" \
     "$([ "$(module "$work/one/a.moss" | sed -n '/fun card/,/^}/p' | classes)" = "$(module "$work/two/b.moss" | sed -n '/fun card/,/^}/p' | classes)" ] && echo alike || echo different)"
 
+# A page of two sheets that say a rule alike, in both orders: what a style of the first settles on stays its own.
+# <style> <property> <sheet> <sheet> <the states that hold, for grep -E>: what the last of the style's rules says.
+mkdir -p "$work/first" "$work/second"
+settled() {
+    local own; own=$(module "$work/first/a.moss" | sed -n "/fun $1(/,/^}/p" | classes | paste -s -d '|' -)
+    printf '%s\n%s\n' "$(css "$work/$3")" "$(css "$work/$4")" | tr '{}' '\n\n' | grep -A 1 -E "^(.* )?\.($own)$5\$" | grep -o -E "^(${2}|${2%%-*}):[^;]*" | tail -1
+}
+both() { echo "$(settled "$1" "$2" first/a.moss second/b.moss "${3:-}") $(settled "$1" "$2" second/b.moss first/a.moss "${3:-}")"; }
+printf 'breakpoints { wide: 700px }
+style board { display: none; direction: column; gap: 4px; @wide { display: flex; direction: row; gap: 9px; width: 7px } }
+style edge { padding: 8px; padding-left: 2px }
+style key { background: #111111; :hover { background: #222222 } :active { background: #333333 } }
+style night { :hover { color: #444444 } @dark { color: #555555 } }
+style shown { variant lit { gap: 1px; @wide { gap: 2px } } }\n' > "$work/first/a.moss"
+printf 'breakpoints { wide: 500px }
+style other { display: none; direction: column; padding: 8px }
+style hovered { :hover { background: #222222 } @dark { color: #555555 } }
+style once { @wide { width: 7px } }
+style shown { variant lit { gap: 1px } }\n' > "$work/second/b.moss"
+check "a breakpoint's direction holds, whichever sheet is last" "flex-direction:row flex-direction:row" "$(both board flex-direction)"
+check "and its display" "display:flex display:flex" "$(both board display)"
+check "a part holds after its whole" "padding-left:2px padding-left:2px" "$(both edge padding-left)"
+check "a pressed key keeps its colour under the pointer" "background:#333333 background:#333333" "$(both key background '(:hover|:active)')"
+check "a hovered one in the dark too" "color:#444444 color:#444444" "$(both night color '(:hover)?')"
+check "and a variant under a breakpoint" "gap:2px gap:2px" "$(both shown gap)"
+check "a breakpoint of one name and two widths is two" "" \
+    "$(comm -12 <(css "$work/first/a.moss" | grep -o '@media (min.*' | classes) <(css "$work/second/b.moss" | grep -o '@media (min.*' | classes))"
+check "what no order touches is shared" ".lf-#{gap:3px;}" \
+    "$(printf 'style a { gap: 3px; padding: 1px; padding-top: 2px }\n' > "$work/first/c.moss"; printf 'style b { gap: 3px; padding: 1px }\n' > "$work/second/d.moss"
+       comm -12 <(css "$work/first/c.moss" | tr '}' '\n' | sed 's/.*{\.lf/.lf/' | grep '^\.lf' | sort) <(css "$work/second/d.moss" | tr '}' '\n' | sed 's/.*{\.lf/.lf/' | grep '^\.lf' | sort) | sed 's/$/}/;s/lf-[0-9a-f]*{/lf-#{/')"
+
 exit $failed
