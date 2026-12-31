@@ -11,7 +11,7 @@ project frog_memory {
     // Native code: frog-memory's C sources (csrc/fm/, copied by tools/vendor.sh, commit in csrc/fm/VERSION) and this
     // package's adapter (csrc/ffm.c), built by frog for the installing platform as one library.
     // License: MIT OR Apache-2.0, frog-memory's own; LICENSE-MIT and LICENSE-APACHE are copied from its repository.
-    upstream { url = "ssh://git@192.168.0.78/alexandre/frog-memory.git", version = "0.1.0" }
+    upstream { url = "https://github.com/Alexandre01Dev/LilyFrame", version = "0.1.0" }
     capabilities ffi
     native frog_memory_native {
         source  = "csrc"

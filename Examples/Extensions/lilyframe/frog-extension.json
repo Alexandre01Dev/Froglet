@@ -5,7 +5,7 @@
   "publisher": "frogengine",
   "version": "0.1.0",
   "description": "Native desktop interfaces in Froglet (.fletx + MOSS) shown by FrogLight.",
-  "homepage": "https://forge.home.taillet.net/alexandre/lilyframe",
+  "homepage": "https://github.com/Alexandre01Dev/LilyFrame",
   "logo": "assets/lilyframe.png",
   "settingsLabel": "LilyFrame",
   "categories": [
@@ -20,7 +20,7 @@
       "kind": "app",
       "ui": true,
       "files": "templates/desktop-app",
-      "readMore": "https://forge.home.taillet.net/alexandre/lilyframe"
+      "readMore": "https://github.com/Alexandre01Dev/LilyFrame"
     }
   ],
   "examples": [
@@ -30,7 +30,7 @@
       "description": "A minimal window example with light and dark MOSS tokens.",
       "category": "examples",
       "folder": "examples/hello-window",
-      "readMore": "https://forge.home.taillet.net/alexandre/lilyframe"
+      "readMore": "https://github.com/Alexandre01Dev/LilyFrame"
     }
   ],
   "fields": [

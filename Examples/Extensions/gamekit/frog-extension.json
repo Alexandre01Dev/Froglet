@@ -5,7 +5,7 @@
   "publisher": "frogengine",
   "version": "0.1.0",
   "description": "Project types for games: an arcade loop and a text adventure, a Snake example, and a game settings section.",
-  "homepage": "https://forge.home.taillet.net/alexandre/froglet",
+  "homepage": "https://github.com/Alexandre01Dev/Froglet",
   "logo": "assets/gamekit.png",
   "settingsLabel": "Game Kit",
   "categories": [
@@ -21,7 +21,7 @@
       "files": "templates/arcade",
       "logo": "assets/arcade.png",
       "banner": "assets/arcade-banner.png",
-      "readMore": "https://forge.home.taillet.net/alexandre/froglet"
+      "readMore": "https://github.com/Alexandre01Dev/Froglet"
     },
     {
       "id": "adventure",

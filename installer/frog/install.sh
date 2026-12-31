@@ -8,10 +8,10 @@
 # interactive" return, so `ssh host frog` works), ~/.zshenv (every zsh) and fish's conf.d. A second install adds
 # nothing. Without a terminal to ask (an agent, a script), it adds the lines: --no-modify-path prevents it.
 #
-#   curl -fsSL <release>/install.sh | sh             # download the newest release, then ask about PATH
-#   curl -fsSL <release>/install.sh | sh -s -- --yes # and add it to PATH without asking
 #   sh install.sh --from frog-osx-arm64.tar.gz        # a complete native archive
 #   installer/frog/install.sh                    # in a checkout: use a local native archive
+#
+# The newest frog, without a checkout: curl -fsSL https://get.froglet.run/install.sh | sh
 #
 # Options
 #   -y, --yes            add frog to PATH without asking
@@ -21,17 +21,12 @@
 #
 # Environment
 #   FROG_HOME            where frog lives (default ~/.frog); the binary goes to $FROG_HOME/bin
-#   FROG_DOWNLOAD_BASE   a release folder (URL) holding frog-<platform>.tar.gz and its .sha256, instead of the
-#                        forge's newest frog-v* release
-#   FROG_DOWNLOAD_TOKEN  a Forgejo token, sent to the forge only, when the forge asks for one
+#   FROG_DOWNLOAD_BASE   a release folder (URL) holding frog-<platform>.tar.gz and its .sha256, to install from it
 #
 # The script is POSIX sh: no bash needed.
 set -eu
 
-# Keep these equal to FrogToolchain's constants (aa94f6bcfba4).
-FORGE="https://forge.home.taillet.net"
-FORGE_REPOSITORY="alexandre/froglet"
-TAG_PREFIX="frog-v"
+PUBLIC_INSTALLER="https://get.froglet.run/install.sh"   # its archives are laid out otherwise: it installs them itself
 
 say() { printf '%s\n' "$*"; }
 fail() {
@@ -58,7 +53,7 @@ while [ $# -gt 0 ]; do
             ;;
         --from=*) from="${1#--from=}" ;;
         -h|--help)
-            sed -n '2,28p' "$0" 2>/dev/null | sed 's/^# \{0,1\}//' || true
+            sed -n '2,24p' "$0" 2>/dev/null | sed 's/^# \{0,1\}//' || true
             exit 0
             ;;
         -*) fail "unknown option '$1'." "Options: --yes, --no-modify-path, --from <file|url>, --setup, --no-registry" ;;
@@ -101,42 +96,13 @@ WORK="$(mktemp -d 2>/dev/null || mktemp -d -t frog)"
 trap 'rm -rf "$WORK"' EXIT INT TERM
 
 download() { # <url> <file>: 0 when fetched, 1 otherwise (the caller explains the failure)
-    # The token goes to the forge only, never to another host a variable names. It is passed on standard input,
-    # so it never shows in the process list.
-    token_header=""
-    case "$1" in
-        "$FORGE"/*) [ -n "${FROG_DOWNLOAD_TOKEN:-}" ] && token_header="Authorization: token $FROG_DOWNLOAD_TOKEN" ;;
-    esac
     if command -v curl >/dev/null 2>&1; then
-        if [ -n "$token_header" ]; then
-            printf '%s\n' "$token_header" |
-                curl --proto '=https,file' --proto-redir '=https' --tlsv1.2 -fsSL -H @- "$1" -o "$2" 2>/dev/null
-        else
-            curl --proto '=https,file' --proto-redir '=https' --tlsv1.2 -fsSL "$1" -o "$2" 2>/dev/null
-        fi
+        curl --proto '=https,file' --proto-redir '=https' --tlsv1.2 -fsSL "$1" -o "$2" 2>/dev/null
     elif command -v wget >/dev/null 2>&1; then
-        if [ -n "$token_header" ]; then
-            wget -q --header="$token_header" -O "$2" "$1"
-        else
-            wget -q -O "$2" "$1"
-        fi
+        wget -q -O "$2" "$1"
     else
         fail "neither curl nor wget is installed: frog cannot be downloaded."
     fi
-}
-
-# The newest frog-v* release of the forge (the repository may hold other releases): its download folder.
-latest_base() {
-    api="$FORGE/api/v1/repos/$FORGE_REPOSITORY/releases?limit=50"
-    download "$api" "$WORK/releases.json" ||
-        fail "could not read the releases of $FORGE." \
-            "The forge may need a token (FROG_DOWNLOAD_TOKEN=<token>), or give a release folder (FROG_DOWNLOAD_BASE) or an archive (--from)."
-    # Without jq: every tag_name, then the highest frog-v<digits and dots> (a prerelease's suffix keeps it out).
-    tag="$(tr ',' '\n' < "$WORK/releases.json" |
-        sed -n "s/.*\"tag_name\" *: *\"\\($TAG_PREFIX[0-9][0-9.]*\\)\".*/\\1/p" |
-        sort -t. -k1,1 -k2,2n -k3,3n | tail -n 1)"
-    [ -n "$tag" ] || fail "the forge has no frog release yet ($FORGE_REPOSITORY, tags $TAG_PREFIX*)."
-    printf '%s/%s/releases/download/%s\n' "$FORGE" "$FORGE_REPOSITORY" "$tag"
 }
 
 sha256_of() {
@@ -149,8 +115,8 @@ sha256_of() {
     fi
 }
 
-# Without --from, a checkout that holds a local build installs that build (the developer's case); anyone else
-# downloads the release for this platform.
+# Without --from, a checkout that holds a local build installs that build (the developer's case); else the release folder
+# that FROG_DOWNLOAD_BASE names.
 # Piped into sh, $0 is the shell's name, never a path to this file.
 script_dir=""
 case "$0" in
@@ -165,9 +131,8 @@ fi
 
 if [ -z "$from" ]; then
     base="${FROG_DOWNLOAD_BASE:-}"
-    if [ -z "$base" ]; then
-        base="$(latest_base)" || exit 1 # latest_base already said why
-    fi
+    [ -n "$base" ] || fail "no archive to install: give one (--from), or a release folder (FROG_DOWNLOAD_BASE)." \
+        "For the newest frog: curl -fsSL $PUBLIC_INSTALLER | sh"
     base="${base%/}"
     say "Downloading frog for $RID…"
     download "$base/$ARCHIVE" "$WORK/$ARCHIVE" ||

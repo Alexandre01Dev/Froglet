@@ -8,7 +8,7 @@ project lilyframe.jsbridge {
 
     // The library is LilyFrame's native/lilyframe-jsbridge, built by `cargo build --release` for each platform
     // (Packages/lilyframe/build-natives.sh puts it in native/<platform>/ before a publish; it is not committed).
-    upstream { url = "ssh://git@192.168.0.78/alexandre/lilyframe.git", version = "0.1.0" }
+    upstream { url = "https://github.com/Alexandre01Dev/LilyFrame", version = "0.1.0" }
 
     include std
     capabilities ffi

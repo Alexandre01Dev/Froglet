@@ -26,12 +26,12 @@ people who use it — `frog run` included — install nothing else.
 For people who use it, one line:
 
 ```bash
-curl -fsSL <release address>/install.sh | sh        # macOS, Linux
-irm <release address>/install.ps1 | iex             # Windows PowerShell
+curl -fsSL https://get.froglet.run/install.sh | sh     # macOS, Linux
+irm https://get.froglet.run/install.ps1 | iex          # Windows PowerShell
 ```
 
-The script downloads `frog-<platform>.tar.gz` (`.zip` on Windows) from `FROG_DOWNLOAD_BASE`, by default the latest
-release of the repository on its GitLab, checks it against the `.sha256` published beside it, runs the binary
+To install an archive of your own, `installer/frog/install.sh` takes `frog-<platform>.tar.gz` (`.zip` on Windows) from
+`FROG_DOWNLOAD_BASE`, checks it against the `.sha256` published beside it, runs the binary
 once before installing it into `~/.frog/bin` (`$FROG_HOME/bin`), then asks on the terminal before adding that folder
 to `PATH` in the shell's startup file (`~/.zshrc`, `~/.bash_profile` on macOS or `~/.bashrc` on Linux, fish's
 `conf.d`, else `~/.profile`; the user PATH on Windows). `sh -s -- --yes` adds it without asking,
@@ -48,7 +48,7 @@ installer/frog/install.sh                      # from a checkout: installs that 
 ```
 
 `publish.sh` leaves in `artifacts/frog/` exactly what a release offers: each archive, its `.sha256`, `install.sh`
-and `install.ps1`; publishing a release with those files is what makes the one-line install work. Building needs
+and `install.ps1`; `FROG_DOWNLOAD_BASE` can name that folder. Building needs
 the .NET SDK; running does not. Each build is one file (about 35 MB, 30 MB as an archive), runs with invariant
 globalization, so it needs no ICU on minimal Linux systems either, and carries the JIT, so the VM and the IL tier
 both work. `osx-arm64`, `osx-x64`, `linux-x64`, `linux-arm64`, `win-x64` and `win-arm64` are supported targets

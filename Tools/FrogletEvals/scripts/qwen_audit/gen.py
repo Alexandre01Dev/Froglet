@@ -26,7 +26,7 @@ EVALS = os.path.dirname(os.path.dirname(HERE))
 ROOT = os.path.dirname(os.path.dirname(EVALS))
 PROBES = os.path.join(ROOT, "Tools", "FletSelfHost", "tests", "backends", "probes")
 CLIENT = os.path.join(EVALS, "scripts", "openai_model.py")
-BASE = "http://192.168.0.72:11437/v1"
+BASE = os.environ.get("QWEN_AUDIT_BASE", "http://127.0.0.1:11434/v1")
 MODEL = "qwen4:35b-a3b-iq2-nomtp"
 
 AREAS = {
