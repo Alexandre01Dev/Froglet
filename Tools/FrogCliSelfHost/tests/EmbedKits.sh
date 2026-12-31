@@ -90,7 +90,7 @@ done
 # Manifests.
 for wrong in 'Upper|more = {"name": "Kotlin"}' 'http|s = {"url": "http://kits.invalid/a.zip", "folder": "a", "bytes": 1, "sha256": "0" * 64}; more = {"systems": {system: s}}' \
     'nosha|s = {"url": "https://kits.invalid/a.zip", "folder": "a", "bytes": 1, "sha256": "x"}; more = {"systems": {system: s}}' 'away|s = {"url": "https://kits.invalid/a.zip", "folder": "../a", "bytes": 1, "sha256": "0" * 64}; more = {"systems": {system: s}}' \
-    'big|s = {"url": "https://kits.invalid/a.zip", "folder": "a", "bytes": 10 ** 12, "sha256": "0" * 64}; more = {"systems": {system: s}}' 'escape|more = {"run": "echo \\x1b[2J"}' 'norun|more = {"run": ""}' 'cobol|more = {"types": "cobol"}'; do
+    'big|s = {"url": "https://kits.invalid/a.zip", "folder": "a", "bytes": 10 ** 12, "sha256": "0" * 64}; more = {"systems": {system: s}}' 'escape|more = {"run": "echo \x1b[2J"}' 'norun|more = {"run": ""}' 'cobol|more = {"types": "cobol"}'; do
     kit=$(printf %s "${wrong%%|*}" | tr 'A-Z' 'a-z'); makes "$kit" "${wrong#*|}"; gives wrong "$kit"
     check "an extension with such a kit is not installed: $kit" eval '[ $code != 0 ] && [ ! -e "$HOME/.frog/extensions/wrong" ]'
 done
