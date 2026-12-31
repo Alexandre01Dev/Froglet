@@ -225,7 +225,7 @@ no width, and an empty `inline-block` stands at the top instead of on the text's
 - `display: block` in the style of that `div`: any style wins over the base;
 - or a `page { }` section, for instance `page { body { margin: 0 } }`, **in every `.moss` file of the page**. The browser's own
   defaults are then back, with its font, its margins and its headings. One file without the section brings the base back for the
-  whole page, whatever the order of the files.
+  whole page, whatever the order of the files, and `frog build` and `frog embed` warn of it (FLET1355).
 
 ### Live tokens
 

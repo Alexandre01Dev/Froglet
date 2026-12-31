@@ -547,6 +547,9 @@ export fun explainDiagnostic(code: String): String? {
     if (c == "FLET1354") {
         return "FLET1354: A place of a .moss file keeps the value a token has when the page is built (a warning of --moss-tokens live).\nWith live tokens a rule reads the token's custom property, and `document.documentElement.style.setProperty(\"--lf-color-accent\", \"#0a0\")` restyles the page. Some places cannot read one: a breakpoint, `ellipsis`, `max-width: auto`, a calculation in `fr`, a token that MOSS writes otherwise than CSS (`outline: ring` where ring holds an `offset`, a gradient angle without a unit), and a calculation in opacity, radius, outline, transition, animation, or the arguments of a gradient or an easing, where LilyFrame reads no calc(). Give the place a token of its own that holds the whole value: `radius: r * 2` -> `tokens { r.big: 12px }` and `radius: r.big`.";
     }
+    if (c == "FLET1355") {
+        return "FLET1355: Some .moss files of a page have a `page { }` section and others do not (a warning of frog build and frog embed).\nA file without the section brings the MOSS base, which applies to the whole page: a `div`, `ul` or `li` without a style is a flex row, and texts have no margin. The files that have the section do not take it away. For the browser's own defaults, give every file a section: `page { body { margin: 0 } }`. For the base, leave the section out of all of them and write `display: block` where a `div` holds paragraphs.";
+    }
     String? java = explainJavaDiagnostic(c);
     if (java != null) {
         return java;
