@@ -22,6 +22,9 @@
 #   zeros       a program run a hundred times at once does what it does alone (the start-up code, the threads' data)
 #   shapes      an IR with an instruction it does not know, one cut short and one missing: each said on its own line,
 #               the good one beside them written
+#   entered     a loop with two entries, one of them never taken, whose first block only the loop itself still leads to: that
+#               block is kept, or goes when nothing leads there after all; linked by clang (FROGLET_CC) and run, the
+#               answers are right. For ARM64 the unit is refused, so that clang compiles it
 #   linux       -target linux-x64 and linux-arm64: an ELF object of that machine, which ld.lld, when it is beside clang
 #               (FROGLET_CC), links into a position-independent program without a relocation in its code. That programs
 #               run is FletobjProbes.sh's, on Linux
@@ -183,7 +186,9 @@ cat > "$work/p/far.flet" <<'END'
 fun far(xs: List<Int>): Int {
     try { return xs[9000000000]; } catch (e: Error) { return -1; }
 }
-print(far([1, 2, 3]))
+fun main() {
+    print(far([1, 2, 3]));
+}
 END
 build far "$work/p/far.flet"
 line far "fletobj wrote" | grep -q 'fletobj wrote \([0-9]*\) of \1 objects' && prints far -1
@@ -192,8 +197,10 @@ case_is far $? "$(tail -3 "$work/far.log")"
 cat > "$work/p/large.flet" <<'END'
 fun twice(): Int { return 9223372036854775807 + 9223372036854775807; }
 fun lists(): Int { List<Int> xs = [9223372036854775807 + 9223372036854775807]; return xs.length; }
-try { print(twice()); } catch (e: Error) { print(e.code); }
-try { print(lists()); } catch (e: Error) { print(e.code); }
+fun main() {
+    try { print(twice()); } catch (e: Error) { print(e.code); }
+    try { print(lists()); } catch (e: Error) { print(e.code); }
+}
 END
 build large "$work/p/large.flet"
 prints large $'FLET2003\nFLET2003'
@@ -220,8 +227,10 @@ fun wide(n: Int): Int {
     for (i in 0..n) { x = (x * 6700417) % 9000000000000000007; }
     return x;
 }
-print(walk(1, 1, 1000), walk(-7, 1, 1000), walk(7, -3, 1000), fast(1000), back(1000), back(1001))
-try { print(wide(100)); } catch (e: Error) { print(e.code); }
+fun main() {
+    print(walk(1, 1, 1000), walk(-7, 1, 1000), walk(7, -3, 1000), fast(1000), back(1000), back(1001));
+    try { print(wide(100)); } catch (e: Error) { print(e.code); }
+}
 END
 build remainders "$work/p/remainders.flet"
 prints remainders $'764120 -987371 -962107 78 -247 -820\nFLET2003'
@@ -285,7 +294,7 @@ build level "$work/p/p.flet" FROG_DEV_OPT=1
 case_is level $? "$(line level fletobj)"
 
 build clang "$work/p/p.flet" ADD=--clang
-! grep -q 'fletobj' "$work/clang.log" && prints clang "27 2.5 -2.5 fine too big: 7"
+! grep -q 'fletobj wrote\|by fletobj\|program: fletobj' "$work/clang.log" && prints clang "27 2.5 -2.5 fine too big: 7"
 case_is clang $? "$(line clang fletobj)"
 
 mkdir -p "$work/Mes programmes"
@@ -327,6 +336,88 @@ for machine in x64:3e00 arm64:b700; do
     [ $right = 0 ] || break
 done
 case_is linux $right "$machine: exit $code, $kind: $(head -3 "$work/linux.log")"
+
+# entered_ir <name> <what the loop's test %x3 is, one instruction a line>: %m is written before %x, which alone still leads to it.
+entered_ir() {
+    cat <<END
+declare void @touch()
+
+define i64 @$1(i64 %p, i64 %c) {
+entry:
+  %v = alloca i64
+  %w = alloca i64
+  %u = alloca i64
+  store i64 0, ptr %v
+  store i64 7, ptr %w
+  store i64 0, ptr %u
+  %e = icmp sgt i64 %c, 100
+  br i1 %e, label %b, label %a
+b:
+  store i64 5, ptr %v
+  store i64 1, ptr %w
+  br label %x
+a:
+  store i64 1000, ptr %v
+  %z = load i64, ptr %u
+  %t = icmp ne i64 %z, 0
+  br i1 %t, label %m, label %out
+m:
+  %m1 = load i64, ptr %v
+  %m2 = add i64 %m1, 10
+  store i64 %m2, ptr %v
+  br label %x
+x:
+  call void @touch()
+  %x1 = load i64, ptr %v
+  %x2 = add i64 %x1, 1
+  store i64 %x2, ptr %v
+$2
+  br i1 %x3, label %m, label %out
+out:
+  %r1 = load i64, ptr %v
+  %r2 = load i64, ptr %w
+  %r3 = mul i64 %r1, %r2
+  ret i64 %r3
+}
+END
+}
+entered_ir late '  %x3 = icmp slt i64 %x2, %p' > "$work/late.ll"
+entered_ir never '  %x4 = load i64, ptr %u
+  %x3 = icmp ne i64 %x4, 0' > "$work/never.ll"
+cat > "$work/entered.c" <<'END'
+#include <stdio.h>
+long long late(long long, long long), never(long long, long long);
+static int touched;
+void touch(void) { touched++; }
+static long long loop(long long p, long long c, int again) {
+    long long v = 1000, w = 7;
+    if (c > 100) {
+        v = 5;
+        w = 1;
+        while (++v < p && again) v += 10;
+    }
+    return v * w;
+}
+int main(void) {
+    int wrong = 0;
+    for (long long p = -20; p < 200; p++)
+        for (long long c = 98; c < 104; c++) wrong += (late(p, c) != loop(p, c, 1)) + (never(p, c) != loop(p, c, 0));
+    printf("%d wrong\n", wrong);
+    return wrong != 0;
+}
+END
+right=0
+said=""
+for name in late never; do
+    "$work/fletobj.exe" "$place/$name.ll" "$place/$name.o" 2> "$work/entered.log" || right=1
+    "$work/fletobj.exe" -target linux-arm64 "$place/$name.ll" "$place/$name.elf" 2> "$work/entered.log" && right=1
+    grep -q 'a loop entered from its own end only' "$work/entered.log" || right=1
+done
+if [ $right = 0 ] && [ -x "${FROGLET_CC:-}" ]; then
+    "$FROGLET_CC" -w "$place/entered.c" "$place/late.o" "$place/never.o" -o "$place/entered.exe" > "$work/entered.log" 2>&1 \
+        && said=$("$work/entered.exe" | tr -d '\r') && [ "$said" = "0 wrong" ] || right=1
+fi
+case_is entered $right "$said $(head -3 "$work/entered.log")"
 
 echo "Fletobj.sh: $passed of $total cases"
 [ "$passed" = "$total" ]

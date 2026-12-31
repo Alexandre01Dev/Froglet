@@ -1531,6 +1531,7 @@ static void cfg(void) {
     B[0].reach = 1;
     while (sp) {
         struct Visit *v = &visit[sp - 1];
+        if (termOf(v->b) < 0) die("a block without an end", 0);
         i32 s[2];
         int n = ways(v->b, s);
         if (n == 2 && ((N[termOf(v->b)].fl & UNLIKELY) ||
@@ -1980,6 +1981,7 @@ static void define(int b, int v, int n) {
 }
 TLS u8 *done; /* the blocks walked; 2: not reached after all */
 TLS int cDone;
+TLS bool kept; /* a block was walked before the only one that still leads to it */
 TLS u64 *setBits;
 TLS int cSetBits;
 TLS i32 *late; /* the phis of loops whose ends are not walked yet */
@@ -3008,8 +3010,17 @@ static void walkBlock(int b) {
             from = p;
         }
         if (!live) {
-            done[b] = 2;
-            return;
+            /* An entry of a loop that has several may be left to a block the walk has not come to yet: it is walked
+             * knowing nothing, and unreached() says at the end whether that block leads there. */
+            bool later = false;
+            if (k->head == 2)
+                for (int i = 0; i < k->np; i++) later |= !done[Pr[k->p0 + i]];
+            if (!later) {
+                done[b] = 2;
+                return;
+            }
+            for (int c = 0; c < NM; c++) m[c] = ++memN;
+            kept = true;
         }
         if (k->head) wrote(b, k->head == 1 ? L[k->loop].writes : ALL_MEM);
         else if (live == 1) {
@@ -3106,9 +3117,34 @@ static void walkBlock(int b) {
         }
     }
 }
+/* After blocks were kept for an entry still to come: those that nothing reaches after all are not of the function, nor is
+ * what a phi was to take from them. */
+static void unreached(void) {
+    int sp = 0;
+    ROOM(room3, nB + 1, cRoom3);
+    room3[sp++] = 0;
+    done[0] = 3;
+    while (sp) {
+        i32 s[2];
+        for (int n = ways(room3[--sp], s); n-- > 0;)
+            if (done[s[n]] == 1) {
+                done[s[n]] = 3;
+                room3[sp++] = s[n];
+            }
+    }
+    for (int o = 0; o < nO; o++) done[order[o]] = done[order[o]] == 3 ? 1 : 2;
+    for (int o = 0; o < nO; o++)
+        for (int n = B[order[o]].phis; n >= 0; n = N[n].next) {
+            int many = 0;
+            for (int k = 0; k < N[n].y; k++)
+                if (done[PA[N[n].x + k].blk] == 1) PA[N[n].x + many++] = PA[N[n].x + k];
+            if (N[n].y > 0) N[n].y = many;
+        }
+}
 static void walk(void) {
     ROOM(done, nB, cDone);
     memset(done, 0, (size_t)nB);
+    kept = false;
     ROOM(memNow, (i64)nB * NM, cMemNow);
     nDefs = nMade = nFa = nPA = nLate = nSeen = 0;
     if (cBack) memset(back, 0, (size_t)(memNmax < (u32)cBack ? memNmax + 1 : (u32)cBack) * sizeof *back);
@@ -3163,6 +3199,7 @@ static void walk(void) {
     }
     for (int o = 0; o < nO; o++) walkBlock(order[o]);
     memNmax = memN;
+    if (kept) unreached();
     /* The ends of the loops are known: what their phis take from there. */
     for (int k = 0; k < nLate; k++) {
         int n = late[k], b = N[n].blk, v = N[n].a, at = nPA;
@@ -7308,6 +7345,7 @@ static void function(const char *p, int symbol, const char *params) {
     shape();
     dump("shape");
     walk();
+    if (kept && abi.arm) die("a loop entered from its own end only", 0); /* not tried on ARM64: clang compiles the unit */
     tidy();
     dump("walk");
     layout();
