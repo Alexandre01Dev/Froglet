@@ -1,0 +1,68 @@
+// An enum value that may be null, each of whose variants carries something, used where a call gives it, never kept first: when it
+// is null there is nothing in it to compare, to hold or to give back.
+enum Message { One(String) }
+enum Pair { Both(String, Int), Named(String, Int) }
+enum Deep { In(Message), Out(Message) }
+record Point { name: String }
+enum Shape { Dot(Point) }
+class Box { var name: String; init(name: String) { this.name = name; } }
+enum Kept { In(Box) }
+
+fun one(name: String): Message? {
+    if (name == "one") { return Message.One("a " + name); }
+    return null;
+}
+fun pair(name: String): Pair? {
+    if (name == "both") { return Pair.Both("b " + name, 12); }
+    if (name == "named") { return Pair.Named("n " + name, 3); }
+    return null;
+}
+fun deep(name: String): Deep? {
+    if (name == "in") { return Deep.In(Message.One("deep " + name)); }
+    return null;
+}
+fun shape(name: String): Shape? {
+    if (name == "dot") { return Shape.Dot(Point(name: "p " + name)); }
+    return null;
+}
+fun kept(name: String): Kept? {
+    if (name == "box") { return Kept.In(Box("k " + name)); }
+    return null;
+}
+fun text(m: Message): String { return match (m) { Message.One(t) => t }; }
+fun some(name: String): Bool { return one(name) != null; }
+fun chosen(name: String): Message { return one(name) ?? Message.One("none for " + name); }
+fun orOther(name: String): Message? { return one(name) ?? one("one"); }
+fun early(name: String): String {
+    if (one(name) == null) { return "nothing"; }
+    if (pair(name) != null) { return "a pair"; }
+    return "something";
+}
+fun given(m: Message?): String { return if (m == null) "null" else text(m); }
+fun matched(name: String): String {
+    return match (one(name)) { null => "null", Message.One(t) => t };
+}
+
+fun go() {
+    for (name in ["no", "one"]) {
+        print("== !=", one(name) == null, one(name) != null, null == one(name), some(name));
+        print("two calls", one(name) == one("no"), one(name) == one("one"), one(name) != one(name));
+        print("a value", one(name) == Message.One("a one"), Message.One("x") == one(name));
+        print("??", text(chosen(name)), text(one(name) ?? Message.One("other")), orOther(name) != null);
+        print("early", early(name), "given", given(one(name)), "matched", matched(name));
+    }
+    for (name in ["no", "both", "named"]) { print("two parts", pair(name) == null, pair(name) == pair("both"), pair(name) == pair("named")); }
+    for (name in ["no", "in"]) { print("an enum in one", deep(name) == null, deep(name) == deep("in")); }
+    for (name in ["no", "dot"]) { print("a record in one", shape(name) == null, shape(name) == shape("dot")); }
+    for (name in ["no", "box"]) { print("an object in one", kept(name) == null, kept(name) != null); }
+    List<Message?> all = [one("no"), one("one")];
+    print("in a list", all[0] == null, all[1] == null, all.length);
+    one("no");
+    pair("no");
+    var count = 0;
+    while (one(if (count < 3) "one" else "no") != null) { count += 1; }
+    print("a loop", count);
+    if (one("no") != null || one("one") == null) { print("wrong"); } else { print("both sides of ||"); }
+}
+
+go();
