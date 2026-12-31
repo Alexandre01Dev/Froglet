@@ -204,6 +204,26 @@ export fun App(): Node {
 `Examples/Froglet/moss-names` is this example, whole. A sheet of your own that has no layer wins over the classes of a `.moss`
 file, whatever its selector: they are in layers.
 
+### An element without a style
+
+A `div` with no style is a row, not a block: two paragraphs in it are side by side. A `.moss` file that has no `page { }`
+section brings a base with it, so that an element without a style is the same in a browser and in LilyFrame's native interface.
+It applies to the whole page, not only to the styles of that file:
+
+| Element | With the base |
+| --- | --- |
+| `div`, `ul`, `ol`, `li`, `hr`, `iframe` | `display: flex`, so a row |
+| `p`, `h1` to `h6`, `span`, `a`, `img` | `display: block`; a `span` or an `a` inside a text is `inline` |
+| all of these | no margin, padding, border or list marker, the text size and weight of their parent, `position: relative` |
+
+The others (`main`, `section`, `button`) are as the browser has them. In a row, a child whose content is all `position: absolute` has
+no width, and an empty `inline-block` stands at the top instead of on the text's line. For a page written as ordinary HTML:
+
+- `display: block` in the style of that `div`: any style wins over the base;
+- or a `page { }` section, for instance `page { body { margin: 0 } }`, **in every `.moss` file of the page**. The browser's own
+  defaults are then back, with its font, its margins and its headings. One file without the section brings the base back for the
+  whole page, whatever the order of the files.
+
 ### Live tokens
 
 A token is written into each rule as its value: `background: accent` gives `background:#e5484d`. With `--moss-tokens live`
