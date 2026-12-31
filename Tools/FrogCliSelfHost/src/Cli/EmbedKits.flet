@@ -14,6 +14,7 @@ import Cli.ExternLibraries.{staysInside};
 import Cli.Fetch.{shownText};
 import Cli.Json.{JsonValue, parseJson};
 import Cli.JsonTree.{jsonBool, jsonList, jsonNumber, jsonObject, jsonText, jsonTexts, putJson};
+import Cli.ProjectState.{linksUnder};
 import Cli.RegistryBrowse.{field};
 import Cli.RegistryInstall.{unpackPackage};
 import Cli.Said.{counted, displayPath, frogHome, padded, refused, sayDone, sayKept, sayRefused, sayUsage};
@@ -333,7 +334,16 @@ export fun runKits(args: CliArguments, embeds: fun(CliArguments): Int): Int {
     if (problem || files == null) { return sayKept(); }
     var code = 0;
     if (args.positionals.length > 0) {
-        args.values["output"] = combine(target, "page");
+        // (`frog embed` writes in the page's folder as in its own: there is no link in it, nor is it one.)
+        String page = combine(target, "page");
+        Set<String>? links = if (runTool("test", ["-L", page]) != 0 && isDirectory(page)) linksUnder(page, true) else Set<String>();
+        if (links == null) { return sayRefused("${displayPath(page)} cannot be read."); }
+        if (links.length > 0 || runTool("test", ["-L", page]) == 0) {
+            var met = page;
+            for (link in links) { met = link; }
+            return sayRefused("${displayPath(met)} is a link: nothing is written through it.", "The kit is in place, without the page.");
+        }
+        args.values["output"] = page;
         args.values["kit-folder"] = target;
         // (Nothing in a kit runs bytecode, and the application may have no frog: the page's program is a native library.)
         args.flags["release"] = true;

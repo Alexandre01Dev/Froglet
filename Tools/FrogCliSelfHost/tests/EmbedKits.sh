@@ -94,6 +94,9 @@ mkdir mine; printf 'include std.dom;\nexport fun App(): Node { return <p>x</p>; 
 makes typed 'more = {"types": "python"}'; gives beta typed; run embed mine/hud.fletx --for beta.typed -o mine/app
 check "a page named with it is made ready in the kit, with its bindings" eval '[ $code = 0 ] && [ -s mine/app/page/hud.html ] && [ -s mine/app/hud.py ] && [ -s mine/app/README.md ]'
 check "its program is a native library: nothing in a kit runs bytecode" eval 'ls mine/app/page/.lily/froglet/*hud_embed.* | grep -q "\.\(dylib\|so\|dll\)$"'
+mkdir -p outside linked1 linked2/page; ln -s "$work/outside" linked1/page; ln -s "$work/outside" linked2/page/.lily; for at in linked1 linked2; do
+    run embed mine/hud.fletx --for beta.typed -o $at; check "the page goes through no link either: $at" eval '[ $code = 1 ] && [ -z "$(ls -A outside)" ]'
+done
 check "the kit is not copied in the page, though it is beside it" eval '[ ! -e mine/app/page/app ] && [ -e mine/app/page/photo.txt ]'
 
 # Archives that are not what they should be.
