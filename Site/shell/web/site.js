@@ -82,6 +82,33 @@
     });
 }
 
+// ---- The stars of the repository, asked of GitHub at most once a day, when the page has nothing else to do: no cookie goes, nor the
+// address of the page. From ten on, the number takes the place of the word; without an answer, the word stays.
+{
+    const places = [...document.querySelectorAll("[data-stars]")];
+    const kept = () => { try { return JSON.parse(localStorage.getItem("github-stars")) ?? {}; } catch { return {}; } };
+    const show = (count) => {
+        if (!(count >= 10)) return;
+        const write = (options) => new Intl.NumberFormat(document.documentElement.lang, options).format(count);
+        for (const place of places) {
+            place.textContent = write({ notation: "compact", maximumFractionDigits: 1 }).replace("K", "k");
+            place.closest("a").setAttribute("aria-label", place.dataset.said.replace("{count}", write({})));
+        }
+    };
+    const { count, at } = kept();
+    show(count);
+    const ask = async () => {
+        let now = count;
+        try {
+            const answer = await fetch("https://api.github.com/repos/Alexandre01Dev/Froglet", { credentials: "omit", referrerPolicy: "no-referrer" });
+            if (answer.ok) show(now = (await answer.json()).stargazers_count);
+        } catch { /* no network, or a browser that refuses: tomorrow */ }
+        try { localStorage.setItem("github-stars", JSON.stringify({ count: now, at: Date.now() })); } catch { /* asked again on the next page */ }
+    };
+    const later = () => (window.requestIdleCallback ? requestIdleCallback(ask, { timeout: 8000 }) : setTimeout(ask, 3000));
+    if (places.length > 0 && !(Date.now() - at < 864e5)) { if (document.readyState === "complete") later(); else addEventListener("load", later, { once: true }); }
+}
+
 // ---- The search. Its script and its index come the first time one asks for it: "/", Cmd+K or Ctrl+K, a click on Search, an
 // address that ends with ?q=. page.html writes on this script where they are.
 {
