@@ -1,0 +1,336 @@
+// `frog embed --for <kit>`: puts in place what a program of another language needs to show a page: the adapter, the native
+// libraries, one small example. A kit is data in an extension's frog-extension.json (`kits`), never code: frog copies its files
+// and runs none of them. LilyFrame's kits have the short names (python); those of an extension have its id before theirs
+// (acme.kotlin), so that none can pass for another. frog carries LilyFrame's list (Cli/EmbedKitsOwn.flet), never a library.
+//
+// An archive comes by https, and is what the list says it is, by its size and its SHA-256, or it is not opened. It is kept in
+// frog's cache under that name, and checked again each time. $FROG_KITS: the folder the archives are taken from instead.
+include std.process as process;
+import Cli.CliArgs.{CliArguments};
+import Cli.Embed.{systemName};
+import Cli.EmbedKitsOwn.{ownKits};
+import Cli.EmbedTypes.{typedLanguages};
+import Cli.ExternLibraries.{staysInside};
+import Cli.Fetch.{shownText};
+import Cli.Json.{JsonValue, parseJson};
+import Cli.JsonTree.{jsonBool, jsonList, jsonNumber, jsonObject, jsonText, jsonTexts, putJson};
+import Cli.ProjectState.{linksUnder};
+import Cli.RegistryBrowse.{field};
+import Cli.RegistryInstall.{unpackPackage};
+import Cli.Said.{counted, displayPath, frogHome, padded, refused, sayDone, sayKept, sayRefused, sayUsage};
+import Cli.Sha256.{sha256Hex};
+import Cli.Tools.{runTool, toolOutput};
+import Host.FileSystem.{combine, fileExists, getDirectoryName, getFileName, getFullPath, isDirectory};
+import Host.Files.{createFolder, environmentVariable, listDir, readAllBytes, readTextAlone, writeAllBytes};
+import Host.Numbers.{tryParseInt};
+import ProjectSystem.FletVersions.{asciiDigits, hasControlCharacter, madeOf};
+
+/// The archive of a kit for one system.
+export class KitArchive {
+    var system: String = "";
+    var url: String = "";
+    /// The one folder the archive holds.
+    var folder: String = "";
+    var bytes: Int = 0;
+    var sha256: String = "";
+}
+
+export class Kit {
+    var name: String = "";
+    var language: String = "";
+    /// The id of its extension, "" for LilyFrame's own, and who publishes it.
+    var owner: String = "";
+    var publisher: String = "";
+    /// The line that runs its example, in its folder: shown, never run.
+    var run: String = "";
+    /// The bindings of `--types` that go with it, "" for none.
+    var types: String = "";
+    var archives: List<KitArchive> = [];
+
+    fun called(): String { return if (this.owner == "") this.name else this.owner + "." + this.name; }
+    fun archiveFor(system: String): KitArchive? {
+        for (one in this.archives) { if (one.system == system) { return one; } }
+        return null;
+    }
+}
+
+const largestKit = 134217728;
+
+fun lettersAndDigits(): String { return "abcdefghijklmnopqrstuvwxyz" + asciiDigits(); }
+
+fun isName(text: String): Bool {
+    return text != "" && text.length <= 64 && madeOf(text, lettersAndDigits() + "_-") && !text.startsWith("-");
+}
+
+fun isLine(text: String, longest: Int): Bool {
+    return text != "" && text.length <= longest && !hasControlCharacter(text) && shownText(text, longest) == text;
+}
+
+/// The kits a manifest gives, of the extension `owner`; null, and why is kept, when one is not said as it must be.
+export fun kitsOf(manifest: JsonValue, owner: String): List<Kit>? {
+    List<Kit> kits = [];
+    JsonValue? rows = manifest.get("kits");
+    if (rows == null) { return kits; }
+    if (["lilyframe", "froglet", "frog"].contains(owner)) { refused("The kits named '${owner}.…' are frog's own: an extension takes another id."); return null; }
+    if (rows.kind != 4 || rows.items.length > 100) { refused("'kits' is a list."); return null; }
+    for (row in rows.items) {
+        Kit kit = Kit();
+        kit.name = field(row, "name");
+        kit.owner = owner;
+        kit.publisher = field(manifest, "publisher");
+        kit.language = field(row, "language");
+        kit.run = field(row, "run");
+        kit.types = field(row, "types");
+        if (!isName(kit.name)) { refused("A kit has no name, or one that is not small letters, digits, '-' and '_'."); return null; }
+        for (other in kits) { if (other.name == kit.name) { refused("Two kits are named '${kit.name}'."); return null; } }
+        if (!isLine(kit.language, 60) || !isLine(kit.publisher, 100)) { refused("The kit '${kit.name}' does not say its language, or its publisher."); return null; }
+        if (!isLine(kit.run, 300)) { refused("The kit '${kit.name}' does not say the one line that runs its example ('run')."); return null; }
+        if (kit.types != "" && !typedLanguages().contains(kit.types)) { refused("The kit '${kit.name}' names bindings frog does not write: ${typedLanguages().join(", ")}."); return null; }
+        JsonValue? systems = row.get("systems");
+        if (systems == null || systems.kind != 5 || systems.items.length == 0 || systems.items.length > 20) { refused("The kit '${kit.name}' has no archive ('systems')."); return null; }
+        for (k in 0..systems.keys.length) {
+            JsonValue said = systems.items[k];
+            KitArchive one = KitArchive();
+            one.system = systems.keys[k];
+            one.url = field(said, "url");
+            one.folder = field(said, "folder");
+            one.bytes = tryParseInt(field(said, "bytes")) ?? 0;
+            one.sha256 = field(said, "sha256");
+            Bool isAddress = one.url.startsWith("https://") && one.url.length <= 1000 && isLine(one.url, 1000) && !one.url.contains(" ") && one.url.endsWith(".zip");
+            Bool isFolder = one.folder.length <= 100 && madeOf(one.folder.toLower(), lettersAndDigits() + "_-.") && one.folder != "" && !one.folder.startsWith(".") && !one.folder.startsWith("-");
+            if (!isName(one.system) || !isAddress || !isFolder || one.bytes < 1 || one.bytes > largestKit || one.sha256.length != 64 || !madeOf(one.sha256, "abcdef" + asciiDigits())) {
+                refused("The archive of the kit '${kit.name}' for ${shownText(one.system, 40)} is not said whole: an https address that ends with .zip, its folder, its bytes (${largestKit / 1048576} MB at most) and its SHA-256.");
+                return null;
+            }
+            kit.archives.add(one);
+        }
+        kits.add(kit);
+    }
+    return kits;
+}
+
+/// LilyFrame's kits, then those of the extensions that are installed and enabled. One whose manifest does not read gives none, and is in `broken`.
+fun knownKits(broken: List<String>): List<Kit> {
+    List<Kit> found = [];
+    JsonValue? own = parseJson(ownKits());
+    if (own != null) { for (kit in kitsOf(own, "") ?? List<Kit>()) { found.add(kit); } }
+    String store = combine(frogHome(), "extensions");
+    JsonValue? state = parseJson(readTextAlone(combine(store, "extensions.json")) ?? "");
+    JsonValue? records = if (state == null) null else state.get("extensions");
+    if (records == null) { return found; }
+    for (record in records.items) {
+        String id = field(record, "id");
+        if (!isName(id) || field(record, "enabled", "true") != "true") { continue; }
+        JsonValue? manifest = parseJson(readTextAlone(combine(combine(store, id), "frog-extension.json")) ?? "");
+        List<Kit>? kits = if (manifest == null || field(manifest, "id") != id) null else kitsOf(manifest, id);
+        if (kits == null) { broken.add(id); continue; }
+        for (kit in kits) { found.add(kit); }
+    }
+    return found;
+}
+
+fun shownSystem(system: String): String {
+    if (system == "macos-arm64") { return "macOS on Apple silicon"; }
+    if (system == "macos-x64") { return "macOS on Intel"; }
+    return system.replace("-x64", " x64").replace("-arm64", " ARM64").replace("windows", "Windows").replace("linux", "Linux");
+}
+
+fun shownSize(bytes: Int): String {
+    Int tenths = (bytes * 10 + 500000) / 1000000;
+    return "${tenths / 10}.${tenths % 10} MB";
+}
+
+fun listKits(args: CliArguments, system: String): Int {
+    List<String> broken = [];
+    List<Kit> kits = knownKits(broken);
+    if (args.hasFlag("json")) {
+        JsonValue rows = jsonList();
+        for (kit in kits) {
+            JsonValue row = jsonObject();
+            putJson(row, "name", jsonText(kit.called()));
+            putJson(row, "language", jsonText(kit.language));
+            putJson(row, "publisher", jsonText(kit.publisher));
+            List<String> systems = [];
+            for (one in kit.archives) { systems.add(one.system); }
+            putJson(row, "systems", jsonTexts(systems));
+            KitArchive? here = kit.archiveFor(system);
+            putJson(row, "bytes", if (here == null) JsonValue() else jsonNumber(here.bytes));
+            rows.items.add(row);
+        }
+        JsonValue said = jsonObject();
+        putJson(said, "system", jsonText(system));
+        putJson(said, "kits", rows);
+        putJson(said, "unreadable", jsonTexts(broken));
+        print(said.encode());
+        return 0;
+    }
+    print("Kits for ${shownSystem(system)}: frog embed --for <name>");
+    for (kit in kits) {
+        KitArchive? here = kit.archiveFor(system);
+        List<String> elsewhere = [];
+        for (one in kit.archives) { elsewhere.add(shownSystem(one.system)); }
+        print("  ${padded(kit.called(), 16)}${padded(kit.language, 24)}${padded(if (here == null) "not here" else shownSize(here.bytes), 10)}by ${kit.publisher}${if (here == null) ", for " + elsewhere.join(", ") + " alone" else ""}");
+    }
+    print("  ${padded("froglet", 16)}${padded("Froglet", 24)}a package: frog add lilyframe.embed");
+    for (id in broken) { print("  The extension ${id} has kits that do not read: frog extension inspect says why."); }
+    return 0;
+}
+
+/// Whether `bytes` are the archive the list speaks of.
+fun isTheOne(bytes: List<UInt8>?, one: KitArchive): Bool {
+    return bytes != null && bytes.length == one.bytes && sha256Hex(bytes) == one.sha256;
+}
+
+/// The archive's bytes, from $FROG_KITS, the cache or the network; null, and why is kept.
+fun archiveBytes(args: CliArguments, one: KitArchive): List<UInt8>? {
+    String file = getFileName(one.url);
+    String given = environmentVariable("FROG_KITS") ?? "";
+    if (given != "") {
+        String path = combine(getFullPath(given), file);
+        List<UInt8>? bytes = if (fileExists(path)) readAllBytes(path) else null;
+        if (isTheOne(bytes, one)) { return bytes; }
+        refused(if (bytes == null) "There is no ${file} in FROG_KITS (${displayPath(getFullPath(given))})." else "${displayPath(path)} is not the archive this frog knows: its SHA-256 is another.");
+        return null;
+    }
+    String cache = combine(combine(frogHome(), "cache"), "kits");
+    String kept = combine(cache, one.sha256 + ".zip");
+    List<UInt8>? bytes = if (fileExists(kept)) readAllBytes(kept) else null;
+    if (isTheOne(bytes, one)) { return bytes; }
+    if (args.hasFlag("offline")) { refused("${file} is not on this machine yet.", "Once, without --offline: frog keeps it."); return null; }
+    if (!createFolder(cache)) { refused("${displayPath(cache)} cannot be written."); return null; }
+    String coming = toolOutput("mktemp", [combine(cache, "coming.XXXXXXXX")]).trim();
+    if (coming == "") { refused("${displayPath(cache)} cannot be written."); return null; }
+    if (!args.hasFlag("json")) { print("Downloading ${file}, ${shownSize(one.bytes)}"); }
+    Int code = runTool("curl", ["--proto", "=https", "--proto-redir", "=https", "--location", "--max-redirs", "5", "--connect-timeout", "10", "--max-time", "600",
+        "--max-filesize", "${one.bytes}", "--fail", "--silent", "--show-error", "--user-agent", "frog", "--output", coming, "--", one.url]);
+    bytes = if (code == 0) readAllBytes(coming) else null;
+    if (isTheOne(bytes, one)) {
+        if (runTool("mv", ["-f", coming, kept]) != 0) { runTool("rm", ["-f", coming]); }
+        return bytes;
+    }
+    runTool("rm", ["-f", coming]);
+    refused(if (code != 0) "${file} could not be downloaded from ${one.url}." else "What came for ${file} is not the archive this frog knows: its SHA-256 is another. Nothing of it was opened.",
+        if (code != 0) "An archive you have already: FROG_KITS=<its folder> frog embed --for …" else null);
+    return null;
+}
+
+fun filesUnder(root: String, relative: String, found: List<String>) {
+    for (name in listDir(if (relative == "") root else combine(root, relative)) ?? List<String>()) {
+        String path = if (relative == "") name else relative + "/" + name;
+        if (isDirectory(combine(root, path))) { filesUnder(root, path, found); } else { found.add(path); }
+    }
+}
+
+fun sameBytes(a: List<UInt8>, b: List<UInt8>): Bool {
+    return a.length == b.length && sha256Hex(a) == sha256Hex(b);
+}
+
+/// Copies the kit's files from `root` to `target`. A file that is there and is another stops it before the first one is written, unless --force. The files, or null and why is kept.
+fun placeFiles(root: String, target: String, force: Bool): List<String>? {
+    List<String> files = [];
+    filesUnder(root, "", files);
+    files.sort();
+    if (fileExists(target) && !isDirectory(target)) { refused("${displayPath(target)} is a file."); return null; }
+    Set<String>? links = if (isDirectory(target)) linksUnder(target, true) else Set<String>();
+    if (links == null) { refused("${displayPath(target)} cannot be read."); return null; }
+    List<String> others = [];
+    for (file in files) {
+        String to = combine(target, file);
+        if (!staysInside(file)) { refused("'${shownText(file, 100)}' would leave the folder."); return null; }
+        for (link in links) { if (to == link || to.startsWith(link + "/")) { refused("${displayPath(link)} is a link: nothing is written through it."); return null; } }
+        if (isDirectory(to)) { refused("${displayPath(to)} is a folder, and the kit has a file of that name."); return null; }
+        if (!fileExists(to)) { continue; }
+        List<UInt8>? there = readAllBytes(to);
+        List<UInt8>? new = readAllBytes(combine(root, file));
+        if (there == null || new == null || !sameBytes(there, new)) { others.add(file); }
+    }
+    if (others.length > 0 && !force) {
+        String named = others[0:(if (others.length > 5) 5 else others.length)].join(", ") + (if (others.length > 5) ", and ${others.length - 5} more" else "");
+        refused("${displayPath(target)} has ${counted(others.length, "file", "files")} of the kit's names that are not the kit's: ${named}. Nothing was written.", "Another folder: -o <folder>. To replace them: --force.");
+        return null;
+    }
+    for (file in files) {
+        String to = combine(target, file);
+        List<UInt8>? bytes = readAllBytes(combine(root, file));
+        // (Another file, then its name: a program that runs keeps the library it loaded.)
+        if (bytes == null || !createFolder(getDirectoryName(to) ?? target) || !writeAllBytes(to + ".coming", bytes) || runTool("mv", ["-f", to + ".coming", to]) != 0) {
+            refused("${displayPath(to)} cannot be written.");
+            return null;
+        }
+    }
+    return files;
+}
+
+/// `frog embed --for <kit> [-o <folder>]`, and `frog embed hud.fletx --for <kit>`: the page too, in the kit's `page`, with its bindings. `embeds` is `frog embed` itself.
+export fun runKits(args: CliArguments, embeds: fun(CliArguments): Int): Int {
+    String system = systemName();
+    String? asked = args.getValue("for");
+    if (asked == null) {
+        return if (args.positionals.length > 0) sayUsage("embed", "--for names a kit: frog embed --for lists them") else listKits(args, system);
+    }
+    if (asked == "froglet") {
+        print("A Froglet program takes LilyFrame as a package: frog add lilyframe.embed");
+        return 0;
+    }
+    List<String> broken = [];
+    Kit? chosen = null;
+    List<String> names = [];
+    for (kit in knownKits(broken)) {
+        names.add(kit.called());
+        if (kit.called() == asked) { chosen = kit; }
+    }
+    if (chosen == null) {
+        String shown = shownText(asked, 80);
+        return sayRefused("There is no kit named '${shown}'.", if (asked.contains(".")) "The extension that has it is installed first: frog extension install <file.frogpkg>. frog embed --for lists the kits." else "There are: ${names.join(", ")}, froglet.");
+    }
+    Kit kit = chosen;
+    KitArchive? here = kit.archiveFor(system);
+    if (here == null) {
+        List<String> systems = [];
+        for (one in kit.archives) { systems.add(shownSystem(one.system)); }
+        return sayRefused("The kit ${kit.called()} is made for ${systems.join(", ")}, not yet for ${shownSystem(system)}.",
+            if (kit.owner == "") "Its adapter and its libraries are built from LilyFrame's sources: bash bindings/build.sh, then bindings/README.md." else "Ask ${kit.publisher}, who publishes it.");
+    }
+    if (args.getValue("output") == "") { return sayUsage("embed", "-o needs a folder"); }
+    String target = getFullPath(args.getValue("output") ?? (if (kit.owner == "") "lilyframe" else kit.owner) + "-" + kit.name);
+    List<UInt8>? bytes = archiveBytes(args, here);
+    if (bytes == null) { return sayKept(); }
+    String temp = toolOutput("mktemp", ["-d"]).trim();
+    if (temp == "") { return sayRefused("No temporary directory."); }
+    var problem = false;
+    List<String>? files = null;
+    try {
+        String root = combine(temp, "kit");
+        if (!unpackPackage(bytes, root, here.folder + "/README.md")) {
+            problem = !refused("The archive of ${kit.called()} is not made as a kit is: one folder, ${here.folder}, with a README.md. Nothing was written.");
+        } else {
+            files = placeFiles(combine(root, here.folder), target, args.hasFlag("force"));
+            problem = files == null;
+        }
+    } catch (error: Error) {
+        problem = !refused("The archive of ${kit.called()} cannot be opened: ${error.message}");
+    }
+    runTool("rm", ["-rf", temp]);
+    if (problem || files == null) { return sayKept(); }
+    var code = 0;
+    if (args.positionals.length > 0) {
+        args.values["output"] = combine(target, "page");
+        if (kit.types != "" && args.getValue("types") == null) { args.values["types"] = kit.types; }
+        if (args.getValue("types") != null && args.getValue("types-out") == null) { args.values["types-out"] = target; }
+        code = embeds(args);
+        if (args.hasFlag("json")) { return code; }
+    }
+    if (args.hasFlag("json")) {
+        JsonValue said = jsonObject();
+        putJson(said, "ok", jsonBool(true));
+        putJson(said, "kit", jsonText(kit.called()));
+        putJson(said, "publisher", jsonText(kit.publisher));
+        putJson(said, "folder", jsonText(target));
+        putJson(said, "files", jsonTexts(files));
+        putJson(said, "run", jsonText(kit.run));
+        print(said.encode());
+        return 0;
+    }
+    sayDone("${kit.language}, by ${kit.publisher}: ${counted(files.length, "file", "files")} in ${displayPath(target)}", ["Its example runs there with:", "  " + kit.run, "README.md says the rest."]);
+    return code;
+}

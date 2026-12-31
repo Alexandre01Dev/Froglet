@@ -1,0 +1,10 @@
+// Written by own-kits.sh from the manifest of LilyFrame's kits (its bindings/kits/build.sh): do not edit.
+/// The frog-extension.json of LilyFrame's kits, as JSON.
+export fun ownKits(): String {
+    List<String> lines = [
+        "{\"format\": 1, \"id\": \"lilyframe\", \"name\": \"LilyFrame\", \"version\": \"0.0.1\", \"publisher\": \"LilyFrame\", \"description\": \"x\", \"kits\": [",
+        "{\"name\": \"python\", \"language\": \"Python\", \"run\": \"python3 -m venv .venv && .venv/bin/python counter.py\", \"types\": \"python\", \"systems\": {\"macos-arm64\": {\"url\": \"https://example.invalid/lilyframe-python-0.0.1-macos-arm64.zip\", \"folder\": \"lilyframe-python-0.0.1-macos-arm64\", \"bytes\": 10, \"sha256\": \"0000000000000000000000000000000000000000000000000000000000000000\"}}}",
+        "]}"
+    ];
+    return lines.join("\n");
+}

@@ -1,4 +1,5 @@
 import Cli.CliArgs.{CliArguments};
+import Cli.EmbedKits.{kitsOf};
 import Cli.Json.{JsonValue, parseJson};
 import Cli.JsonTree.{jsonObject, jsonList, jsonText, jsonNumber, jsonBool, putJson};
 import Cli.ProjectState.{linksUnder};
@@ -7,7 +8,7 @@ import Cli.PublishCommand.{archiveFiles};
 import Cli.RegistryBrowse.{field, registrySearch};
 import Cli.RegistryCommand.{replaceJson, saveIndex};
 import Cli.RegistryInstall.{unpackPackage};
-import Cli.Said.{sayUsage, sayRefused, frogHome};
+import Cli.Said.{sayUsage, sayRefused, sayKept, frogHome};
 import Cli.Sha256.{sha256Hex};
 import Cli.Tools.{runTool, toolOutput};
 import Host.FileSystem.{fileExists, combine, getFullPath, isDirectory};
@@ -34,6 +35,7 @@ fun localExtension(args: CliArguments, verb: String, source: String, temp: Strin
         return sayRefused("Invalid frog-extension.json.");
     }
     String id = field(manifest, "id");
+    if (kitsOf(manifest, id) == null) { return sayKept(); }
     String version = field(manifest, "version");
     String output = getFullPath(args.getValue("output") ?? id + "-" + version + ".frogpkg");
     if (pack) {
@@ -55,7 +57,7 @@ fun localExtension(args: CliArguments, verb: String, source: String, temp: Strin
         putJson(result, "file", jsonText(output));
         putJson(result, "bytes", jsonNumber(bytes.length));
     } else {
-        for (key in ["name", "publisher", "description", "templates", "examples", "generator", "homepage"]) {
+        for (key in ["name", "publisher", "description", "templates", "examples", "kits", "generator", "homepage"]) {
             JsonValue? item = manifest.get(key);
             if (item != null) { putJson(result, key, item); }
         }

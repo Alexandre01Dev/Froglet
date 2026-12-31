@@ -839,7 +839,7 @@ fun includedSheets(program: BytecodeModule, folder: String): List<String> {
 }
 
 /// The system this frog runs on, as the description names a native library's.
-fun systemName(): String {
+export fun systemName(): String {
     if (isWindowsHost()) { return if ((environmentVariable("PROCESSOR_ARCHITECTURE") ?? "") == "ARM64") "windows-arm64" else "windows-x64"; }
     var said = "";
     try {

@@ -898,6 +898,10 @@ fun helpBesides(name: String): List<String> {
             "--moss-tokens fixed  no token of the page's styles can be changed while it runs",
             "--platform, --role, --variant <name>   of the project's project.pad, as for frog build",
             "--json               one line of JSON for a program that starts the command", "",
+            "embed [<file.fletx>] --for <kit> [-o <folder>] [--offline] [--force]", "",
+            "Puts in place what a program of another language needs to show a page: the adapter, its libraries, an example, and",
+            "the line that runs it; the page and its bindings too, when one is named. frog embed --for lists the kits.",
+            "Extensions bring others: frog embed --for acme.kotlin. Nothing of a kit is run by frog.", "",
             "Docs/froglet/embed.md says what the application finds, and what it says to the page."];
     }
     if (name == "audit") {

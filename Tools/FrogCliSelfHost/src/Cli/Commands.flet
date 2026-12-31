@@ -84,6 +84,7 @@ import Cli.Migrate.{runMigrate};
 import Cli.Audit.{runAudit};
 import Cli.Dew.{runDew};
 import Cli.Embed.{runEmbed};
+import Cli.EmbedKits.{runKits};
 import Cli.ForeignTools.{claimForeignFiles, foreignMachine};
 import Foreign.CPreprocessor.{CPlatform};
 import Foreign.CTokens.{wholeNumber};
@@ -2242,7 +2243,12 @@ fun dispatch(args: CliArguments): Int {
             return if (compiled.errorCount > 0) null else compiled.module;
         });
     }
-    if (args.command == "embed") { return runEmbed(args, loadHost(args), diagnosticFormat(args), frogVersion()); }
+    if (args.command == "embed") {
+        if (args.getValue("for") != null || args.hasFlag("for")) {
+            return runKits(args, fun(page: CliArguments): Int => runEmbed(page, loadHost(page), diagnosticFormat(page), frogVersion()));
+        }
+        return runEmbed(args, loadHost(args), diagnosticFormat(args), frogVersion());
+    }
     Int? ported = runPorted(args, fun(words: List<String>): Int => runCli(words));
     if (ported != null) { return ported as Int; }
     if (args.command == "new") { return cmdNewOrInit(args, true); }

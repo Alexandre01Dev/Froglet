@@ -184,7 +184,8 @@ the extensions and libraries (the search box focused) in the folder you are in; 
 | `frog search <text> [--json] [--kind libraries\|extensions\|packs\|bundled]` | the toolchain's and the registry's packages |
 | `frog info <package> [--json]` | one package: versions, license, dependencies, capabilities |
 
-An extension (`frog-extension.json` at the root of a `.frogpkg`) adds project types, examples and apps, settings kept
+An extension (`frog-extension.json` at the root of a `.frogpkg`) adds project types, examples and apps, kits that show a page in
+another language (`kits`, for `frog embed --for`: [embed.md](froglet/embed.md)), settings kept
 in the project under `ext.<id>`, IDE detectors and a logo (PNG; an SVG without script is accepted but not shown). Core
 frog knows no framework: with no extension installed the catalogue holds the core kinds and the examples shipped with
 frog. Removing an extension takes its items away and keeps what projects stored. `Examples/Extensions/gamekit` (neutral)

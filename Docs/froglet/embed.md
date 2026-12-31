@@ -121,6 +121,39 @@ in a folder D, it writes:
 - **`--types csharp,rust,cpp,python`** writes [the program in the application's language](#typed-bindings), beside it or in
   `--types-out`.
 
+## A kit for the application's language
+
+A page needs an adapter in the application's language, and LilyFrame's two native libraries. `--for` puts them in place, with one small
+example and nothing to compile of LilyFrame's:
+
+```text
+frog embed --for                                   the kits: name, language, size here, by whom
+frog embed --for python [-o <folder>] [--offline]  in lilyframe-python, or the folder named, and the line that runs the example
+frog embed ui/hud.fletx --for python               the same, then the page, ready in its folder `page`, with its typed bindings
+frog embed --for acme.kotlin                       the kit of an extension installed before: frog extension install acme.frogpkg
+```
+
+- **What is there already stays**: a file of the same name that is another stops the command before it writes anything. `--force`
+  replaces it. A second run changes nothing.
+- **Where it comes from**: one `.zip` for each system, by https, kept in `~/.frog/cache/kits`. frog knows its size and its SHA-256
+  beforehand and opens no other. `--offline` takes the one kept. `FROG_KITS=<folder>` takes the archives from a folder instead, and checks
+  them the same way.
+- **frog runs nothing of a kit**: it copies files, inside the folder named, never through a link. The line it shows is for you to run.
+- A Froglet program needs no kit: `frog add lilyframe.embed`.
+- A system without a kit yet is said, with what to do instead.
+
+**An extension gives kits** by data in its `frog-extension.json`:
+
+```json
+{ "format": 1, "id": "acme", "name": "Acme", "publisher": "Acme Ltd", "version": "1.0.0",
+  "kits": [ { "name": "kotlin", "language": "Kotlin", "run": "kotlin counter.main.kts",
+              "systems": { "macos-arm64": { "url": "https://example.com/acme-kotlin-1.0.zip", "folder": "acme-kotlin-1.0",
+                                            "bytes": 4181220, "sha256": "…" } } } ] }
+```
+
+The archive holds one folder, `folder`, with a `README.md`; `types` may name bindings of `--types` that go with it. The kit is called
+`acme.kotlin`: the names without a dot are LilyFrame's. A manifest that does not say all this is refused by `frog extension install`.
+
 ## Typed bindings
 
 `frog embed hud.fletx --types rust` writes `hud.rs`: a type `Hud` that has what the page gives, under names and types
@@ -316,4 +349,6 @@ the program's `lf:value` is then the last word.
 
 `Tools/FrogCliSelfHost/tests/Embed.sh <frog> <work folder> [libfletvm_dom]` (the command and the messages), `EmbedEdges.sh`, with the
 same arguments (pages of every kind, an application that sends anything, files saved at bad times, native libraries), and
-`EmbedTypes.sh <frog> <work folder> [bindings]` (the four languages).
+`EmbedTypes.sh <frog> <work folder> [bindings]` (the four languages). `EmbedKits.sh <frog> <work folder>`: the kits, hostile archives and
+manifests among them. frog's list of LilyFrame's kits is written by `Tools/FrogCliSelfHost/own-kits.sh <frog-extension.json>`, from the
+manifest that LilyFrame's `bindings/kits/build.sh` makes.

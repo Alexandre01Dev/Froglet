@@ -164,8 +164,19 @@ export fun parseCliArgs(raw: List<String>): CliArguments {
                 i += 1;
                 continue;
             }
+            if (rest == "for" && parsed.command == "embed" && i + 1 < raw.length && raw[i + 1].startsWith("--")) {
+                parsed.flags["for"] = true;
+                i += 1;
+                continue;
+            }
             if (takesValue(parsed.command, rest)) {
                 if (i + 1 >= raw.length || (raw[i + 1].length == 0 && rest != "arg")) {
+                    if (rest == "for" && parsed.command == "embed") {
+                        // `frog embed --for` with no kit lists the kits.
+                        parsed.flags["for"] = true;
+                        i += 1;
+                        continue;
+                    }
                     if (rest == "template") {
                         // `frog new --template` with no starter lists the starters.
                         parsed.flags["template"] = true;
