@@ -343,6 +343,7 @@ export fun runKits(args: CliArguments, embeds: fun(CliArguments): Int): Int {
             for (link in links) { met = link; }
             return sayRefused("${displayPath(met)} is a link: nothing is written through it.", "The kit is in place, without the page.");
         }
+        if (!args.hasFlag("json") && !args.hasFlag("quiet")) { print("Making the page's program with clang: the first time takes a minute or two."); }
         args.values["output"] = page;
         args.values["kit-folder"] = target;
         // (Nothing in a kit runs bytecode, and the application may have no frog: the page's program is a native library.)
