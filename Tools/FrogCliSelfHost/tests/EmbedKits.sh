@@ -90,11 +90,11 @@ run embed --for nobody.kotlin; check "a kit nobody gives" eval '[ $code = 1 ] &&
 run embed --for froglet; check "Froglet has a package" eval '[ $code = 0 ] && said "frog add lilyframe.embed"'
 "$frog" extension disable acme > /dev/null 2>&1; run embed --for acme.kotlin
 check "an extension put aside gives no kit" [ $code = 1 ]
-printf 'include std.dom;\nexport fun App(): Node { return <p>x</p>; }\nextern "app" fun use(item: String);\nexport fun use_(): Void { use("a"); }\n' > hud.fletx
-makes typed 'more = {"types": "python"}'; gives beta typed; run embed hud.fletx --for beta.typed -o app
-check "a page named with it is made ready in the kit, with its bindings" eval '[ $code = 0 ] && [ -s app/page/hud.html ] && [ -s app/hud.py ] && [ -s app/README.md ]'
-check "its program is a native library: nothing in a kit runs bytecode" eval 'ls app/page/.lily/froglet/*hud_embed.* | grep -q "\.\(dylib\|so\|dll\)$"'
-check "the kit is not copied in the page, though it is beside it" eval '[ ! -e app/page/app ] && [ -e app/page/make.py ]'
+mkdir mine; printf 'include std.dom;\nexport fun App(): Node { return <p>x</p>; }\nextern "app" fun use(item: String);\nexport fun use_(): Void { use("a"); }\n' > mine/hud.fletx; echo hello > mine/photo.txt
+makes typed 'more = {"types": "python"}'; gives beta typed; run embed mine/hud.fletx --for beta.typed -o mine/app
+check "a page named with it is made ready in the kit, with its bindings" eval '[ $code = 0 ] && [ -s mine/app/page/hud.html ] && [ -s mine/app/hud.py ] && [ -s mine/app/README.md ]'
+check "its program is a native library: nothing in a kit runs bytecode" eval 'ls mine/app/page/.lily/froglet/*hud_embed.* | grep -q "\.\(dylib\|so\|dll\)$"'
+check "the kit is not copied in the page, though it is beside it" eval '[ ! -e mine/app/page/app ] && [ -e mine/app/page/photo.txt ]'
 
 # Archives that are not what they should be.
 makes other 'pass'; gives gamma other; printf x >> kits/acme-other-1.0.zip; run embed --for gamma.other
