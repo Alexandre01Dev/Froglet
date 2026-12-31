@@ -32,7 +32,8 @@ clones: Ribbit, whose tokenizer colours the code (the folder that `project.pad` 
 LilyFrame, which reads the texts of `locales/` (`--lilyframe <folder>`). `--check` compiles each example to a native
 program: `frog doctor` must say `Status: OK`. Run one build at a time for a `<folder>`.
 
-Two folders make the code of the pages live. Without them the site builds all the same, and its code is only read:
+Two folders make the code of the pages live. One page builds without them, and its code is only read. The whole site asks for
+both, so that a published site never loses its "Open in Ribbit" in silence (`--read-only` builds it without them):
 
 - `--page <folder>`: the compiler, the runtime and the command line for a page (`design/page-compiler/build.sh` makes it);
 - `--desk <folder>`: Ribbit in a window over a page (`design/ribbit-overlay/build.sh`).

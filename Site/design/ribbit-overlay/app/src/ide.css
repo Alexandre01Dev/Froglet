@@ -19,18 +19,21 @@ body > [data-theme] { position: absolute; inset: 0; }
 body:has([data-sizing="true"], [data-carry="true"]) [data-preview-stage] { pointer-events: none; }
 
 /* What styles/ribbit.moss should say itself (NOTES.md, for Ribbit). The rows of a list keep their height when there are
-   more than it can show; an error count and a dot of change stay together; a long problem goes to the next line. */
-.moss-menuRow { flex: none; }
-.moss-wbErrCount + .moss-wbDot { margin-left: 0; }
-[data-zone="problems"] .moss-wbRow { white-space: normal; align-items: baseline; padding-block: 3px; }
-[data-zone="problems"] .moss-wbRow > .moss-wbMuted, [data-zone="problems"] .moss-wbSev { flex: none; }
+   more than it can show; an error count and a dot of change stay together; a long problem goes to the next line. frog writes
+   no class of a style by its name any more: these rules know the parts by their data-… and by their place. */
+[data-popup] > div > div { flex: none; }
+[data-tree-row] > span:nth-child(n + 4) { margin-left: 0; }
+[data-zone="problems"] > div:last-child > div { white-space: normal; align-items: baseline; padding-block: 3px; }
+[data-zone="problems"] > div:last-child > div > span:is(:first-child, :last-child):not(:only-child) { flex: none; }
 
 /* A phone: no words that only a wide bar can hold, no keys, and the lists under the close button. */
 @media (max-width: 639.98px) {
-  [data-wb="command-pill"] > :is(.moss-wbPillSep, .moss-wbPillAsk, .moss-wbKbd), [data-wb="ribbit.search"] > span, .moss-menuKey { display: none; }
-  [data-wb="command-pill"] { justify-content: center; width: auto; padding-inline: 16px; }
+  [data-wb="command-pill"] > span + span, [data-wb="ribbit.search"] > span, [data-popup="quick"] > div > div > span + span { display: none; }
+  [data-wb="titlebar"] > :is(div, span):empty { display: none; }
+  [data-wb="command-pill"] { flex: 1 1 0 !important; justify-content: center; width: auto; padding-inline: 8px; }
+  [data-wb="command-pill"] > span { overflow: hidden; text-overflow: ellipsis; }
   [data-wb="titlebar"] { gap: 6px; }
-  [data-wb="titlebar"] > .moss-wbTopBtn { flex: none; min-width: 34px !important; height: 34px; margin: 0 !important; padding: 0 !important; }
+  [data-wb="titlebar"] > button:not([data-wb="command-pill"]) { flex: none; min-width: 34px !important; height: 34px; margin: 0 !important; padding: 0 !important; }
   [data-popup="quick"] { top: 48px !important; width: calc(100% - 16px) !important; }
 }
 

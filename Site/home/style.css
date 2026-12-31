@@ -392,6 +392,7 @@ body{position:relative;isolation:isolate}.profondeur{position:absolute;z-index:-
 #hero[data-shape=simple] .nombre{position:absolute;z-index:4;width:64px;height:48px;margin:-24px 0 0 -32px;padding:0;border:0;background:none;color:transparent;caret-color:transparent;text-align:center;font-size:16px;outline:0}#hero[data-shape=simple] .nombre::selection{background:none}#hero[data-shape=simple] .volet:has(.nombre:focus) .mut{box-shadow:0 0 0 2px #24402F,0 0 0 4px var(--acc)}
 #hero[data-shape=simple] .etat{justify-content:center;padding:11px 14px 0;font-size:15px;min-height:32px}#hero[data-shape=simple] .etat span:last-child{text-align:center}
 /* a finger: the buttons keep their size, and answer a little further than their edge */
+#hero[data-shape=simple]>.ouvre-ribbit:not([hidden]){display:block;width:calc(100% - 28px);height:46px;margin:10px 14px 0;border-radius:12px;background:var(--puce);font-size:16px}
 @media (hover:none) and (pointer:coarse){
  .geste,button.puce,.ouvre-ribbit,.lien-bouton,.tuto button,.onglets a{position:relative}:is(.geste,button.puce,.ouvre-ribbit,.lien-bouton,.tuto button,.onglets a,.plus)::after{content:"";position:absolute;inset:-9px -3px}.ote::after{content:"";position:absolute;inset:-9px}
  :is(.gens,.etang,.trois,.lf-mots) a,.suite a,.gestes a:not(.plein){padding-block:8px;margin-block:-8px}

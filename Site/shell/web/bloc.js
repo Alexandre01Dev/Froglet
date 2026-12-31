@@ -18,6 +18,8 @@
     const desk = once(() => import(place(ribbit + "ribbit-ide.js")));
     const drawing = once(() => import(place(ribbit + "maker.js")));
     const colours = once(() => import(place(painter)));
+    // A site built without Ribbit (tools/build.mjs --desk) has nothing to open.
+    if (!ribbit) for (const button of document.querySelectorAll('[data-do="ribbit"]')) button.hidden = true;
     const choices = once(() => import(place(home + "completion.js")));
     const pages = once(async () => (await fetch(place(codes))).json());
 
@@ -399,7 +401,7 @@
         if (action === "show") of(figure).show(button.textContent);
         else if (action === "run") of(figure).run();
         else if (action === "reset") of(figure).reset();
-        else if (action === "ribbit") of(figure).open().catch((problem) => console.error("Ribbit could not be loaded.", problem));
+        else if (action === "ribbit") { button.focus({ preventScroll: true }); of(figure).open().catch((problem) => console.error("Ribbit could not be loaded.", problem)); }
         // A click on the code changes it; the end of a selection does not.
         else if (!button && figure.dataset.way && getSelection().isCollapsed) {
             const pre = event.target.closest("pre[data-file]");
