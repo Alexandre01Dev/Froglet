@@ -70,7 +70,10 @@ p code{font-size:.875em;background:var(--creux);padding:.12em .35em;border-radiu
 .volet pre{isolation:isolate}.mut{position:relative;z-index:-1;box-shadow:0 0 0 2px #24402F}
 /* l'appel : l'anneau est peint une fois, seule son opacite bouge (une ombre animee repeint la page a chaque image) */
 .mut::before{content:"";position:absolute;inset:0;border-radius:inherit;box-shadow:0 0 0 2px #24402F,0 0 0 3.5px var(--acc);opacity:0;pointer-events:none;animation:appel 1.8s ease-in-out infinite}
-@keyframes appel{50%{opacity:1}}[data-repos] .mut::before{animation-play-state:paused}
+@keyframes appel{50%{opacity:1}}
+/* While the page rests (repos.js), its endless movements rest too. (data-repos is on <html>, and the build puts « .home » before each rule: written within :is(), it is still found. Before, the rule was never met.) */
+:is([data-repos] .mut)::before,:is([data-repos] .feuilles) svg,:is([data-repos] [data-la])>.berce,:is([data-repos] [data-la])>i,:is([data-repos] .voile) i svg{animation-play-state:paused!important}
+
 /* blocs */
 .bloc{padding-top:104px}
 .bloc h2+p{margin-top:12px;max-width:36em}
