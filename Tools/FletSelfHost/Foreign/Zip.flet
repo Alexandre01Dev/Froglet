@@ -105,7 +105,7 @@ export class ZipFile {
         return if (found.length == 0) null else found[0];
     }
 
-    /// The bytes of `entry`, or null when they are damaged or longer than `most`.
+    /// The bytes of `entry`, or null when they are damaged, longer than `most`, or not as many as it says.
     fun read(entry: ZipEntry, most: Int = 67108864): List<UInt8>? {
         if (this.four(entry.offset) != 67324752 || entry.size > most) {
             return null;
@@ -116,7 +116,7 @@ export class ZipFile {
             return null;
         }
         if (entry.method == 0) {
-            return this.bytes[start:end];
+            return if (entry.packed == entry.size) this.bytes[start:end] else null;
         }
         return if (entry.method == 8) inflate(this.bytes, start, end, entry.size) else null;
     }
