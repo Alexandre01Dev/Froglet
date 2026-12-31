@@ -69,7 +69,7 @@ fun declaresField(mod: BytecodeModule, name: String): Bool {
 
 /// Whether a library's host answers this function, through the functions a page library exports (fletllvm-dom.h).
 fun isPageFunction(name: String): Bool {
-    for (module in ["std.dom.", "std.trace.", "nativesystem.", "nativeproject.", "nativeunbound."]) {
+    for (module in ["std.dom.", "std.webgl.", "std.trace.", "nativesystem.", "nativeproject.", "nativeunbound."]) {
         if (name.startsWith(module)) { return true; }
     }
     return false;
@@ -182,7 +182,7 @@ fun warningsOf(mod: BytecodeModule, missing: List<Missing>, reached: List<Bool>)
         problem.severity = FletDiagnosticSeverity.Warning;
         if (one.what.startsWith("std.dom.") || one.what.startsWith("std.webgl.")) {
             problem.help = if (one.what.startsWith("std.dom.")) "That is a page's: build it with `frog build --target web`, or as a page's library with `frog build --lib`."
-                else "That is a page's: build it with `frog build --target web`, or call it from a file only the page includes.";
+                else "That is a page's: build it with `frog build --target web`, as a page's library with `frog build --lib`, or call it from a file only the page includes.";
         }
         problems.add(problem);
     }

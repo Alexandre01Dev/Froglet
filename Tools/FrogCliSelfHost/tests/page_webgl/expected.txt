@@ -1,0 +1,31 @@
+arrays: 9 3 255 0 255 0 7 0 -3 4294967295 1069547520 0 FLET2501 FLET3002 FLET2501 FLET3002
+matrices: true 1.000 0.000 1.000 false FLET3002
+  webgl2 node 10 list of 4: 'alpha' false 'depth' true
+  createBuffer
+  bindBuffer 34962 <1 #5>
+  bufferData 34962 array 7 of 8 bytes, first 0 35044
+  readPixels 0 0 1 1 6408 5121 array 1 of 4 bytes, first 0
+  createBuffer
+  createProgram
+  getActiveUniform <5 #6> 0
+  drawingBufferWidth
+opens: 10 40 300 true color:2 true false
+  lineWidth 2.00
+refused: FLET3305
+  asked 222 node 0 number 0 ''
+  cancelled 71
+  asked 223 node 10 number 1 ''
+  asked 223 node 10 number 0 ''
+  asked 223 node 10 number 2 ''
+  asked 224 node 0 number 100 'ball.bin'
+waits: 0
+  op 17 node 1 'frame 16.5'
+told 0: 0, forgotten 0, again 1
+  op 17 node 1 'size 640x480'
+told 1: 0, forgotten 0, again 1
+  op 17 node 1 'seen true'
+told 2: 0, forgotten 0, again 1
+  op 17 node 1 'content'
+told 3: 0, forgotten 0, again 1
+  op 17 node 1 'bytes 3 98'
+told 4: 0, forgotten 0, again 1

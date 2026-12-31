@@ -655,6 +655,16 @@ std.unbound, Scalpel's line to unbound-electron, is `op` 192 the same way (`text
 answer JSON text the program decodes itself). LilyFrame's host answers only an app granted `unbound` with the
 unbound-electron launcher to run.
 
+std.webgl reaches the host's WebGL 2 through it: `op` 220 is a call (`text` its bytes: the context, the method's number, then
+each argument with its tag; `text2` the bytes of an array it sends), 221 a method's number (`text` its name; -1 for none), 222 a
+frame asked for (`other` the listener; `value` the timer, which `op` 4 cancels), 223 an element watched (`node`; `number` 0 on
+the screen, 1 its size in pixels, 2 its content), 224 a file of the page's site (`text` its address, `number` the most bytes),
+225 a picture decoded (`text2` its bytes). When the host dispatches one of these listeners, the library asks what it is told: 227
+a frame's time, 226 anything else. Their listeners are numbered from 66561, after those of std.dom and of its timers, and are let go by
+`dom_forget` as the others. The answer to 220, 226 and 227 is in the result's text, written as an argument is. LilyFrame's
+`native/lilyframe-host/src/froglet/dom/webgl.rs` says both byte by byte; a host without WebGL answers null to `webgl2`, or a
+refusal.
+
 LilyFrame's host (`native/lilyframe-host/src/froglet/dom.rs`) implements the function on its copy of the page,
 checks every call as the web build does, and turns the changes into the page's mutation records.
 
@@ -682,7 +692,7 @@ the backend's own FLETC15xx, the same `frog run --native` reports. `frog explain
 **The frog written in Froglet** warns with FLETC1502 of what its runtime does not have, in a library as in a program:
 
 ```text
-warning FLETC1502: A native program has no std.webgl.webgl2: it stops when it comes to this.
+warning FLETC1502: A native program has no std.gpu.device: it stops when it comes to this.
   --> library.flet:12:12
 ```
 
@@ -731,7 +741,7 @@ Only files are built this way. A page of the network (`flet://`) is bytecode, ru
 ([tiered-loading.md](tiered-loading.md)); it never becomes native code. What a host may ask of that runner for a
 stranger's bytecode (limits, a sandbox, two at once): [embed-machine.md](embed-machine.md).
 
-Not yet: `std.webgl` in such a page (the build warns), and Linux and Windows, where it was not tried.
+`std.webgl` works in such a page as in a browser, but for `lessMotion`, which answers false. Not yet: Linux and Windows, where it was not tried.
 `Tools/FrogCliSelfHost/tests/PageLibrary.sh` tests all of this.
 
 ## Calling from other languages
