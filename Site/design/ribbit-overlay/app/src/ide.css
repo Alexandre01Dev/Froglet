@@ -26,6 +26,9 @@ body:has([data-sizing="true"], [data-carry="true"]) [data-preview-stage] { point
 [data-zone="problems"] > div:last-child > div { white-space: normal; align-items: baseline; padding-block: 3px; }
 [data-zone="problems"] > div:last-child > div > span:is(:first-child, :last-child):not(:only-child) { flex: none; }
 
+/* The sign that makes a panel larger is a letter, half as big as the drawn signs beside it, and high in its box. */
+button:is([aria-label="Agrandir le panneau"], [aria-label="Restaurer le panneau"], [aria-label="Maximize Panel"], [aria-label="Restore Panel"]) { display: grid; place-content: center; font-size: 21px; line-height: 16px; }
+
 /* A phone: no words that only a wide bar can hold, no keys, and the lists under the close button. */
 @media (max-width: 639.98px) {
   [data-wb="command-pill"] > span + span, [data-wb="ribbit.search"] > span, [data-popup="quick"] > div > div > span + span { display: none; }
