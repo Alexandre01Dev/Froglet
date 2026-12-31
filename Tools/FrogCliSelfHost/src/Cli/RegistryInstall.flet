@@ -61,10 +61,21 @@ export fun versionFits(version: String, range: String): Bool {
     return false;
 }
 
-/// Extract only regular files in a fresh private directory. No archive entry can create a link.
+/// The most an unpacked archive takes: its files, and their bytes as they are written, whatever it says of them.
+const mostFiles = 10000;
+const mostBytes = 134217728;
+const deepest = 32;
+
+/// Extract only regular files in a fresh private directory. No archive entry can create a link. Whole and within its limits, or false and nothing is left.
 export fun unpackPackage(bytes: List<UInt8>, folder: String, manifest: String = "project.pad"): Bool {
     ZipFile archive = ZipFile(bytes);
-    if (!archive.isArchive() || archive.count > 10000 || fileExists(folder) || !createFolder(folder)) { return false; }
+    if (!archive.isArchive() || archive.count > mostFiles || fileExists(folder) || !createFolder(folder)) { return false; }
+    if (unpackInto(archive, folder) && fileExists(combine(folder, manifest))) { return true; }
+    runTool("rm", ["-rf", folder]);
+    return false;
+}
+
+fun unpackInto(archive: ZipFile, folder: String): Bool {
     List<ZipEntry> entries = [];
     archive.entriesEnding("", fun(item: ZipEntry) { entries.add(item); });
     if (entries.length != archive.count) { return false; }
@@ -73,16 +84,18 @@ export fun unpackPackage(bytes: List<UInt8>, folder: String, manifest: String = 
         String name = item.name;
         if (name.endsWith("/")) { continue; }
         if (!staysInside(name) || hasControlCharacter(name) || name.length > 1024) { return false; }
-        for (bit in splitText(name, "/")) {
+        List<String> bits = splitText(name, "/");
+        if (bits.length > deepest) { return false; }
+        for (bit in bits) {
             if ([".", ".git", ".frog", "frog.lock"].contains(bit.toLower())) { return false; }
         }
-        total += item.size;
-        if (total > 134217728) { return false; }
         String path = combine(folder, name);
         List<UInt8>? content = archive.read(item);
-        if (content == null || fileExists(path) || !createFolder(getDirectoryName(path) ?? folder) || !writeAllBytes(path, content)) { return false; }
+        if (content == null) { return false; }
+        total += content.length;
+        if (total > mostBytes || fileExists(path) || !createFolder(getDirectoryName(path) ?? folder) || !writeAllBytes(path, content)) { return false; }
     }
-    return fileExists(combine(folder, manifest));
+    return true;
 }
 
 export class RegistryInstall {
