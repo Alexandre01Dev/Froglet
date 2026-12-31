@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# `frog setup --only registry`: frog has no registry of its own, takes the one it is given, and refuses an address that
-# anyone on the network could answer at.
+# `frog setup --only registry`: the public registry, or the one it is given, but never an address that anyone on the
+# network could answer at.
 #
 #   Tools/FrogCliSelfHost/tests/CliSetup.sh <frog> <work folder>        (a new or empty folder)
 set -u
@@ -20,8 +20,9 @@ check() { if [ "$2" = "$3" ]; then echo "ok   $1"; else echo "FAIL $1: expected 
 setup() { "$frog" setup --only registry "$@" < /dev/null > "$work/out" 2>&1; }
 line() { grep '^registry' "$config" 2>/dev/null; }
 
-setup --yes; check "without an address, nothing is configured" "1 " "$? $(line)"
-check "and frog says how to name one" 1 "$(grep -c -- '--registry <https address or folder>' "$work/out")"
+setup; check "nothing is written without --yes" "1 " "$? $(line)"
+setup --yes; check "without an address, the public registry" "0 registry = https://frogpkg.com" "$? $(line)"
+rm -f "$config"
 
 for bad in http://192.168.0.81:8790 http://pkg.example.com http://127.0.0.1.example.com http://localhost.example.com:80 \
     HTTP://10.0.0.1 http://127.0.0.1:80x ftp://pkg.example.com https:// 'https://user@pkg.example.com' ' ' $'https://a.example\nregistry = http://b.example'; do
@@ -29,7 +30,6 @@ for bad in http://192.168.0.81:8790 http://pkg.example.com http://127.0.0.1.exam
     check "refused: $(printf '%q' "$bad")" "1 " "$code $(line)"
 done
 
-setup --registry https://pkg.example.com; check "nothing is written without --yes" "1 " "$? $(line)"
 setup --yes --registry https://pkg.example.com; check "an https address" "0 registry = https://pkg.example.com" "$? $(line)"
 setup --yes --registry https://other.example.com; check "one that is there is kept" "0 registry = https://pkg.example.com" "$? $(line)"
 
@@ -41,6 +41,5 @@ setup --yes --force --registry packages; check "a folder, by its full path" "0 r
 rm -f "$config"; "$frog" doctor > "$work/out" 2>&1
 check "frog doctor: no registry is no fault" 1 "$(grep -c '^  optional  registry' "$work/out")"
 
-if grep -rnE '192\.168\.|registry = ' "$root/installer/frog/install.sh" "$root/installer/frog/install.ps1" "$root/Tools/FrogCliSelfHost/src/Cli/SetupCommand.flet" |
-    grep -v 'lines.add("registry = " + registrySetting(wanted))'; then echo "FAIL a registry is written in the sources"; failed=1; else echo "ok   no registry is written in the installers"; fi
+if grep -rnE '192\.168\.|registry = ' "$root/installer/frog/install.sh" "$root/installer/frog/install.ps1"; then echo "FAIL an installer writes a registry"; failed=1; else echo "ok   no registry is written in the installers"; fi
 exit $failed

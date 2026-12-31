@@ -421,7 +421,7 @@ fun referenceHelp(name: String): List<String>? {
             "frog setup [--only registry,lsp,vscode,froglight,pond] [--no-pond] [--yes] [--from <release>] [--force] [--registry <url|folder>] [--allow-new]",
             "",
             "  Installs what goes around frog, asking before each part:",
-            "  registry   the package registry given with --registry (https, or a folder), written to @home/config",
+            "  registry   https://frogpkg.com, or the one given with --registry (https, or a folder); in @home/config",
             "  lsp        the language server froglet-lsp, in @home/bin (no .NET needed)",
             "  vscode     the VS Code extension (code --install-extension)",
             "  froglight  FrogLight, LilyFrame pages in a window, in @home/bin",
@@ -922,7 +922,7 @@ fun helpBesides(name: String): List<String> {
 export fun printHelpTopic(name: String): Bool {
     List<String>? reference = referenceHelp(name);
     if (name == "registry") { print("Native registry serve is read-only and listens on loopback only. No private registries."); }
-    if (name == "setup") { print("This build supports --only registry, with --registry <https address or folder>. It cannot install release components."); }
+    if (name == "setup") { print("This build supports --only registry. It cannot install release components."); }
     if (name == "extension") { print("Use local .frogpkg archives. Registry updates and generators are unavailable."); }
     if (name == "publish") { print("Only pure libraries and local folder registries are supported."); }
     if (name == "tool" || name == "x") { print("Use pure tools or explicitly approve ffi and the exact native tool. Other capabilities are refused."); }

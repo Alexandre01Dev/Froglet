@@ -3,6 +3,9 @@
 import Host.FileSystem.{getFullPath};
 import ProjectSystem.FletVersions.{hasControlCharacter, splitText, madeOf, asciiLetters, asciiDigits};
 
+/// Froglet's public registry, the one `frog setup` writes when none is given.
+export const publicRegistry = "https://frogpkg.com";
+
 /// The machine's own names, whole: `127.0.0.1.example.org` is not one.
 export fun isThisMachine(host: String): Bool {
     for (name in ["localhost", "127.0.0.1", "[::1]"]) {
