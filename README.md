@@ -1,95 +1,132 @@
-# Froglet
+<p align="center">
+  <a href="https://froglet.run/en/">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset=".github/readme/banner-dark.svg">
+      <img src=".github/readme/banner-light.svg" width="100%" alt="Froglet. It is time to reinvent the wheel. A green frog pushes a wheel with eight sides.">
+    </picture>
+  </a>
+</p>
 
-Froglet is a statically checked, gradually typed scripting language with a Java/Haxe-shaped syntax. Source files use
-the `.flet` extension. This branch builds the Froglet compiler, CLI and virtual machine from Froglet.
-The archived .NET solution and its tests are recoverable from the [pinned bootstrap commit](Tools/FrogCliSelfHost/bootstrap/managed.rev).
-See [native build, limitations and recovery](HANDOVER-native.md) before choosing a toolchain.
+<p align="center">
+  <b>Froglet is a programming language that checks your code before it runs,<br>with types where you want them.</b>
+</p>
 
-Froglet calls C, C++, Rust, Python, Java, C#, Go, Swift, Zig and Nim, and is made into a package for them and for Kotlin, JavaScript, TypeScript, Ruby, PHP
-and Lua: [every language and format](Docs/froglet/languages.md).
+<p align="center">
+  <a href="https://froglet.run/en/">Website</a> &nbsp;·&nbsp;
+  <a href="https://froglet.run/en/web/playground">Try it in your browser</a> &nbsp;·&nbsp;
+  <a href="https://froglet.run/en/book/">The book</a>
+</p>
 
-`frog` is the one command-line tool: it creates, runs, checks, tests and builds projects, and manages packages.
+<p align="center">
+  <img src=".github/readme/program.svg" width="600" alt="A Froglet program, weather.flet: a frog plans its day for sun, rain or storm. For 12 mm of rain, it prints: 12 mm, a good bath. The same program is below, as text.">
+</p>
 
-## Repository layout
+Take the `.Storm` line away, and Froglet stops you before the program starts: `missing: Storm`.
 
-| Path | What it is |
-|---|---|
-| `Tools/FletSelfHost/`, `Tools/Ccmel/` | Compiler, standard modules and compiler driver |
-| `Tools/FrogCliSelfHost/` | CLI, language server, debugger, MCP and package client |
-| `Tools/FletVm/` | Bytecode virtual machine and companion libraries |
-| `Tools/FletLlvm/`, `Tools/FletJvm/`, `Froglet/Native/` | Back ends and native runtime |
-| `Editors/` | VS Code, JetBrains and Neovim support, and the language registry (`Editors/Languages`) |
-| `Web/` | The WebAssembly playground |
-| `Examples/` | Example programs, packages and libraries for other languages |
-| `Tests/` | Conformance data, differential corpus and fixtures. Managed test runners live at aa94f6bcfba4. |
-| `Docs/`, `docs/` | The guide, the generated reference (`Docs/index.html`) and design notes |
-| `EngineContracts/` | A snapshot of FrogEngine's `core` and `studio` contracts, read by the tooling ([README](EngineContracts/README.md)) |
-| `FROGLET_SPEC.md` | The language specification |
+<details>
+<summary>Copy this program</summary>
 
-## Building and testing
+```froglet run
+enum Weather { Sun, Rain(Int), Storm }
 
-Use a native seed, Clang, a full Git clone, Bash, Node, Python 3 and GNU timeout (gtimeout works).
-Choose a new absolute output directory and keep it outside this tree.
+fun plan(weather: Weather): String {
+    return match (weather) {
+        .Sun => "a nap on a lily pad",
+        .Rain(mm) => "${mm} mm, a good bath",
+        .Storm => "under a leaf",
+    };
+}
 
-```bash
-export FROG=/absolute/path/to/native/frog
-export OUT="$(mktemp -d)/check"
-bash scripts/check.sh
+print(plan(Weather.Rain(12)));
 ```
 
-The check reports each stage, including any unresolved CLI differences. Read `$OUT/results.tsv` and the logs.
-See [recovery](HANDOVER-native.md) for NuGet hosts, the managed registry and the original playground.
-If no seed is available, follow the [C# bootstrap instructions](Tools/FrogCliSelfHost/bootstrap/README.md).
-See [profiling](Docs/froglet/profiling.md), [optional packages](Docs/froglet/optional-packages.md)
-and [application exports](Docs/froglet/application-exports.md).
+It prints:
 
-Packaging the native compiler and VM uses `installer/release/build-release.sh`.
-
-## The public copy
-
-`Tools/PublicCopy/public-copy.sh` rebuilds, in a local folder, the copy of this repository that would be published:
-the tracked files of one commit, without history, minus the judges and blind material, the private libraries, the
-Froglet code that is not verified, and the examples that use a trap of the AI-first plan that is not ruled "keep".
-It publishes nothing: publishing waits for the author's decision on where, under which licence and which libraries
-stay private. The rulings are `Tools/PublicCopy/rulings.txt`; `Tools/PublicCopy/README.md` has the details.
-
-```bash
-FROG=/tmp/natfrog/frog-74359c53 bash Tools/PublicCopy/public-copy.sh --out /tmp/public-copy/copy
-FROG=/tmp/natfrog/frog-74359c53 bash Examples/public-copy/run.sh      # the same on a small repository
-FROG=/tmp/natfrog/frog-74359c53 bash Tools/PublicCopy/tests/public_copy.sh /tmp/public-copy-test
+```output
+12 mm, a good bath
 ```
 
-On the agents machine (2026-12-19) a run takes 100 s and keeps 11,178 of 15,833 files; the test passes 20 of 20
-checks. `HANDOVER-public-copy.md` has the counts and what is not done.
+</details>
+
+## Your first program, in five steps
+
+### <img src=".github/readme/step-1.svg" width="44" align="center" alt="1."> What you need
+
+A Mac or a Linux computer, and a terminal. On Windows, take the command from the
+[install page](https://froglet.run/en/install), then come back for step 3.
+
+### <img src=".github/readme/step-2.svg" width="44" align="center" alt="2."> Get frog
+
+`frog` is the one command of Froglet. Paste these two lines in your terminal:
+
+```sh
+curl -fsSL https://get.froglet.run/install.sh | sh
+export PATH="$HOME/.frog/native/bin:$PATH"
+```
+
+The second line lasts until you close the terminal. Add it to your shell profile to keep it.
+
+### <img src=".github/readme/step-3.svg" width="44" align="center" alt="3."> Write your first program
+
+Make a file named `hello.flet`, with this line in it:
+
+```froglet run
+print("Lily jumps", 3, "times.")
+```
+
+### <img src=".github/readme/step-4.svg" width="44" align="center" alt="4."> Run it
+
+In the same folder:
+
+```sh
+frog run --vm hello.flet
+```
+
+Froglet answers:
+
+```output
+Lily jumps 3 times.
+```
+
+`--vm` means that you need no C compiler. If you have Clang, leave it out: `frog` then makes a native program.
+
+### <img src=".github/readme/step-5.svg" width="44" align="center" alt="5."> Go further
+
+Change the 3, run it again, then pick a path:
+
+- [Learn the language](https://froglet.run/en/book/), one short chapter at a time
+- [Make a web page](https://froglet.run/en/notes/web-page) with a button that counts
+- [Use your Python, Rust, Java or C code](https://froglet.run/en/ffi/) from Froglet
+- [Let your AI write Froglet](https://froglet.run/en/tools/for-ai-agents), with `frog` to correct it
+
+Froglet is young: this is version 0.0.1, and it is experimental. Begin with something small.
+
+## Say hello
+
+Something broke, or you have an idea? [Open an issue](../../issues). Froglet's code does not take outside changes for now,
+but words, reports and ideas are welcome: [how to help](CONTRIBUTING.md).
+
+To read or build the sources, start with [this page](Docs/BUILDING.md).
 
 ## License
 
-Froglet is licensed in two parts (the author's decision of 2026-12-19). [LICENSE](LICENSE) lists which path is under
-which licence; a `LICENSE` file inside a folder says the same for that folder.
+- **The tools**, such as the compiler and `frog`: [MPL-2.0](LICENSE-MPL).
+- **What ends up in your programs or runs them**, the examples and the documentation: [MIT](LICENSE-MIT) or
+  [Apache-2.0](LICENSE-APACHE), at your option.
+- **The packages in `Packages/lilyframe`** follow [LilyFrame's terms](Packages/lilyframe/README.md#licences), and
+  third-party parts keep their own licences.
 
-- **The tools** that build, check, edit or analyse programs (the compilers, `frog`, the language server, the debug
-  adapter, the MCP server, the editor extensions, the evals and benchmarks, the installers' tooling, the scripts):
-  the Mozilla Public License, Version 2.0 ([LICENSE-MPL](LICENSE-MPL) or <https://mozilla.org/MPL/2.0/>),
-  `SPDX-License-Identifier: MPL-2.0`.
-- **What ends up inside a user's program or is needed to run it** (the runtimes and virtual machines, the standard
-  library, Froglet’s own packages), and the examples, starters, documentation and site: either of
-  - Apache License, Version 2.0 ([LICENSE-APACHE](LICENSE-APACHE) or <http://www.apache.org/licenses/LICENSE-2.0>)
-  - MIT license ([LICENSE-MIT](LICENSE-MIT) or <http://opensource.org/licenses/MIT>)
+[LICENSE](LICENSE) says which folder is under which licence.
 
-  at your option, `SPDX-License-Identifier: MIT OR Apache-2.0`.
+<br>
 
-The [LilyFrame packages](Packages/lilyframe/README.md#licences) have separate terms. The current packages offer
-AGPL-3.0-only, Community or Enterprise. The two packages in `Packages/lilyframe/legacy/` retain their MIT terms.
-Third-party components keep their own licences.
+<p align="center">
+  <img src=".github/readme/star.svg" width="150" alt="The frog of Froglet holds out a yellow star">
+</p>
 
-### Contribution
+<p align="center">
+  <b>Do you like the frog?</b><br>
+  <a href="../../stargazers">Give it a star</a>. It helps other people find the pond.
+</p>
 
-Froglet's code does not take outside changes for now. Syntax suggestions, reports, ideas and packages of your own are
-welcome: [CONTRIBUTING.md](CONTRIBUTING.md) says how. For the changes that the author asks for, the rules are these.
-
-For a contribution to one of the seven current LilyFrame packages, read the
-[LilyFrame CLA 2.1](Packages/lilyframe/CLA.md) and the [submission instructions](Packages/lilyframe/README.md#contributing-to-the-shared-code).
-This agreement applies only to those LilyFrame contributions here.
-
-For other paths, unless you explicitly state otherwise, a contribution intentionally submitted for inclusion
-is licensed under the licence of the path it changes, as above, without any additional terms or conditions.
+<p align="center"><sub>Froglet is created by <a href="https://froglet.run/en/author">Alexandre Taillet</a>.</sub></p>

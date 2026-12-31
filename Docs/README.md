@@ -2,6 +2,8 @@
 
 > Historical descriptions of the managed implementation refer to aa94f6bcfba4. See [native branch instructions](../HANDOVER-native.md) first.
 
+To build Froglet from its sources, or to find your way in the folders, read [`BUILDING.md`](BUILDING.md).
+
 The site offers two entry points, in English:
 
 - [`index.html`](index.html) — **generated reference index**: keywords, operators, API signatures, members, events, snippets and diagnostics present in the selected metadata.
