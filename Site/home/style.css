@@ -66,7 +66,8 @@ p code{font-size:.875em;background:var(--creux);padding:.12em .35em;border-radiu
 .tuto.dessous{transform:none}.tuto.dessous::before{left:var(--fleche,20px);top:-5px;margin:0;border-width:1px 0 0 1px}
 .tuto[hidden]{display:none}
 .tuto button{font:600 12.5px/1 "JB Mono",monospace;color:#0B1F14;background:var(--acc);border-radius:5px;padding:6px 8px}.tuto button:hover{background:#8ADBAB}
-.mut{position:relative;box-shadow:0 0 0 2px #24402F}
+/* under the text that follows: its ring would hide the sign after the number */
+.volet pre{isolation:isolate}.mut{position:relative;z-index:-1;box-shadow:0 0 0 2px #24402F}
 /* l'appel : l'anneau est peint une fois, seule son opacite bouge (une ombre animee repeint la page a chaque image) */
 .mut::before{content:"";position:absolute;inset:0;border-radius:inherit;box-shadow:0 0 0 2px #24402F,0 0 0 3.5px var(--acc);opacity:0;pointer-events:none;animation:appel 1.8s ease-in-out infinite}
 @keyframes appel{50%{opacity:1}}[data-repos] .mut::before{animation-play-state:paused}
@@ -147,7 +148,7 @@ main>.auteur,.auteur{width:min(1120px,100% - 48px);margin:84px auto 0;display:fl
 .jeu{grid-template-columns:minmax(0,1fr) auto;align-items:end}.coffre{display:flex;align-items:end;gap:20px}.coffre p{font-weight:700;margin-bottom:8px}.tresor,.tresor img{height:136px}
 /* le defilement les tire un peu */
 .mini,.tresor img,.dormeur{transform-origin:50% 100%;translate:0 min(0px,calc(var(--tire,0px)*2.6));scale:calc(1 + var(--pli,0)*.05) calc(1 - var(--pli,0)*.12)}
-@media (max-width:900px){.danse,.syntaxe{grid-template-columns:minmax(0,1fr)}.danse{gap:30px}#piste{height:250px}.danse-tete{grid-template-columns:minmax(0,1fr);gap:26px}.colonne+.colonne{margin-top:8px}.colonne>#gram .defile{max-height:300px}}
+@media (max-width:900px){.danse,.syntaxe{grid-template-columns:minmax(0,1fr)}.danse{gap:30px}#piste{height:250px;margin-top:48px}.danse-tete{grid-template-columns:minmax(0,1fr);gap:26px}.colonne+.colonne{margin-top:8px}.colonne>#gram .defile{max-height:300px}}
 
 /* choisir une valeur */
 .choix{background:#fff;color:var(--encre);border-radius:8px;padding:5px 24px 5px 9px;font-weight:700;position:relative;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.choix::after{content:"";position:absolute;right:9px;top:50%;width:6px;height:6px;margin-top:-5px;border:solid #138A7A;border-width:0 2px 2px 0;transform:rotate(45deg)}.choix:hover{background:#DCEBCF}
@@ -290,7 +291,7 @@ main>.auteur,.auteur{width:min(1120px,100% - 48px);margin:84px auto 0;display:fl
 .venu{margin-top:14px;padding:30px 32px 28px;border-radius:24px;background:var(--creux)}
 .venu h3{margin:0;font-weight:900;font-size:clamp(26px,3.1vw,38px);line-height:1.14;letter-spacing:-.024em;color:var(--encre);text-wrap:balance}.venu h3+p{margin-top:8px;font-size:19px;line-height:1.5;max-width:44em}
 .jumeaux{display:grid;grid-template-columns:minmax(0,1fr) 44px minmax(0,1fr);align-items:stretch;margin-top:22px}.jumeaux>div{display:flex;flex-direction:column}.jumeaux .extrait{flex:1;font-size:14px;line-height:1.75}
-.leur{padding:8px;border-radius:16px;background:var(--fen)}.leur .nom,#langage .jumeaux .puce{display:flex;align-items:center;gap:9px;align-self:flex-start;margin:2px 0 6px 2px;padding:4px 12px;border-radius:8px;font-weight:800;font-size:15.5px;line-height:1.6;background:none;color:var(--clair)}.leur .nom::before,#langage .jumeaux .puce::before{content:"";width:9px;height:9px;border-radius:50%;background:var(--tone)}#langage .jumeaux .puce::before{background:var(--rainette)}.jumeaux .onglets{min-height:0;padding:0}.jumeaux .puce{font-size:15.5px;font-weight:800}
+.leur{padding:8px;border-radius:16px;background:var(--fen)}.leur .nom,#langage .jumeaux .puce{display:flex;align-items:center;gap:9px;align-self:flex-start;margin:2px 0 6px 2px;padding:4px 12px;border-radius:8px;font-weight:800;font-size:15.5px;line-height:1.6;background:none;color:var(--clair)}.leur .nom::before,#langage .jumeaux .puce::before{content:"";width:9px;height:9px;border-radius:50%;background:var(--tone)}#langage .jumeaux .puce::before{background:var(--rainette)}.jumeaux .onglets{min-height:0;padding:0}.jumeaux .puce{font-size:15.5px;font-weight:800}.jumeaux .feuille .puce{margin:2px 0 6px 2px;padding:4px 12px;line-height:1.6}
 .vers{align-self:center;justify-self:center;display:grid;place-items:center;width:44px;height:44px;z-index:1;border-radius:50%;color:var(--doux)}.vers::before{content:"";width:16px;height:16px;margin-left:-5px;border:solid currentColor;border-width:4px 4px 0 0;border-radius:2px;rotate:45deg}
 .pair{background:#FFD25A29;box-shadow:inset 0 -2px #FFD25A}
 .accord{position:relative;display:grid;grid-template-columns:minmax(0,1fr) 44px minmax(0,1fr);margin-top:26px;padding:27px 0 17px;border-radius:16px;background:#0F3A30;color:#fff}.accord b{position:absolute;top:0;left:50%;translate:-50% -50%;padding:5px 17px 6px;border-radius:99px;background:#BFE39A;font-weight:850;font-size:16.5px;line-height:1.4;white-space:nowrap;color:#10271F}.accord b::before{content:"=";margin-right:8px;font-weight:900}.accord samp{padding:0 20px 0 28px;font:600 16px/1.6 "JB Mono",ui-monospace,monospace;white-space:pre-wrap}.accord samp+samp{grid-column:3}
@@ -391,8 +392,8 @@ body{position:relative;isolation:isolate}.profondeur{position:absolute;z-index:-
 #hero[data-shape=simple] .tuto button{height:46px;border-radius:12px;font-size:16px;background:#2B2B31;color:var(--clair)}#hero[data-shape=simple] .tuto button[aria-pressed=true]{background:var(--acc);color:#0B1F14}
 #hero[data-shape=simple] .nombre{position:absolute;z-index:4;width:64px;height:48px;margin:-24px 0 0 -32px;padding:0;border:0;background:none;color:transparent;caret-color:transparent;text-align:center;font-size:16px;outline:0}#hero[data-shape=simple] .nombre::selection{background:none}#hero[data-shape=simple] .volet:has(.nombre:focus) .mut{box-shadow:0 0 0 2px #24402F,0 0 0 4px var(--acc)}
 #hero[data-shape=simple] .etat{justify-content:center;padding:11px 14px 0;font-size:15px;min-height:32px}#hero[data-shape=simple] .etat span:last-child{text-align:center}
-/* a finger: the buttons keep their size, and answer a little further than their edge */
 #hero[data-shape=simple]>.ouvre-ribbit:not([hidden]){display:block;width:calc(100% - 28px);height:46px;margin:10px 14px 0;border-radius:12px;background:var(--puce);font-size:16px}
+/* a finger: the buttons keep their size, and answer a little further than their edge */
 @media (hover:none) and (pointer:coarse){
  .geste,button.puce,.ouvre-ribbit,.lien-bouton,.tuto button,.onglets a{position:relative}:is(.geste,button.puce,.ouvre-ribbit,.lien-bouton,.tuto button,.onglets a,.plus)::after{content:"";position:absolute;inset:-9px -3px}.ote::after{content:"";position:absolute;inset:-9px}
  :is(.gens,.etang,.trois,.lf-mots) a,.suite a,.gestes a:not(.plein){padding-block:8px;margin-block:-8px}

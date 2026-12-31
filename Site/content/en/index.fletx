@@ -379,7 +379,7 @@ export fun App(): Node {
               <Ambassadors lang="en" free="And you?" page={href("tools/frogpkg/publishing")}/>
             </div>
           </div>
-          <p class="sous">The sources will be on GitHub with the first version. Until then, a question or a suggestion? Contact me: <a href="mailto:ata@taillet.net">ata@taillet.net</a></p>
+          <p class="sous">The sources are <a href="https://github.com/Alexandre01Dev/Froglet">on GitHub</a>. A question or a suggestion? Contact me: <a href="mailto:ata@taillet.net">ata@taillet.net</a></p>
         </section>
         <section class="bloc" id="plus">
           <h2>Want more?</h2>

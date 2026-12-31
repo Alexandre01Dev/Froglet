@@ -1,4 +1,4 @@
-// from: 8a2e7564
+// from: 816e1117
 include std.dom;
 import site.{Home, href};
 import newwords.{Library, NewWords, Browser, Race, Calls, Together};
@@ -379,7 +379,7 @@ export fun App(): Node {
               <Ambassadors lang="fr" free="Et vous ?" page={href("tools/frogpkg/publishing")}/>
             </div>
           </div>
-          <p class="sous">Les sources seront sur GitHub avec la première version. D’ici là, une question, une suggestion ? Contactez-moi : <a href="mailto:ata@taillet.net">ata@taillet.net</a></p>
+          <p class="sous">Les sources sont <a href="https://github.com/Alexandre01Dev/Froglet">sur GitHub</a>. Une question, une suggestion ? Contactez-moi : <a href="mailto:ata@taillet.net">ata@taillet.net</a></p>
         </section>
         <section class="bloc" id="plus">
           <h2>Envie de plus ?</h2>

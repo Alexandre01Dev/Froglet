@@ -2,8 +2,9 @@
 import { charm, CHARMS } from './charms.js'
 import { TONES } from './languages.js'
 
-// Where each drawing stands in its box of 100 by 84: a small one fills its own.
-const BOXES = { java: '14 9 69 75', rust: '8 26 80 56', python: '14 23 78 62', csharp: '12 14 76 70', c: '2 36 94 48', cpp: '10 12 88 64', go: '1 40 97 48', swift: '18 3 64 82', zig: '13 6 74 82', nim: '12 20 87 57', javascript: '13 6 74 78', typescript: '13 7 74 79', kotlin: '14 8 72 76', php: '16 23 75 61', ruby: '-4 14 108 69', lua: '12 -13 89 94', dart: '6 2 93 77' }
+// The frame of each still drawing, in its box of 100 by 84: all that it draws, its strokes too, and nothing around. Measured on the pixels:
+// a drawing that changes in charms.js has its frame measured again, or an edge is cut.
+const BOXES = { java: '13 6 74 79', rust: '3 28 94 58', python: '13 22 84 63', csharp: '11 11 78 74', c: '1 35 97 50', cpp: '9 11 92 74', go: '0 39 100 45', swift: '19 4 62 81', zig: '12 5 76 79', nim: '4 18 96 67', javascript: '15 6 70 79', typescript: '12 4 76 83', kotlin: '1 7 98 78', php: '10 22 83 63', ruby: '-5 13 110 72', lua: '11 -8 86 91', dart: '4 1 98 81' }
 const KEYS = { 'c++': 'cpp', 'c#': 'csharp', js: 'javascript' }
 /** The drawing of a language, by its key or its name; nothing for a language that has none. */
 export function icon(name) {
