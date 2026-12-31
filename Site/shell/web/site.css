@@ -357,3 +357,9 @@ html:not([data-js]) [data-ui~="blocPane"][hidden] { display: block; margin-top: 
     [data-ui~="search"] { min-width: 0; padding-inline: 8px; }
     [data-ui~="search"] > :is(span, kbd), [data-version] > b { display: none; }
 }
+
+/* On a phone the home page stands 24 pixels from the sides, and its foot with it. (Here, and not in the home's own sheet: the build
+   puts every rule of that one behind « .home », and the foot is outside it.) */
+@media (max-width: 620px) {
+  main:has(> .home) ~ footer[class] { padding-inline: 24px; }
+}

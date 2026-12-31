@@ -380,7 +380,7 @@ body{position:relative;isolation:isolate}.profondeur{position:absolute;z-index:-
 .puissance,.grandir{color:var(--lien)}.grandir i{font-style:normal}.compile{font-family:ui-rounded,Nunito,sans-serif;font-weight:900;padding:0 .14em;margin:0 -.04em;border-radius:.2em;background:linear-gradient(#0000 46%,#FFD25A 46% 94%,#0000 94%)}
 /* ---------- a phone: the programs that only show themselves go to the line, nothing of them is out of the window; one margin for all */
 @media (max-width:620px){
- .jumeaux .extrait,.jumeaux .extrait code,.programme-court code{white-space:pre-wrap;overflow-wrap:anywhere;width:auto;min-width:0}.jumeaux mark{white-space:nowrap}body footer[class]{padding-inline:24px}
+ .jumeaux .extrait,.jumeaux .extrait code,.programme-court code{white-space:pre-wrap;overflow-wrap:anywhere;width:auto;min-width:0}.jumeaux mark{white-space:nowrap}
  /* the mention: one quiet line above the title */
  .fait-avec{position:static;flex-wrap:wrap;gap:4px;margin-bottom:26px;font-size:clamp(12px,3.4vw,14.5px);white-space:nowrap}.fait-avec a,.fait-avec a[class]{gap:4px;padding:0;background:none;color:var(--encre)}.fait-avec svg{width:19px;height:19px}.fait-avec a{position:relative}.fait-avec a::after{content:"";position:absolute;inset:-12px -3px}
  /* the window: the code alone, then the numbers to try */
