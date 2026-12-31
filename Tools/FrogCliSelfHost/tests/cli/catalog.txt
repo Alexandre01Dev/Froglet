@@ -1599,14 +1599,16 @@ Failures, at run time:
 
 - FLET3006: the path is outside the folders granted (to read, or to write for `writeText`). The message names the
   line to add to the manifest.
-- FLET3005: the file cannot be read, written or listed, or is larger than 64 MiB.
+- FLET3005: the file cannot be read, written or listed, or is larger than 64 MiB. A program that `frog build` made says in
+  which folder it looked for a relative path.
 - FLET3002: the path is empty or holds a NUL character, or `writeText`'s text is not a String.
 
 ## Capabilities
 
 The module stands for the `fs` capability, at two levels.
 
-**What the application grants.** The application's `project.pad` names its folders, relative to the manifest:
+**What the application grants.** The application's `project.pad` names its folders, relative to the manifest, or to the
+program that `frog build` made:
 
 ```text
 project app {
@@ -1615,7 +1617,8 @@ project app {
 }
 ```
 
-- `capability fs` or `fs-read` with no words grants the manifest's own folder.
+- `capability fs` or `fs-read` with no words grants the manifest's own folder; in what `frog build` made, the whole folder the
+  program is in, wherever it is moved: `frog build` warns of it.
 - With neither line, `frog run` and `frog test` grant no folder: every call fails with FLET3006.
 - `forbid fs` refuses the capability to the whole project; with a `capability fs` or `fs-read` line as well, the
   manifest contradicts itself (FLET1526).
