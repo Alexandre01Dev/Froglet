@@ -14,16 +14,15 @@ import Cli.ExternLibraries.{staysInside};
 import Cli.Fetch.{shownText};
 import Cli.Json.{JsonValue, parseJson};
 import Cli.JsonTree.{jsonBool, jsonList, jsonNumber, jsonObject, jsonText, jsonTexts, putJson};
-import Cli.ProjectState.{linksUnder};
 import Cli.RegistryBrowse.{field};
 import Cli.RegistryInstall.{unpackPackage};
 import Cli.Said.{counted, displayPath, frogHome, padded, refused, sayDone, sayKept, sayRefused, sayUsage};
 import Cli.Sha256.{sha256Hex};
 import Cli.Tools.{runTool, toolOutput};
-import Host.FileSystem.{combine, fileExists, getDirectoryName, getFileName, getFullPath, isDirectory};
-import Host.Files.{createFolder, environmentVariable, listDir, readAllBytes, readTextAlone, writeAllBytes};
+import Host.FileSystem.{combine, fileExists, getFileName, getFullPath, isDirectory};
+import Host.Files.{createFolder, environmentVariable, listDir, readAllBytes, readTextAlone, writeAllText};
 import Host.Numbers.{tryParseInt};
-import ProjectSystem.FletVersions.{asciiDigits, hasControlCharacter, madeOf};
+import ProjectSystem.FletVersions.{asciiDigits, hasControlCharacter, madeOf, splitText};
 
 /// The archive of a kit for one system.
 export class KitArchive {
@@ -98,7 +97,7 @@ export fun kitsOf(manifest: JsonValue, owner: String): List<Kit>? {
             one.folder = field(said, "folder");
             one.bytes = tryParseInt(field(said, "bytes")) ?? 0;
             one.sha256 = field(said, "sha256");
-            Bool isAddress = one.url.startsWith("https://") && one.url.length <= 1000 && isLine(one.url, 1000) && !one.url.contains(" ") && one.url.endsWith(".zip");
+            Bool isAddress = one.url.startsWith("https://") && one.url.length <= 1000 && isLine(one.url, 1000) && !one.url.contains(" ") && !one.url.contains("@") && one.url.endsWith(".zip");
             Bool isFolder = one.folder.length <= 100 && madeOf(one.folder.toLower(), lettersAndDigits() + "_-.") && one.folder != "" && !one.folder.startsWith(".") && !one.folder.startsWith("-");
             if (!isName(one.system) || !isAddress || !isFolder || one.bytes < 1 || one.bytes > largestKit || one.sha256.length != 64 || !madeOf(one.sha256, "abcdef" + asciiDigits())) {
                 refused("The archive of the kit '${kit.name}' for ${shownText(one.system, 40)} is not said whole: an https address that ends with .zip, its folder, its bytes (${largestKit / 1048576} MB at most) and its SHA-256.");
@@ -202,7 +201,7 @@ fun archiveBytes(args: CliArguments, one: KitArchive): List<UInt8>? {
     if (!createFolder(cache)) { refused("${displayPath(cache)} cannot be written."); return null; }
     String coming = toolOutput("mktemp", [combine(cache, "coming.XXXXXXXX")]).trim();
     if (coming == "") { refused("${displayPath(cache)} cannot be written."); return null; }
-    if (!args.hasFlag("json")) { print("Downloading ${file}, ${shownSize(one.bytes)}"); }
+    if (!args.hasFlag("json")) { print("Downloading ${file}, ${shownSize(one.bytes)}, from ${splitText(one.url, "/")[2]}"); }
     Int code = runTool("curl", ["--proto", "=https", "--proto-redir", "=https", "--location", "--max-redirs", "5", "--connect-timeout", "10", "--max-time", "600",
         "--max-filesize", "${one.bytes}", "--fail", "--silent", "--show-error", "--user-agent", "frog", "--output", coming, "--", one.url]);
     bytes = if (code == 0) readAllBytes(coming) else null;
@@ -223,49 +222,67 @@ fun filesUnder(root: String, relative: String, found: List<String>) {
     }
 }
 
-fun sameBytes(a: List<UInt8>, b: List<UInt8>): Bool {
-    return a.length == b.length && sha256Hex(a) == sha256Hex(b);
+/// Copies the files of a list from one folder to another: `place.sh <from> <to> <list> <1: over other files>`. It goes to each file's folder one
+/// step at a time, from where it stands and through no link, whatever the system makes of a name's capitals or accents; a file is written
+/// under a name nobody chose, that did not exist, then takes its own. First nothing is written, and what stands in the way is said:
+/// `other <file>`, a file that is not the kit's, `link`, `folder` or `cannot <path>`. Then `done`.
+fun placeScript(): String {
+    return "from=\$1 to=\$2 list=\$3 over=\$4; case \$(uname) in Darwin) flat=-h;; *) flat=-T;; esac\n" +
+        "says() { printf '%s %s\\n' \"\$1\" \"\$2\"; }\n" +
+        "inode() { set -- \"\$(ls -di \"\$1\")\"; set -- \$1; echo \"\$1\"; }\n" +
+        // goes <path> <1: makes what is missing>: 0 there, 1 something in the way, said, 2 not there
+        "goes() { rest=\$1; gone=; while [ -n \"\$rest\" ]; do part=\${rest%%/*}; case \$rest in */*) rest=\${rest#*/};; *) rest=;; esac; gone=\$gone\$part\n" +
+        "  [ ! -L \"./\$part\" ] || { says link \"\$gone\"; return 1; }\n" +
+        "  if [ ! -e \"./\$part\" ]; then [ \"\$2\" = 1 ] || return 2; mkdir \"./\$part\" 2>/dev/null || { says cannot \"\$gone\"; return 1; }; fi\n" +
+        "  [ -d \"./\$part\" ] || { says cannot \"\$gone\"; return 1; }\n" +
+        "  here=\$(inode .); cd -P \"./\$part\" || { says cannot \"\$gone\"; return 1; }; [ \"\$(inode ..)\" = \"\$here\" ] || { says link \"\$gone\"; return 1; }\n" +
+        "  gone=\$gone/; done; }\n" +
+        "splits() { case \$1 in */*) folder=\${1%/*};; *) folder=;; esac; name=\${1##*/}; }\n" +
+        "free() { [ ! -L \"./\$name\" ] || { says link \"\$1\"; return 1; }; [ ! -d \"./\$name\" ] || { says folder \"\$1\"; return 1; }; }\n" +
+        "[ ! -L \"\$to\" ] || { says link \"\$to\"; exit; }; mkdir -p \"\$to\" && cd -P \"\$to\" || { says cannot \"\$to\"; exit; }\n" +
+        "met=\$(while IFS= read -r f; do splits \"\$f\"; ( goes \"\$folder\" 0 || exit 0; free \"\$f\" || exit 0; [ ! -e \"./\$name\" ] || cmp -s \"./\$name\" \"\$from/\$f\" || says other \"\$f\" ); done < \"\$list\")\n" +
+        "[ \"\$over\" = 1 ] && met=\$(printf '%s\\n' \"\$met\" | grep -v '^other .*')\n" +
+        "[ -z \"\$met\" ] || { printf '%s\\n' \"\$met\"; exit; }\n" +
+        "while IFS= read -r f; do splits \"\$f\"; ( goes \"\$folder\" 1 && free \"\$f\" || exit 1\n" +
+        "  coming=\$(mktemp ./.frog.XXXXXXXX 2>/dev/null) || { says cannot \"\$f\"; exit 1; }\n" +
+        "  cat \"\$from/\$f\" > \"\$coming\" && chmod 644 \"\$coming\" && mv -f \$flat \"\$coming\" \"./\$name\" || { rm -f \"\$coming\"; says cannot \"\$f\"; exit 1; } ) || exit; done < \"\$list\"\n" +
+        "says done \"\"\n";
 }
 
-/// Copies the kit's files from `root` to `target`. A file that is there and is another stops it before the first one is written, unless --force. The files, or null and why is kept.
-fun placeFiles(root: String, target: String, force: Bool): List<String>? {
+/// Copies the kit's files from `root` to `target`, `list` a file of our own to name them in. A file that is there and is another stops it before the first one is written, unless `force`. The files, or null and why is kept.
+fun placeFiles(root: String, target: String, list: String, force: Bool): List<String>? {
     List<String> files = [];
     filesUnder(root, "", files);
     files.sort();
+    for (file in files) { if (!staysInside(file) || hasControlCharacter(file)) { refused("'${shownText(file, 100)}' would leave the folder."); return null; } }
     if (fileExists(target) && !isDirectory(target)) { refused("${displayPath(target)} is a file."); return null; }
-    Set<String>? links = if (isDirectory(target)) linksUnder(target, true) else Set<String>();
-    if (links == null) { refused("${displayPath(target)} cannot be read."); return null; }
+    if (!writeAllText(list, files.join("\n") + "\n")) { refused("No temporary folder."); return null; }
     List<String> others = [];
-    for (file in files) {
-        String to = combine(target, file);
-        if (!staysInside(file)) { refused("'${shownText(file, 100)}' would leave the folder."); return null; }
-        for (link in links) { if (to == link || to.startsWith(link + "/")) { refused("${displayPath(link)} is a link: nothing is written through it."); return null; } }
-        if (isDirectory(to)) { refused("${displayPath(to)} is a folder, and the kit has a file of that name."); return null; }
-        if (!fileExists(to)) { continue; }
-        List<UInt8>? there = readAllBytes(to);
-        List<UInt8>? new = readAllBytes(combine(root, file));
-        if (there == null || new == null || !sameBytes(there, new)) { others.add(file); }
+    var isDone = false;
+    for (line in splitText(toolOutput("sh", ["-c", placeScript(), "frog-kit", root, target, list, if (force) "1" else "0"]), "\n")) {
+        Int cut = line.indexOf(" ");
+        String what = if (cut < 0) "" else line.substring(0, cut);
+        String path = if (cut < 0) "" else line.substring(cut + 1);
+        String shown = if (path == target) displayPath(target) else displayPath(combine(target, path));
+        if (what == "done") { isDone = true; }
+        if (what == "other") { others.add(path); }
+        if (what == "link") { refused("${shown} is a link: nothing is written through it."); return null; }
+        if (what == "folder") { refused("${shown} is a folder, and the kit has a file of that name."); return null; }
+        if (what == "cannot") { refused("${shown} cannot be written."); return null; }
     }
-    if (others.length > 0 && !force) {
+    if (others.length > 0) {
         String named = others[0:(if (others.length > 5) 5 else others.length)].join(", ") + (if (others.length > 5) ", and ${others.length - 5} more" else "");
         refused("${displayPath(target)} has ${counted(others.length, "file", "files")} of the kit's names that are not the kit's: ${named}. Nothing was written.", "Another folder: -o <folder>. To replace them: --force.");
         return null;
     }
-    for (file in files) {
-        String to = combine(target, file);
-        List<UInt8>? bytes = readAllBytes(combine(root, file));
-        // (Another file, then its name: a program that runs keeps the library it loaded.)
-        if (bytes == null || !createFolder(getDirectoryName(to) ?? target) || !writeAllBytes(to + ".coming", bytes) || runTool("mv", ["-f", to + ".coming", to]) != 0) {
-            refused("${displayPath(to)} cannot be written.");
-            return null;
-        }
-    }
+    if (!isDone) { refused("${displayPath(target)} cannot be written."); return null; }
     return files;
 }
 
 /// `frog embed --for <kit> [-o <folder>]`, and `frog embed hud.fletx --for <kit>`: the page too, in the kit's `page`, with its bindings. `embeds` is `frog embed` itself.
 export fun runKits(args: CliArguments, embeds: fun(CliArguments): Int): Int {
     String system = systemName();
+    if (system.startsWith("windows")) { return sayRefused("frog embed --for does not put a kit in place on Windows yet.", "LilyFrame's sources have the adapters: bindings/README.md."); }
     String? asked = args.getValue("for");
     if (asked == null) {
         return if (args.positionals.length > 0) sayUsage("embed", "--for names a kit: frog embed --for lists them") else listKits(args, system);
@@ -306,7 +323,7 @@ export fun runKits(args: CliArguments, embeds: fun(CliArguments): Int): Int {
         if (!unpackPackage(bytes, root, here.folder + "/README.md")) {
             problem = !refused("The archive of ${kit.called()} is not made as a kit is: one folder, ${here.folder}, with a README.md. Nothing was written.");
         } else {
-            files = placeFiles(combine(root, here.folder), target, args.hasFlag("force"));
+            files = placeFiles(combine(root, here.folder), target, combine(temp, "files"), args.hasFlag("force"));
             problem = files == null;
         }
     } catch (error: Error) {

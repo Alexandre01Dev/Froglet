@@ -69,6 +69,22 @@ check "-o, and what was done as JSON" python3 -c 'import json, os; d = json.load
 mkdir outside linked; ln -s "$work/outside" linked/lib; run embed --for acme.kotlin -o linked
 check "nothing is written through a link" eval '[ $code = 1 ] && [ -z "$(ls outside)" ] && [ ! -e linked/README.md ]'
 
+# Folders that came from somebody else. (On a disk that tells capitals and accents apart, LIB is another folder than lib: nothing goes out either way.)
+out() { [ "$(cat outside/precious.txt)" = precious ] && [ "$(ls outside)" = precious.txt ]; }
+echo precious > outside/precious.txt
+mkdir near; ln -s "$work/outside/precious.txt" near/example.py.coming; echo mine > near/README.md.coming; run embed --for acme.kotlin -o near
+check "a name beside the kit's is nobody's business: its file and its link stay" eval 'out && [ -L near/example.py.coming ] && [ "$(cat near/README.md.coming)" = mine ]'
+mkdir capitals; ln -s "$work/outside" capitals/LIB; run embed --for acme.kotlin -o capitals
+check "a link in capitals is a link" out
+makes accents 'files[folder + "/caf\u00e9/one.txt"] = "x"'; gives accents accents; mkdir accented; python3 -c 'import os, sys; os.symlink(sys.argv[1], "accented/cafe\u0301")' "$work/outside"; run embed --for accents.accents -o accented
+check "a link whose accent is written otherwise, too" out
+mkdir file; ln -s "$work/outside/precious.txt" file/EXAMPLE.PY; run embed --for acme.kotlin -o file --force
+check "a link to a file is not followed, --force or not" out
+mkdir -p folder/example.py barred/deep; echo x > barred/lib; run embed --for acme.kotlin -o folder --force; one=$code; run embed --for acme.kotlin -o barred --force
+check "a folder for a file, a file for a folder: refused" eval '[ $one = 1 ] && [ $code = 1 ] && [ "$(cat barred/lib)" = x ] && [ ! -e barred/README.md ]'
+check "nothing of ours is left on the way" eval '[ -z "$(find . -name ".frog.*" -not -path "./home/*")" ]'
+rm outside/precious.txt
+
 run embed --for kotlin; check "an extension's kit has no short name" eval '[ $code = 1 ] && said "no kit named"'
 run embed --for nobody.kotlin; check "a kit nobody gives" eval '[ $code = 1 ] && said "frog extension install"'
 run embed --for froglet; check "Froglet has a package" eval '[ $code = 0 ] && said "frog add lilyframe.embed"'
@@ -120,7 +136,8 @@ chmod +x bin/curl; export WORK=$work SPOILED= ABSENT= PATH=$work/bin:$PATH
 run embed --for net.net --offline; check "--offline does not ask the network" eval '[ $code = 1 ] && [ ! -e asked.txt ] && [ ! -e net-net ]'
 SPOILED=1 run embed --for net.net; check "what comes and is another is refused, and not kept" eval '[ $code = 1 ] && said "SHA-256" && [ ! -e net-net ] && [ -z "$(ls "$HOME/.frog/cache/kits")" ]'
 ABSENT=1 run embed --for net.net; check "what does not come is said" eval '[ $code = 1 ] && said "could not be downloaded" && [ ! -e net-net ]'
-run embed --for net.net; check "it comes by https alone, even when sent elsewhere" eval '[ $code = 0 ] && [ -e net-net/README.md ] && [ "$(grep -A1 -e "^--proto-redir$" asked.txt | tail -1)" = "=https" ] && [ "$(grep -A1 -e "^--proto$" asked.txt | tail -1)" = "=https" ]'
+run embed --for net.net; check "it says the host it comes from" said "from kits.invalid"
+check "it comes by https alone, even when sent elsewhere" eval '[ $code = 0 ] && [ -e net-net/README.md ] && [ "$(grep -A1 -e "^--proto-redir$" asked.txt | tail -1)" = "=https" ] && [ "$(grep -A1 -e "^--proto$" asked.txt | tail -1)" = "=https" ]'
 rm -rf asked.txt net-net; run embed --for net.net --offline; check "then it is on this machine" eval '[ $code = 0 ] && [ ! -e asked.txt ] && [ -e net-net/README.md ]'
 for kept in "$HOME"/.frog/cache/kits/*.zip; do printf x >> "$kept"; done; run embed --for net.net --offline -o again; check "one spoiled there is not taken" eval '[ $code = 1 ] && [ ! -e again ]'
 check "nothing of any kit ran" eval '[ -z "$(find "$work" -name ran)" ]'
