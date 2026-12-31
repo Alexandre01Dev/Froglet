@@ -17,7 +17,7 @@
 #   -y, --yes            add frog to PATH without asking
 #   --no-modify-path     never touch the shell's startup files (only print the line to add)
 #   --from <file|url>    install this native .tar.gz archive instead of downloading one
-#   --no-registry        do not write the package registry to ~/.frog/config
+#   --no-registry        accepted, and does nothing: no registry is written. Yours: frog setup --only registry
 #
 # Environment
 #   FROG_HOME            where frog lives (default ~/.frog); the binary goes to $FROG_HOME/bin
@@ -32,7 +32,6 @@ set -eu
 FORGE="https://forge.home.taillet.net"
 FORGE_REPOSITORY="alexandre/froglet"
 TAG_PREFIX="frog-v"
-REGISTRY_URL="http://192.168.0.81:8790"
 
 say() { printf '%s\n' "$*"; }
 fail() {
@@ -46,13 +45,12 @@ fail() {
 assume_yes=no
 modify_path=ask
 from=""
-write_registry=yes
 while [ $# -gt 0 ]; do
     case "$1" in
         -y|--yes) assume_yes=yes ;;
         --no-modify-path) modify_path=no ;;
         --setup) fail "Use frog lsp for the built-in server. Legacy setup is available from aa94f6bcfba4." ;;
-        --no-registry) write_registry=no ;;
+        --no-registry) ;;
         --from)
             [ $# -ge 2 ] || fail "--from needs a file or an address."
             from="$2"
@@ -262,15 +260,6 @@ if [ -n "$ai_source" ]; then
     ai_installed=yes
 fi
 
-# ───────────────────────────── registry ─────────────────────────────
-
-# The package registry, for every project, unless one is already chosen (frog reads ~/.frog/config).
-registry_written=no
-if [ "$write_registry" = yes ] && [ -z "${FROG_REGISTRY:-}" ] && ! grep -Eq '^[[:space:]]*registry[[:space:]]*=' "$FROG_HOME/config" 2>/dev/null; then
-    printf 'registry = %s\n' "$REGISTRY_URL" >> "$FROG_HOME/config"
-    registry_written=yes
-fi
-
 # ───────────────────────────── PATH ─────────────────────────────
 
 # A path as a shell reads it between double quotes: with $HOME when possible, so a synced dotfile works on another
@@ -418,9 +407,6 @@ fi
 if [ "$on_path" = no ]; then
     say "For this terminal:  . \"$env_q\""
     say "An editor or an agent started before now does not see frog until it is restarted."
-fi
-if [ "$registry_written" = yes ]; then
-    say "Package registry: $REGISTRY_URL (in $(shown "$FROG_HOME/config"))."
 fi
 if [ "$ai_installed" = yes ]; then
     say "For an AI agent: $(shown "$AI")/README.md (the language's text, starters and examples, offline)."

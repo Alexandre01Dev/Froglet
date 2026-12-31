@@ -1,6 +1,7 @@
 import Cli.CliArgs.{CliArguments};
 import Cli.Tools.{runTool};
 include std.cli as cli;
+import Cli.RegistryAddress.{registryRefusal, registrySetting};
 import Cli.RegistryIndex.{configuredRegistry};
 import Cli.Said.{sayUsage, sayRefused, frogHome, homeFolder, variableOrNull, padded};
 import Cli.NativeToolchain.{findOnPath, frogFolder};
@@ -21,7 +22,7 @@ export fun checkComponents(): Int {
     var missing = 0;
     print("frog doctor · native Froglet");
     missing += component("frog", if (frog == null || getDirectoryName(frog) != folder) null else frog);
-    missing += component("registry", variableOrNull("FROG_REGISTRY") ?? configuredRegistry());
+    component("registry", variableOrNull("FROG_REGISTRY") ?? configuredRegistry(), true);
     missing += component("language server", findOnPath("froglet-lsp"));
     String? extension = null;
     for (editor in [".vscode", ".vscode-insiders", ".cursor"]) {
@@ -44,6 +45,12 @@ export fun setupComponents(args: CliArguments): Int {
     }
     String? current = variableOrNull("FROG_REGISTRY") ?? configuredRegistry();
     if (current != null && !args.hasFlag("force")) { print("Already configured: registry ${current}"); return 0; }
+    String? wanted = args.getValue("registry");
+    if (wanted == null) {
+        return sayRefused("No registry was given, and frog has none of its own.", "Name yours: frog setup --only registry --registry <https address or folder> --yes.");
+    }
+    String? refusal = registryRefusal(wanted);
+    if (refusal != null) { return sayRefused(refusal, "Use its https address, or a folder."); }
     if (!args.hasFlag("yes")) { return sayRefused("Use --yes to configure the registry."); }
     String path = combine(frogHome(), "config");
     List<String> lines = [];
@@ -55,7 +62,8 @@ export fun setupComponents(args: CliArguments): Int {
             lines.add(line);
         }
     }
-    lines.add("registry = http://192.168.0.81:8790");
+    while (lines.length > 0 && lines[lines.length - 1] == "") { lines.removeAt(lines.length - 1); }
+    lines.add("registry = " + registrySetting(wanted));
     if (!createFolder(frogHome()) || !writeAllText(path, lines.join("\n") + "\n")) { return sayRefused("Cannot save " + path); }
     print("Configured registry in " + path);
     return 0;

@@ -36,7 +36,7 @@ export fun App(): Node {
         <Note>
             This native build configures the registry. It cannot install the editor or update itself. Check your installation with <code>frog doctor</code>.
         </Note>
-        <p>Use <code>frog setup --only registry</code> to configure the package registry. For a single project, pass <code>--registry</code> to the package command instead. Installing editor components and running <code>frog update --self</code> require a distribution that provides those operations.</p>
+        <p>Froglet has no public registry yet, and frog has no address of its own. Use <code>frog setup --only registry --registry https://pkg.example.com --yes</code> to name yours for every project: an <code>https</code> address or a folder. For a single project, pass <code>--registry</code> to the package command instead. Installing editor components and running <code>frog update --self</code> require a distribution that provides those operations.</p>
         <p>
             Next: <Xref page="tools/editors/overview">Editors</Xref>.
         </p>

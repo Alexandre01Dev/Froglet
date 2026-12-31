@@ -1,0 +1,35 @@
+// Which registry `frog setup` may write in ~/.frog/config, where every project reads it: an https address, an http one of this
+// machine, or a folder. A plain http address elsewhere is refused: whoever answers at it on the network chooses the packages.
+import Host.FileSystem.{getFullPath};
+import ProjectSystem.FletVersions.{hasControlCharacter, splitText, madeOf, asciiLetters, asciiDigits};
+
+/// The machine's own names, whole: `127.0.0.1.example.org` is not one.
+export fun isThisMachine(host: String): Bool {
+    for (name in ["localhost", "127.0.0.1", "[::1]"]) {
+        if (host == name) { return true; }
+        if (host.startsWith(name + ":")) {
+            String port = host.substring(name.length + 1);
+            if (port != "" && madeOf(port, asciiDigits())) { return true; }
+        }
+    }
+    return false;
+}
+
+/// Why `value` cannot be the registry of every project; null when it can.
+export fun registryRefusal(value: String): String? {
+    if (value.trim() == "" || value != value.trim() || hasControlCharacter(value)) { return "A registry is an https address or a folder."; }
+    String lower = value.toLower();
+    Int mark = lower.indexOf("://");
+    if (mark < 0 || lower.startsWith("file://")) { return null; }
+    String scheme = lower.substring(0, mark);
+    if (scheme != "https" && scheme != "http") { return "A registry is an https address or a folder, not ${scheme}."; }
+    String host = splitText(lower.substring(mark + 3), "/")[0];
+    if (host == "" || !madeOf(host, asciiLetters() + asciiDigits() + ".-:[]")) { return "The address of the registry has no valid host."; }
+    if (scheme == "http" && !isThisMachine(host)) { return "The registry ${value} is not encrypted: anyone on the network could answer in its place."; }
+    return null;
+}
+
+/// The text to write for `value`: an address as it is, a folder by its full path.
+export fun registrySetting(value: String): String {
+    return if (value.contains("://") || value.startsWith("~")) value else getFullPath(value);
+}
