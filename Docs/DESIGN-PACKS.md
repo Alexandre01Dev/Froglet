@@ -1,9 +1,7 @@
 # Packs: one package that brings many
 
-Status: design of 2026-12-05, branch `feat/packs`; the user took the six defaults of §10 (Q24, « Defaut »), and part 2
-implements it (§11 says where the code differs from this text). The user's
-request: « je veux qu'on puisse faire des packs, dans le sens un package qui dépend t'integre pleins d'autres
-package ».
+Status: design of 2026-12-05, branch `feat/packs`; part 2 implements it (§11 says where the code differs from this text).
+The request: a package that brings several others with it.
 
 Two decisions of the same night shape it (`DECISIONS.md`, 05/12):
 
@@ -57,7 +55,7 @@ frog add frogengine.gamekit
 - **A pack is not a library that re-exports.** Re-exporting needs a language feature (`export import`) that changes
   name resolution in the compiler, the language server and the docs, and it blurs who reaches what (a capability is
   charged to the package whose code uses it). A library that wants to bring others can still depend on them as today.
-  A re-export form can come later if a real case needs it (§10, Q2).
+  A re-export form can come later if a real case needs it.
 - **Packs may include packs** (`frogengine.gamekit` brings `frogengine.ui_kit`, itself a pack). Each pack is resolved
   and locked like any package; visibility (§2) follows the chain of packs.
 - **Limits**, as for any untrusted manifest: 64 members per pack, packs nested 4 deep.
@@ -214,17 +212,6 @@ the merge, an independent review after it.
 
 Optional members (`frog add frogengine.gamekit --without frogengine.paged_map`), a pack that overrides a member's
 version, packs of Git sources, a lock shared between the pack and its users, and re-exports (§1).
-
-## 10. Questions for the user
-
-| # | Question | Default |
-|---|---|---|
-| Q1 | The words: `pack frogengine.gamekit { packages { … } }`? Alternatives: `project frogengine.gamekit { kind = pack … }`; `includes { }` or `members { }` for the list (`include` already names auto-included modules, so `includes` reads close to it) | `pack` header, `packages { }` |
-| Q2 | A pack has no code of its own (no glue code, no re-export); a library keeps depending on others as today | yes; re-exports later if a case needs them |
-| Q3 | Members are imported under their own `owner.name` (`import frogengine.gpu`), never through the pack (`import frogengine.gamekit.gpu`, which would also give a name three parts) | yes |
-| Q4 | The pack's `capabilities` line is a bound its members may not exceed at install (a member that grows past it is refused until the pack publishes a new version) | yes |
-| Q5 | No override: a project that needs another version of a member than the pack allows leaves the pack or waits for its update | yes |
-| Q6 | Packs may include packs (4 levels at most) | yes |
 
 ## 11. As implemented (part 2)
 
