@@ -101,7 +101,7 @@ trees, symbol tables) collections keep running and the time grows faster than th
 same files take 7 s, 12 s and 28 s, with identical output.
 
 The simplest change is the setting, in bootstrap.sh; the runtime is not changed. Raising the adaptive ceiling with
-the live heap's size (froglet_gc_adapt in Froglet/Native/froglet-rt.c) is in TODO.md.
+the live heap's size (froglet_gc_adapt in Froglet/Native/froglet-rt.c) is left to do.
 
 ## D11. The cycle collector's threshold follows the heap it walks
 

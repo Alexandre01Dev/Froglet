@@ -26,7 +26,6 @@ node Site/coverage/check.mjs web/state       # what one page must cover, for who
 | `diagnostics-pages.jsonl` | page of the error codes | its first lines, its groups of codes; written by hand |
 | `diagnostics.jsonl` | error code | all that is known of it; written by `tools/diagnostics.mjs` from the sources of `frog` and the two files above, never by hand |
 | `search-words.tsv` | idea that a reader types in the search | `say` (the words), `to` (the pages that answer), `language` |
-| `sources.md` | file that was read to build this | |
 
 A row of `features.jsonl` has: `id`, `title`, `area`, `status`, `part` (the pass that found it), `sources` (files with
 their lines, commits, or "run:" and what was run), `doc` (what the page must say), `example` (an idea of one), `caps` (the
@@ -91,7 +90,7 @@ is zero.
 | G | 6 Dec 2026 | the code of the compiler as it was then, component by component |
 | H | 22 Dec 2026 | what changed since, at 0e6089a8, and what the other passes had missed: the compiler and the command, screens and pages, MOSS, DEW and WebGL2, native programs and their memory, Canon, other languages |
 
-`sources.md` names the files. The 764 features that left the site on 10 December are in
+The 764 features that left the site on 10 December are in
 `attic/coverage/features-removed.jsonl`.
 
 ## Counts (24 December 2026)
