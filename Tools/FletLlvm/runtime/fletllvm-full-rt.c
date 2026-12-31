@@ -21,7 +21,9 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#ifndef _WIN32
+#ifdef _WIN32
+#define strdup _strdup /* its name in ucrtbase.dll: fletobj links no library of other names */
+#else
 #include <dlfcn.h>
 #if defined(__APPLE__)
 #include <mach-o/dyld.h>
