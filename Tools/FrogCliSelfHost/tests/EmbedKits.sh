@@ -2,7 +2,7 @@
 # EmbedKits.sh <frog> <work folder>: `frog embed --for`, with kits this script makes. An extension's kit listed, put in place and offered
 # with its line; what is there already; a page embedded with it; the archives of someone who wishes harm: another than the list's, a name
 # that leaves the folder, a link, a folder that is not the kit's; manifests that are not as they must be; the network, played by a `curl`
-# of this script's. Nothing of a kit ever runs. Needs python3 and zip. Prints one line a check.
+# of this script's. Nothing of a kit ever runs. Needs clang and python3. Prints one line a check.
 set -u
 [ $# -ge 2 ] || { echo "usage: EmbedKits.sh <frog> <work folder>" >&2; exit 2; }
 frog=$(cd "$(dirname "$1")" && pwd)/$(basename "$1")
@@ -52,7 +52,7 @@ export FROG_KITS=$work/kits
 makes kotlin; gives acme kotlin
 check "an extension that has a kit is installed" [ $code = 0 ]
 run embed --for
-check "the list has frog's own kits, then the extension's, by its owner's name" eval '[ $code = 0 ] && said "^  python " && said "^  acme.kotlin .*by Acme Ltd" && said "^  froglet "'
+check "the list has frog's own kits, then the extension's, by its owner's name" eval '[ $code = 0 ] && said "^  python " && said "^  acme.kotlin .*by Acme Ltd (extension acme)" && said "^  froglet "'
 run embed --for --json
 check "the list as JSON" python3 -c 'import json; d = json.load(open("said.txt")); assert {"python", "acme.kotlin"} <= {k["name"] for k in d["kits"]} and d["unreadable"] == []'
 run embed --for acme.kotlin
@@ -77,6 +77,8 @@ check "an extension put aside gives no kit" [ $code = 1 ]
 printf 'include std.dom;\nexport fun App(): Node { return <p>x</p>; }\nextern "app" fun use(item: String);\nexport fun use_(): Void { use("a"); }\n' > hud.fletx
 makes typed 'more = {"types": "python"}'; gives beta typed; run embed hud.fletx --for beta.typed -o app
 check "a page named with it is made ready in the kit, with its bindings" eval '[ $code = 0 ] && [ -s app/page/hud.html ] && [ -s app/hud.py ] && [ -s app/README.md ]'
+check "its program is a native library: nothing in a kit runs bytecode" eval 'ls app/page/.lily/froglet/*hud_embed.* | grep -q "\.\(dylib\|so\|dll\)$"'
+check "the kit is not copied in the page, though it is beside it" eval '[ ! -e app/page/app ] && [ -e app/page/make.py ]'
 
 # Archives that are not what they should be.
 makes other 'pass'; gives gamma other; printf x >> kits/acme-other-1.0.zip; run embed --for gamma.other
@@ -94,6 +96,11 @@ for wrong in 'Upper|more = {"name": "Kotlin"}' 'http|s = {"url": "http://kits.in
     kit=$(printf %s "${wrong%%|*}" | tr 'A-Z' 'a-z'); makes "$kit" "${wrong#*|}"; gives wrong "$kit"
     check "an extension with such a kit is not installed: $kit" eval '[ $code != 0 ] && [ ! -e "$HOME/.frog/extensions/wrong" ]'
 done
+python3 - <<'P'
+import json; m = json.load(open("ext-acme/frog-extension.json")); m.update(id="false", publisher="LilyFrame"); json.dump(m, open("false.json", "w"))
+P
+mkdir -p ext-false && cp false.json ext-false/frog-extension.json && "$frog" extension pack ext-false -o false.frogpkg > said.txt 2>&1 && "$frog" extension install false.frogpkg --yes > said.txt 2>&1; run embed --for
+check "one that signs with LilyFrame's name is told by its own" eval 'said "^  false.kotlin .*by LilyFrame (extension false)" && said "^  python .*by LilyFrame$"'
 gives lilyframe kotlin
 check "nor one that takes LilyFrame's name" [ $code != 0 ]
 mkdir -p "$HOME/.frog/extensions/acme"; echo '{' > "$HOME/.frog/extensions/acme/frog-extension.json"; "$frog" extension enable acme > /dev/null 2>&1; run embed --for

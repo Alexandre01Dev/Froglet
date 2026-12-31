@@ -47,6 +47,8 @@ export class Kit {
     var types: String = "";
     var archives: List<KitArchive> = [];
 
+    /// Who gives it: an extension writes its publisher's name as it likes, so its own id is said too.
+    fun by(): String { return if (this.owner == "") this.publisher else "${this.publisher} (extension ${this.owner})"; }
     fun called(): String { return if (this.owner == "") this.name else this.owner + "." + this.name; }
     fun archiveFor(system: String): KitArchive? {
         for (one in this.archives) { if (one.system == system) { return one; } }
@@ -169,7 +171,7 @@ fun listKits(args: CliArguments, system: String): Int {
         KitArchive? here = kit.archiveFor(system);
         List<String> elsewhere = [];
         for (one in kit.archives) { elsewhere.add(shownSystem(one.system)); }
-        print("  ${padded(kit.called(), 16)}${padded(kit.language, 24)}${padded(if (here == null) "not here" else shownSize(here.bytes), 10)}by ${kit.publisher}${if (here == null) ", for " + elsewhere.join(", ") + " alone" else ""}");
+        print("  ${padded(kit.called(), 16)}${padded(kit.language, 24)}${padded(if (here == null) "not here" else shownSize(here.bytes), 10)}by ${kit.by()}${if (here == null) ", for " + elsewhere.join(", ") + " alone" else ""}");
     }
     print("  ${padded("froglet", 16)}${padded("Froglet", 24)}a package: frog add lilyframe.embed");
     for (id in broken) { print("  The extension ${id} has kits that do not read: frog extension inspect says why."); }
@@ -289,7 +291,7 @@ export fun runKits(args: CliArguments, embeds: fun(CliArguments): Int): Int {
         List<String> systems = [];
         for (one in kit.archives) { systems.add(shownSystem(one.system)); }
         return sayRefused("The kit ${kit.called()} is made for ${systems.join(", ")}, not yet for ${shownSystem(system)}.",
-            if (kit.owner == "") "Its adapter and its libraries are built from LilyFrame's sources: bash bindings/build.sh, then bindings/README.md." else "Ask ${kit.publisher}, who publishes it.");
+            if (kit.owner == "") "Its adapter and its libraries are built from LilyFrame's sources: bash bindings/build.sh, then bindings/README.md." else "Ask ${kit.by()}, who publishes it.");
     }
     if (args.getValue("output") == "") { return sayUsage("embed", "-o needs a folder"); }
     String target = getFullPath(args.getValue("output") ?? (if (kit.owner == "") "lilyframe" else kit.owner) + "-" + kit.name);
@@ -315,6 +317,9 @@ export fun runKits(args: CliArguments, embeds: fun(CliArguments): Int): Int {
     var code = 0;
     if (args.positionals.length > 0) {
         args.values["output"] = combine(target, "page");
+        args.values["kit-folder"] = target;
+        // (Nothing in a kit runs bytecode, and the application may have no frog: the page's program is a native library.)
+        args.flags["release"] = true;
         if (kit.types != "" && args.getValue("types") == null) { args.values["types"] = kit.types; }
         if (args.getValue("types") != null && args.getValue("types-out") == null) { args.values["types-out"] = target; }
         code = embeds(args);
@@ -331,6 +336,6 @@ export fun runKits(args: CliArguments, embeds: fun(CliArguments): Int): Int {
         print(said.encode());
         return 0;
     }
-    sayDone("${kit.language}, by ${kit.publisher}: ${counted(files.length, "file", "files")} in ${displayPath(target)}", ["Its example runs there with:", "  " + kit.run, "README.md says the rest."]);
+    sayDone("${kit.language}, by ${kit.by()}: ${counted(files.length, "file", "files")} in ${displayPath(target)}", ["Its example runs there with:", "  " + kit.run, "README.md says the rest."]);
     return code;
 }

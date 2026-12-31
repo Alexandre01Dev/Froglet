@@ -900,7 +900,7 @@ fun helpBesides(name: String): List<String> {
             "--json               one line of JSON for a program that starts the command", "",
             "embed [<file.fletx>] --for <kit> [-o <folder>] [--offline] [--force]", "",
             "Puts in place what a program of another language needs to show a page: the adapter, its libraries, an example, and",
-            "the line that runs it; the page and its bindings too, when one is named. frog embed --for lists the kits.",
+            "the line that runs it; the page as with --release and its bindings too, when one is named. frog embed --for lists the kits.",
             "Extensions bring others: frog embed --for acme.kotlin. Nothing of a kit is run by frog.", "",
             "Docs/froglet/embed.md says what the application finds, and what it says to the page."];
     }

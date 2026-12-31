@@ -129,7 +129,7 @@ example and nothing to compile of LilyFrame's:
 ```text
 frog embed --for                                   the kits: name, language, size here, by whom
 frog embed --for python [-o <folder>] [--offline]  in lilyframe-python, or the folder named, and the line that runs the example
-frog embed ui/hud.fletx --for python               the same, then the page, ready in its folder `page`, with its typed bindings
+frog embed ui/hud.fletx --for python               the same, then the page in its folder `page`, as with --release, and its typed bindings
 frog embed --for acme.kotlin                       the kit of an extension installed before: frog extension install acme.frogpkg
 ```
 
@@ -139,6 +139,8 @@ frog embed --for acme.kotlin                       the kit of an extension insta
   beforehand and opens no other. `--offline` takes the one kept. `FROG_KITS=<folder>` takes the archives from a folder instead, and checks
   them the same way.
 - **frog runs nothing of a kit**: it copies files, inside the folder named, never through a link. The line it shows is for you to run.
+- **A page put in a kit** is made with `--release`: its program is a native library, which clang makes, since nothing in a kit runs
+  bytecode. As with `-o`, the other files of the page's folder come with it, but for the kit's own.
 - A Froglet program needs no kit: `frog add lilyframe.embed`.
 - A system without a kit yet is said, with what to do instead.
 

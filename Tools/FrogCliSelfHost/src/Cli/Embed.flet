@@ -144,6 +144,8 @@ class Target {
     /// Where the page goes: the entry's folder, or -o.
     var root: String;
     var isShipped: Bool;
+    /// A folder beside the page that is no part of it: the kit it is put in (Cli/EmbedKits.flet).
+    var apart: String = "";
 
     init(entry: String, output: String?) {
         this.entry = entry;
@@ -227,6 +229,7 @@ class Embedding {
                 if (extension == ".html") "An application opens an HTML page as it is, without frog embed." else null);
         }
         this.target = Target(entry, this.args.getValue("output"));
+        this.target.apart = this.args.getValue("kit-folder") ?? "";
         String? prefix = normalizeLibraryName(this.target.name + "_embed");
         if (prefix == null || (prefix as String).length > 64) {
             return this.fail("'${this.target.name}' cannot name a program to embed: use at most 58 letters, digits and '_'.", entry, null);
@@ -880,7 +883,7 @@ fun othersIn(folder: String, relative: String, out: String, depth: Int, found: L
 /// Copies them to `target.root`, a file that is there already as it is left alone. Null, or what went wrong.
 fun shipOthers(target: Target): String? {
     List<String> others = [];
-    othersIn(target.folder, "", target.root, 0, others);
+    othersIn(target.folder, "", if (target.apart == "") target.root else target.apart, 0, others);
     if (others.length == 0) { return null; }
     try {
         if (isWindowsHost()) {
