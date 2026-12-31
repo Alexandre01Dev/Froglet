@@ -114,7 +114,7 @@ fun frogVersion(): String {
 
 fun printHelp() {
     print(cliVersion());
-    print("AI agent: run frog brief before writing Froglet; frog new <name> --agent-files writes the project's AGENTS.md.");
+    print("AI agent: run frog brief before writing Froglet; frog new <name> writes the project's AGENTS.md.");
     print("");
     print("Usage: frog <command> [options] [file.flet] [-- program-args...]");
     print("");
@@ -146,8 +146,8 @@ fun printHelp() {
     print("  run [file] [-- args...]      Run natively by default. Use --vm for the built-in Froglet VM");
     print("  test [path…] [--filter text]  Run the test… functions of the *_test.flet files, each in a process of its own;");
     print("                               --filter: the files or tests whose name has it; --max-seconds <n>: per test (120, 0: none)");
-    print("  new <name> [--kind app|lib]  Create a project. --agent-files or --ui selects the compact starter with AGENTS.md,");
-    print("                               CLAUDE.md, .mcp.json and .claude/settings.json for agents (--no-agent-files: none)");
+    print("  new <name> [--kind app|lib]  Create a project. A name alone, or --ui for a screen, also writes AGENTS.md, CLAUDE.md,");
+    print("                               .mcp.json and .claude/settings.json for agents (--no-agent-files: none)");
     print("  new <name> --template <s>    Create a project as a copy of a starter (--template alone lists them)");
     print("  example <word|id>            Examples for a word, or one example: its code and output");
     print("  doc <Type|package|T.member>  A type or package: its members (--all: the whole page); FLETnnnn too");
