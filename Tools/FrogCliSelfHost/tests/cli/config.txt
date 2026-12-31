@@ -286,7 +286,7 @@ $ frog config list --json
       "id": "targets",
       "section": "build",
       "label": "Targets",
-      "help": "Where the code runs; the first is what frog run uses without --vm, --il or --native.",
+      "help": "Deployment targets. By default frog run builds a native program. Use --vm for FletVm.",
       "kind": "choices",
       "storage": "statement",
       "advanced": false,
@@ -298,11 +298,6 @@ $ frog config list --json
           "value": "vm",
           "label": "VM",
           "help": "the bytecode virtual machine: starts at once, the debugger\u0027s target"
-        },
-        {
-          "value": "il",
-          "label": "IL",
-          "help": "typed .NET IL: fast, for long-running programs"
         },
         {
           "value": "native",
@@ -1818,7 +1813,7 @@ Saved @work/p/project.pad
 $ frog config set targets vm,native,vm
 error: Failed
   Targets lists a value twice.
-  → Where the code runs; the first is what frog run uses without --vm, --il or --native.
+  → Deployment targets. By default frog run builds a native program. Use --vm for FletVm.
 = exit 1
 $ frog config add license MIT
 error: Failed
@@ -2016,7 +2011,7 @@ $ frog config apply --json
       "id": "targets",
       "section": "build",
       "label": "Targets",
-      "help": "Where the code runs; the first is what frog run uses without --vm, --il or --native.",
+      "help": "Deployment targets. By default frog run builds a native program. Use --vm for FletVm.",
       "kind": "choices",
       "storage": "statement",
       "advanced": false,
@@ -2028,11 +2023,6 @@ $ frog config apply --json
           "value": "vm",
           "label": "VM",
           "help": "the bytecode virtual machine: starts at once, the debugger\u0027s target"
-        },
-        {
-          "value": "il",
-          "label": "IL",
-          "help": "typed .NET IL: fast, for long-running programs"
         },
         {
           "value": "native",
@@ -3730,7 +3720,7 @@ $ frog config schema
       "id": "targets",
       "section": "build",
       "label": "Targets",
-      "help": "Where the code runs; the first is what frog run uses without --vm, --il or --native.",
+      "help": "Deployment targets. By default frog run builds a native program. Use --vm for FletVm.",
       "kind": "choices",
       "storage": "statement",
       "advanced": false,
@@ -3742,11 +3732,6 @@ $ frog config schema
           "value": "vm",
           "label": "VM",
           "help": "the bytecode virtual machine: starts at once, the debugger\u0027s target"
-        },
-        {
-          "value": "il",
-          "label": "IL",
-          "help": "typed .NET IL: fast, for long-running programs"
         },
         {
           "value": "native",
