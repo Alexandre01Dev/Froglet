@@ -2262,8 +2262,8 @@ static bool fletllvm_fory_read_field(FletLlvmForyDecoder *decoder, const FletLlv
 static float fletllvm_fory_half(uint16_t half) {
     uint32_t sign = (uint32_t)(half & 0x8000u) << 16, exponent = half >> 10 & 0x1Fu, fraction = half & 0x3FFu;
     if (exponent == 0) {
-        float small = (float)fraction * 0x1p-24f;
-        return sign != 0 ? -small : small;
+        float tiny = (float)fraction * 0x1p-24f;
+        return sign != 0 ? -tiny : tiny;
     }
     uint32_t bits = sign | (exponent == 31 ? 0x7F800000u : (exponent + 112) << 23) | fraction << 13;
     float real;

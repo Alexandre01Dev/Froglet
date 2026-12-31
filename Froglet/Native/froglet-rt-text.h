@@ -568,9 +568,9 @@ static inline void froglet_decimal_multiply_small(FrogletDecimalNumber *number, 
 static inline void froglet_decimal_multiply_power_of_ten(FrogletDecimalNumber *number, int power) {
     for (; power >= 9; power -= 9)
         froglet_decimal_multiply_small(number, 1000000000u);
-    static const uint32_t small[9] = { 1, 10, 100, 1000, 10000, 100000, 1000000, 10000000, 100000000 };
+    static const uint32_t powers[9] = { 1, 10, 100, 1000, 10000, 100000, 1000000, 10000000, 100000000 };
     if (power > 0)
-        froglet_decimal_multiply_small(number, small[power]);
+        froglet_decimal_multiply_small(number, powers[power]);
 }
 
 static inline int froglet_decimal_compare(const FrogletDecimalNumber *left, const FrogletDecimalNumber *right) {
