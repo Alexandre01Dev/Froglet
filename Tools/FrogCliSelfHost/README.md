@@ -10,11 +10,16 @@ that compiles into `frog`: FletSelfHost's compiler, Ccmel's bytecode writer, Fle
 
 `frog build --native --dev` is the build to use while working, on a program or on the language itself (`frog run`
 builds that way unless given `--release`). On x86-64 Windows the program itself is the same without `--dev`; elsewhere
-that is a release build, every unit at `-O2`. The program behaves the same either way.
+that is a release build, every unit at `-O2`. The program behaves the same either way. So does a page's library:
+`frog build --lib --dev` while working on it, without `--dev` for the one that is shipped.
 
 What `--dev` changes:
 
-- Where clang makes the program (not on x86-64 Windows, see below), its units are compiled at `-O1`
+- On a Mac with Apple's processor, `fletobj` writes the program's objects instead of clang, as on Windows (below), and
+  Apple's linker makes the program. One line changed in a page's application of 5,000 lines: 0.6 s, against 24 s with clang.
+- A page's library (`--lib` of a file that asks `std.dom`) is cut into units, as a program is, and keeps those that did not
+  change; its `src/` then holds the C wrappers alone. Without `--dev` it is one unit, where clang sees every function.
+- Where clang makes the program (not on x86-64 Windows, nor on such a Mac), its units are compiled at `-O1`
   (`FROG_DEV_OPT=0|1|2` to choose another level). `-O0` halves clang's time on a cold build of the frog (47 s against 91
   s on the author's PC) but makes slower programs (the frog built so took 94 s to compile its own tree, the `-O1` ones
   77 to 84 s): rebuilding the frog, where the front end runs every time and two units compile, costs more than it saves.
@@ -41,7 +46,11 @@ What every native build does, `--dev` or not:
   16 at most (`writeIr` in `NativeToolchain.flet`, `Tools/FletLlvm/Ir/UnitShares.flet`); the same text as on one.
 - A unit whose key (what its IR is written from, and the emitter's identity) is unchanged is reused without writing
   its IR; its object is checked against the SHA-256 recorded when it was compiled.
-- The runtime objects (`-O2`) are compiled once per machine, kept in the cache under a name made from their sources,
+- On a Mac the linker is started directly, with the command clang would give it (asked once, kept while Xcode, the command line
+  tools, the SDKs and the system are the same versions); a compiler you name, or a variable that chooses the tools
+  (`DEVELOPER_DIR`, `SDKROOT`, `TOOLCHAINS`), goes through clang.
+- The runtime objects (`-O2`) are compiled once per machine, or come compiled with an install (`runtime/prebuilt/`, Windows and
+  Macs with Apple's processor), kept in the cache under a name made from their sources,
   flags and clang, shared by `--dev` and release builds and by every frog with the same runtime; compiled again by
   themselves when a runtime source changes.
 - The units compile at once, the largest first, as many as the machine has processors and free memory for (each
