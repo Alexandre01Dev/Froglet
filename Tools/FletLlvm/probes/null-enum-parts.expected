@@ -1,0 +1,22 @@
+== != true false true false
+two calls true false false
+a value false false
+?? none for no other true
+early nothing given null matched null
+== != false true false true
+two calls false true false
+a value true false
+?? a one a one true
+early something given a one matched a one
+two parts true false false
+two parts false true false
+two parts false false true
+an enum in one true false
+an enum in one false true
+a record in one true false
+a record in one false true
+an object in one true false
+an object in one false true
+in a list true false 2
+a loop 3
+both sides of ||
