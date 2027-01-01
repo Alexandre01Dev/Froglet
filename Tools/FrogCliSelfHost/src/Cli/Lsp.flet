@@ -1754,6 +1754,8 @@ export fun runLspServer(args: List<String>): Int {
     server.log("frog lsp " + lspServerVersion() + " serving on stdio");
     // Navigation and background checks both discover manifests, even outside the workspace.
     Bool previous = setManifestSyntaxOnly(true);
+    // From the first check on, what it leaves is remembered for collectAfterCheck: frog does without where a command runs once.
+    memory.collect();
     try {
         return server.run();
     } finally {
