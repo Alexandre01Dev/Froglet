@@ -51,7 +51,7 @@ export fun ownFolder(name: String): String {
 /// Removes a folder that `ownFolder` named.
 export fun removeOwnFolder(folder: String) {
     if (isWindowsHost()) {
-        runTool("cmd", ["/c", "rd", "/s", "/q", folder]);
+        runTool("cmd", ["/d", "/c", "rd", "/s", "/q", folder.replace("/", "\\")]);
     } else {
         runTool("rm", ["-rf", folder]);
     }
