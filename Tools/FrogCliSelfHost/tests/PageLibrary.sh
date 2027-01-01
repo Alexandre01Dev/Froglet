@@ -43,6 +43,11 @@ $cc -O1 ${sources/host.c/closes.c} $flags -fsanitize=address,undefined -fno-sani
 ./closes > closes.out 2> closes.err
 check "a page that closes its window while it asks something: its host may free its own, and is not called again" closes.err \
     test "$(cat closes.out)" = "closed at each question: more than 3 of its start, more than 1 of a call; the host called 0 times after that"
+# The library as it is given, on mimalloc: the whole heap of the runtime goes back at once.
+"$frog" build --lib page.flet --malloc mimalloc -o pool > pool.txt 2>&1
+$cc -O1 closes.c -Ipool pool/libpage.a -pthread -lm -fsanitize=address -o pooled >> pool.txt 2>&1
+./pooled > pooled.out 2>> pool.txt
+check "the same with mimalloc, whose heap goes back whole with the runtime" pool.txt cmp -s closes.out pooled.out
 
 # The compiler's std.dom and the runtime's table name the same members (bind and list are written in Froglet).
 sed 's/\\\$/$/g' "$root/Tools/FrogCliSelfHost/src/Cli/DefaultHostSurface.flet" |

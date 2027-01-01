@@ -47,8 +47,10 @@ static int closes(int at, page_status (*call)(page_runtime *, page_string *)) {
         page_runtime_destroy(runtime);
         free(window);
     }
+#ifdef FROGLET_TRACK_ALLOCATIONS
     if (page_debug_live_cells() != 0)
         exit(3);
+#endif
     return closed;
 }
 
