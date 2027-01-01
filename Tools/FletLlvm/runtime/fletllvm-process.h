@@ -183,6 +183,33 @@ static bool froglet_win_buf_append_quoted(FrogletWinBuf *b, const wchar_t *arg) 
     return froglet_win_buf_push(b, L'"');
 }
 
+/* The command line of a program. cmd reads what follows its /s /c by rules of its own, where a \" ends nothing: that one
+ * argument, the last, is a line its caller wrote for cmd, and goes as it is. */
+static bool froglet_win_command_line(FrogletWinBuf *b, char **argv, int argc) {
+    const char *name = argv[0];
+    for (const char *p = argv[0]; *p != 0; p++) {
+        if (*p == '\\' || *p == '/' || *p == ':')
+            name = p + 1;
+    }
+    bool line = argc > 3 && (_stricmp(name, "cmd") == 0 || _stricmp(name, "cmd.exe") == 0) &&
+        _stricmp(argv[argc - 3], "/s") == 0 && _stricmp(argv[argc - 2], "/c") == 0;
+    for (int i = 0; i < argc; i++) {
+        wchar_t *word = froglet_win_to_wide(argv[i]);
+        bool ok = word != NULL;
+        if (ok && line && i == argc - 1) {
+            ok = froglet_win_buf_push(b, L' ');
+            for (const wchar_t *p = word; *p != 0 && ok; p++)
+                ok = froglet_win_buf_push(b, *p);
+        } else if (ok) {
+            ok = froglet_win_buf_append_quoted(b, word);
+        }
+        free(word);
+        if (!ok)
+            return false;
+    }
+    return true;
+}
+
 typedef struct FrogletPipeDrain {
     HANDLE pipe;
     FrogletHeard *heard;
@@ -361,12 +388,7 @@ static int froglet_os_wait_ends(pid_t pid) {
  * when it cannot be started. */
 static bool froglet_os_hear_program(char **argv, int argc, FrogletOutcome *outcome, char **why) {
     FrogletWinBuf cmd = { NULL, 0, 0 };
-    bool ok = true;
-    for (int i = 0; i < argc && ok; i++) {
-        wchar_t *warg = froglet_win_to_wide(argv[i]);
-        ok = warg != NULL && froglet_win_buf_append_quoted(&cmd, warg);
-        free(warg);
-    }
+    bool ok = froglet_win_command_line(&cmd, argv, argc);
     SECURITY_ATTRIBUTES sa = { sizeof sa, NULL, TRUE };
     HANDLE out_read = NULL, out_write = NULL, err_read = NULL, err_write = NULL;
     HANDLE none = froglet_os_programs_held
@@ -723,13 +745,7 @@ static int64_t froglet_os_process_run(FrogletValue program, FrogletValue args, b
     }
 #if defined(_WIN32)
     FrogletWinBuf cmd = { NULL, 0, 0 };
-    bool ok = true;
-    for (int i = 0; i < argc && ok; i++) {
-        wchar_t *warg = froglet_win_to_wide(argv[i]);
-        if (warg == NULL || !froglet_win_buf_append_quoted(&cmd, warg))
-            ok = false;
-        free(warg);
-    }
+    bool ok = froglet_win_command_line(&cmd, argv, argc);
     for (int i = 0; i < argc; i++) free(argv[i]);
     free(argv);
     if (!ok || cmd.data == NULL) {
