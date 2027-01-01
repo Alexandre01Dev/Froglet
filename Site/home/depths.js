@@ -29,10 +29,11 @@ const GROWS = {
 const LATE = { weed: 1.7, pads: 3.4 }, ORDER = ['pads', 'eggs', 'weed', 'fern', 'snail', 'weed', 'pads', 'fern']
 
 /** A tadpole, its head to the right: legs is 0, 2 or 4, and tail its length. The beats of its tail are drawn once, side by side on a strip
- *  that slides behind a window: the graphics card moves it, and the page has nothing to draw while it swims. */
-const BEATS = 24, WIDE = 104, HIGH = 68
-function tadpole(place, legs) {
-  const pane = document.createElement('div'), strip = document.createElement('canvas'), sharp = min(2, devicePixelRatio || 1), pen = strip.getContext('2d'), size = legs === 4 ? 32 : legs ? 48 : 54; pane.className = 'tetard'; strip.width = BEATS * WIDE * sharp; strip.height = HIGH * sharp; strip.style.width = BEATS * WIDE + 'px'; pane.append(strip); place.append(pane)
+ *  that slides behind a window: the graphics card moves it, and the page has nothing to draw while it swims. A strip is 2.7 MB: each
+ *  kind (its legs) has one, drawn the first time and shown by all of them, the page built again or not. */
+const BEATS = 24, WIDE = 104, HIGH = 68, STRIPS = {}
+const stripOf = legs => STRIPS[legs] ??= new Promise(done => {
+  const strip = document.createElement('canvas'), sharp = min(2, devicePixelRatio || 1), pen = strip.getContext('2d'), size = legs === 4 ? 32 : legs ? 48 : 54; strip.width = BEATS * WIDE * sharp; strip.height = HIGH * sharp
   const wave = (u, wide, fill) => { pen.beginPath(); for (const side of [-1, 1]) for (let i = 0; i <= 8; i++) { const k = (side < 0 ? i : 8 - i) / 8; pen.lineTo(-8 - size * k, sin(u - k * 4.6) * 9 * k + side * wide * (1 - k) ** .7) } pen.fillStyle = fill; pen.fill() }
   const round = (x, y, rx, ry, fill) => { pen.beginPath(); pen.ellipse(x, y, rx, ry, 0, 0, 2 * PI); pen.fillStyle = fill; pen.fill() }
   for (let n = 0; n < BEATS; n++) {
@@ -40,6 +41,10 @@ function tadpole(place, legs) {
     for (let i = 0; i < legs; i++) { const side = i % 2 ? 1 : -1, kick = 4 * sin(u + i); let a = i < 2 ? -8 : 12, b = side * (i < 2 ? 8 : 9); pen.beginPath(); pen.moveTo(a, b); for (const [dx, dy] of i < 2 ? [[-10 - kick, side * 9], [-9, side * -3 - kick * .4]] : [[5, side * 8 + kick * .4], [7, -side]]) pen.lineTo(a += dx, b += dy); pen.stroke() }
     round(4, 0, 19, legs ? 12 : 14, BODY); for (const side of [-1, 1]) { round(14, side * 8, 4.2, 4.2, '#FFE08A'); round(15, side * 8, 2, 2, '#24382E') }
   }
+  strip.toBlob(picture => { done(URL.createObjectURL(picture)); strip.width = strip.height = 0 })
+})
+function tadpole(place, legs) {
+  const pane = document.createElement('div'), strip = new Image(BEATS * WIDE, HIGH); pane.className = 'tetard'; strip.alt = ''; strip.style.cssText = 'display:block;max-width:none'; pane.append(strip); place.append(pane); stripOf(legs).then(url => { strip.src = url })
   // (each beat is held, then the next: written so, and not with steps(), Safari gives it to the graphics card too)
   const slides = Array.from({ length: BEATS }, (_, n) => [n, n + .999].map(at => ({ offset: at / BEATS, transform: `translateX(${-n * WIDE}px)` }))).flat(); slides.at(-1).offset = 1
   return { body: pane, beats: strip.animate(slides, { duration: 2 * PI / 5 * 1000, iterations: Infinity }) }
