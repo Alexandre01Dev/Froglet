@@ -330,6 +330,8 @@ export class FletHost {
     var generatedModuleNames: Map<String, Bool> = {};
     /// Project-independent generated modules. Keep each line's CR so source spans survive a round trip.
     var generatedSources: Map<String, String> = {};
+    /// The same as their lines of the surface have them, until one is asked for (generatedSource): a program imports one or two.
+    private var writtenSources: Map<String, String> = {};
     /// Whether the surface lists generatedModule lines; an older surface gives only the count.
     var knowsGeneratedModuleNames: Bool = false;
     /// FletBundledCatalog.Shipped: the package of each module Froglet ships (bundledModule lines), and the platforms
@@ -368,6 +370,19 @@ export class FletHost {
             }
         }
         return null;
+    }
+
+    /// The source of a generated module, or null.
+    fun generatedSource(name: String): String? {
+        String? known = this.generatedSources.get(name);
+        String? written = if (known == null) this.writtenSources.get(name) else null;
+        if (written == null) { return known; }
+        // Each field is a line, empty ones and a final newline included.
+        List<String> lines = [];
+        for (field in FletHost.splitFieldsOf(written, codeUnitsOf(written), 0, written.length)) { lines.add(field ?? ""); }
+        String source = lines.join("\n");
+        this.generatedSources[name] = source;
+        return source;
     }
 
     fun tryResolveFunction(name: String): NativeFunctionDescriptor? {
@@ -470,6 +485,22 @@ export class FletHost {
             if (end == start) {
                 continue;
             }
+            if (end - start > 9 && codes[start] == 103 && text.substring(start, 9) == "generated") {
+                // Two thirds of the surface: a module's name, then its text, which waits to be asked for.
+                Int word = nextTab(codes, start, end);
+                String line = text.substring(start, word - start);
+                Int after = nextTab(codes, word + 1, end);
+                String name = if (word < end) FletHost.unescape(text.substring(word + 1, after - word - 1)) else "";
+                if (line == "generatedModule") {
+                    host.generatedModuleNames[name] = true;
+                    host.knowsGeneratedModuleNames = true;
+                    continue;
+                }
+                if (line == "generatedSource") {
+                    host.writtenSources[name] = if (after < end) text.substring(after + 1, end - after - 1) else "";
+                    continue;
+                }
+            }
             List<String?> fields = FletHost.splitFieldsOf(text, codes, start, end);
             SurfaceReader reader = SurfaceReader(fields);
             String kind = reader.text();
@@ -565,17 +596,6 @@ export class FletHost {
                 host.sourceModuleProviderCount = reader.integer();
             } else if (kind == "generatedModuleProviders") {
                 host.generatedModuleProviderCount = reader.integer();
-            } else if (kind == "generatedModule") {
-                host.generatedModuleNames[reader.text()] = true;
-                host.knowsGeneratedModuleNames = true;
-            } else if (kind == "generatedSource") {
-                String name = reader.text();
-                // Each field is a line. Copy the module once, including empty lines and a final newline.
-                List<String> lines = [];
-                for (i in 2..fields.length) {
-                    lines.add(reader.text());
-                }
-                host.generatedSources[name] = lines.join("\n");
             } else if (kind == "bundledModule") {
                 String moduleName = reader.text();
                 String packageName = reader.text();
@@ -700,6 +720,13 @@ export class FletHost {
 }
 
 /// Reads the fields of one line of the host surface in order.
+/// The next tab of codes[at, end), or `end`.
+fun nextTab(codes: List<Int>, at: Int, end: Int): Int {
+    var index = at;
+    while (index < end && codes[index] != 9) { index += 1; }
+    return index;
+}
+
 class SurfaceReader {
     var fields: List<String?> = [];
     var position: Int = 0;
