@@ -212,6 +212,7 @@ typedef struct {
     i32 into; /* the block it was joined to, or itself */
     i32 more; /* copyTests(): the ways to it added since the predecessors were listed */
     u8 placed, cold, reach, head;
+    u8 turns; /* freeTests(): the test of a loop, to be copied to its end */
 } Blk;
 TLS Blk *B;
 TLS int nB, cB;
@@ -1815,6 +1816,107 @@ static bool inLoop(int b, int l) {
     while (x >= 0 && x != l) x = L[x].parent;
     return x == l;
 }
+/* Whether block l only tests something, and that little enough to be copied; `crossed`: what it makes is of no use in another. */
+static bool tests(int l, bool head, bool crossed) {
+    Blk *b = &B[l];
+    int cost = 0, most = head ? 14 : 5;
+    for (int n = b->first; n != b->last && cost <= most; n = N[n].next) {
+        Node *i = &N[n];
+        if (crossed && i->fl & CROSS) return false;
+        if (i->op == N_LDV || i->op == N_STV) continue;
+        if ((!simpleValue(i->op) && i->op != N_LD) || (!crossed && i->op >= N_OADD && i->op <= N_OFLAG)) return false;
+        cost++;
+    }
+    return cost <= most;
+}
+/* Block l tests whether its loop goes on. */
+static bool leaves(int l) {
+    Blk *b = &B[l];
+    return b->head == 1 && b->reach && !b->cold && b->np > 1 && N[b->last].op == N_BR &&
+           inLoop(N[b->last].x, b->loop) != inLoop(N[b->last].y, b->loop);
+}
+/* Whether variable v, read in the test l of a loop, is still the same where node n of block b reads it again: in that loop but in
+ * none inside it, and before whatever the loop writes in v. */
+static bool stillThere(int v, int l, int n, int b) {
+    if (B[b].loop != B[l].loop) return false;
+    for (int s = V[v].sets; s >= 0; s = (int)N[s].k) {
+        int w = N[s].blk;
+        if (w != b) {
+            if (inLoop(w, B[l].loop) && !dominates(b, w)) return false;
+            continue;
+        }
+        for (int m = N[s].next; m >= 0; m = N[m].next)
+            if (m == n) return false;
+    }
+    return true;
+}
+TLS struct Via {
+    i32 var, blk, node; /* the variable a node of a test goes through; where it was read last, and by which node */
+} *via;
+TLS int cVia;
+/* The operand x of node n in block b, when a loop's test makes it: read there from a variable, so that the test can be copied. */
+static int viaVar(int x, int n, int b, int count) {
+    if (x < 0 || x >= count || N[x].blk < 0 || N[x].blk == b || !B[N[x].blk].turns) return x;
+    struct Via *y = &via[x];
+    if (y->blk == b) return y->node;
+    int v = N[x].op == N_LDV && stillThere(N[x].x, N[x].blk, n, b) ? N[x].x : -1;
+    if (v < 0) {
+        if (y->var < 0) {
+            y->var = newVar(N[x].t);
+            int s = newN(N_STV, N[x].t);
+            N[s].a = x;
+            N[s].x = y->var;
+            N[s].y = -1;
+            insert(s, N[x].blk, N[x].next);
+        }
+        v = y->var;
+    }
+    int r = newN(N_LDV, N[x].t);
+    N[r].x = v;
+    N[r].y = -1;
+    insert(r, b, n);
+    y->blk = b;
+    return y->node = r;
+}
+/* The tests of loops whose values their bodies use again, as a while does its index. */
+static void freeTests(void) {
+    bool any = false;
+    for (int b = 0; b < nB; b++) B[b].turns = false;
+    for (int o = 0; o < nO; o++) {
+        int b = order[o];
+        any |= B[b].turns = o && leaves(b) && tests(b, true, false);
+    }
+    if (!any) return;
+    int count = nN;
+    ROOM(via, count, cVia);
+    for (int k = 0; k < count; k++) via[k].var = via[k].blk = -1;
+    for (int v = 0; v < nVar; v++) V[v].sets = -1;
+    for (int o = 0; o < nO; o++)
+        for (int n = B[order[o]].first; n >= 0; n = N[n].next)
+            if (N[n].op == N_STV) {
+                N[n].k = V[N[n].x].sets;
+                V[N[n].x].sets = n;
+            }
+    for (int o = 0; o < nO; o++) {
+        int b = order[o];
+        for (int n = B[b].first; n >= 0; n = N[n].next) {
+            int a = viaVar(N[n].a, n, b, count);
+            N[n].a = a;
+            if (N[n].op == N_CALL)
+                for (int k = 0; k < N[n].k; k++) {
+                    int x = viaVar(A[N[n].b + k], n, b, count);
+                    A[N[n].b + k] = x;
+                }
+            else if (N[n].op != N_ASSUME) {
+                int x = viaVar(N[n].b, n, b, count);
+                N[n].b = x;
+            }
+            int c = viaVar(N[n].c, n, b, count);
+            N[n].c = c;
+        }
+    }
+    for (int v = 0; v < nVar; v++) V[v].sets = -1;
+}
 /* Copies a block that only tests something into the blocks that jump to it: they go straight where it leads, which a
  * value they have just set can say (a && b), and a loop whose test it is tests at its end. */
 static bool copyTests(void) {
@@ -1826,6 +1928,7 @@ static bool copyTests(void) {
     if (cycles) {
         dominators();
         loops();
+        if (!OFF(16)) freeTests();
     }
     int count = nN;
     ROOM(copyOf, count * 2 + 64, cCopy);
@@ -1860,15 +1963,7 @@ static bool copyTests(void) {
         if (b->head == 3) continue; /* the start of a loop turned in this pass */
         if (head && (b->head != 1 || inLoop(N[b->last].x, b->loop) == inLoop(N[b->last].y, b->loop))) continue;
         if (!jumps || (!head && jumps > 4)) continue;
-        int cost = 0, most = head ? 14 : 5;
-        for (int n = b->first; n != b->last && cost <= most; n = N[n].next) {
-            Node *i = &N[n];
-            if (i->fl & CROSS) cost = 99;
-            else if (i->op == N_LDV || i->op == N_STV) continue;
-            else if (simpleValue(i->op) || i->op == N_LD) cost++;
-            else cost = 99;
-        }
-        if (cost > most) continue;
+        if (!tests(l, head, true)) continue;
         /* Where the loop's body starts, the test held: said there, since the test itself will be elsewhere. */
         if (head) {
             for (int way = 0; way < 2; way++) {
