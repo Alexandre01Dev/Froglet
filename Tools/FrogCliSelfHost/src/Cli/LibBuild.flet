@@ -34,7 +34,7 @@ import Cli.LibWrappers.{renderSource};
 import Cli.NativeModule.{nativeModuleOf};
 import Cli.NativeNames.{LibraryNeeds, libraryNeeds};
 import Cli.PageBeside.{PagePlace, exportsApplication, startOf, writePageBeside};
-import Cli.NativeToolchain.{ToolchainPaths, IrObjectCache, findWriter, scheduleUnits, isWindowsHost, runBuildBatch, runParallelBuild, clangVersion, mimallocObject, placeLibraries, scheduleShims, shellWord, shimsOfText, shimsOfUnits, auditedMemorySource, KnownSources, knownSources, appleLink, macLinks, listMacLink, sourcesMark, runtimeGiven, runtimePrebuiltName, keepPrebuilt};
+import Cli.NativeToolchain.{ToolchainPaths, IrObjectCache, findWriter, scheduleUnits, isWindowsHost, factsChecked, runBuildBatch, runParallelBuild, clangVersion, mimallocObject, placeLibraries, scheduleShims, shellWord, shimsOfText, shimsOfUnits, auditedMemorySource, KnownSources, knownSources, appleLink, macLinks, listMacLink, sourcesMark, runtimeGiven, runtimePrebuiltName, keepPrebuilt};
 include std.cli as cli;
 include std.fs as fs;
 include std.platform as platform;
@@ -429,6 +429,8 @@ export fun buildLibraryOf(tc: ToolchainPaths, program: BytecodeModule, host: Fle
     // A page's library built with --dev is cut into units, as a program is (FullUnits): a save compiles again what it changed. Any
     // other is one unit, where clang knows all its functions.
     Bool inUnits = devMode && needs.page && !compact;
+    // What its values can be, when its callers are known for what they do: smaller and faster code.
+    List<Int>? outside = if (needs.page) writer.onlyCalled() else null;
     cache.dev = devMode;
     List<String> objects = [];
     Set<String> called = Set<String>();
@@ -437,7 +439,8 @@ export fun buildLibraryOf(tc: ToolchainPaths, program: BytecodeModule, host: Fle
         findWriter(tc, cache, mod, workDir);
     }
     if (inUnits) {
-        FullUnits units = FullUnits(mod, 16, null, true);
+        FullUnits units = FullUnits(mod, 16, null, true, outside);
+        if (factsChecked() && outside != null) { units.checkFacts(); }
         mod.librarySymbols = units.symbols;
         List<String>? made = scheduleUnits(tc, cache, units, optFlag + pic, workDir, now(), false, cmds);
         if (made == null) {
@@ -446,7 +449,7 @@ export fun buildLibraryOf(tc: ToolchainPaths, program: BytecodeModule, host: Fle
         objects = made as List<String>;
         called = shimsOfUnits(units);
     } else {
-        String ir = emitFullModule(mod, null, true, false, 0, false, if (entries.length > 0) entries else null);
+        String ir = emitFullModule(mod, null, true, factsChecked() && outside != null, 0, false, if (entries.length > 0) entries else null, false, outside);
         if (!cache.schedule(tc, optFlag + pic, llPath, modObj, hiddenFunctions(ir), cmds)) {
             return null;
         }

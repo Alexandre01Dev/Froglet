@@ -18,8 +18,8 @@ What `--dev` changes:
 
 - A page's library (`--lib` of a file that asks `std.dom`) is cut into units, as a program is, and keeps those that
   did not change; its `src/` then holds the C wrappers alone. Without `--dev` it is one unit, whose IR stays in
-  `src/`. One line changed in an application of 5,000 lines, on a Mac with Apple's processor: 0.6 s with `--dev`, 2.8
-  s without, 28 s with `--release`.
+  `src/`. One line changed in an application of 5,000 lines, on a Mac with Apple's processor: 0.65 s with `--dev`, 1.4
+  s without, 13 s with `--release`.
 - Where clang makes the program (not on x86-64 Windows, nor on such a Mac), its units are compiled at `-O1`
   (`FROG_DEV_OPT=0|1|2` to choose another level). `-O0` halves clang's time on a cold build of the frog (47 s against 91
   s on the author's PC) but makes slower programs (the frog built so took 94 s to compile its own tree, the `-O1` ones
@@ -32,12 +32,13 @@ What every native build does, `--dev` or not:
 - On x86-64 Windows, and on a Mac with Apple's processor, the program is written and linked without clang: `fletobj`
   (`Tools/FletLlvm/runtime/fletobj.c`, shipped compiled in `runtime/prebuilt/`, else compiled once per machine into
   the cache) makes the objects from the IR, all of them in one process (the frog's 258 units: 1.3 s against 266 s),
-  and the `.exe`. On Windows the programs are as fast as clang `-O2`'s; on a Mac, short loops over Ints and objects
-  can take two to four times as long, and a whole program about as long. A unit it refuses goes to clang (`--verbose`
-  says which and why); `--clang` or `FROG_DEV_OPT` gives every unit to clang, as `--release` does on a Mac. There it
-  links too, and signs the program; what it does not know in an object of another compiler, it leaves to Apple's
-  linker, and `--verbose` says what. On Linux, x86-64 and ARM64, `FROG_FLETOBJ=1` asks for its objects, not yet tried
-  on a real machine (`HANDOVER-fast-native.md`).
+  and the `.exe`. On Windows the programs are as fast as clang `-O2`'s; on a Mac, a third slower over 37 kernels of
+  `Tools/FrogletBenchmarks` (from 0.7 to 3.9 times `-O2`'s time: the maps and the deques, which call the runtime, take
+  twice as long), and a whole program about as long. A unit it refuses goes to clang (`--verbose` says which and why);
+  `--clang` or `FROG_DEV_OPT` gives every unit to clang, as `--release` does on a Mac. There it links too, and signs
+  the program; what it does not know in an object of another compiler, it leaves to Apple's linker, and `--verbose`
+  says what. On Linux, x86-64 and ARM64, `FROG_FLETOBJ=1` asks for its objects, not yet tried on a real machine
+  (`HANDOVER-fast-native.md`).
 - The module the front end compiled goes to the LLVM back end in memory (`Cli/NativeModule.flet`); the bytecode file
   is written only by `build --bytecode`, or beside the units with `FROG_KEEP_BYTECODE=1`.
 - Cached function bodies preserve the runtime type checks for arguments and field assignments of type `Any`.

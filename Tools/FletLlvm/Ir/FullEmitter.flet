@@ -12766,24 +12766,26 @@ fun libraryGraphTarget(m: Module, entry: Int, ends: List<Int>): Int {
 }
 
 /// Emits the entire module as one standalone LLVM IR (.ll) translation unit supporting all 82 opcodes. A `library` is
-/// called by code that is not in the module: nothing is taken for granted of its values. With `check`, each value whose
+/// called by code that is not in the module: nothing is taken for granted of its values, unless `called` says which functions that
+/// code calls, and it does nothing else with what the module makes. With `check`, each value whose
 /// kind is taken for granted is checked when it is loaded (fletllvm_check_fact). `collector`: the program's own threshold
 /// of the cycle collector, in candidates; 0: the runtime's. `unwinds`: each function keeps the table that says how to unwind it.
-export fun emitFullModule(module: Module, entryFuncName: String? = null, library: Bool = false, check: Bool = false, collector: Int = 0, unwinds: Bool = false, exports: Set<Int>? = null, measuring: Bool = false): String {
+export fun emitFullModule(module: Module, entryFuncName: String? = null, library: Bool = false, check: Bool = false, collector: Int = 0, unwinds: Bool = false, exports: Set<Int>? = null, measuring: Bool = false, called: List<Int>? = null): String {
     keepCaught(module);
     StringPool pool = StringPool();
     FullWriter w = FullWriter(module, pool);
     List<Int> ends = functionRegionEnds(module);
     nameResults(module, ends);
-    Facts? facts = if (library) null else factsOf(module, ends, entryFunctions(module, entryFuncName));
+    Facts? facts = if (library && called == null) null else factsOf(module, ends, entryFunctions(module, entryFuncName), called);
     if (facts != null) {
-        w.graphPolicy = graphWorld(module, facts as Facts, ends);
+        if (!library) { w.graphPolicy = graphWorld(module, facts as Facts, ends); }
         (facts as Facts).check = check;
         (facts as Facts).collectorThreshold = collector;
-        (facts as Facts).unwinds = unwinds;
+        (facts as Facts).unwinds = unwinds || library;
         for (f in module.functions) {
             (facts as Facts).inside.add(true);
         }
+        for (id in called ?? noNumbers()) { (facts as Facts).inside[id] = false; }
     }
     w.know(facts);
     if (facts != null && module.directMemoryState && !check && !meetsOthers(module) && module.externs.length == 0) {
@@ -12818,12 +12820,12 @@ export fun emitFullModule(module: Module, entryFuncName: String? = null, library
         }
     }
     module.graphProven = false;
-    if (module.graphMode == "static" || (module.inspectCycles && facts != null)) {
+    if (module.graphMode == "static" || (module.inspectCycles && facts != null && !library)) {
         module.graphProblem = graphProblem(module, facts, entryFunctions(module, entryFuncName), ends,
             w.closedGraphs, w.graphFactories, w.graphReads);
         module.graphProven = module.graphProblem == "";
     }
-    if (module.inspectCycles && facts != null) {
+    if (module.inspectCycles && facts != null && !library) {
         module.cycleNote = cycleSites(module, facts as Facts, entryFunctions(module, entryFuncName), ends,
             w.closedGraphs, w.graphFactories, w.graphReads);
     }
@@ -13323,11 +13325,14 @@ export class FullUnits {
     var closedGraphs: Set<Int>;
     var graphFactories: Set<Int>;
     var graphReads: Set<Int>;
-    // The units of a library (emitFullModule): nothing is taken for granted of its values, and what its units share is hidden from outside.
+    // The units of a library (emitFullModule): what they share is hidden from outside, and nothing is taken for granted of its values
+    // unless the functions its callers call are known.
     var library: Bool = false;
+    var called: List<Int>? = null;
 
-    init(module: Module, funcsPerUnit: Int, entryFuncName: String?, library: Bool = false) {
+    init(module: Module, funcsPerUnit: Int, entryFuncName: String?, library: Bool = false, called: List<Int>? = null) {
         this.library = library;
+        this.called = called;
         keepCaught(module);
         this.ownEquals = declaresEquals(module);
         this.module = module;
@@ -13336,7 +13341,8 @@ export class FullUnits {
         this.ends = functionRegionEnds(module);
         this.symbols = stableSymbols(module, this.ends);
         nameResults(module, this.ends);
-        this.facts = if (library) noFacts(module) else factsOf(module, this.ends, entryFunctions(module, entryFuncName));
+        this.facts = if (library && called == null) noFacts(module) else factsOf(module, this.ends, entryFunctions(module, entryFuncName), called);
+        if (library) { this.facts.unwinds = true; }
         if (!library && (module.classes.length > 0 || module.records.length > 0)) {
             this.graphPolicy = graphWorld(module, this.facts, this.ends);
         }
@@ -13402,7 +13408,7 @@ export class FullUnits {
     /// Facts.inside: all functions but those that the top-level code, another unit or the module's tables name. (Not with a
     /// unit for each function, where that would be none, and a new call would write its callee's unit again.)
     fun findInside() {
-        if (this.library) { return; }
+        if (this.known() == null) { return; }
         Module module = this.module;
         List<Int> homes = [];
         for (f in module.functions) {
@@ -13419,6 +13425,9 @@ export class FullUnits {
         }
         for (entry in entryFunctions(module, this.entryFuncName)) {
             this.facts.inside[entry] = false;
+        }
+        for (id in this.called ?? noNumbers()) {
+            this.facts.inside[id] = false;
         }
         for (handler in errorHandlers(module)) {
             this.facts.inside[handler] = false;
@@ -13568,9 +13577,9 @@ export class FullUnits {
         return w;
     }
 
-    /// What a writer may take for granted: of a library, nothing.
+    /// What a writer may take for granted: of a library whose callers are not known, nothing.
     fun known(): Facts? {
-        return if (this.library) null else this.facts;
+        return if (this.library && this.called == null) null else this.facts;
     }
 
     /// For units requiring the full graph module the exact IR is the key.
@@ -13587,7 +13596,7 @@ export class FullUnits {
     fun key(i: Int): String {
         if (this.needsGraphModule(i)) { return this.unitIr(i); }
         UnitRefs table = this.tables[i];
-        List<String> parts = ["fletllvm unit key 60 check ${this.facts.check}${if (this.library) " library" else ""}", "${this.unitName(i)}${if (this.module.places == null) "" else " places"}${if (meetsOthers(this.module)) " others" else ""} table ${table.values.length}"];
+        List<String> parts = ["fletllvm unit key 60 check ${this.facts.check}${if (!this.library) "" else if (this.called == null) " library" else " library known"}", "${this.unitName(i)}${if (this.module.places == null) "" else " places"}${if (meetsOthers(this.module)) " others" else ""} table ${table.values.length}"];
         for (slot in 0..table.values.length) {
             if (table.kinds[slot] == "r" || table.kinds[slot] == "e") {
                 parts.add("${table.kinds[slot]}${slot} ${this.typeText(table, table.kinds[slot] == "r", table.values[slot])}");

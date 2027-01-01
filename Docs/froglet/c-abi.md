@@ -702,12 +702,16 @@ frog build --lib src/window.fletx --shared      # an application: a file that ex
 
 makes the library, and the page that uses it:
 
-- With `--dev`, a save compiles only what it changed: 0.6 s against 2.8 s for an application of 5,000 lines, on a Mac with
+- With `--dev`, a save compiles only what it changed: 0.65 s against 1.4 s for an application of 5,000 lines, on a Mac with
   Apple's processor. `src/` then holds the C wrappers, without the module's IR: build without `--dev` for another platform.
-  For the library you give to others, `--release`: clang then makes it on that Mac too, in 28 s, and it runs faster.
+  For the library you give to others, `--release`: clang then makes it on that Mac too, in 13 s, and it runs faster.
 - A library whose exported code reaches `std.dom`, `std.trace`, `std.system`, `std.project` or `std.unbound` exports the
   four functions of [Pages](#pages-abi-2). (The C# frog also counts `std.json`.) Every other library is what it was,
   byte for byte.
+- When its exports take and give numbers, truth values and texts only, as `start` does, the compiler follows what the
+  application's values can be from there, as it does in a program: half the code. Lists, records, objects and functions that C
+  holds can be changed or read from outside, and nothing is then supposed of them. `FROG_CHECK_KINDS=1` has the library check
+  each value that it takes for granted.
 - `App` stays in Froglet: it gives a `Node`, which is not a C type. When the file has no `start` of its own, the build
   adds one that puts `App()` in the body.
 - `window.native.fletx`, when it is there, is what is built; the page is still the one of `window.fletx`.
