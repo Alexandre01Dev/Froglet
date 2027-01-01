@@ -1,0 +1,23 @@
+import kinds.{Pointer, made, seen};
+import address.{room};
+fun again(n: Int) { return made(n + 1); }
+fun maybe(n: Int): Any {
+    if (n > 0) { return made(n); }
+    return n;
+}
+class Holder {
+    var one: Pointer? = null;
+    var some: List<Pointer> = [];
+}
+var h = Holder();
+h.one = again(2);
+h.some.add(made(4));
+print(seen(h.one as Pointer), seen(h.some[0]));
+print(maybe(5) is Pointer, maybe(-5) is Pointer);
+var given = maybe(-5);
+try {
+    print(seen(given));
+} catch (e: Error) {
+    print("refused: ${e.message}");
+}
+print(room());

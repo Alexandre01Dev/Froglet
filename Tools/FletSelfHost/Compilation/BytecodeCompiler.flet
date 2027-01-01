@@ -17362,6 +17362,12 @@ export class BytecodeCompiler {
         return this.erase(module, shape as TypeShape, parameters).toString();
     }
 
+    /// Whether `Pointer` is a type of the program in `module`, declared there or imported, and not C's address.
+    static fun declaresPointer(module: ModuleState): Bool {
+        return module.records.named.containsKey(FletTypeFacts.pointer) || module.classes.containsKey(FletTypeFacts.pointer) ||
+            module.enums.containsKey(FletTypeFacts.pointer);
+    }
+
     fun erase(module: ModuleState, shape: TypeShape, parameters: List<String>): TypeShape {
         if (shape.isFunction()) {
             // A function value's contract is compared exactly at runtime, so a signature mentioning a type
@@ -17384,8 +17390,9 @@ export class BytecodeCompiler {
             if (module.newtypes.containsKey(shape.name)) {
                 return this.eraseNewtype(module, shape);
             }
-            // A Pointer is its address: an Int to every runtime contract and every backend (§14.6.2).
-            if (shape.name == FletTypeFacts.pointer) {
+            // A Pointer is its address: an Int to every runtime contract and every backend (§14.6.2), unless the module has a
+            // type of its own of that name.
+            if (shape.name == FletTypeFacts.pointer && !BytecodeCompiler.declaresPointer(module)) {
                 return TypeShape(FletTypeFacts.int, shape.arguments, shape.isNullable, shape.functionReturn);
             }
             // An enum value carries its declared name at runtime, whatever alias the source spelled it with.

@@ -1,0 +1,5 @@
+record Pointer<T> { storage: List<T> }
+fun cell(value: Int): Pointer<Int> { return Pointer(storage: [value]); }
+fun load(p: Pointer<Int>): Int { return p.storage[0]; }
+var p = cell(4);
+print(load(p));

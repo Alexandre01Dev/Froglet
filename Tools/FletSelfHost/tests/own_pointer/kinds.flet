@@ -1,0 +1,6 @@
+export class Pointer {
+    var at: Int;
+    init(at: Int) { this.at = at; }
+}
+export fun made(n: Int): Pointer { return Pointer(n); }
+export fun seen(p: Pointer): Int { return p.at; }

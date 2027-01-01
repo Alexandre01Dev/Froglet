@@ -1,0 +1,12 @@
+// Here `Pointer` stays C's address: no type of that name is in sight.
+extern "c" {
+    fun calloc(count: UInt64, size: UInt64): Pointer?
+    fun free(p: Pointer?)
+}
+fun isThere(p: Pointer?): Bool { return p != null; }
+export fun room(): Bool {
+    Pointer? raw = calloc(1, 8);
+    Bool found = isThere(raw);
+    free(raw);
+    return found;
+}
