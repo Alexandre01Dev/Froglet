@@ -71,7 +71,7 @@ click: 0
 detach: 0  
 detached: 2 FLET3301 std.dom needs a page: the host attaches one with <lib>_dom_attach.
 alive: 0
-destroyed from inside a page call, which ends: box is Element, box is Node, page is Document, again text, FLET2012
+destroyed from inside a page call, which ends: 2 FLETC1517 The runtime is NULL, or not one this library created.
 the next call: 3 FLETC1517 The runtime is NULL, or not one this library created.
 alive: 0
 another one starts: 0  

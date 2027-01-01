@@ -1044,6 +1044,11 @@ static void fletllvm_lib_end_view(FletLibView *view) {
         /* A callback may free the host context as soon as destroy returns,
          * before the pending pressure event of the outer call. */
         froglet_world_set_pressure_handler(fletllvm_lib.world, NULL, NULL);
+#ifdef FLETLLVM_PAGE
+        /* And before the next question of the page that is in that call: its host is not asked again (FLET3301). */
+        froglet_dom_host = NULL;
+        froglet_dom_context = NULL;
+#endif
         fletllvm_lib.ending = true;
     }
     if (view->calls > 0)
