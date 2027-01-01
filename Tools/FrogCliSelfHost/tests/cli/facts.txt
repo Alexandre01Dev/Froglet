@@ -7,7 +7,7 @@ $ frog facts alone/one.flet
 1 file, 1 declaration, 1 use, 0 includes
 = exit 0
 $ frog facts alone/one.flet --json --syntax-only
-{"$schema":"frog-facts/1","frog":"0.0.1","root":"@work/p/alone","files":[{"path":"one.flet","sha256":"4e22281334451c29962e55a6a1ba9e9926bab0181751610d031d960b55b1377f","module":"one","compiled":false,"declarations":[{"id":"one.flet#one","kind":"function","name":"one","line":1,"endLine":1,"signature":"fun one(): Int","exported":false}],"imports":[],"uses":[]}]}= exit 0
+{"$schema":"frog-facts/1","frog":"0.0.2","root":"@work/p/alone","files":[{"path":"one.flet","sha256":"4e22281334451c29962e55a6a1ba9e9926bab0181751610d031d960b55b1377f","module":"one","compiled":false,"declarations":[{"id":"one.flet#one","kind":"function","name":"one","line":1,"endLine":1,"signature":"fun one(): Int","exported":false}],"imports":[],"uses":[]}]}= exit 0
 $ frog facts alone
 error: Invalid command
   'alone' is a folder: give .flet files, or run the command inside the project.
@@ -58,7 +58,7 @@ $ frog facts (standard output)
 Their declarations and includes are listed; their uses are not.
 = exit 0
 $ frog facts --syntax-only --json (standard output)
-{"$schema":"frog-facts/1","frog":"0.0.1","root":"@work/p/shop","files":[
+{"$schema":"frog-facts/1","frog":"0.0.2","root":"@work/p/shop","files":[
 {"path":"bom.flet","sha256":"e9a16b9ce957b2e076398a9581a0c4f7b420118d964ef6f2ade05a6487db562d","module":"bom","compiled":false,"declarations":[
 {"id":"bom.flet#one","kind":"function","name":"one","line":1,"endLine":3,"signature":"fun one(): Int","exported":false}],"imports":[],"uses":[]},
 {"path":"broken.flet","sha256":"aafcfc85e3a3f31d947f0cdbac5e543beb9b9c15455eb1f9e831633b6cf11211","module":"broken","compiled":false,"declarations":[
@@ -119,7 +119,7 @@ $ frog facts --no-packages (standard output)
 Their declarations and includes are listed; their uses are not.
 = exit 0
 $ frog facts --json (standard output)
-{"$schema":"frog-facts/1","frog":"0.0.1","root":"@work/p/shop","files":[
+{"$schema":"frog-facts/1","frog":"0.0.2","root":"@work/p/shop","files":[
 {"path":"bom.flet","sha256":"e9a16b9ce957b2e076398a9581a0c4f7b420118d964ef6f2ade05a6487db562d","module":"bom","compiled":true,"declarations":[
 {"id":"bom.flet#one","kind":"function","name":"one","line":1,"endLine":3,"signature":"fun one(): Int","exported":false}],"imports":[],"uses":[
 {"from":"bom.flet#","to":"bom.flet#one","kind":"call","line":4},
@@ -193,7 +193,7 @@ $ frog facts main.flet native/clock.flet main.flet (standard output)
 2 files, 5 declarations, 11 uses, 7 includes
 = exit 0
 $ frog facts shop/price.flet --json (standard output)
-{"$schema":"frog-facts/1","frog":"0.0.1","root":"@work/p/shop","files":[
+{"$schema":"frog-facts/1","frog":"0.0.2","root":"@work/p/shop","files":[
 {"path":"shop/price.flet","sha256":"d435549539f682055ae8749a672fca3defd942de41df187db8f694ea3f953803","module":"shop.price","compiled":true,"doc":"Prices of the shop.","declarations":[
 {"id":"shop/price.flet#price","kind":"function","name":"price","line":5,"endLine":10,"signature":"export fun price(units: Int): Int","doc":"The price of n units, with the bulk discount.\nTwo \u0022quoted\u0022 \u003Clines\u003E \u0026 more: \u00E9.","exported":true},
 {"id":"shop/price.flet#discounted","kind":"function","name":"discounted","line":12,"endLine":14,"signature":"fun discounted(units: Int): Int","exported":false},
@@ -220,7 +220,7 @@ $ frog facts main.flet --target web (standard output)
 1 file, 1 declaration, 10 uses, 7 includes
 = exit 0
 $ frog facts .frog/packages/ada.knots/src/knots.flet --json (standard output)
-{"$schema":"frog-facts/1","frog":"0.0.1","root":"@work/p/shop/.frog/packages/ada.knots","files":[
+{"$schema":"frog-facts/1","frog":"0.0.2","root":"@work/p/shop/.frog/packages/ada.knots","files":[
 {"path":"src/knots.flet","sha256":"f4eb90c269254177b3f2c7761322685e8f57c673a473d3901127e4676ab4086a","module":"knots","compiled":true,"declarations":[
 {"id":"src/knots.flet#one","kind":"function","name":"one","line":1,"endLine":1,"signature":"export fun one(): Int","exported":true}],"imports":[],"uses":[]}]}
 = exit 0
@@ -241,7 +241,7 @@ error: Failed
     project.pad:2 Write version as a string: "1".
 = exit 1
 $ frog facts src/main.flet src/shop/model/tree.flet tests/tree_test.flet --json (standard output)
-{"$schema":"frog-facts/1","frog":"0.0.1","root":"@work/p/shop","files":[
+{"$schema":"frog-facts/1","frog":"0.0.2","root":"@work/p/shop","files":[
 {"path":"src/main.flet","sha256":"01c8e4e5b5e14437c8f10e522a723eb0c82993763471963afb39bb9fa7c3f643","module":"main","compiled":true,"declarations":[],"imports":[
 {"module":"shop.model.tree","alias":"tree","line":1,"file":"src/shop/model/tree.flet","host":false},
 {"module":"ada.shop.model.tree","alias":"own","line":2,"file":"src/shop/model/tree.flet","host":false}],"uses":[

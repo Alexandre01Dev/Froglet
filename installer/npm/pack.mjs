@@ -2,7 +2,7 @@
 // Packs the npm packages of Froglet (DESIGN-ZERO-CONFIG.md) from a checkout and frog binaries, with `npm pack`:
 // nothing is published.
 //
-//   node installer/npm/pack.mjs --frog linux-x64=<frog binary> [--frog win32-x64=<frog.exe> ...] [--version 0.0.1] [--out <folder>]
+//   node installer/npm/pack.mjs --frog linux-x64=<frog binary> [--frog win32-x64=<frog.exe> ...] [--version 0.0.2] [--out <folder>]
 //
 // With --cdn, produce the direct-install package and content-addressed gzip files instead.
 // It writes into <folder> (default: ./npm-out):
@@ -30,7 +30,7 @@ function fail(message) {
 }
 
 function parseArgs(argv) {
-    const options = { frogs: [], version: '0.0.1', out: path.resolve('npm-out') };
+    const options = { frogs: [], version: '0.0.2', out: path.resolve('npm-out') };
     for (let i = 0; i < argv.length; i++) {
         const arg = argv[i];
         const value = () => {

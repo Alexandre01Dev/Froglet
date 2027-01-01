@@ -1,6 +1,6 @@
 // The Froglet compiler written in Froglet (FletSelfHost), a port of Froglet/*.cs.
 project fletselfhost {
-    version     = "0.0.1"
+    version     = "0.0.2"
     froglet     = "0.1"
     description = "The Froglet front end (lexer, parser, bytecode compiler) ported from C# to Froglet, for comparison"
     license     = "MPL-2.0"

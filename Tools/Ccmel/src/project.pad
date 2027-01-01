@@ -1,7 +1,7 @@
 // CCMEL, the Froglet compiler written in Froglet (Tools/Ccmel). bootstrap.sh assembles this folder from
 // Tools/FletSelfHost and Tools/Ccmel/src, then compiles it with itself.
 project ccmel {
-    version     = "0.0.1"
+    version     = "0.0.2"
     froglet     = "0.1"
     description = "CCMEL: the Froglet compiler written in Froglet, writing .fletbc bytecode"
     license     = "MPL-2.0"

@@ -99,7 +99,7 @@ Change the 3, run it again, then pick a path:
 - [Use your Python, Rust, Java or C code](https://froglet.run/en/ffi/) from Froglet
 - [Let your AI write Froglet](https://froglet.run/en/tools/for-ai-agents), with `frog` to correct it
 
-Froglet is young: this is version 0.0.1, and it is experimental. Begin with something small.
+Froglet is young: this is version 0.0.2, and it is experimental. Begin with something small.
 
 ## Say hello
 
