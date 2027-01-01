@@ -543,6 +543,49 @@ fun appleLinker(tc: ToolchainPaths, options: String, object: String, workDir: St
     return words;
 }
 
+/// Whether fletobj, which writes this build's units on a Mac, links them too: as clang would for this machine. A variable that
+/// asks for programs of an older system leaves them to clang and Apple's linker.
+export fun macLinks(tc: ToolchainPaths, cache: IrObjectCache): Bool {
+    return hostPlatform.name() == "macos" && cache.writer != "" && systemVersion() != "" && textVariable("MACOSX_DEPLOYMENT_TARGET") == "" &&
+        textVariable("LIBRARY_PATH") == "";
+}
+
+var systemVersionOf: String? = null;
+
+/// The version of this Mac's system, 27.0.1, or "".
+fun systemVersion(): String {
+    if (systemVersionOf != null) { return systemVersionOf as String; }
+    String found = "";
+    try {
+        String text = fs.readText("/System/Library/CoreServices/SystemVersion.plist");
+        Int key = text.indexOf("<key>ProductVersion</key>");
+        String rest = if (key < 0) "" else text.substring(key);
+        Int start = rest.indexOf("<string>");
+        Int end = rest.indexOf("</string>");
+        found = if (start < 0 || end < start) "" else rest.substring(start + 8, end - start - 8).trim();
+    } catch (e: Error) {
+        found = "";
+    }
+    systemVersionOf = found;
+    return found;
+}
+
+/// Writes what fletobj is to link (IrObjectCache.linkList): `objects` into `output`, a program, or the shared library that is loaded
+/// as `library`. False when a path has what its list cannot hold, or it cannot be written.
+export fun listMacLink(cache: IrObjectCache, output: String, library: String, objects: List<String>, workDir: String): Bool {
+    // A library runs on the oldest system there is for this processor, as clang is asked for it (Cli/LibBuild.flet).
+    List<String> lines = [output, "\tplatform ${if (library == "") systemVersion() else "11.0"}"];
+    if (library != "") { lines.add("\tlibrary ${library}"); }
+    for (path in objects) { lines.add(path); }
+    String text = lines.join("\n") + "\n";
+    String path = combine(workDir, "fletobj.link");
+    if (splitOn(text, "\n").length != lines.length + 1 || output.startsWith("\t") || !writeAllText(path, text)) {
+        return false;
+    }
+    cache.linkList = path;
+    return true;
+}
+
 /// Links `objects` into `output` with `options`, Apple's linker started directly where its command is known (appleLinker); its
 /// exit code. Null when it is not: clang is to link.
 export fun appleLink(tc: ToolchainPaths, options: String, objects: List<String>, output: String, workDir: String): Int? {
@@ -1523,7 +1566,7 @@ export class IrObjectCache {
     /// Has the code writer link the objects of `linkList`, in a process of its own: what writeUnits did not do.
     fun link(workDir: String): Void {
         String reportPath = combine(workDir, "fletobj.report");
-        this.unlinked = "it did not run";
+        this.unlinked = "did not run";
         if (!writeAllText(reportPath, "")) {
             return;
         }
@@ -2792,7 +2835,8 @@ fun buildNativeIn(tc: ToolchainPaths, mod: Module, bytecode: List<UInt8>?, outpu
     String? rtTag = if (rtSources == null) null else tc.sourcesTag;
     // What the objects made from them are stamped with.
     String? rtMark = if (rtSources == null) null else sourcesMark(tc);
-    Bool linksItself = cache.writer != "" && isWindowsHost();
+    Bool windowsLinks = cache.writer != "" && isWindowsHost();
+    Bool linksItself = windowsLinks || (tc.pgoOutput == null && macLinks(tc, cache));
     Bool workers = usesWorkers(mod);
     // (fletobj reads what the code then does too, where it has been tried: on a Mac. And what the program is told of its cycles must
     // not depend on who writes its objects.)
@@ -2820,7 +2864,7 @@ fun buildNativeIn(tc: ToolchainPaths, mod: Module, bytecode: List<UInt8>?, outpu
             // A compiler wrapper need not support target queries.
         }
     }
-    String rtFlags = runtimeFlags(linksItself, workers, tc.mimallocFlags()) + oldestMac(tc) + (if (tc.measuring) " -DFLETLLVM_DIAGNOSE=1" else "");
+    String rtFlags = runtimeFlags(windowsLinks, workers, tc.mimallocFlags()) + oldestMac(tc) + (if (tc.measuring) " -DFLETLLVM_DIAGNOSE=1" else "");
     mod.graphProven = false;
     if (optFlag == "-O2") {
         cache.inlined = inlineUnit(tc, cache, rtFlags, rtMark, workDir);
@@ -2944,7 +2988,13 @@ fun buildNativeIn(tc: ToolchainPaths, mod: Module, bytecode: List<UInt8>?, outpu
     if (outParent != null) {
         createFolder(outParent);
     }
-    if (linksItself) {
+    List<String> linkedObjects = [];
+    for (list in [objFiles, externObjects, rtObjs]) {
+        for (o in list) { linkedObjects.add(o); }
+    }
+    if (linksItself && !windowsLinks) {
+        linksItself = listMacLink(cache, getFullPath(outputExePath), "", linkedObjects, workDir);
+    } else if (linksItself) {
         // The program, then its objects, one a line.
         List<String> names = [getFullPath(outputExePath).replace("\\", "/")];
         for (line in rspLines) {
@@ -2991,7 +3041,15 @@ fun buildNativeIn(tc: ToolchainPaths, mod: Module, bytecode: List<UInt8>?, outpu
     if (linksItself && !cache.linked && (cmds.length > 0 || cache.unlinked == "")) {
         cache.link(workDir);
     }
-    if (linksItself && !cache.linked) {
+    if (linksItself && !windowsLinks && !cache.linked) {
+        if (cache.unlinked.startsWith("cannot write")) {
+            cli.eprint("error: fletobj does not make the program: ${cache.unlinked}");
+            return false;
+        }
+        if (verbose) {
+            print("  Apple's linker links the program: fletobj ${cache.unlinked}");
+        }
+    } else if (linksItself && !cache.linked) {
         if (cache.unlinked.startsWith("cannot write") || tc.clang == "") {
             cli.eprint("error: fletobj does not make the program: ${cache.unlinked}${if (tc.clang == "") ", and ${clangMissing()}" else ""}");
             return false;
@@ -3030,10 +3088,6 @@ fun buildNativeIn(tc: ToolchainPaths, mod: Module, bytecode: List<UInt8>?, outpu
             print("  linking with lld");
         }
         List<String>? linkerArgs = linkerArguments(tc, rtObjs[0], workDir);
-        List<String> linkedObjects = [];
-        for (list in [objFiles, externObjects, rtObjs]) {
-            for (o in list) { linkedObjects.add(o); }
-        }
         Int? direct = if (linker != "" || tc.pgoOutput != null) null else appleLink(tc, "${optFlag} ${linkExtra}", linkedObjects, outputExePath, workDir);
         Int linked = 1;
         if (direct != null) {

@@ -8968,6 +8968,884 @@ static bool link(const char *path, int threads) {
 #endif
 
 /* ── The command ────────────────────────────────────────────────────────────────────────────────────────── */
+#if defined(__APPLE__)
+#include <dlfcn.h>
+#include <sys/stat.h>
+#include <unistd.h>
+#if defined(__ARM_FEATURE_SHA2)
+#include <arm_neon.h>
+#endif
+/* ── The program, on a Mac ──────────────────────────────────────────────────────────────────────────────── */
+/* What Apple's linker does for a --dev build of frog, for ARM64: the objects of a list into a program or a shared library,
+ * signed for this machine as Apple's linker signs (ad hoc). They are those of this file and clang's of C and C++ without static
+ * constructors. No library is read: what the objects do not define comes from libSystem, which this process has too, so that it can
+ * say whether a name is there. What nothing reaches is left out, by pieces: from a symbol to the next one in clang's objects, a whole
+ * section in the others. Anything it does not know refuses the link, and Apple's linker does it. The same objects give the same bytes. */
+enum { MP_TEXT, MP_STUBS, MP_CONST, MP_GOT, MP_RELRO, MP_DATA, MP_TVARS, MP_TDATA, MP_TBSS, MP_BSS, MP_ALL, MP_DROP };
+static const struct {
+    const char *name, *segment;
+    u32 flags;
+} mpOut[MP_ALL] = {{"__text", "__TEXT", 0x80000400}, {"__stubs", "__TEXT", 0x80000400}, {"__const", "__TEXT", 0}, {"__got", "__DATA", 0},
+                   {"__const", "__DATA", 0}, {"__data", "__DATA", 0}, {"__thread_vars", "__DATA", 0x13}, {"__thread_data", "__DATA", 0x11},
+                   {"__thread_bss", "__DATA", 0x12}, {"__bss", "__DATA", 1}};
+typedef struct {
+    u32 obj, sec, at, size; /* in its section */
+    u32 rel, nrel; /* in relOf: its relocations */
+    u64 to; /* its address */
+    bool live;
+} MPiece;
+typedef struct {
+    const u8 *data, *rel; /* null: zeros */
+    u64 addr, size;
+    u32 nrel, align, first, count; /* its pieces */
+    int out;
+} MSec;
+typedef struct {
+    const char *path;
+    const u8 *b, *sym;
+    size_t n;
+    const char *str;
+    u32 nsec, nsym, strSize;
+    bool split; /* may be cut at its symbols */
+    MSec *sec; /* from 1 */
+    i32 *to; /* of each symbol: its piece, or -2 - its name, or -1 */
+    u32 *off;
+} MObj;
+typedef struct {
+    const char *s;
+    u32 len, hash, off;
+    i32 next, piece; /* piece -1: not defined by the objects */
+    i32 import, got, stub;
+    u32 shared, align; /* the size of a variable that several objects may declare and none defines */
+} MName;
+typedef struct {
+    u64 at; /* an address in the data, and what it holds */
+    i32 import; /* -1: an address of this file */
+    i64 add;
+} MFix;
+static MObj *MO;
+static int nMO;
+static MPiece *MPc;
+static int nPc, cPc;
+static MName *MN;
+static int nMN, cMN, nImp, nGot, nStub;
+static i32 *mBucket;
+static u32 mMask;
+static u32 *relOf;
+static MFix *MF;
+static int nMF, cMF;
+static char linkWhy[400];
+static jmp_buf unlinked;
+static u8 *mImage;
+static size_t mSize, mCap;
+static _Noreturn void noLink(const char *what, const char *name, u32 len) {
+    snprintf(linkWhy, sizeof linkWhy, "%s %.*s", what, (int)(len > 200 ? 200 : len), name ? name : "");
+    longjmp(unlinked, 1);
+}
+static _Noreturn void noObject(const MObj *o, const char *what) {
+    const char *slash = strrchr(o->path, '/');
+    slash = slash ? slash + 1 : o->path;
+    noLink(what, slash, (u32)strlen(slash));
+}
+static u32 get4(const u8 *p) {
+    u32 v;
+    memcpy(&v, p, 4);
+    return v;
+}
+static u64 get8(const u8 *p) {
+    u64 v;
+    memcpy(&v, p, 8);
+    return v;
+}
+static void set4(u8 *p, u32 v) { memcpy(p, &v, 4); }
+static void set8(u8 *p, u64 v) { memcpy(p, &v, 8); }
+static u32 hashOf(const char *s, u32 n) {
+    u64 h = n * 0x9E3779B97F4A7C15ull;
+    for (; n >= 8; s += 8, n -= 8) {
+        h = (h ^ get8((const u8 *)s)) * 0xFF51AFD7ED558CCDull;
+        h ^= h >> 32;
+    }
+    u64 v = 0;
+    memcpy(&v, s, n);
+    h = (h ^ v) * 0xC4CEB9FE1A85EC53ull;
+    return (u32)(h ^ h >> 32);
+}
+static int nameOfMac(const char *s, u32 len) {
+    u32 h = hashOf(s, len);
+    for (int k = mBucket[h & mMask]; k >= 0; k = MN[k].next)
+        if (MN[k].hash == h && MN[k].len == len && !memcmp(MN[k].s, s, len)) return k;
+    GROW(MN, nMN, cMN);
+    MN[nMN] = (MName){s, len, h, 0, mBucket[h & mMask], -1, -1, -1, -1, 0, 0};
+    mBucket[h & mMask] = nMN;
+    return nMN++;
+}
+static int byAddress(const void *a, const void *b) {
+    u32 x = *(const u32 *)a, y = *(const u32 *)b;
+    return x < y ? -1 : x > y;
+}
+/* The piece of section `s` that holds its byte `at`. */
+static int cutAt(const MSec *s, u64 at) {
+    u32 low = s->first, high = s->first + s->count;
+    while (high - low > 1) {
+        u32 mid = (low + high) / 2;
+        if (MPc[mid].at <= at) low = mid;
+        else high = mid;
+    }
+    return (int)low;
+}
+static int sectionKind(const MObj *o, const u8 *h) {
+    u32 flags = get4(h + 64), type = flags & 0xff;
+    bool text = !strncmp((const char *)h + 16, "__TEXT", 16), data = !strncmp((const char *)h + 16, "__DATA", 16);
+    const char *name = (const char *)h;
+    if (flags & 0x02000000 || !strncmp((const char *)h + 16, "__DWARF", 16) || !strncmp((const char *)h + 16, "__LD", 16) ||
+        !strncmp(name, "__eh_frame", 16))
+        return MP_DROP;
+    if (text && !strncmp(name, "__text", 16)) return MP_TEXT;
+    if (text && (!strncmp(name, "__const", 16) || type == 2 || type == 3 || type == 4 || type == 14)) return MP_CONST;
+    if (data && type == 0 && !strncmp(name, "__const", 16)) return MP_RELRO;
+    if (data && type == 0 && !strncmp(name, "__data", 16)) return MP_DATA;
+    if (data && type == 1) return MP_BSS;
+    if (data && type == 0x11) return MP_TDATA;
+    if (data && type == 0x12) return MP_TBSS;
+    if (data && type == 0x13) return MP_TVARS;
+    if (!get8(h + 40)) return MP_DROP;
+    noObject(o, "a section it does not know in");
+}
+static void readMac(int k) {
+    MObj *o = &MO[k];
+    if (!o->b) {
+        o->b = (const u8 *)bytesOf(o->path, &o->n);
+        if (!o->b) noObject(o, "cannot read");
+    }
+    const u8 *b = o->b, *c = b + 32;
+    if (o->n < 32 || get4(b) != 0xFEEDFACF || get4(b + 4) != 0x0100000C || get4(b + 12) != 1) noObject(o, "not an object for ARM64:");
+    o->split = get4(b + 24) & 0x2000;
+    u64 end = 32ull + get4(b + 20);
+    if (end > o->n) noObject(o, "cut short:");
+    const u8 *segment = 0, *table = 0;
+    for (u32 i = 0; i < get4(b + 16); i++) {
+        if ((u64)(c - b) + 8 > end || get4(c + 4) < 8 || (u64)(c - b) + get4(c + 4) > end) noObject(o, "cut short:");
+        if (get4(c) == 25) segment = c;
+        if (get4(c) == 2) table = c;
+        c += get4(c + 4);
+    }
+    if (!segment || !table || get4(segment + 4) < 72 + 80ull * get4(segment + 64)) noObject(o, "no sections or no symbols in");
+    o->nsec = get4(segment + 64);
+    o->nsym = get4(table + 12);
+    o->strSize = get4(table + 20);
+    u64 syms = get4(table + 8), strs = get4(table + 16);
+    if (syms + 16ull * o->nsym > o->n || strs + o->strSize > o->n || (o->strSize && b[strs + o->strSize - 1])) noObject(o, "cut short:");
+    o->sym = b + syms;
+    o->str = (const char *)b + strs;
+    o->sec = calloc(o->nsec + 1, sizeof *o->sec);
+    o->to = malloc((o->nsym + 1) * sizeof *o->to);
+    o->off = calloc(o->nsym + 1, sizeof *o->off);
+    u32 *cut = malloc((o->nsym + 1) * sizeof *cut);
+    if (!o->sec || !o->to || !o->off || !cut) noObject(o, "no memory for");
+    for (u32 i = 1; i <= o->nsec; i++) {
+        const u8 *h = segment + 72 + 80 * (i - 1);
+        MSec *s = &o->sec[i];
+        s->out = sectionKind(o, h);
+        s->addr = get8(h + 32);
+        s->size = get8(h + 40);
+        u32 at = get4(h + 48), rel = get4(h + 56);
+        s->align = get4(h + 52);
+        s->nrel = get4(h + 60);
+        bool zeros = s->out == MP_BSS || s->out == MP_TBSS;
+        if (s->align > 14 || s->size > 1u << 30 || (!zeros && (u64)at + s->size > o->n) || (u64)rel + 8ull * s->nrel > o->n || (zeros && s->nrel))
+            noObject(o, "a section out of bounds in");
+        s->data = zeros ? 0 : b + at;
+        s->rel = b + rel;
+    }
+    /* The pieces: cut at each symbol of the section. */
+    for (u32 i = 1; i <= o->nsec; i++) {
+        MSec *s = &o->sec[i];
+        s->first = (u32)nPc;
+        if (s->out == MP_DROP || !s->size) continue;
+        int n = 0;
+        cut[n++] = 0;
+        for (u32 y = 0; o->split && y < o->nsym; y++) {
+            const u8 *e = o->sym + 16 * y;
+            if ((e[4] & 0xe0) || (e[4] & 0x0e) != 0x0e || e[5] != i || (get4(e + 4) >> 16 & 0x200)) continue;
+            u64 v = get8(e + 8) - s->addr;
+            if (v < s->size) cut[n++] = (u32)v;
+        }
+        qsort(cut, (size_t)n, sizeof *cut, byAddress);
+        for (int j = 0; j < n; j++) {
+            if (j && cut[j] == cut[j - 1]) continue;
+            GROW(MPc, nPc, cPc);
+            MPc[nPc++] = (MPiece){(u32)k, i, cut[j], 0, 0, 0, 0, false};
+            s->count++;
+        }
+        for (u32 j = 0; j < s->count; j++)
+            MPc[s->first + j].size = (j + 1 < s->count ? MPc[s->first + j + 1].at : (u32)s->size) - MPc[s->first + j].at;
+    }
+    free(cut);
+    for (u32 y = 0; y < o->nsym; y++) {
+        const u8 *e = o->sym + 16 * y;
+        u32 at = get4(e), desc = get4(e + 4) >> 16;
+        o->to[y] = -1;
+        if (e[4] & 0xe0) continue; /* of a debugger */
+        if (at >= o->strSize) noObject(o, "a name out of bounds in");
+        u32 len = (u32)strlen(o->str + at);
+        int type = e[4] & 0x0e, piece = -1;
+        if (type == 0x0e) {
+            if (!e[5] || e[5] > o->nsec) noObject(o, "a name without a section in");
+            const MSec *s = &o->sec[e[5]];
+            if (!s->count) continue;
+            u64 v = get8(e + 8) - s->addr;
+            if (v > s->size) noObject(o, "a name out of its section in");
+            piece = cutAt(s, v);
+            o->off[y] = (u32)v - MPc[piece].at;
+        } else if (type || (get8(e + 8) && (!(e[4] & 1) || get8(e + 8) > 1u << 30))) noObject(o, "a name of a kind it does not know in");
+        if (!(e[4] & 1)) {
+            o->to[y] = piece;
+            continue;
+        }
+        if (desc & 0xC0) noObject(o, "a weak name in"); /* defined or asked for weakly */
+        int g = nameOfMac(o->str + at, len);
+        if (piece < 0 && get8(e + 8)) {
+            if (MN[g].shared < get8(e + 8)) MN[g].shared = (u32)get8(e + 8);
+            if (MN[g].align < (desc >> 8 & 15)) MN[g].align = desc >> 8 & 15;
+        }
+        if (piece >= 0) {
+            if (MN[g].piece >= 0) noLink("defined twice:", o->str + at, len);
+            MN[g].piece = piece;
+            MN[g].off = o->off[y];
+        }
+        o->to[y] = -2 - g;
+    }
+}
+/* The variables that are only declared: zeros, a section each, of an object that is none of the files. */
+static void shareMac(void) {
+    u32 n = 0;
+    for (int g = 0; g < nMN; g++) n += MN[g].piece < 0 && MN[g].shared;
+    if (!n) return;
+    MObj *o = &MO[nMO];
+    o->path = "shared variables";
+    o->sec = calloc(n + 1, sizeof *o->sec);
+    if (!o->sec) noObject(o, "no memory for");
+    for (int g = 0; g < nMN; g++) {
+        if (MN[g].piece >= 0 || !MN[g].shared) continue;
+        MSec *s = &o->sec[++o->nsec];
+        *s = (MSec){.size = MN[g].shared, .align = MN[g].align, .first = (u32)nPc, .count = 1, .out = MP_BSS};
+        GROW(MPc, nPc, cPc);
+        MPc[nPc] = (MPiece){(u32)nMO, o->nsec, 0, MN[g].shared, 0, 0, 0, false};
+        MN[g].piece = nPc++;
+    }
+    nMO++;
+}
+/* Each piece's relocations, in the order its object has them: an addend stays before the one it is for. */
+static void sortRelocations(void) {
+    u64 all = 0;
+    for (int k = 0; k < nMO; k++)
+        for (u32 i = 1; i <= MO[k].nsec; i++) all += MO[k].sec[i].count ? MO[k].sec[i].nrel : 0;
+    relOf = malloc((size_t)(all + 1) * sizeof *relOf);
+    if (!relOf) noLink("no memory", 0, 0);
+    u32 at = 0;
+    for (int k = 0; k < nMO; k++)
+        for (u32 i = 1; i <= MO[k].nsec; i++) {
+            MSec *s = &MO[k].sec[i];
+            if (!s->count) continue;
+            for (u32 r = 0; r < s->nrel; r++) {
+                u32 place = get4(s->rel + 8 * r);
+                if (place & 0x80000000 || place + 4ull > s->size) noObject(&MO[k], "a relocation out of bounds in");
+                MPc[cutAt(s, place)].nrel++;
+            }
+            for (u32 j = 0; j < s->count; j++) {
+                MPc[s->first + j].rel = at;
+                at += MPc[s->first + j].nrel;
+                MPc[s->first + j].nrel = 0;
+            }
+            for (u32 r = 0; r < s->nrel; r++) {
+                MPiece *p = &MPc[cutAt(s, get4(s->rel + 8 * r))];
+                relOf[p->rel + p->nrel++] = r;
+            }
+        }
+}
+enum { MR_ABS, MR_LESS, MR_CALL, MR_PAGE, MR_LOW, MR_GOT_PAGE, MR_GOT_LOW, MR_TO_GOT, MR_TLV_PAGE, MR_TLV_LOW, MR_ADDEND };
+static i32 *toVisit;
+static int nToVisit, cToVisit;
+static void reach(int piece) {
+    if (MPc[piece].live) return;
+    MPc[piece].live = true;
+    GROW(toVisit, nToVisit, cToVisit);
+    toVisit[nToVisit++] = piece;
+}
+static int importOf(int g) {
+    MName *n = &MN[g];
+    if (n->import >= 0) return n->import;
+    /* One of ours that no object has is a fault, not a name of the system. */
+    static const char *const ours[] = {"_fletllvm_", "_froglet_", "_flet_", "_flcall_", "_fl_"};
+    for (u32 k = 0; k < LEN(ours); k++)
+        if (n->len >= strlen(ours[k]) && !memcmp(n->s, ours[k], strlen(ours[k]))) noLink("nothing defines", n->s, n->len);
+    if (n->len < 2 || n->s[0] != '_' || !dlsym(RTLD_DEFAULT, n->s + 1)) noLink("libSystem has no", n->s, n->len);
+    return n->import = nImp++;
+}
+/* Follows what the roots reach; gives a place in the table of addresses, or a stub, to each name of the system that wants one. */
+static void follow(void) {
+    while (nToVisit) {
+        MPiece p = MPc[toVisit[--nToVisit]];
+        const MObj *o = &MO[p.obj];
+        const MSec *s = &o->sec[p.sec];
+        for (u32 r = 0; r < p.nrel; r++) {
+            u32 how = get4(s->rel + 8 * relOf[p.rel + r] + 4);
+            int kind = (int)(how >> 28);
+            if (kind == MR_ADDEND) continue;
+            if (!(how & 0x08000000) || (how & 0xFFFFFF) >= o->nsym) noObject(o, "a relocation without a name in");
+            i32 to = o->to[how & 0xFFFFFF];
+            if (to == -1) noObject(o, "a relocation to a section left out of");
+            if (to <= -2) {
+                MName *n = &MN[-2 - to];
+                if (n->piece < 0) {
+                    importOf(-2 - to);
+                    if (kind == MR_CALL && n->stub < 0) n->stub = nStub++;
+                    if ((kind == MR_CALL || kind == MR_GOT_PAGE || kind == MR_GOT_LOW) && n->got < 0) n->got = nGot++;
+                    if (kind == MR_PAGE || kind == MR_LOW || kind == MR_TLV_PAGE || kind == MR_TLV_LOW) noLink("the address of a name of the system:", n->s, n->len);
+                    continue;
+                }
+                to = n->piece;
+            }
+            reach(to);
+        }
+    }
+}
+static u8 *mBytes(size_t n) { /* n more bytes at the end of the file, zeros */
+    if (mSize + n > mCap) {
+        size_t cap = (mSize + n) * 2;
+        mImage = mem(mImage, cap);
+        memset(mImage + mCap, 0, cap - mCap);
+        mCap = cap;
+    }
+    mSize += n;
+    return mImage + mSize - n;
+}
+static void mPut(const void *p, size_t n) { memcpy(mBytes(n), p, n); }
+static void mByte(int v) { *mBytes(1) = (u8)v; }
+static void m4(u32 v) { mPut(&v, 4); }
+static void m8(u64 v) { mPut(&v, 8); }
+static void mName16(const char *s) { memcpy(mBytes(16), s, strlen(s)); }
+static void mPad(size_t to) {
+    if (mSize % to) mBytes(to - mSize % to);
+}
+static void mUleb(u64 v) {
+    do {
+        mByte((int)(v & 127) | (v > 127 ? 128 : 0));
+        v >>= 7;
+    } while (v);
+}
+static int ulebSize(u64 v) {
+    int n = 1;
+    while (v >>= 7) n++;
+    return n;
+}
+static int fixOrder(const void *a, const void *b) {
+    const MFix *x = a, *y = b;
+    return x->at < y->at ? -1 : x->at > y->at;
+}
+static void fixAt(u64 at, i32 import, i64 add) {
+    GROW(MF, nMF, cMF);
+    MF[nMF++] = (MFix){at, import, add};
+}
+/* SHA-256 of 4,096 bytes at most, for the signature: by the processor's own instructions, which every such Mac has. */
+static void sha256Raw(const u8 *p, size_t n, u8 out[32]) {
+#if defined(__ARM_FEATURE_SHA2)
+    static const u32 start[8] = {0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19};
+    uint32x4_t a = vld1q_u32(start), e = vld1q_u32(start + 4);
+    u8 last[128] = {0};
+    size_t whole = n & ~(size_t)63, r = n - whole, z = r < 56 ? 64 : 128;
+    memcpy(last, p + whole, r);
+    last[r] = 0x80;
+    for (int i = 0; i < 8; i++) last[z - 1 - (size_t)i] = (u8)((u64)n * 8 >> 8 * i);
+    for (size_t k = 0; k < whole + z; k += 64) {
+        const u8 *at = k < whole ? p + k : last + (k - whole);
+        uint32x4_t w[4], a0 = a, e0 = e;
+        for (int i = 0; i < 4; i++) w[i] = vreinterpretq_u32_u8(vrev32q_u8(vld1q_u8(at + 16 * i)));
+        for (int i = 0; i < 16; i++) {
+            uint32x4_t t = vaddq_u32(w[i & 3], vld1q_u32(shaK + 4 * i)), was = a;
+            if (i < 12) w[i & 3] = vsha256su1q_u32(vsha256su0q_u32(w[i & 3], w[(i + 1) & 3]), w[(i + 2) & 3], w[(i + 3) & 3]);
+            a = vsha256hq_u32(a, e, t);
+            e = vsha256h2q_u32(e, was, t);
+        }
+        a = vaddq_u32(a, a0);
+        e = vaddq_u32(e, e0);
+    }
+    vst1q_u8(out, vrev32q_u8(vreinterpretq_u8_u32(a)));
+    vst1q_u8(out + 16, vrev32q_u8(vreinterpretq_u8_u32(e)));
+#else
+    char hexOut[65];
+    sha256(p, n, hexOut);
+    for (int i = 0; i < 32; i++) out[i] = (u8)(hex(hexOut[2 * i]) << 4 | hex(hexOut[2 * i + 1]));
+#endif
+}
+/* The names a library gives, as the loader looks them up: a tree of their common beginnings. */
+typedef struct {
+    u32 from, to, depth, at; /* the names from..to share their first `depth` bytes; where the node is written */
+} MNode;
+static int *given;
+static int nGiven;
+static MNode *MT;
+static int nMT, cMT;
+static int givenOrder(const void *a, const void *b) {
+    const MName *x = &MN[*(const int *)a], *y = &MN[*(const int *)b];
+    int c = memcmp(x->s, y->s, x->len < y->len ? x->len : y->len);
+    return c ? c : x->len < y->len ? -1 : x->len > y->len;
+}
+static u32 nextOf(const MNode *t, u32 k, u32 *depth) { /* the names from k that go the same way after t, and how far */
+    const MName *first = &MN[given[k]];
+    u32 end = k + 1;
+    while (end < t->to && MN[given[end]].s[t->depth] == first->s[t->depth]) end++;
+    const MName *last = &MN[given[end - 1]];
+    *depth = t->depth;
+    while (*depth < first->len && *depth < last->len && first->s[*depth] == last->s[*depth]) ++*depth;
+    return end;
+}
+static u64 mBase; /* where the file is loaded */
+static u32 exportTree(bool write, u32 start) { /* its size; the nodes' places come from the pass before */
+    u32 pos = 0;
+    int next = 1;
+    for (int k = 0; k < nMT; k++) {
+        MNode t = MT[k];
+        u32 from = t.from, kids = 0, depth;
+        bool ends = MN[given[from]].len == t.depth;
+        u64 address = ends ? MPc[MN[given[from]].piece].to + MN[given[from]].off - mBase : 0;
+        MT[k].at = pos;
+        if (write && mSize != start + pos) noLink("the tree of exported names", 0, 0);
+        u32 info = ends ? 1 + (u32)ulebSize(address) : 0;
+        if (write) {
+            mUleb(info);
+            if (ends) mUleb(0), mUleb(address);
+        }
+        pos += (u32)ulebSize(info) + info;
+        if (ends) from++;
+        for (u32 j = from; j < t.to; j = nextOf(&t, j, &depth)) kids++;
+        if (write) mByte((int)kids);
+        pos++;
+        for (u32 j = from; j < t.to;) {
+            u32 end = nextOf(&t, j, &depth);
+            if (next == nMT) {
+                GROW(MT, nMT, cMT);
+                MT[nMT++] = (MNode){j, end, depth, 0};
+            }
+            if (write) {
+                mPut(MN[given[j]].s + t.depth, depth - t.depth);
+                mByte(0);
+                mUleb(MT[next].at);
+            }
+            pos += depth - t.depth + 1 + (u32)ulebSize(MT[next].at);
+            next++;
+            j = end;
+        }
+    }
+    return pos;
+}
+static u32 mLow(u32 *word, const MObj *o) { /* how far an access shifts its place in the page */
+    u32 v = *word;
+    if ((v & 0x7FC00000) == 0x11000000) return 0; /* add */
+    if ((v & 0x3B000000) != 0x39000000) noObject(o, "an instruction it does not know in");
+    return v >> 30 ? v >> 30 : (v & 0x04800000) == 0x04800000 ? 4 : 0;
+}
+static u64 outAt[MP_ALL + 1], outBytes[MP_ALL], outFile[MP_ALL];
+static void mSection(int k) {
+    mName16(mpOut[k].name);
+    mName16(mpOut[k].segment);
+    m8(outAt[k]);
+    m8(outBytes[k]);
+    m4(k >= MP_TBSS ? 0 : (u32)outFile[k]);
+    m4(k == MP_BSS ? 14 : 4);
+    m4(0);
+    m4(0);
+    m4(mpOut[k].flags);
+    m4(0);
+    m4(0);
+    m4(0);
+}
+static void mSegment(const char *name, u64 at, u64 size, u64 file, u64 inFile, int prot, int first, int past) {
+    int n = 0;
+    for (int k = first; k < past; k++) n += outBytes[k] != 0;
+    m4(25);
+    m4(72 + 80 * (u32)n);
+    mName16(name);
+    m8(at);
+    m8(size);
+    m8(file);
+    m8(inFile);
+    m4((u32)prot);
+    m4((u32)prot);
+    m4((u32)n);
+    m4(0);
+    for (int k = first; k < past; k++)
+        if (outBytes[k]) mSection(k);
+}
+static u32 version(const char *s) { /* 27.0.1 */
+    u32 v[3] = {0};
+    for (int k = 0; k < 3 && *s; k++) {
+        while (*s >= '0' && *s <= '9') v[k] = v[k] * 10 + (u32)(*s++ - '0');
+        if (*s == '.') s++;
+    }
+    return v[0] << 16 | (v[1] & 255) << 8 | (v[2] & 255);
+}
+static const char *installName, *platformVersion = "11.0";
+enum { PAGE = 16384 };
+#define UP(v, a) (((v) + (a)-1) & ~(u64)((a)-1))
+static bool linkMac(const char *program) {
+    if (setjmp(unlinked)) return false;
+    bool library = installName != 0;
+    mMask = (1u << 17) - 1;
+    mBucket = malloc(((size_t)mMask + 1) * sizeof *mBucket);
+    if (!mBucket) noLink("no memory", 0, 0);
+    memset(mBucket, 255, ((size_t)mMask + 1) * sizeof *mBucket);
+    for (int k = 0; k < nMO; k++) readMac(k);
+    shareMac();
+    sortRelocations();
+    int entry = -1;
+    if (!library) {
+        entry = nameOfMac("_main", 5);
+        if (MN[entry].piece < 0) noLink("no main", 0, 0);
+        reach(MN[entry].piece);
+    } else {
+        given = malloc(((size_t)nMN + 1) * sizeof *given);
+        for (int k = 0; k < nMO; k++)
+            for (u32 y = 0; y < MO[k].nsym; y++) {
+                const u8 *e = MO[k].sym + 16 * y;
+                if ((e[4] & 0xff) != 0x0f || MO[k].to[y] > -2) continue; /* defined, seen from outside */
+                int g = -2 - MO[k].to[y];
+                given[nGiven++] = g;
+                reach(MN[g].piece);
+            }
+        if (!nGiven) noLink("no name to give", 0, 0);
+    }
+    follow();
+    /* Where each piece goes: in the order of the objects, as far into its alignment as it was. */
+    mBase = library ? 0 : 0x100000000ull;
+    u64 size[MP_ALL] = {0};
+    for (int k = 0; k < nPc; k++) {
+        MPiece *p = &MPc[k];
+        const MSec *s = &MO[p->obj].sec[p->sec];
+        if (!p->live) continue;
+        u64 a = 1ull << s->align, want = (s->addr + p->at) & (a - 1), at = size[s->out];
+        at += (want - at) & (a - 1);
+        if (s->align > 4 && s->out < MP_BSS) noObject(&MO[p->obj], "an alignment of more than 16 in");
+        p->to = at;
+        size[s->out] = at + p->size;
+    }
+    size[MP_STUBS] = 12u * (u32)nStub;
+    size[MP_GOT] = 8u * (u32)nGot;
+    size[MP_TDATA] = UP(size[MP_TDATA], 16); /* what is zero in a thread's copy follows at once */
+    u32 sections = 0, commands = 0, dylibName = library ? (u32)UP(24 + strlen(installName) + 1, 8) : 0;
+    for (int k = 0; k < MP_ALL; k++) sections += size[k] != 0;
+    u32 head = 3 * 72 + 80 * sections + 48 + 24 + 80 + 24 + 24 + 56 + 16;
+    commands = 3 + 7;
+    if (library) head += dylibName, commands++;
+    else head += 72 + 32 + 24, commands += 3;
+    u64 at = mBase + 32 + head + (library ? 1024 : 32); /* room for a longer name */
+    for (int k = 0; k < MP_ALL; k++) {
+        if (k == MP_GOT) at = UP(at, PAGE);
+        at = UP(at, 16);
+        if (k == MP_BSS) at = UP(at, PAGE);
+        outAt[k] = at;
+        outBytes[k] = size[k];
+        at += size[k];
+    }
+    u64 dataAt = outAt[MP_GOT], textEnd = dataAt - mBase, held = outAt[MP_TDATA] + size[MP_TDATA] - dataAt, dataFile = UP(held, PAGE), end = UP(at, PAGE);
+    if (size[MP_BSS] == 0) end = UP(outAt[MP_TBSS] + size[MP_TBSS], PAGE);
+    bool hasData = end > dataAt;
+    for (int k = 0; k < MP_ALL; k++) outFile[k] = k < MP_GOT ? outAt[k] - mBase : textEnd + outAt[k] - dataAt;
+    for (int k = 0; k < nPc; k++)
+        if (MPc[k].live) MPc[k].to += outAt[MO[MPc[k].obj].sec[MPc[k].sec].out];
+    /* The header comes last, once the sizes at the end are known. */
+    mBytes((size_t)(textEnd + dataFile));
+    for (int k = 0; k < nPc; k++) {
+        const MPiece *p = &MPc[k];
+        if (!p->live) continue;
+        const MObj *o = &MO[p->obj];
+        const MSec *s = &o->sec[p->sec];
+        if (!s->data) continue;
+        u8 *to = mImage + outFile[s->out] + (p->to - outAt[s->out]);
+        memcpy(to, s->data + p->at, p->size);
+        i64 add = 0;
+        for (u32 r = 0; r < p->nrel; r++) {
+            const u8 *e = s->rel + 8 * relOf[p->rel + r];
+            u32 how = get4(e + 4), y = how & 0xFFFFFF, place = get4(e) - p->at;
+            int kind = (int)(how >> 28), lg = (int)(how >> 25 & 3);
+            if (kind == MR_ADDEND) {
+                add = (i32)(y << 8) >> 8;
+                continue;
+            }
+            u8 *word = to + place;
+            u64 from = p->to + place, target = 0;
+            i32 piece = o->to[y];
+            const MName *n = 0;
+            if (piece <= -2) {
+                n = &MN[-2 - piece];
+                piece = n->piece;
+                if (piece >= 0) target = MPc[piece].to + n->off;
+            } else target = MPc[piece].to + o->off[y];
+            if (kind == MR_ABS) {
+                if (lg != 3 || place + 8ull > p->size || s->out < MP_GOT) noObject(o, "an address of a size it does not write in");
+                i64 more = (i64)get8(word) + add;
+                if (piece < 0) {
+                    fixAt(from, n->import, more);
+                    set8(word, 0);
+                } else {
+                    int out = MO[MPc[piece].obj].sec[MPc[piece].sec].out;
+                    if (s->out == MP_TVARS && (out == MP_TDATA || out == MP_TBSS)) set8(word, target + (u64)more - outAt[MP_TDATA]);
+                    else {
+                        set8(word, target + (u64)more);
+                        fixAt(from, -1, 0);
+                    }
+                }
+                add = 0;
+                continue;
+            }
+            u32 v = get4(word);
+            if (kind == MR_CALL) {
+                if (piece < 0) target = outAt[MP_STUBS] + 12u * (u32)n->stub;
+                i64 d = (i64)(target + (u64)add - from);
+                if ((v & 0x7C000000) != 0x14000000 || d % 4 || d < -(1 << 27) || d >= 1 << 27) noObject(o, "a call out of reach in");
+                v = (v & 0xFC000000) | ((u32)(d >> 2) & 0x3FFFFFF);
+            } else if (kind == MR_PAGE || kind == MR_GOT_PAGE || kind == MR_TLV_PAGE) {
+                if (piece < 0) target = outAt[MP_GOT] + 8u * (u32)n->got;
+                i64 d = (i64)((target + (u64)add) >> 12) - (i64)(from >> 12);
+                if ((v & 0x9F000000) != 0x90000000 || d < -(1 << 20) || d >= 1 << 20) noObject(o, "a page out of reach in");
+                v = (v & 0x9F00001F) | ((u32)d & 3) << 29 | ((u32)(d >> 2) & 0x7FFFF) << 5;
+            } else if (kind == MR_LOW || kind == MR_GOT_LOW || kind == MR_TLV_LOW) {
+                if (piece < 0) target = outAt[MP_GOT] + 8u * (u32)n->got;
+                else if (kind != MR_LOW) { /* its address is known: added, and no longer loaded from a table */
+                    if ((v & 0xFFC00000) != 0xF9400000) noObject(o, "a load it does not know in");
+                    v = 0x91000000 | (v & 0x3FF);
+                }
+                u32 low = (u32)(target + (u64)add) & 4095, lgOf_ = mLow(&v, o);
+                if (low & ((1u << lgOf_) - 1)) noObject(o, "an access out of alignment in");
+                v = (v & ~(4095u << 10)) | (low >> lgOf_) << 10;
+            } else noObject(o, "a relocation it does not know in");
+            set4(word, v);
+            add = 0;
+        }
+    }
+    for (int g = 0; g < nMN; g++) {
+        if (MN[g].got < 0) continue;
+        u64 slot = outAt[MP_GOT] + 8u * (u32)MN[g].got;
+        fixAt(slot, MN[g].import, 0);
+        if (MN[g].stub < 0) continue;
+        u64 stub = outAt[MP_STUBS] + 12u * (u32)MN[g].stub;
+        i64 d = (i64)(slot >> 12) - (i64)(stub >> 12);
+        u8 *w = mImage + (stub - mBase);
+        set4(w, 0x90000010 | ((u32)d & 3) << 29 | ((u32)(d >> 2) & 0x7FFFF) << 5); /* x16 */
+        set4(w + 4, 0xF9400210 | (u32)(slot & 4095) >> 3 << 10);
+        set4(w + 8, 0xD61F0200);
+    }
+    qsort(MF, (size_t)nMF, sizeof *MF, fixOrder);
+    int dataSegment = library ? 1 : 2;
+    u32 link = (u32)mSize, rebase = link;
+    mByte(0x11);
+    for (int k = 0; k < nMF;) {
+        int n = 1;
+        if (MF[k].import >= 0) {
+            k++;
+            continue;
+        }
+        while (k + n < nMF && MF[k + n].import < 0 && MF[k + n].at == MF[k].at + 8u * (u32)n) n++;
+        mByte(0x20 | dataSegment);
+        mUleb(MF[k].at - dataAt);
+        mByte(0x60);
+        mUleb((u64)n);
+        k += n;
+    }
+    mByte(0);
+    mPad(8);
+    u32 binds = (u32)mSize;
+    const MName **imported = calloc((size_t)nImp + 1, sizeof *imported);
+    for (int g = 0; g < nMN; g++)
+        if (MN[g].import >= 0) imported[MN[g].import] = &MN[g];
+    mByte(0x11); /* the first library: libSystem */
+    mByte(0x51);
+    for (int i = 0; i < nImp; i++) {
+        bool named = false;
+        for (int k = 0; k < nMF; k++) {
+            if (MF[k].import != i) continue;
+            if (!named) {
+                mByte(0x40);
+                mPut(imported[i]->s, imported[i]->len);
+                mByte(0);
+                named = true;
+            }
+            if (MF[k].add) noLink("an address after a name of the system:", imported[i]->s, imported[i]->len);
+            mByte(0x70 | dataSegment);
+            mUleb(MF[k].at - dataAt);
+            mByte(0x90);
+        }
+    }
+    mByte(0);
+    mPad(8);
+    u32 exports = (u32)mSize, exportSize = 0;
+    if (library) {
+        qsort(given, (size_t)nGiven, sizeof *given, givenOrder);
+        GROW(MT, nMT, cMT);
+        MT[nMT++] = (MNode){0, (u32)nGiven, 0, 0};
+        for (u32 was = ~0u; was != exportSize;) {
+            was = exportSize;
+            exportSize = exportTree(false, 0);
+        }
+        exportTree(false, 0);
+        exportTree(true, exports);
+        mPad(8);
+        exportSize = (u32)mSize - exports;
+    }
+    /* The names, for a debugger and a profiler, and for who reads what the file asks for: its own, those it gives, the system's. */
+    u32 symbols = (u32)mSize, own = 0, out_ = 0, strings = 1;
+    for (int pass = 0; pass < 2; pass++)
+        for (int k = 0; k < nMO; k++) {
+            const MObj *o = &MO[k];
+            for (u32 y = 0; y < o->nsym; y++) {
+                const u8 *e = o->sym + 16 * y;
+                const char *s = o->str + get4(e);
+                i32 piece = o->to[y];
+                u32 off = o->off[y], len;
+                bool shown = library && (e[4] & 0xff) == 0x0f;
+                if ((e[4] & 0xe0) || (e[4] & 0x0e) != 0x0e || shown != (pass == 1) || *s != '_') continue; /* l… and ltmp… are the compiler's */
+                if (piece <= -2) piece = MN[-2 - piece].piece;
+                if (piece < 0 || !MPc[piece].live) continue;
+                len = (u32)strlen(s);
+                int kind = MO[MPc[piece].obj].sec[MPc[piece].sec].out, section = 0;
+                for (int j = 0; j <= kind; j++) section += outBytes[j] != 0;
+                m4(strings);
+                mByte(shown ? 0x0f : 0x0e);
+                mByte(section);
+                mBytes(2);
+                m8(MPc[piece].to + off);
+                strings += len + 1;
+                *(pass ? &out_ : &own) += 1;
+            }
+        }
+    for (int i = 0; i < nImp; i++) {
+        m4(strings);
+        mByte(1);
+        mByte(0);
+        mByte(0);
+        mByte(1);
+        m8(0);
+        strings += imported[i]->len + 1;
+    }
+    u32 texts = (u32)mSize;
+    mByte(0);
+    for (int pass = 0; pass < 2; pass++)
+        for (int k = 0; k < nMO; k++) {
+            const MObj *o = &MO[k];
+            for (u32 y = 0; y < o->nsym; y++) {
+                const u8 *e = o->sym + 16 * y;
+                const char *s = o->str + get4(e);
+                i32 piece = o->to[y];
+                bool shown = library && (e[4] & 0xff) == 0x0f;
+                if ((e[4] & 0xe0) || (e[4] & 0x0e) != 0x0e || shown != (pass == 1) || *s != '_') continue;
+                if (piece <= -2) piece = MN[-2 - piece].piece;
+                if (piece < 0 || !MPc[piece].live) continue;
+                mPut(s, strlen(s) + 1);
+            }
+        }
+    for (int i = 0; i < nImp; i++) {
+        mPut(imported[i]->s, imported[i]->len);
+        mByte(0);
+    }
+    u32 textSize = (u32)mSize - texts;
+    mPad(16);
+    u32 sign = (u32)mSize;
+    const char *base = strrchr(program, '/');
+    base = base ? base + 1 : program;
+    u32 idLen = (u32)strlen(base) + 1, pages = (sign + 4095) / 4096, hashes = 88 + idLen, directory = hashes + 32 * pages,
+        signSize = (u32)UP(20 + directory, 16);
+    /* The header. */
+    size_t all = mSize;
+    mSize = 0;
+    m4(0xFEEDFACF);
+    m4(0x0100000C);
+    m4(0);
+    m4(library ? 6 : 2);
+    m4(commands + (hasData ? 0 : -1));
+    m4(head - (hasData ? 0 : 72));
+    m4(0x85 | (library ? 0x100000 : 0x200000) | (size[MP_TVARS] ? 0x800000 : 0));
+    m4(0);
+    if (!library) mSegment("__PAGEZERO", 0, mBase, 0, 0, 0, 0, 0);
+    mSegment("__TEXT", mBase, textEnd, 0, textEnd, 5, MP_TEXT, MP_GOT);
+    if (hasData) mSegment("__DATA", dataAt, end - dataAt, textEnd, dataFile, 3, MP_GOT, MP_ALL);
+    mSegment("__LINKEDIT", end, UP(sign + signSize - link, PAGE), link, sign + signSize - link, 1, 0, 0);
+    u32 dyld[12] = {0x80000022, 48, rebase, binds - rebase, binds, exports - binds, 0, 0, 0, 0, exportSize ? exports : 0, exportSize};
+    mPut(dyld, sizeof dyld);
+    u32 table[6] = {2, 24, symbols, own + out_ + (u32)nImp, texts, textSize};
+    mPut(table, sizeof table);
+    u32 dynamic[20] = {11, 80, 0, own, own, out_, own + out_, (u32)nImp};
+    mPut(dynamic, sizeof dynamic);
+    if (library) {
+        m4(13);
+        m4(dylibName);
+        m4(24);
+        m4(1);
+        m4(0);
+        m4(0);
+        memcpy(mBytes(dylibName - 24), installName, strlen(installName));
+    } else {
+        m4(14);
+        m4(32);
+        m4(12);
+        memcpy(mBytes(20), "/usr/lib/dyld", 13);
+    }
+    m4(27);
+    m4(24);
+    size_t uuid = mSize;
+    mBytes(16);
+    m4(50);
+    m4(24);
+    m4(1);
+    m4(version(platformVersion));
+    m4(version(platformVersion) & 0xFFFFFF00);
+    m4(0);
+    if (!library) {
+        m4(0x80000028);
+        m4(24);
+        m8(MPc[MN[entry].piece].to + MN[entry].off - mBase);
+        m8(0);
+    }
+    m4(12);
+    m4(56);
+    m4(24);
+    m4(2);
+    m4(1359 << 16);
+    m4(1 << 16);
+    memcpy(mBytes(32), "/usr/lib/libSystem.B.dylib", 26);
+    m4(29);
+    m4(16);
+    m4(sign);
+    m4(signSize);
+    if (mSize > outAt[MP_TEXT] - mBase) noLink("a header longer than its place", 0, 0);
+    mSize = all;
+    u8 id[32];
+    sha256Raw(mImage, sign, id);
+    id[6] = (id[6] & 15) | 0x30;
+    id[8] = (id[8] & 63) | 0x80;
+    memcpy(mImage + uuid, id, 16);
+    /* The signature: a list of one part, the directory, which has the hash of each 4,096 bytes before it. Its numbers start with their high byte. */
+    u8 *d = mBytes(signSize) + 20;
+    u32 numbers[] = {0xFADE0CC0, 20 + directory, 1, 0, 20, 0xFADE0C02, directory, 0x20400, 0x20002, hashes, 88, 0, pages, sign, 0x20020000 | 12};
+    for (u32 k = 0; k < LEN(numbers); k++) set4(d - 20 + 4 * k, __builtin_bswap32(numbers[k]));
+    set4(d + 68, 0);
+    set8(d + 64, 0);
+    set8(d + 72, __builtin_bswap64(textEnd));
+    set8(d + 80, __builtin_bswap64(library ? 0 : 1));
+    memcpy(d + 88, base, idLen);
+    for (u32 k = 0; k < pages; k++) sha256Raw(mImage + 4096u * k, k + 1 < pages ? 4096 : sign - 4096u * k, d + hashes + 32 * k);
+    /* Under another name, then in its place: the system keeps what it knows of a file that ran, by the file and not by its name. */
+    char *made = malloc(strlen(program) + 32);
+    if (!made) noLink("no memory", 0, 0);
+    sprintf(made, "%s.%d.new", program, (int)getpid());
+    bool written = writeFile(made, mImage, mSize) && !chmod(made, 0755) && !rename(made, program);
+    if (!written) {
+        unlink(made);
+        snprintf(linkWhy, sizeof linkWhy, "cannot write %s", program);
+    }
+    return written;
+}
+#endif
+
 typedef struct {
     const char *in, *to;
     u8 *made; /* the object, for the link */
@@ -9048,11 +9926,44 @@ static void workers(int threads) {
 #endif
 
 /* The link of a file's lines, the program and then its objects: "linked", or why not. */
-#if !defined(_WIN32)
+#if defined(__APPLE__)
+/* On a Mac, lines that start with a tab say more: "library <its name for who loads it>", "platform <system's version>". */
+static const char *linkFile(const char *path, int threads) {
+    (void)threads;
+    if (!abi.mac) return "unlinked fletobj links for this machine only";
+    char *text = readFile(path), *program = 0;
+    if (!text) return "unlinked cannot read the link's list";
+    int lines = 0;
+    for (char *p = text; *p; p++) lines += *p == '\n';
+    MO = calloc((size_t)lines + 2, sizeof *MO);
+    if (!MO) return "unlinked no memory";
+    for (char *p = text; *p;) {
+        char *end = strchr(p, '\n');
+        *end = 0;
+        if (!strncmp(p, "\tlibrary ", 9)) installName = p + 9;
+        else if (!strncmp(p, "\tplatform ", 10)) platformVersion = p + 10;
+        else if (*p && !program) program = p;
+        else if (*p) {
+            for (int k = 0; k < nJob; k++)
+                if (jobs[k].made && !strcmp(jobs[k].to, p)) {
+                    MO[nMO].b = jobs[k].made;
+                    MO[nMO].n = jobs[k].size;
+                }
+            MO[nMO++].path = p;
+        }
+        p = end + 1;
+    }
+    static char said[sizeof linkWhy + 16];
+    if (!nMO) return "unlinked no object";
+    if (linkMac(program)) return "linked";
+    snprintf(said, sizeof said, "unlinked %s", linkWhy);
+    return said;
+}
+#elif !defined(_WIN32)
 static const char *linkFile(const char *path, int threads) {
     (void)path;
     (void)threads;
-    return "unlinked fletobj links programs on Windows only";
+    return "unlinked fletobj links programs on Windows and on a Mac only";
 }
 #else
 static const char *linkFile(const char *path, int threads) {

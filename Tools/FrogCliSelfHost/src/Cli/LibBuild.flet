@@ -34,7 +34,7 @@ import Cli.LibWrappers.{renderSource};
 import Cli.NativeModule.{nativeModuleOf};
 import Cli.NativeNames.{LibraryNeeds, libraryNeeds};
 import Cli.PageBeside.{PagePlace, exportsApplication, startOf, writePageBeside};
-import Cli.NativeToolchain.{ToolchainPaths, IrObjectCache, findWriter, scheduleUnits, isWindowsHost, runBuildBatch, runParallelBuild, clangVersion, mimallocObject, placeLibraries, scheduleShims, shellWord, shimsOfText, shimsOfUnits, auditedMemorySource, KnownSources, knownSources, appleLink, sourcesMark, runtimeGiven, runtimePrebuiltName, keepPrebuilt};
+import Cli.NativeToolchain.{ToolchainPaths, IrObjectCache, findWriter, scheduleUnits, isWindowsHost, runBuildBatch, runParallelBuild, clangVersion, mimallocObject, placeLibraries, scheduleShims, shellWord, shimsOfText, shimsOfUnits, auditedMemorySource, KnownSources, knownSources, appleLink, macLinks, listMacLink, sourcesMark, runtimeGiven, runtimePrebuiltName, keepPrebuilt};
 include std.cli as cli;
 include std.fs as fs;
 include std.platform as platform;
@@ -476,7 +476,12 @@ export fun buildLibraryOf(tc: ToolchainPaths, program: BytecodeModule, host: Fle
     List<String> quotedMachine = [];
     for (library in machine) { quotedMachine.add(" " + shellWord(library)); }
     String others = quotedMachine.join("");
-    // The code writer's part, once all is scheduled; what it refuses is clang's.
+    // (What a Mac's linker gets is hidden already, but for what a Rust file brings: a shared library needs no object of all.)
+    Bool direct = windows || ((inUnits || cache.writer != "") && mac && !wantStatic && !holdsRust(mod));
+    String macLibrary = combine(outDir, "lib${name}.dylib");
+    Bool linksItself = direct && mac && wantShared && others == "" && macLinks(tc, cache) &&
+        listMacLink(cache, macLibrary, "@rpath/lib${name}.dylib", objects, workDir);
+    // The code writer's part, once all is scheduled, and the link when clang has nothing to compile; what it refuses is clang's.
     if (!cache.writeUnits(workDir, false, cmds)) {
         return null;
     }
@@ -486,8 +491,6 @@ export fun buildLibraryOf(tc: ToolchainPaths, program: BytecodeModule, host: Fle
         // The module in one unit, of a build without --dev before this one: not what this library is made from.
         cmds.add("${if (windows) "del" else "rm -f"} ${shellWord(llPath)}");
     }
-    // (What a Mac's linker gets is hidden already, but for what a Rust file brings: a shared library needs no object of all.)
-    Bool direct = windows || (inUnits && mac && !wantStatic && !holdsRust(mod));
     String linkInputs = if (direct) quotedObjects.join(" ") else shellWord(allObj);
     if (!direct) {
         // One object, every symbol but the header's made local: two Froglet libraries never share or clash.
@@ -505,7 +508,7 @@ export fun buildLibraryOf(tc: ToolchainPaths, program: BytecodeModule, host: Fle
         if (windows) {
             cmds.add("${shellWord(tc.clang)} ${optFlag} -shared ${linkInputs}${others} -o ${shellWord(combine(outDir, "${name}.dll"))}");
         } else if (mac) {
-            String library = combine(outDir, "lib${name}.dylib");
+            String library = macLibrary;
             String options = "-Wl,-x${strip} -Wl,-headerpad_max_install_names -install_name @rpath/lib${name}.dylib";
             Int? linked = null;
             if (direct) {
@@ -515,7 +518,8 @@ export fun buildLibraryOf(tc: ToolchainPaths, program: BytecodeModule, host: Fle
                     return null;
                 }
                 compiles = List<String>();
-                linked = appleLink(tc, "${oldest} -shared${others} ${options}", objects, library, workDir);
+                if (linksItself && !cache.linked && cache.unlinked == "") { cache.link(workDir); }
+                linked = if (cache.linked) 0 else appleLink(tc, "${oldest} -shared${others} ${options}", objects, library, workDir);
             }
             if (linked == null) {
                 cmds.add("${shellWord(tc.clang)}${oldest} -shared ${linkInputs}${others} ${options} -o ${shellWord(library)}");
