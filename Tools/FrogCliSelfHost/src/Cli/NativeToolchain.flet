@@ -40,6 +40,7 @@ export class ToolchainPaths {
     // The runtime's sources as this build read them (runtimeSources), and their tag.
     var sources: String? = null;
     var sourcesTag: String = "";
+    var sourcesLength: Int = 0;
 
     /// What the runtime is compiled with to take its memory from mimalloc, after a space; "" when it does not.
     fun mimallocFlags(): String {
@@ -1383,7 +1384,7 @@ export class IrObjectCache {
     }
 
     /// One runtime object (froglet-rt or fletllvm-full-rt), which `cmd` compiles, given its -o here. Its stamp holds the
-    /// compiler, the command and the text of every runtime source it can include (runtimeSources), so that an object
+    /// compiler, the command and the tag of the text of every runtime source it can include (sourcesMark), so that an object
     /// built from other sources, or by an older frog that wrote no stamp, is compiled again and never linked. Without
     /// sources (unreadable) it is never reused.
     fun scheduleRuntime(objPath: String, cmd: String, sources: String?, cmds: List<String>): Bool {
@@ -1755,10 +1756,10 @@ fun unitWriterProgram(tc: ToolchainPaths, tag: String, workDir: String): String?
 
 /// The file `name` of the runtime's prebuilt folder (beside the install's native and llvm folders), or null: what an
 /// install for Windows ships compiled, named after the text it was compiled from (installer/runtime/assemble.sh, which
-/// has a build fill it: FROG_PREBUILT, keepPrebuilt).
-fun prebuiltPath(tc: ToolchainPaths, name: String): String? {
+/// has a build fill it: FROG_PREBUILT, keepPrebuilt). An install for a Mac with Apple's processor has one too, for its own clang.
+export fun prebuiltPath(tc: ToolchainPaths, name: String): String? {
     String? root = getDirectoryName(tc.llvmRtDir);
-    if (root == null || (cachesDisabled() && tc.clang != "") || !hostIsWindowsX64()) {
+    if (root == null || (cachesDisabled() && tc.clang != "") || !shipsRuntime(tc)) {
         return null;
     }
     String path = combine(combine(root as String, "prebuilt"), name);
@@ -1767,8 +1768,19 @@ fun prebuiltPath(tc: ToolchainPaths, name: String): String? {
 
 /// The runtime object `name` that the install ships compiled from these sources with these flags (prebuiltPath), or
 /// null. `sources`: the tag of runtimeSources, null when they cannot be read.
-fun runtimeGiven(tc: ToolchainPaths, name: String, sources: String?, flags: String): String? {
+export fun runtimeGiven(tc: ToolchainPaths, name: String, sources: String?, flags: String): String? {
     return if (sources == null) null else prebuiltPath(tc, runtimePrebuiltName(name, sources as String, flags));
+/// For the runtime of a Mac with Apple's processor: the oldest system there is for it, so that one compiled runtime, which an
+/// install ships, goes in the programs of each.
+fun oldestMac(tc: ToolchainPaths): String {
+    return if (hostPlatform.name() == "macos" && forAppleArm64(tc)) " -mmacosx-version-min=11.0" else "";
+}
+
+/// Whether an install for this machine ships its runtime compiled.
+fun shipsRuntime(tc: ToolchainPaths): Bool {
+    return hostIsWindowsX64() || (hostPlatform.name() == "macos" && forAppleArm64(tc));
+}
+
 }
 
 /// The runtime object `name` in the cache, named after its sources, its flags and clang's path ("unknown" when the
@@ -1780,14 +1792,9 @@ fun runtimeInCache(tc: ToolchainPaths, name: String, sources: String?, flags: St
 
 /// FROG_PREBUILT=<folder>, for installer/runtime/assemble.sh: a Windows build also copies there what it compiled once
 /// (the two runtime objects and fletobj) under the names prebuiltPath looks for. False when a copy fails.
-fun keepPrebuilt(tc: ToolchainPaths, files: Map<String, String>): Bool {
-    var folder = "";
-    try {
-        folder = environmentVariable("FROG_PREBUILT") ?? "";
-    } catch (e: Error) {
-        folder = "";
-    }
-    if (folder == "" || !hostIsWindowsX64()) {
+export fun keepPrebuilt(tc: ToolchainPaths, files: Map<String, String>): Bool {
+    String folder = prebuiltAsked();
+    if (folder == "" || !shipsRuntime(tc)) {
         return true;
     }
     createFolder(folder);
@@ -1800,7 +1807,22 @@ fun keepPrebuilt(tc: ToolchainPaths, files: Map<String, String>): Bool {
     return true;
 }
 
-fun runtimePrebuiltName(name: String, sources: String, flags: String): String {
+/// The folder FROG_PREBUILT names, or "".
+fun prebuiltAsked(): String {
+    try {
+        return environmentVariable("FROG_PREBUILT") ?? "";
+    } catch (e: Error) {
+        return "";
+    }
+}
+
+/// Whether this build compiles every form of the runtime that a program of this machine may be linked with, for an install to
+/// ship them (FROG_PREBUILT, a Mac): which one it takes depends on what the program does.
+fun makesAllRuntimes(): Bool {
+    return hostPlatform.name() == "macos" && prebuiltAsked() != "";
+}
+
+export fun runtimePrebuiltName(name: String, sources: String, flags: String): String {
     return "${name}-${textTag(flags + "\n" + sources)}.o";
 }
 
@@ -1983,10 +2005,17 @@ fun runtimeSources(tc: ToolchainPaths): String? {
     return whole;
 }
 
+    tc.sourcesLength = whole.length;
 /// What is known of the text of the runtime's sources: its tag (textTag), and whether those that matter are the audited ones.
 export record KnownSources { tag: String, audited: Bool }
 
 /// The same, as the last build found it for this very text, which it kept beside (<cache>/sources-<name>.txt): reading it again and
+/// What stands for the text of the runtime's sources in a key or a stamp: its tag and its length. (The text itself stood there:
+/// 2.6 MB read or written four times a build.)
+export fun sourcesMark(tc: ToolchainPaths): String {
+    return "runtime ${tc.sourcesTag} ${tc.sourcesLength}";
+}
+
 /// comparing takes a tenth of the time of two hashes of 2.6 MB.
 export fun knownSources(tc: ToolchainPaths, name: String, text: String, audits: fun(): Bool): KnownSources {
     String path = combine(tc.cacheDir, "sources-${name}.txt");
@@ -2332,10 +2361,14 @@ fun reserveFlags(tc: ToolchainPaths, mod: Module): String {
 }
 
 /// The two runtime objects of these flags, fletllvm-full-rt then froglet-rt, then mimalloc's when the build has it: the install's (runtimeGiven), else the
+    return reserveFlag();
+}
+
+fun reserveFlag(): String {
 /// cache's, named after a hash of their sources and flags, so that a frog of another version with the same runtime, a
 /// --dev build and a release build all link the same ones, and a changed runtime is compiled again by itself (`cmds`;
 /// scheduleRuntime checks the whole key, not the hash). Null when one cannot be prepared.
-fun runtimeObjects(tc: ToolchainPaths, cache: IrObjectCache, common: String, reserve: String, sources: String?, tag: String?, cmds: List<String>, graphWorld: Bool = false): List<String>? {
+fun runtimeObjects(tc: ToolchainPaths, cache: IrObjectCache, common: String, reserve: String, sources: String?, tag: String?, cmds: List<String>, graphWorld: Bool = false, names: Map<String, String>? = null): List<String>? {
     List<String> objects = [];
     for (name in ["fletllvm-full-rt", "froglet-rt"]) {
         // On a Mac the jump tables of a file are one block, which a program that reaches one of them holds whole: 27 KB.
@@ -2354,6 +2387,14 @@ fun runtimeObjects(tc: ToolchainPaths, cache: IrObjectCache, common: String, res
         String source = combine(tc.llvmRtDir, file);
         if (!cache.scheduleRuntime(object, "${shellWord(tc.clang)} ${flags} -I${shellWord(tc.nativeRtDir)} -c ${shellWord(source)}", sources, cmds)) {
             return null;
+        if (names != null && tag != null) {
+            String shipped = runtimePrebuiltName(name, tag as String, flags);
+            if ((names as Map<String, String>).containsKey(shipped)) {
+                objects.add(object);
+                continue;
+            }
+            (names as Map<String, String>)[shipped] = object;
+        }
         }
         objects.add(object);
     }
@@ -2371,6 +2412,25 @@ fun runtimeObjects(tc: ToolchainPaths, cache: IrObjectCache, common: String, res
 export fun mimallocObject(tc: ToolchainPaths, cache: IrObjectCache, flags: String, cmds: List<String>): String? {
     String source = combine(combine(tc.mimalloc, "src"), "static.c");
     String? sources = filesTag([source, combine(combine(tc.mimalloc, "include"), "mimalloc.h")]);
+/// Every form of the two runtime objects that a program of a Mac is linked with (runtimeObjects), left to compile in the cache;
+/// their names in an install's prebuilt folder, and where each is. Null when one cannot be prepared.
+fun allRuntimes(tc: ToolchainPaths, cache: IrObjectCache, sources: String?, tag: String?, cmds: List<String>): Map<String, String>? {
+    Map<String, String> files = {};
+    Bool reserved = tc.knownReserveLayout;
+    for (workers in [false, true]) {
+        String common = runtimeFlags(false, workers, "") + oldestMac(tc);
+        for (graphWorld in [false, true]) {
+            for (reserve in ["", reserveFlag()]) {
+                // A program that runs workers takes neither (directMemoryState).
+                if ((workers && (graphWorld || reserve != "")) || (reserve != "" && !reserved)) { continue; }
+                List<String>? pair = runtimeObjects(tc, cache, common, reserve, sources, tag, cmds, graphWorld, files);
+                if (pair == null) { return null; }
+            }
+        }
+    }
+    return files;
+}
+
     String object = runtimeInCache(tc, "mimalloc", sources, flags);
     return if (cache.scheduleRuntime(object, "${shellWord(tc.clang)} ${flags} -c ${shellWord(source)}", sources, cmds)) object else null;
 }
@@ -2725,10 +2785,9 @@ fun buildNativeIn(tc: ToolchainPaths, mod: Module, bytecode: List<UInt8>?, outpu
     }
     String optFlag = if (devMode && (cache.writer == "" || hostPlatform.name() == "macos")) devOptLevel() else "-O2";
     String? rtSources = runtimeSources(tc);
-    String? rtTag = null;
-    if (rtSources != null) {
-        rtTag = tc.sourcesTag;
-    }
+    String? rtTag = if (rtSources == null) null else tc.sourcesTag;
+    // What the objects made from them are stamped with.
+    String? rtMark = if (rtSources == null) null else sourcesMark(tc);
     Bool linksItself = cache.writer != "" && isWindowsHost();
     Bool workers = usesWorkers(mod);
     // (fletobj reads what the code then does too, where it has been tried: on a Mac. And what the program is told of its cycles must
@@ -2757,10 +2816,10 @@ fun buildNativeIn(tc: ToolchainPaths, mod: Module, bytecode: List<UInt8>?, outpu
             // A compiler wrapper need not support target queries.
         }
     }
-    String rtFlags = runtimeFlags(linksItself, workers, tc.mimallocFlags()) + (if (tc.measuring) " -DFLETLLVM_DIAGNOSE=1" else "");
+    String rtFlags = runtimeFlags(linksItself, workers, tc.mimallocFlags()) + oldestMac(tc) + (if (tc.measuring) " -DFLETLLVM_DIAGNOSE=1" else "");
     mod.graphProven = false;
     if (optFlag == "-O2") {
-        cache.inlined = inlineUnit(tc, cache, rtFlags, rtSources, workDir);
+        cache.inlined = inlineUnit(tc, cache, rtFlags, rtMark, workDir);
     }
     Int collector = digitsValue(runtimeGcThreshold() ?? "");
     if (verbose && collector > 0) {
@@ -2822,14 +2881,20 @@ fun buildNativeIn(tc: ToolchainPaths, mod: Module, bytecode: List<UInt8>?, outpu
     // Decide only after checking the final set of graph reads across all units.
     String reserve = if (rtSources == null) "" else reserveFlags(tc, mod);
     Int beforeRuntime = cmds.length;
-    List<String>? runtime = runtimeObjects(tc, cache, rtFlags, reserve, rtSources, rtTag, cmds, mod.needsGraphWorld);
+    List<String>? runtime = runtimeObjects(tc, cache, rtFlags, reserve, rtMark, rtTag, cmds, mod.needsGraphWorld);
     if (runtime == null) { return false; }
-    Int runtimeCount = cmds.length - beforeRuntime;
     List<String> rtObjs = runtime as List<String>;
     if (verbose) {
         print(if (reserve == "") "  GC buffers: preallocated" else "  GC buffers: on demand unless limited");
     }
     if (!scheduleShims(tc, cache, mod.shims, calledShims, workDir, rtTag, externObjects, cmds)) {
+    Map<String, String> compiled = {};
+    if (makesAllRuntimes()) {
+        Map<String, String>? all = allRuntimes(tc, cache, rtMark, rtTag, cmds);
+        if (all == null) { return false; }
+        compiled = all as Map<String, String>;
+    }
+    Int runtimeCount = cmds.length - beforeRuntime;
         return false;
     }
     var callsLibraries = false;
@@ -2932,7 +2997,7 @@ fun buildNativeIn(tc: ToolchainPaths, mod: Module, bytecode: List<UInt8>?, outpu
         }
         // lld takes the C library from its files: it links the runtime objects made for that.
         List<String> more = [];
-        List<String>? other = runtimeObjects(tc, cache, runtimeFlags(false, true, ""), "", rtSources, rtTag, more);
+        List<String>? other = runtimeObjects(tc, cache, runtimeFlags(false, true, ""), "", rtMark, rtTag, more);
         if (other == null) {
             return false;
         }
@@ -3010,7 +3075,6 @@ fun buildNativeIn(tc: ToolchainPaths, mod: Module, bytecode: List<UInt8>?, outpu
         }
     }
     cache.publish();
-    Map<String, String> compiled = {};
     if (rtTag != null && cache.linked) {
         compiled[runtimePrebuiltName("fletllvm-full-rt", rtTag as String, rtFlags)] = rtObjs[0];
         compiled[runtimePrebuiltName("froglet-rt", rtTag as String, rtFlags + reserve)] = rtObjs[1];

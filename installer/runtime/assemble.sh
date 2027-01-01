@@ -20,6 +20,8 @@
 #   prebuilt/  the two runtime objects and fletobj.exe, compiled by this machine's clang, each named after its sources:
 #              an installed frog then needs no clang, but for --clang and frog build --lib. Any other name there is
 #              ignored.
+# On a Mac with Apple's processor the same, in each form that a program may be linked with, and the runtime of a page's
+# library, --dev and not: the first build in a new home then compiles none of it (6 s). Elsewhere <frog> is left aside.
 set -eu
 usage="usage: assemble.sh <checkout> <destination> [<frog>]"
 src=${1:?$usage}
@@ -40,15 +42,23 @@ cp "$llvm/fletllvm-full-rt.c" "$llvm/fletllvm-froglet-rt.c" "$llvm/fletllvm-grap
    "$llvm/fletllvm-inline.c" "$llvm/fletllvm-lib.c" "$llvm/fletobj.c" "$llvm/fletllvm-jvm.java" "$llvm/LICENSE" "$llvm"/*.h "$llvm"/*.rs "$dst/llvm/"
 cp "$llvm"/bindings/*.template "$dst/llvm/bindings/"
 cp -R "$src/ThirdParty/mimalloc/include" "$src/ThirdParty/mimalloc/src" "$src/ThirdParty/mimalloc/LICENSE" "$dst/mimalloc/"
+case "$(uname -s)-$(uname -m)" in MINGW* | MSYS* | CYGWIN* | Darwin-arm64) ;; *) frog="" ;; esac
 if [ -n "$frog" ]; then
     work=$(mktemp -d)
     trap 'rm -rf "$work"' EXIT
-    rm -f "$dst"/prebuilt/*.o "$dst"/prebuilt/fletobj-*.exe
+    rm -f "$dst"/prebuilt/*.o "$dst"/prebuilt/fletobj-*
     printf 'print("ready");\n' > "$work/ready.flet"
     windows() { if command -v cygpath > /dev/null 2>&1; then cygpath -m "$1"; else printf '%s\n' "$1"; fi; }
     env -u FROG_RUNTIME_GC_THRESHOLD -u FROG_DEV_OPT -u FROG_NO_CACHE \
         FROG_PREBUILT="$(windows "$dst")/prebuilt" HOME="$(windows "$work")" USERPROFILE="$(windows "$work")" \
         "$frog" build --native --dev --quiet --runtime "$(windows "$dst")" -o "$(windows "$work")/ready" "$(windows "$work")/ready.flet"
+    if [ "$(uname -s)" = Darwin ]; then
+        printf 'include std.dom;\nexport fun start() { document.title = "ready"; }\n' > "$work/page.flet"
+        for dev in "" --dev; do
+            env -u FROG_RUNTIME_GC_THRESHOLD -u FROG_DEV_OPT -u FROG_NO_CACHE FROG_PREBUILT="$dst/prebuilt" HOME="$work" USERPROFILE="$work" \
+                "$frog" build --lib --shared $dev --quiet --runtime "$dst" -o "$work/page$dev" "$work/page.flet"
+        done
+    fi
 fi
 total=0
 for f in "$dst"/native/* "$dst"/llvm/* "$dst"/llvm/bindings/* "$dst"/prebuilt/*; do

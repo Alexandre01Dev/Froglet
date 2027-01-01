@@ -34,7 +34,7 @@ import Cli.LibWrappers.{renderSource};
 import Cli.NativeModule.{nativeModuleOf};
 import Cli.NativeNames.{LibraryNeeds, libraryNeeds};
 import Cli.PageBeside.{PagePlace, exportsApplication, startOf, writePageBeside};
-import Cli.NativeToolchain.{ToolchainPaths, IrObjectCache, findWriter, scheduleUnits, isWindowsHost, runBuildBatch, runParallelBuild, clangVersion, mimallocObject, placeLibraries, scheduleShims, shellWord, shimsOfText, shimsOfUnits, auditedMemorySource, KnownSources, knownSources, appleLink};
+import Cli.NativeToolchain.{ToolchainPaths, IrObjectCache, findWriter, scheduleUnits, isWindowsHost, runBuildBatch, runParallelBuild, clangVersion, mimallocObject, placeLibraries, scheduleShims, shellWord, shimsOfText, shimsOfUnits, auditedMemorySource, KnownSources, knownSources, appleLink, sourcesMark, runtimeGiven, runtimePrebuiltName, keepPrebuilt};
 include std.cli as cli;
 include std.fs as fs;
 include std.platform as platform;
@@ -97,6 +97,7 @@ fun librarySources(tc: ToolchainPaths): String? {
     });
     tc.knownReserveLayout = known.audited;
     tc.sourcesTag = known.tag;
+    tc.sourcesLength = whole.length;
     return whole;
 }
 
@@ -399,17 +400,23 @@ export fun buildLibraryOf(tc: ToolchainPaths, program: BytecodeModule, host: Fle
     if (flat) { profile = profile + "-flat"; }
     if (captures) { profile = profile + "-captures"; }
     if (nonempty) { profile = profile + "-nonempty"; }
-    String libRtObj = combine(tc.cacheDir, "fletllvm-lib${if (workers) "-workers" else ""}${if (needs.page) "-page" else ""}${if (tc.mimalloc == "") "" else "-mimalloc"}-${profile}.o");
+    var libRtObj = combine(tc.cacheDir, "fletllvm-lib${if (workers) "-workers" else ""}${if (needs.page) "-page" else ""}${if (tc.mimalloc == "") "" else "-mimalloc"}-${profile}.o");
     String modObj = combine(workDir, "${name}.o");
     String bridgeObj = combine(workDir, "${name}_lib.o");
     String allObj = combine(workDir, "${name}_all.o");
     List<String> cmds = [];
     IrObjectCache cache = IrObjectCache(tc);
-    String libRtCmd = "${shellWord(tc.clang)} -std=c11 ${optFlag}${pic} -fvisibility=hidden -DFROGLET_STANDALONE=1${if (workers) " -DFROGLET_RT_WORKERS=1" else ""}${if (needs.page) " -DFLETLLVM_PAGE=1" else ""}${tc.mimallocFlags()} -I${shellWord(tc.nativeRtDir)} -I${shellWord(tc.llvmRtDir)} -c ${shellWord(combine(tc.llvmRtDir, "fletllvm-lib.c"))}";
-    if (flat) { libRtCmd = libRtCmd + " -DFLETLLVM_FLAT_LISTS=1"; }
-    if (captures) { libRtCmd = libRtCmd + " -DFLETLLVM_CAPTURES=1"; }
-    if (nonempty) { libRtCmd = libRtCmd + " -DFLETLLVM_NONEMPTY=1"; }
-    if (!cache.scheduleRuntime(libRtObj, libRtCmd, sources, cmds)) {
+    String libRtFlags = "-std=c11 ${optFlag}${pic} -fvisibility=hidden -DFROGLET_STANDALONE=1${if (workers) " -DFROGLET_RT_WORKERS=1" else ""}${if (needs.page) " -DFLETLLVM_PAGE=1" else ""}${tc.mimallocFlags()}";
+    if (flat) { libRtFlags = libRtFlags + " -DFLETLLVM_FLAT_LISTS=1"; }
+    if (captures) { libRtFlags = libRtFlags + " -DFLETLLVM_CAPTURES=1"; }
+    if (nonempty) { libRtFlags = libRtFlags + " -DFLETLLVM_NONEMPTY=1"; }
+    String libRtCmd = "${shellWord(tc.clang)} ${libRtFlags} -I${shellWord(tc.nativeRtDir)} -I${shellWord(tc.llvmRtDir)} -c ${shellWord(combine(tc.llvmRtDir, "fletllvm-lib.c"))}";
+    // An install may ship it compiled.
+    String? rtTag = if (sources == null) null else tc.sourcesTag;
+    String? given = runtimeGiven(tc, "fletllvm-lib", rtTag, libRtFlags);
+    if (given != null) {
+        libRtObj = given;
+    } else if (!cache.scheduleRuntime(libRtObj, libRtCmd, if (sources == null) null else sourcesMark(tc), cmds)) {
         return null;
     }
     mod.graphMode = graphMode;
@@ -445,7 +452,6 @@ export fun buildLibraryOf(tc: ToolchainPaths, program: BytecodeModule, host: Fle
         objects.add(modObj);
         if (mod.shims.length > 0) { called = shimsOfText(ir); }
     }
-    String? rtTag = if (sources == null) null else tc.sourcesTag;
     if (!cache.scheduleC(bridgePath, bridgeObj, "${shellWord(tc.clang)} -std=c11 ${optFlag}${pic} -fvisibility=hidden ${includes} -c ${shellWord(bridgePath)} -o ${shellWord(bridgeObj)}",
         renderSource(writer), if (rtTag == null) null else "${rtTag}\n${header}", cmds)) {
         return null;
@@ -572,6 +578,11 @@ export fun buildLibraryOf(tc: ToolchainPaths, program: BytecodeModule, host: Fle
         return null;
     }
     cache.publish();
+    if (rtTag != null && tc.mimalloc == "") {
+        Map<String, String> shipped = {};
+        shipped[runtimePrebuiltName("fletllvm-lib", rtTag as String, libRtFlags)] = libRtObj;
+        if (!keepPrebuilt(tc, shipped)) { return null; }
+    }
     if (!quiet) {
         List<String> symbols = [];
         for (function in writer.functions) { symbols.add(function.symbol); }
