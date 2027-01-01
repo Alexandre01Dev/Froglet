@@ -106,6 +106,11 @@ touch -t 202001010000 "$page"
 ( cd site && "$frog" build --lib ui/app.fletx --shared ) > site.txt 2>&1
 check "and once, however often it is built" "$page" cmp merged.html "$page"
 check "unchanged custom pages keep their timestamps" site.txt test "$page" -ot generated-stamp
+{ printf '\357\273\277'; cat unicode.html; } > marked.html; cp marked.html "$page"
+( cd site && "$frog" build --lib ui/app.fletx --shared ) > site.txt 2>&1
+sed '/^<!--fletx-templates-->$/,/^<!--\/fletx-templates-->$/d' "$page" > kept.html
+check "and the mark its editor put at the beginning of the file" "$page" cmp marked.html kept.html
+cp unicode.html "$page"; ( cd site && "$frog" build --lib ui/app.fletx --shared ) > site.txt 2>&1
 ( cd site && "$frog" build --lib ui/other.fletx --shared ) > other.txt 2>&1
 check "other.native.fletx is built for other.fletx, whose page it is" other.txt \
     eval 'grep -q Natively site/dist/other.html && ! grep -q Another site/dist/other.html && grep -q "src=\"other.fletx\"" site/dist/other.html'

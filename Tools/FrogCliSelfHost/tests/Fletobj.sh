@@ -10,6 +10,7 @@
 #   broken      a fletobj that cannot run: clang compiles the units, the program is right
 #   level       FROG_DEV_OPT=1: clang compiles the units, fletobj is not called
 #   folder      a project folder with spaces
+#   unnamed     a program that calls Windows' own libraries does not name the folder it was built in
 #   linked      the first program was linked by fletobj, and imports kernel32.dll and ucrtbase.dll only
 #   unlinked    an object fletobj does not link (not one of x86-64): said; with frog, lld then links the program (refused,
 #               broken: that fletobj does not link either)
@@ -302,6 +303,12 @@ write_program "$work/Mes programmes/un essai.flet" "x"
 build folder "$work/Mes programmes/un essai.flet"
 line folder "fletobj wrote" | grep -q 'fletobj wrote' && ! line folder "fletobj wrote" | grep -q 'wrote 0 of' && prints folder "7 2.5 -2.5 fine too big: 7"
 case_is folder $? "$(tail -3 "$work/folder.log")"
+
+mkdir -p "$work/built zq7 here"
+printf 'extern "kernel32" fun GetCurrentProcessId(): UInt32\nfun main() { print(Int(GetCurrentProcessId()) > 0); }\n' > "$work/built zq7 here/process.flet"
+build unnamed "$work/built zq7 here/process.flet"
+[ "$("$work/out/unnamed.exe" 2> /dev/null | tr -d '\r')" = true ] && ! grep -qaF "zq7" "$work/out/unnamed.exe"
+case_is unnamed $? "$(tail -3 "$work/unnamed.log")"
 
 cp "$units/unit_top.ll" "$work/good.ll"
 sed 's/^  ret /  freeze /' "$work/good.ll" > "$work/unknown.ll"
