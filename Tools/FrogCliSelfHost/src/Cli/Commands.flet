@@ -1368,8 +1368,9 @@ fun cmdBuild(args: CliArguments): Int {
         args.flags["lib"] = true;
     }
     String entryName = getFileName(target.entryPath);
-    if (defaultHost().languageOf(entryName) != null && (args.hasFlag("lib") ||
-        (args.getValue("for") != null && !args.hasFlag("native") && !exportsNothing(target.entryPath)))) {
+    // (The host last: it takes time to read, and a program whose build is kept needs none.)
+    if ((args.hasFlag("lib") || (args.getValue("for") != null && !args.hasFlag("native") && !exportsNothing(target.entryPath))) &&
+        defaultHost().languageOf(entryName) != null) {
         // What a library offers is read from its Froglet, and the code that offers it is written there.
         cli.eprint("error: ${entryName} is not a .flet file: a library is built from one, which imports what it offers from ${entryName}.");
         return 1;

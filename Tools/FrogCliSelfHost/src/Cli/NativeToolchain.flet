@@ -603,10 +603,9 @@ export fun nativeCacheKey(tc: ToolchainPaths, devMode: Bool): String {
     String? gcThreshold = runtimeGcThreshold();
     String gcLine = if (gcThreshold == null) "" else "runtime gc threshold ${gcThreshold}\n";
     String? writer = unitWriterSource(tc, devMode);
-    String devLine = if (writer != null) "fletobj " + textTag(writer as String) else if (devMode) "dev " + devOptLevel() else "dev false";
+    String devLine = if (writer != null) "fletobj " + writerTagOf(tc, writer as String) else if (devMode) "dev " + devOptLevel() else "dev false";
     String linkLine = if (lldBesideClang(tc)) "link lld" else "link default";
-    // Added and not interpolated: where frog runs on the C# frog, a text that long is cut by an interpolation.
-    String sources = runtimeSources(tc) ?? "";
+    String sources = if (runtimeSources(tc) == null) "" else sourcesMark(tc);
     return "${devLine}\n${linkLine}\ncheck kinds ${factsChecked()}\nclang ${tc.clang}\nclang version ${version}\n${gcLine}gc preallocate ${tc.gcPreallocate}\nmimalloc ${tc.mimalloc}\nruntime\n" + sources;
 }
 
@@ -1684,6 +1683,11 @@ fun forAppleArm64(tc: ToolchainPaths): Bool {
     return (tc.clang == "clang" || tc.clang == "/usr/bin/clang") && clangVersion(tc).contains("\nTarget: arm64-apple-darwin");
 }
 
+/// The tag of fletobj's source, as the last build found it for this very text (knownSources).
+fun writerTagOf(tc: ToolchainPaths, source: String): String {
+    return knownSources(tc, "writer", source, fun(): Bool => false).tag;
+}
+
 /// Whether clang makes objects for a Linux that fletobj writes for: x86-64, ARM64.
 fun forLinux(tc: ToolchainPaths): Bool {
     String version = clangVersion(tc);
@@ -1766,10 +1770,6 @@ export fun prebuiltPath(tc: ToolchainPaths, name: String): String? {
     return if (fileExists(path)) path else null;
 }
 
-/// The runtime object `name` that the install ships compiled from these sources with these flags (prebuiltPath), or
-/// null. `sources`: the tag of runtimeSources, null when they cannot be read.
-export fun runtimeGiven(tc: ToolchainPaths, name: String, sources: String?, flags: String): String? {
-    return if (sources == null) null else prebuiltPath(tc, runtimePrebuiltName(name, sources as String, flags));
 /// For the runtime of a Mac with Apple's processor: the oldest system there is for it, so that one compiled runtime, which an
 /// install ships, goes in the programs of each.
 fun oldestMac(tc: ToolchainPaths): String {
@@ -1781,6 +1781,10 @@ fun shipsRuntime(tc: ToolchainPaths): Bool {
     return hostIsWindowsX64() || (hostPlatform.name() == "macos" && forAppleArm64(tc));
 }
 
+/// The runtime object `name` that the install ships compiled from these sources with these flags (prebuiltPath), or
+/// null. `sources`: the tag of runtimeSources, null when they cannot be read.
+export fun runtimeGiven(tc: ToolchainPaths, name: String, sources: String?, flags: String): String? {
+    return if (sources == null) null else prebuiltPath(tc, runtimePrebuiltName(name, sources as String, flags));
 }
 
 /// The runtime object `name` in the cache, named after its sources, its flags and clang's path ("unknown" when the
@@ -1955,8 +1959,8 @@ fun quotedWords(line: String): List<String> {
 /// them they are left out without a word: read the change against the adapters, then write its length and mark here
 /// (tests/GraphSources.py gives both).
 export fun auditedMemorySource(name: String, text: String): Bool {
-    if (name == "froglet-rt.c") { return text.utf8Length == 382124 && textTag(text) == "7565913c629b7d07"; }
-    if (name == "froglet-rt.h") { return text.utf8Length == 277286 && textTag(text) == "71ffd76019fdc82a"; }
+    if (name == "froglet-rt.c") { return text.utf8Length == 382311 && textTag(text) == "6a04a5355df1d93a"; }
+    if (name == "froglet-rt.h") { return text.utf8Length == 278043 && textTag(text) == "3f4611192caa6c7b"; }
     if (name == "froglet-rt-mem.h") { return text.utf8Length == 16657 && textTag(text) == "6309122b6c3605b4"; }
     return false;
 }
@@ -2001,21 +2005,21 @@ fun runtimeSources(tc: ToolchainPaths): String? {
     });
     tc.knownReserveLayout = known.audited;
     tc.sourcesTag = known.tag;
+    tc.sourcesLength = whole.length;
     tc.sources = whole;
     return whole;
 }
 
-    tc.sourcesLength = whole.length;
-/// What is known of the text of the runtime's sources: its tag (textTag), and whether those that matter are the audited ones.
-export record KnownSources { tag: String, audited: Bool }
-
-/// The same, as the last build found it for this very text, which it kept beside (<cache>/sources-<name>.txt): reading it again and
 /// What stands for the text of the runtime's sources in a key or a stamp: its tag and its length. (The text itself stood there:
 /// 2.6 MB read or written four times a build.)
 export fun sourcesMark(tc: ToolchainPaths): String {
     return "runtime ${tc.sourcesTag} ${tc.sourcesLength}";
 }
 
+/// What is known of the text of the runtime's sources: its tag (textTag), and whether those that matter are the audited ones.
+export record KnownSources { tag: String, audited: Bool }
+
+/// The same, as the last build found it for this very text, which it kept beside (<cache>/sources-<name>.txt): reading it again and
 /// comparing takes a tenth of the time of two hashes of 2.6 MB.
 export fun knownSources(tc: ToolchainPaths, name: String, text: String, audits: fun(): Bool): KnownSources {
     String path = combine(tc.cacheDir, "sources-${name}.txt");
@@ -2357,14 +2361,14 @@ fun reserveFlags(tc: ToolchainPaths, mod: Module): String {
             !tc.knownReserveLayout || tc.clang == "" || isWindowsHost()) {
         return "";
     }
-    return " " + shellWord("-DFROGLET_GC_RESERVE_ENTRIES=((world->quota||world->fail_at||world->fail_one_in||world->collecting)?1024u:0u)");
-}
-
-/// The two runtime objects of these flags, fletllvm-full-rt then froglet-rt, then mimalloc's when the build has it: the install's (runtimeGiven), else the
     return reserveFlag();
 }
 
 fun reserveFlag(): String {
+    return " " + shellWord("-DFROGLET_GC_RESERVE_ENTRIES=((world->quota||world->fail_at||world->fail_one_in||world->collecting)?1024u:0u)");
+}
+
+/// The two runtime objects of these flags, fletllvm-full-rt then froglet-rt, then mimalloc's when the build has it: the install's (runtimeGiven), else the
 /// cache's, named after a hash of their sources and flags, so that a frog of another version with the same runtime, a
 /// --dev build and a release build all link the same ones, and a changed runtime is compiled again by itself (`cmds`;
 /// scheduleRuntime checks the whole key, not the hash). Null when one cannot be prepared.
@@ -2383,10 +2387,6 @@ fun runtimeObjects(tc: ToolchainPaths, cache: IrObjectCache, common: String, res
             continue;
         }
         String object = runtimeInCache(tc, name, tag, flags);
-        String file = if (adapter) "fletllvm-graph-world.c" else if (name == "froglet-rt") "fletllvm-froglet-rt.c" else "fletllvm-full-rt.c";
-        String source = combine(tc.llvmRtDir, file);
-        if (!cache.scheduleRuntime(object, "${shellWord(tc.clang)} ${flags} -I${shellWord(tc.nativeRtDir)} -c ${shellWord(source)}", sources, cmds)) {
-            return null;
         if (names != null && tag != null) {
             String shipped = runtimePrebuiltName(name, tag as String, flags);
             if ((names as Map<String, String>).containsKey(shipped)) {
@@ -2395,6 +2395,10 @@ fun runtimeObjects(tc: ToolchainPaths, cache: IrObjectCache, common: String, res
             }
             (names as Map<String, String>)[shipped] = object;
         }
+        String file = if (adapter) "fletllvm-graph-world.c" else if (name == "froglet-rt") "fletllvm-froglet-rt.c" else "fletllvm-full-rt.c";
+        String source = combine(tc.llvmRtDir, file);
+        if (!cache.scheduleRuntime(object, "${shellWord(tc.clang)} ${flags} -I${shellWord(tc.nativeRtDir)} -c ${shellWord(source)}", sources, cmds)) {
+            return null;
         }
         objects.add(object);
     }
@@ -2408,10 +2412,6 @@ fun runtimeObjects(tc: ToolchainPaths, cache: IrObjectCache, common: String, res
     return objects;
 }
 
-/// The object of mimalloc, compiled with `flags` once per version and per folder; null when it cannot be prepared.
-export fun mimallocObject(tc: ToolchainPaths, cache: IrObjectCache, flags: String, cmds: List<String>): String? {
-    String source = combine(combine(tc.mimalloc, "src"), "static.c");
-    String? sources = filesTag([source, combine(combine(tc.mimalloc, "include"), "mimalloc.h")]);
 /// Every form of the two runtime objects that a program of a Mac is linked with (runtimeObjects), left to compile in the cache;
 /// their names in an install's prebuilt folder, and where each is. Null when one cannot be prepared.
 fun allRuntimes(tc: ToolchainPaths, cache: IrObjectCache, sources: String?, tag: String?, cmds: List<String>): Map<String, String>? {
@@ -2431,6 +2431,10 @@ fun allRuntimes(tc: ToolchainPaths, cache: IrObjectCache, sources: String?, tag:
     return files;
 }
 
+/// The object of mimalloc, compiled with `flags` once per version and per folder; null when it cannot be prepared.
+export fun mimallocObject(tc: ToolchainPaths, cache: IrObjectCache, flags: String, cmds: List<String>): String? {
+    String source = combine(combine(tc.mimalloc, "src"), "static.c");
+    String? sources = filesTag([source, combine(combine(tc.mimalloc, "include"), "mimalloc.h")]);
     String object = runtimeInCache(tc, "mimalloc", sources, flags);
     return if (cache.scheduleRuntime(object, "${shellWord(tc.clang)} ${flags} -c ${shellWord(source)}", sources, cmds)) object else null;
 }
@@ -2675,7 +2679,7 @@ export fun findWriter(tc: ToolchainPaths, cache: IrObjectCache, mod: Module, dev
     if (source == null) {
         return;
     }
-    String tag = textTag(source as String);
+    String tag = writerTagOf(tc, source as String);
     String? program = unitWriterProgram(tc, tag, workDir);
     if (program != null) {
         cache.writer = program as String;
@@ -2884,10 +2888,6 @@ fun buildNativeIn(tc: ToolchainPaths, mod: Module, bytecode: List<UInt8>?, outpu
     List<String>? runtime = runtimeObjects(tc, cache, rtFlags, reserve, rtMark, rtTag, cmds, mod.needsGraphWorld);
     if (runtime == null) { return false; }
     List<String> rtObjs = runtime as List<String>;
-    if (verbose) {
-        print(if (reserve == "") "  GC buffers: preallocated" else "  GC buffers: on demand unless limited");
-    }
-    if (!scheduleShims(tc, cache, mod.shims, calledShims, workDir, rtTag, externObjects, cmds)) {
     Map<String, String> compiled = {};
     if (makesAllRuntimes()) {
         Map<String, String>? all = allRuntimes(tc, cache, rtMark, rtTag, cmds);
@@ -2895,6 +2895,10 @@ fun buildNativeIn(tc: ToolchainPaths, mod: Module, bytecode: List<UInt8>?, outpu
         compiled = all as Map<String, String>;
     }
     Int runtimeCount = cmds.length - beforeRuntime;
+    if (verbose) {
+        print(if (reserve == "") "  GC buffers: preallocated" else "  GC buffers: on demand unless limited");
+    }
+    if (!scheduleShims(tc, cache, mod.shims, calledShims, workDir, rtTag, externObjects, cmds)) {
         return false;
     }
     var callsLibraries = false;

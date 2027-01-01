@@ -89,7 +89,7 @@ fun librarySources(tc: ToolchainPaths): String? {
             String text = memory[2 * i + 1];
             if (auditedMemorySource(file, text) ||
                     (file == "froglet-rt-lib.h" && text.utf8Length == 13951 && textTag(text) == "07fed6765a0633b9") ||
-                    (file == "froglet-rt-text.h" && text.utf8Length == 164712 && textTag(text) == "1c6780957364d3cd")) {
+                    (file == "froglet-rt-text.h" && text.utf8Length == 165675 && textTag(text) == "069bb9603d051d5e")) {
                 audited += 1;
             }
         }

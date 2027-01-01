@@ -3863,6 +3863,14 @@ static inline FrogletValue froglet_text_from_utf8(const uint8_t *bytes, size_t l
     int64_t units = 0;
     int wide = 0;
     for (size_t at = 0; at < length;) {
+        if (bytes[at] < 0x80) {
+            size_t plain = froglet_utf8_plain(bytes, length, at);
+            if (plain > 0) {
+                at += plain;
+                units += (int64_t)plain;
+                continue;
+            }
+        }
         uint32_t point = froglet_utf8_next(bytes, length, &at);
         units += point >= 0x10000u ? 2 : 1;
         if (point > 0xFFu)
@@ -3873,6 +3881,19 @@ static inline FrogletValue froglet_text_from_utf8(const uint8_t *bytes, size_t l
         return froglet_null();
     int64_t written = 0;
     for (size_t at = 0; at < length;) {
+        size_t plain = bytes[at] < 0x80 ? froglet_utf8_plain(bytes, length, at) : 0;
+        if (plain > 0) {
+            if (wide) {
+                uint16_t *to = froglet_text_wide_units(text) + written;
+                for (size_t k = 0; k < plain; k++)
+                    to[k] = bytes[at + k];
+            } else {
+                memcpy(froglet_text_bytes(text) + written, bytes + at, plain);
+            }
+            written += (int64_t)plain;
+            at += plain;
+            continue;
+        }
         uint32_t point = froglet_utf8_next(bytes, length, &at);
         if (point >= 0x10000u) {
             point -= 0x10000u;

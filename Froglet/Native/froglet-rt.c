@@ -8396,7 +8396,8 @@ static char *froglet_fs_resolve_and_check_posix(FrogletValue path_value, bool wr
 
 static bool froglet_posix_read_file_bytes(const char *path, uint8_t **out_buf, size_t *out_len, FrogletStatus *status) {
     struct stat st;
-    if (stat(path, &st) == 0 && (uint64_t)st.st_size > FROGLET_FS_MAX_READ_BYTES) {
+    bool known = stat(path, &st) == 0;
+    if (known && (uint64_t)st.st_size > FROGLET_FS_MAX_READ_BYTES) {
         froglet_fail(status, "FLET3005", "File is larger than 67108864 bytes.");
         return false;
     }
@@ -8405,7 +8406,8 @@ static bool froglet_posix_read_file_bytes(const char *path, uint8_t **out_buf, s
         froglet_fail(status, "FLET3005", "File cannot be read.");
         return false;
     }
-    size_t cap = 4096;
+    /* One byte more than the file says it has: the end is then seen in one read. */
+    size_t cap = known && S_ISREG(st.st_mode) && st.st_size >= 4096 ? (size_t)st.st_size + 1 : 4096;
     size_t len = 0;
     uint8_t *buf = (uint8_t *)malloc(cap);
     if (buf == NULL) {
