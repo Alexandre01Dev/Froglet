@@ -1,0 +1,48 @@
+// A `defer` that is not reached does not run, whatever ends its block.
+fun first(n: Int) {
+    if (n == 0) { throw Error("ZERO", "zero"); }
+    defer print("  first: closed");
+    print("  first: open");
+}
+
+fun second(n: Int) {
+    defer print("  second: one");
+    if (n == 0) { throw Error("ZERO", "zero"); }
+    defer print("  second: two");
+    if (n == 1) { return; }
+    defer print("  second: three");
+    if (n == 2) { throw Error("TWO", "two"); }
+}
+
+fun inTry(n: Int): Int {
+    try {
+        if (n == 0) { throw Error("ZERO", "zero"); }
+        defer print("  inTry: closed");
+        if (n == 1) { throw Error("ONE", "one"); }
+    } catch (error: Error) {
+        print("  inTry: ${error.code}");
+        return -1;
+    }
+    return n;
+}
+
+fun inLoop() {
+    for (n in 0..4) {
+        if (n == 0) { continue; }
+        defer print("  inLoop: closed ${n}");
+        if (n == 1) { continue; }
+        defer print("  inLoop: closed ${n} again");
+        if (n == 2) { break; }
+    }
+}
+
+fun attempt(name: String, body: fun(): Void) {
+    print(name);
+    try { body(); } catch (error: Error) { print("  caught ${error.code}"); }
+}
+
+attempt("first(0)", fun(): Void { first(0); });
+attempt("first(1)", fun(): Void { first(1); });
+for (n in 0..4) { attempt("second(${n})", fun(): Void { second(n); }); }
+for (n in 0..3) { print("inTry(${n})"); print("  ${inTry(n)}"); }
+attempt("inLoop", fun(): Void { inLoop(); });

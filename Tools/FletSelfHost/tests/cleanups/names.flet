@@ -1,0 +1,104 @@
+// A `defer`, a `finally` and a `using` read the variables of the place they are written at, though a block they leave
+// from has others of the same names.
+class Handle : Disposable {
+    var name: String;
+    init(name: String) { this.name = name; }
+    fun dispose() { print("  disposed ${this.name}"); }
+}
+
+class Cell { var weight: Int = 7; }
+
+fun ofDefer(): Int {
+    var x = "outer";
+    defer print("  defer ${x}");
+    {
+        var x = "inner";
+        print("  ${x}");
+        return 1;
+    }
+}
+
+fun ofFinally(x: String): Int {
+    try {
+        var x = "inner";
+        print("  ${x}");
+        return 1;
+    } finally { print("  finally ${x}"); }
+}
+
+fun ofUsing(): Int {
+    using (var handle = Handle("outer")) {
+        var handle = Handle("inner");
+        print("  ${handle.name}");
+        return 1;
+    }
+}
+
+fun ofBreak() {
+    var x = "outer";
+    while (true) {
+        defer print("  defer ${x}");
+        try {
+            for (x in ["inner"]) { print("  ${x}"); }
+            if (true) { var x = "inner"; print("  ${x}"); break; }
+        } finally { print("  finally ${x}"); }
+    }
+}
+
+fun failed(): Result<Int, String> { return Err("no"); }
+
+fun ofPropagation(): Result<Int, String> {
+    var x = "outer";
+    defer print("  defer ${x}");
+    { var x = "inner"; print("  ${x}"); Int n = failed()?; return Ok(n); }
+}
+
+// A later declaration of the same block is another variable too.
+fun ofLater(early: Bool): Int {
+    var x = "outer";
+    {
+        defer print("  defer ${x}");
+        if (early) { return 1; }
+        var x = "later";
+        print("  ${x}");
+    }
+    return 2;
+}
+
+// Read through a capture, and written.
+fun ofClosure(): Int {
+    var x = 1;
+    const run = fun(): Int {
+        defer x += 10;
+        { var x = 5; return x; }
+    };
+    Int got = run();
+    return got * 100 + x;
+}
+
+// What a test proves of a variable is still said of it, and the value the cleanup reads is the last one.
+fun ofNarrowed(cell: Cell?): Int {
+    if (cell == null) { return 0; }
+    defer print("  defer ${cell.weight}");
+    { Cell? cell = null; print("  ${cell == null}"); return 1; }
+}
+
+// The `break` of a `finally` leaves the loop around the `try`, not one inside it.
+fun ofLoops(): String {
+    var rounds = 0;
+    while (rounds < 3) {
+        rounds += 1;
+        try { while (true) { return "returned"; } } finally { break; }
+    }
+    return "left after ${rounds}";
+}
+
+print("defer"); print("  ${ofDefer()}");
+print("finally"); print("  ${ofFinally("outer")}");
+print("using"); print("  ${ofUsing()}");
+print("break"); ofBreak();
+print("propagation"); print("  ${ofPropagation()}");
+print("later"); print("  ${ofLater(true)}"); print("  ${ofLater(false)}");
+print("closure"); print("  ${ofClosure()}");
+print("narrowed"); print("  ${ofNarrowed(Cell())}");
+print("loops"); print("  ${ofLoops()}");

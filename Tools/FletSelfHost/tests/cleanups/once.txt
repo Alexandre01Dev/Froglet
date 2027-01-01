@@ -1,0 +1,27 @@
+at the end
+  body
+  defer
+  rest
+  caught DEFER
+on return
+  defer
+  rest
+  caught DEFER
+on an error
+  defer
+  rest
+  caught DEFER
+finally
+  finally
+  caught FINALLY
+on break
+  finally
+  caught FINALLY
+past a catch
+  defer
+  caught DEFER
+order
+  1: defer inside
+  2: finally
+  3: defer around
+  1

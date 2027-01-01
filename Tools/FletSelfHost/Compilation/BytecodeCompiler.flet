@@ -779,7 +779,7 @@ export class BytecodeCompiler {
     var givenArguments: Int = 0;
     var globalNames: List<String> = [];
     var scopes: List<Map<String, VariableSymbol>> = [];
-    var deferredScopes: List<List<ExpressionSyntax>> = [];
+    var cleanups: List<Cleanup> = [];
     /// _compilingImportedModuleVariables: an imported module's own variables are hidden globals ($local: names).
     var compilingImportedModuleVariables: Bool = false;
     /// _modules, keyed by the SourceModule's sourceIndex (C# keys the dictionary by the module object).
@@ -793,7 +793,6 @@ export class BytecodeCompiler {
     var sourceEventHandlers: Map<Int, List<FunctionBuilder>> = {};
     var eventBuilders: List<FunctionBuilder> = [];
     var loopContexts: List<LoopContext> = [];
-    var finallyScopes: List<BlockStatementSyntax> = [];
     var currentModule: ModuleState;
     var currentFunction: FunctionBuilder? = null;
     var currentValidationFunction: FunctionBuilder? = null;
@@ -1180,8 +1179,6 @@ export class BytecodeCompiler {
                 }
                 this.setCurrentModule(this.moduleStateOf(sourceModule));
                 this.openScope(this.currentModule.globalScope);
-                List<ExpressionSyntax> moduleDeferred = [];
-                this.deferredScopes.add(moduleDeferred);
                 this.compilingImportedModuleVariables = true;
                 for (statement in sourceModule.syntaxTree.root.statements) {
                     StatementSyntax unwrapped = BytecodeCompiler.unwrapExport(statement);
@@ -1196,22 +1193,18 @@ export class BytecodeCompiler {
                     }
                 }
                 this.compilingImportedModuleVariables = false;
-                this.emitDeferredScope(this.deferredScopes[this.deferredScopes.length - 1]);
-                this.deferredScopes.removeAt(this.deferredScopes.length - 1);
                 this.popScope();
             }
         }
 
         this.setCurrentModule(this.moduleStateOf(this.sourceGraph.entry));
         this.openScope(this.currentModule.globalScope);
-        List<ExpressionSyntax> entryDeferred = [];
-        this.deferredScopes.add(entryDeferred);
         for (statement in this.sourceGraph.entry.syntaxTree.root.statements) {
             this.compileStatement(statement);
         }
 
         this.validateRealTimeCallbacks();
-        this.emitDeferredScope(this.deferredScopes[this.deferredScopes.length - 1]);
+        this.closeCleanups(0, this.sourceGraph.entry.syntaxTree.root.endOfFileToken.span());
         this.emitOp(OpCode.Halt, this.sourceGraph.entry.syntaxTree.root.endOfFileToken.span());
 
         this.phaseTimes.add("module variables and top-level code: ${now() - stepStart}");
@@ -4355,8 +4348,7 @@ export class BytecodeCompiler {
         this.syntheticSpan = function.copySpan;
         this.scopes.clear();
         this.typesChanged();
-        this.deferredScopes.clear();
-        this.finallyScopes.clear();
+        this.cleanups.clear();
         this.openScope(this.currentModule.globalScope);
         List<Map<String, VariableSymbol>>? enclosingScopes = function.enclosingScopes;
         if (enclosingScopes != null) {
@@ -4364,8 +4356,6 @@ export class BytecodeCompiler {
                 this.openScope(enclosing);
             }
         }
-        List<ExpressionSyntax> moduleDeferred = [];
-        this.deferredScopes.add(moduleDeferred);
         function.entryPoint = this.instructions.length;
         Int parameterOffset = if (function.declaringClass == null || function.isStatic) 0 else 1;
         function.nextLocalSlot = function.parameters.length + parameterOffset;
@@ -4375,8 +4365,6 @@ export class BytecodeCompiler {
         this.enterTypeParameterScope(this.getTypeParameterScope(function));
         Map<String, VariableSymbol> functionScope = {};
         this.openScope(functionScope);
-        List<ExpressionSyntax> functionDeferred = [];
-        this.deferredScopes.add(functionDeferred);
         ClassBuilder? declaringClass = function.declaringClass;
         if (declaringClass != null && !function.isStatic) {
             this.declareIn(functionScope, "this", VariableSymbol(0, true, VariableStorage.Local, declaringClass.name, declaringClass.name));
@@ -4431,7 +4419,6 @@ export class BytecodeCompiler {
         function.localCount = function.nextLocalSlot;
         this.syntheticSpan = null;
         this.popScope();
-        this.deferredScopes.removeAt(this.deferredScopes.length - 1);
         this.currentFunction = null;
         this.leaveTypeParameterScope();
         this.typesChanged();
@@ -4455,8 +4442,7 @@ export class BytecodeCompiler {
                 this.emitOp(OpCode.Pop, returnExpression.span());
             }
             this.emitOp(OpCode.LoadLocal, 0, returnStatement.span());
-            this.emitDeferredScopes(0);
-            this.emitFinallyScopes(0);
+            this.emitCleanups(0, null, returnStatement.span());
             this.emitOp(OpCode.Return, returnStatement.span());
             return;
         }
@@ -4466,8 +4452,7 @@ export class BytecodeCompiler {
             this.compileExpression(returnExpression);
             this.emitOp(OpCode.Pop, returnExpression.span());
             this.emitOp(OpCode.LoadConstant, this.addConstant(FletValue.nullValue()), returnStatement.span());
-            this.emitDeferredScopes(0);
-            this.emitFinallyScopes(0);
+            this.emitCleanups(0, null, returnStatement.span());
             this.emitOp(OpCode.Return, returnStatement.span());
             return;
         }
@@ -4494,8 +4479,7 @@ export class BytecodeCompiler {
             this.emitCopyIfStruct(BytecodeCompiler.selectCopyType(this.currentReturnTypeName(), expressionType), returnExpression.span());
         }
 
-        this.emitDeferredScopes(0);
-        this.emitFinallyScopes(0);
+        this.emitCleanups(0, null, returnStatement.span());
         // The virtual machine tests every result against the declared type. Native code tests one only where this operand
         // is 1: what is returned may be anything (FletLlvm's nameResults).
         this.emitOp(OpCode.Return, if (untyped) 1 else 0, returnStatement.span());
@@ -4513,46 +4497,25 @@ export class BytecodeCompiler {
     fun compileBlockStatement(block: BlockStatementSyntax) {
         Map<String, VariableSymbol> blockScope = {};
         this.openScope(blockScope);
-        List<ExpressionSyntax> blockDeferred = [];
-        this.deferredScopes.add(blockDeferred);
-        var requiresExceptionCleanup = false;
-        for (statement in block.statements) {
-            if (statement is DeferStatementSyntax) {
-                requiresExceptionCleanup = true;
-                break;
-            }
-        }
-        VariableSymbol? pendingError = if (requiresExceptionCleanup) this.allocateTemporary("defer-error", FletTypeFacts.error) else null;
-        Int enterTry = if (requiresExceptionCleanup) this.emitEnterTry(FletTypeFacts.error, block.openBraceToken.span()) else -1;
+        Int outside = this.cleanups.length;
         for (statement in block.statements) {
             this.compileStatement(statement);
         }
-        this.emitDeferredScope(this.deferredScopes[this.deferredScopes.length - 1]);
-        if (requiresExceptionCleanup) {
-            this.emitLeaveTry(block.closeBraceToken.span());
-            Int jumpToEnd = this.emitJump(OpCode.Jump, block.span());
-            this.patchEnterTry(enterTry, this.instructions.length);
-            this.emitStore(pendingError as VariableSymbol, block.closeBraceToken.span());
-            this.emitDeferredScope(this.deferredScopes[this.deferredScopes.length - 1]);
-            this.emitOp(OpCode.Throw, 1, block.closeBraceToken.span());
-            this.patchJump(jumpToEnd, this.instructions.length);
-        }
+        this.closeCleanups(outside, block.closeBraceToken.span());
         this.popScope();
-        this.deferredScopes.removeAt(this.deferredScopes.length - 1);
     }
 
     fun compileDeferStatement(deferStatement: DeferStatementSyntax) {
         if (!this.reportIgnoredResult(deferStatement.expression, "defer")) {
             this.reportIgnoredFuture(deferStatement.expression);
         }
-        this.deferredScopes[this.deferredScopes.length - 1].add(deferStatement.expression);
+        this.openCleanup(Cleanup(deferStatement.expression, null, deferStatement.span()));
     }
 
     fun compileUsingStatement(usingStatement: UsingStatementSyntax) {
         Map<String, VariableSymbol> usingScope = {};
         this.openScope(usingScope);
-        List<ExpressionSyntax> usingDeferred = [];
-        this.deferredScopes.add(usingDeferred);
+        Int outside = this.cleanups.length;
         this.compileVariableDeclaration(usingStatement.declaration);
 
         if (usingStatement.declaration.hasInitializer()) {
@@ -4562,23 +4525,13 @@ export class BytecodeCompiler {
                 if (!this.isDisposableType(resourceType)) {
                     this.report("FLET1243", "A using resource must implement Disposable; '${resourceType}' does not.", usingStatement.declaration.span());
                 }
-                this.deferredScopes[this.deferredScopes.length - 1].add(BytecodeCompiler.createDisposeCall(usingStatement.declaration.identifier));
+                this.openCleanup(Cleanup(BytecodeCompiler.createDisposeCall(usingStatement.declaration.identifier), null, usingStatement.usingKeyword.span()));
             }
         }
 
-        VariableSymbol pendingError = this.allocateTemporary("using-error", FletTypeFacts.error);
-        Int enterTry = this.emitEnterTry(FletTypeFacts.error, usingStatement.usingKeyword.span());
         this.compileBlockStatement(usingStatement.body);
-        this.emitDeferredScope(this.deferredScopes[this.deferredScopes.length - 1]);
-        this.emitLeaveTry(usingStatement.body.closeBraceToken.span());
-        Int jumpToEnd = this.emitJump(OpCode.Jump, usingStatement.span());
-        this.patchEnterTry(enterTry, this.instructions.length);
-        this.emitStore(pendingError, usingStatement.body.closeBraceToken.span());
-        this.emitDeferredScope(this.deferredScopes[this.deferredScopes.length - 1]);
-        this.emitOp(OpCode.Throw, 1, usingStatement.body.closeBraceToken.span());
-        this.patchJump(jumpToEnd, this.instructions.length);
+        this.closeCleanups(outside, usingStatement.body.closeBraceToken.span());
         this.popScope();
-        this.deferredScopes.removeAt(this.deferredScopes.length - 1);
     }
 
     fun compileTryStatement(tryStatement: TryStatementSyntax) {
@@ -4586,33 +4539,13 @@ export class BytecodeCompiler {
             this.validateCatchClause(catchClause);
         }
 
+        Int outside = this.cleanups.length;
         FinallyClauseSyntax? finallyClause = tryStatement.finallyClause;
-        if (finallyClause == null) {
-            this.compileTryCatchCore(tryStatement);
-            return;
+        if (finallyClause != null) {
+            this.openCleanup(Cleanup(null, finallyClause.body, tryStatement.tryKeyword.span()));
         }
-
-        BlockStatementSyntax finallyBody = finallyClause.body;
-        VariableSymbol pendingError = this.allocateTemporary("finally-error", FletTypeFacts.error);
-        Int enterTry = this.emitEnterTry(FletTypeFacts.error, tryStatement.tryKeyword.span());
-
-        this.finallyScopes.add(finallyBody);
         this.compileTryCatchCore(tryStatement);
-        this.finallyScopes.removeAt(this.finallyScopes.length - 1);
-        this.emitLeaveTry(tryStatement.tryBody.closeBraceToken.span());
-        Int jumpToNormalFinally = this.emitJump(OpCode.Jump, finallyBody.span());
-
-        Int catchEntry = this.instructions.length;
-        this.patchEnterTry(enterTry, catchEntry);
-        this.emitStore(pendingError, finallyClause.finallyKeyword.span());
-        this.catchDepth += 1;
-        this.compileBlockStatement(finallyBody);
-        this.catchDepth -= 1;
-        this.emitOp(OpCode.Throw, 1, finallyBody.closeBraceToken.span());
-
-        Int normalFinally = this.instructions.length;
-        this.patchJump(jumpToNormalFinally, normalFinally);
-        this.compileBlockStatement(finallyBody);
+        this.closeCleanups(outside, tryStatement.tryBody.closeBraceToken.span());
     }
 
     fun validateCatchClause(catchClause: CatchClauseSyntax) {
@@ -4629,35 +4562,14 @@ export class BytecodeCompiler {
 
     fun compileTryCatchCore(tryStatement: TryStatementSyntax) {
         if (tryStatement.catchClauses.length == 0) {
-            var hasDefer = false;
-            for (statement in tryStatement.tryBody.statements) {
-                if (statement is DeferStatementSyntax) {
-                    hasDefer = true;
-                    break;
-                }
-            }
-            if (!hasDefer) {
-                this.compileTryBody(tryStatement);
-                return;
-            }
-
-            VariableSymbol pendingError = this.allocateTemporary("try-defer-error", FletTypeFacts.error);
-            Int cleanupTry = this.emitEnterTry(FletTypeFacts.error, tryStatement.tryKeyword.span());
-            List<ExpressionSyntax> deferred = this.compileTryBody(tryStatement);
-            this.emitLeaveTry(tryStatement.tryBody.closeBraceToken.span());
-            Int cleanupJumpToEnd = this.emitJump(OpCode.Jump, tryStatement.span());
-            this.patchEnterTry(cleanupTry, this.instructions.length);
-            this.emitStore(pendingError, tryStatement.tryBody.closeBraceToken.span());
-            this.emitDeferredScope(deferred);
-            this.emitOp(OpCode.Throw, 1, tryStatement.tryBody.closeBraceToken.span());
-            this.patchJump(cleanupJumpToEnd, this.instructions.length);
+            this.compileTryBody(tryStatement);
             return;
         }
 
         VariableSymbol errorSymbol = this.allocateTemporary("caught-error", FletTypeFacts.error);
         Int enterTry = this.emitEnterTry(FletTypeFacts.error, tryStatement.tryKeyword.span());
 
-        List<ExpressionSyntax> tryDeferred = this.compileTryBody(tryStatement);
+        this.compileTryBody(tryStatement);
         this.emitLeaveTry(tryStatement.tryBody.closeBraceToken.span());
         Int jumpToEnd = this.emitJump(OpCode.Jump, tryStatement.span());
 
@@ -4665,7 +4577,6 @@ export class BytecodeCompiler {
         this.patchEnterTry(enterTry, catchEntry);
         this.reserveFreshLoopCell(errorSymbol, tryStatement.catchClauses[0].errorParameter.span(), includeGlobal: true);
         this.emitStore(errorSymbol, tryStatement.catchClauses[0].errorParameter.span());
-        this.emitDeferredScope(tryDeferred);
 
         List<Int> successfulCatchJumps = [];
         this.catchDepth += 1;
@@ -4687,14 +4598,10 @@ export class BytecodeCompiler {
             Map<String, VariableSymbol> catchScope = {};
             this.declareIn(catchScope, parameter.identifier.text, typedError);
             this.openScope(catchScope);
-            List<ExpressionSyntax> catchDeferred = [];
-            this.deferredScopes.add(catchDeferred);
             this.compileBlockStatement(catchClause.body);
-            this.emitDeferredScope(this.deferredScopes[this.deferredScopes.length - 1]);
             this.emitOp(OpCode.LeaveCatch, catchClause.body.closeBraceToken.span());
             successfulCatchJumps.add(this.emitJump(OpCode.Jump, catchClause.span()));
             this.popScope();
-            this.deferredScopes.removeAt(this.deferredScopes.length - 1);
             this.patchJump(jumpToNextCatch, this.instructions.length);
         }
         this.catchDepth -= 1;
@@ -4710,45 +4617,30 @@ export class BytecodeCompiler {
         }
     }
 
-    fun compilePromotedTryBody(tryBody: BlockStatementSyntax): List<ExpressionSyntax> {
+    fun compilePromotedTryBody(tryBody: BlockStatementSyntax) {
         // Direct declarations are intentionally promoted after a terminating catch.
         // Nested blocks still retain their ordinary lexical scope.
-        List<ExpressionSyntax> promotedDeferred = [];
-        this.deferredScopes.add(promotedDeferred);
+        Int outside = this.cleanups.length;
         for (statement in tryBody.statements) {
             this.compileStatement(statement);
         }
-        List<ExpressionSyntax> deferred = [];
-        for (expression in this.deferredScopes[this.deferredScopes.length - 1]) {
-            deferred.add(expression);
-        }
-        this.emitDeferredScope(this.deferredScopes[this.deferredScopes.length - 1]);
-        this.deferredScopes.removeAt(this.deferredScopes.length - 1);
-        return deferred;
+        this.closeCleanups(outside, tryBody.closeBraceToken.span());
     }
 
-    fun compileTryBody(tryStatement: TryStatementSyntax): List<ExpressionSyntax> {
+    fun compileTryBody(tryStatement: TryStatementSyntax) {
         this.tryBodyDepth += 1;
-        List<ExpressionSyntax> deferred = this.compileTryBodyInside(tryStatement);
+        this.compileTryBodyInside(tryStatement);
         this.tryBodyDepth -= 1;
-        return deferred;
     }
 
-    fun compileTryBodyInside(tryStatement: TryStatementSyntax): List<ExpressionSyntax> {
-        var allTerminate = true;
+    fun compileTryBodyInside(tryStatement: TryStatementSyntax) {
         for (catchClause in tryStatement.catchClauses) {
             if (!ControlFlowAnalyzer.definitelyTerminates(catchClause.body)) {
-                allTerminate = false;
-                break;
+                this.compileBlockStatement(tryStatement.tryBody);
+                return;
             }
         }
-        if (allTerminate) {
-            return this.compilePromotedTryBody(tryStatement.tryBody);
-        }
-
-        this.compileBlockStatement(tryStatement.tryBody);
-        List<ExpressionSyntax> none = [];
-        return none;
+        this.compilePromotedTryBody(tryStatement.tryBody);
     }
 
     fun emitEnterTry(catchType: String, span: TextSpan): Int {
@@ -4857,45 +4749,101 @@ export class BytecodeCompiler {
         return CallExpressionSyntax(member, openParenthesis, arguments, closeParenthesis);
     }
 
-    fun emitDeferredScopes(firstScopeIndex: Int) {
-        var index = this.deferredScopes.length - 1;
-        while (index >= firstScopeIndex) {
-            this.emitDeferredScope(this.deferredScopes[index]);
-            index -= 1;
+    /// What follows, up to closeCleanups, owes `cleanup`: `defer d; rest` is `try { rest } finally { d; }`, so a defer
+    /// that is not reached owes nothing.
+    fun openCleanup(cleanup: Cleanup) {
+        cleanup.openTries = this.openTries;
+        cleanup.loopCount = this.loopContexts.length;
+        cleanup.scopeCount = this.scopes.length;
+        Map<String, VariableSymbol> scope = this.scopes[this.scopes.length - 1];
+        for (name in scope) {
+            cleanup.names[name] = scope[name];
+        }
+        cleanup.pendingError = this.allocateTemporary("cleanup-error", FletTypeFacts.error);
+        cleanup.enterTry = this.emitEnterTry(FletTypeFacts.error, cleanup.span);
+        this.cleanups.add(cleanup);
+    }
+
+    /// The end of the block that opened the cleanups after the first `outside`: each runs once, the last one first, out
+    /// of its own handler, whether the block ends or fails.
+    fun closeCleanups(outside: Int, span: TextSpan) {
+        while (this.cleanups.length > outside) {
+            Cleanup cleanup = this.cleanups[this.cleanups.length - 1];
+            this.cleanups.removeAt(this.cleanups.length - 1);
+            this.emitLeaveTry(span);
+            Int jumpToNormal = this.emitJump(OpCode.Jump, span);
+            this.patchEnterTry(cleanup.enterTry, this.instructions.length);
+            this.emitStore(cleanup.pendingError as VariableSymbol, span);
+            this.catchDepth += 1;
+            this.compileCleanup(cleanup);
+            this.catchDepth -= 1;
+            this.emitOp(OpCode.Throw, 1, span);
+            this.patchJump(jumpToNormal, this.instructions.length);
+            this.compileCleanup(cleanup);
         }
     }
 
-    fun emitFinallyScopes(firstScopeIndex: Int) {
-        var index = this.finallyScopes.length - 1;
-        while (index >= firstScopeIndex) {
-            BlockStatementSyntax body = this.finallyScopes[index];
-            this.finallyScopes.removeAt(index);
-            this.compileBlockStatement(body);
-            this.insertFinallyScope(index, body);
-            index -= 1;
+    /// A way out that keeps the first `outside` cleanups: the others run, the last one first, each once the tries inside
+    /// it are left, so that an error it raises goes to the code around it. Then the tries down to `tries` are left too
+    /// (null: a Return leaves them itself). What is compiled after the way out still has them all.
+    fun emitCleanups(outside: Int, tries: Int?, span: TextSpan) {
+        List<Cleanup> open = this.cleanups;
+        Int openTries = this.openTries;
+        this.cleanups = open.clone();
+        while (this.cleanups.length > outside) {
+            Cleanup cleanup = this.cleanups[this.cleanups.length - 1];
+            this.cleanups.removeAt(this.cleanups.length - 1);
+            this.emitLeaveTries(cleanup.openTries, span);
+            this.openTries = cleanup.openTries;
+            this.compileCleanup(cleanup);
         }
+        if (tries != null) {
+            this.emitLeaveTries(tries, span);
+        }
+        this.cleanups = open;
+        this.openTries = openTries;
     }
 
-    /// _finallyScopes.Insert(index, body), in place (List has no insert).
-    fun insertFinallyScope(index: Int, body: BlockStatementSyntax) {
-        List<BlockStatementSyntax> scopes = this.finallyScopes;
-        scopes.add(body);
-        var position = scopes.length - 1;
-        while (position > index) {
-            scopes[position] = scopes[position - 1];
-            position -= 1;
+    /// A cleanup where it runs, with the loops and the names of the place it is written at.
+    fun compileCleanup(cleanup: Cleanup) {
+        List<LoopContext> loops = this.loopContexts;
+        this.loopContexts = loops.take(cleanup.loopCount);
+        Map<String, VariableSymbol> hidden = this.hiddenNames(cleanup);
+        if (hidden.length > 0) {
+            this.openScope(hidden);
         }
-        scopes[index] = body;
-    }
-
-    fun emitDeferredScope(deferredExpressions: List<ExpressionSyntax>) {
-        var index = deferredExpressions.length - 1;
-        while (index >= 0) {
-            ExpressionSyntax expression = deferredExpressions[index];
+        ExpressionSyntax? expression = cleanup.expression;
+        if (expression != null) {
             this.compileExpression(expression);
             this.emitOp(OpCode.Pop, expression.span());
-            index -= 1;
+        } else {
+            this.compileBlockStatement(cleanup.body as BlockStatementSyntax);
         }
+        if (hidden.length > 0) {
+            this.scopes.removeAt(this.scopes.length - 1);
+            this.typesChanged();
+        }
+        this.loopContexts = loops;
+    }
+
+    /// The variables of the place `cleanup` is written at that a block entered since, or a later declaration of its own
+    /// block, hides behind another of the same name. A variable narrowed since is the same one.
+    fun hiddenNames(cleanup: Cleanup): Map<String, VariableSymbol> {
+        Map<String, VariableSymbol> hidden = {};
+        for (index in (cleanup.scopeCount - 1)..this.scopes.length) {
+            for (name in this.scopes[index]) {
+                VariableSymbol? meant = cleanup.names.get(name);
+                var outer = cleanup.scopeCount - 2;
+                while (meant == null && outer >= 0) {
+                    meant = this.scopes[outer].get(name);
+                    outer -= 1;
+                }
+                if (meant != null && !meant.isSameVariable(this.tryPeekVariable(name) as VariableSymbol)) {
+                    hidden[name] = meant;
+                }
+            }
+        }
+        return hidden;
     }
 
     fun compileIfStatement(ifStatement: IfStatementSyntax) {
@@ -5122,8 +5070,6 @@ export class BytecodeCompiler {
 
         Map<String, VariableSymbol> loopScope = {};
         this.openScope(loopScope);
-        List<ExpressionSyntax> loopDeferred = [];
-        this.deferredScopes.add(loopDeferred);
         if (refinedCollectionName != null) {
             String refinedName = refinedCollectionName.identifierToken.text;
             var shadowed = refinedName == forStatement.identifier.text;
@@ -5185,7 +5131,6 @@ export class BytecodeCompiler {
         }
         this.compileBlockStatement(forStatement.body);
         this.popScope();
-        this.deferredScopes.removeAt(this.deferredScopes.length - 1);
 
         this.patchLoopContinues(loopContext, this.instructions.length);
         this.emitLoad(index, forStatement.identifier.span());
@@ -5243,8 +5188,6 @@ export class BytecodeCompiler {
 
         Map<String, VariableSymbol> loopScope = {};
         this.openScope(loopScope);
-        List<ExpressionSyntax> loopDeferred = [];
-        this.deferredScopes.add(loopDeferred);
         VariableSymbol item = this.allocateTemporary("range-item", FletTypeFacts.int);
         this.declareIn(loopScope, forStatement.identifier.text, item);
         this.emitLoad(index, forStatement.identifier.span());
@@ -5252,7 +5195,6 @@ export class BytecodeCompiler {
         this.emitStore(item, forStatement.identifier.span());
         this.compileBlockStatement(forStatement.body);
         this.popScope();
-        this.deferredScopes.removeAt(this.deferredScopes.length - 1);
 
         this.patchLoopContinues(loopContext, this.instructions.length);
         this.emitLoad(index, forStatement.identifier.span());
@@ -5270,11 +5212,9 @@ export class BytecodeCompiler {
             return;
         }
 
-        this.emitDeferredScopes(this.loopContexts[this.loopContexts.length - 1].deferredScopeCount);
-        this.emitFinallyScopes(this.loopContexts[this.loopContexts.length - 1].finallyScopeCount);
-        this.emitLeaveTries(this.loopContexts[this.loopContexts.length - 1].openTries, breakStatement.span());
-        Int jump = this.emitJump(OpCode.Jump, breakStatement.span());
-        this.loopContexts[this.loopContexts.length - 1].breakPatches.add(jump);
+        LoopContext loopContext = this.loopContexts[this.loopContexts.length - 1];
+        this.emitCleanups(loopContext.cleanupCount, loopContext.openTries, breakStatement.span());
+        loopContext.breakPatches.add(this.emitJump(OpCode.Jump, breakStatement.span()));
     }
 
     fun compileContinueStatement(continueStatement: ContinueStatementSyntax) {
@@ -5284,9 +5224,7 @@ export class BytecodeCompiler {
         }
 
         LoopContext loopContext = this.loopContexts[this.loopContexts.length - 1];
-        this.emitDeferredScopes(loopContext.deferredScopeCount);
-        this.emitFinallyScopes(loopContext.finallyScopeCount);
-        this.emitLeaveTries(loopContext.openTries, continueStatement.span());
+        this.emitCleanups(loopContext.cleanupCount, loopContext.openTries, continueStatement.span());
         Int jump = this.emitJump(OpCode.Jump, continueStatement.span());
         Int? continueTarget = loopContext.continueTarget;
         if (continueTarget != null) {
@@ -11644,7 +11582,7 @@ export class BytecodeCompiler {
     }
 
     fun pushLoop(continueTarget: Int? = null): LoopContext {
-        LoopContext loopContext = LoopContext(continueTarget, this.deferredScopes.length, this.finallyScopes.length, this.openTries);
+        LoopContext loopContext = LoopContext(continueTarget, this.cleanups.length, this.openTries);
         this.loopContexts.add(loopContext);
         return loopContext;
     }
@@ -22513,8 +22451,7 @@ export class BytecodeCompiler {
             this.emitTypeCheck(propagatedErrorType, propagation.span());
         }
         this.emitEnumInstruction(OpCode.MakeEnum, resultEnum.id, 1, propagation.span());
-        this.emitDeferredScopes(0);
-        this.emitFinallyScopes(0);
+        this.emitCleanups(0, null, propagation.span());
         this.emitOp(OpCode.Return, propagation.span());
 
         this.patchJump(continueWithSuccess, this.instructions.length);
@@ -26432,8 +26369,6 @@ export class BytecodeCompiler {
         }
 
         this.openScope(scope);
-        List<ExpressionSyntax> deferred = [];
-        this.deferredScopes.add(deferred);
         TypeReferenceSyntax? returnType = lambda.returnType;
         String? declared = if (returnType == null) null else this.resolveVisibleTypeName(this.currentModule, (returnType as TypeReferenceSyntax).name());
         for (statement in function.prefix) {
@@ -26450,7 +26385,6 @@ export class BytecodeCompiler {
             this.emitTypeCheck(declared as String, returned.span());
         }
         this.popScope();
-        this.deferredScopes.removeAt(this.deferredScopes.length - 1);
     }
 
     static fun isAssignedIn(body: SyntaxNode, name: String): Bool {
@@ -26526,6 +26460,8 @@ class VariableSymbol {
     var isReference: Bool = false;
     var knownLengthUnit: FletLengthUnit? = null;
     var owner: FunctionBuilder? = null;
+    /// The symbol this one is a copy of: the same variable, narrowed or read through a capture.
+    var original: VariableSymbol? = null;
 
     init(slot: Int, isReadOnly: Bool, storage: VariableStorage, typeName: String?, inferredTypeName: String?, isReference: Bool = false, knownLengthUnit: FletLengthUnit? = null, owner: FunctionBuilder? = null) {
         this.worker = WorkerFunctionShape.None;
@@ -26545,7 +26481,12 @@ class VariableSymbol {
         result.markupType = this.markupType;
         result.isLenient = this.isLenient;
         result.worker = this.worker;
+        result.original = this.original ?? this;
         return result;
+    }
+
+    fun isSameVariable(other: VariableSymbol): Bool {
+        return (this.original ?? this) == (other.original ?? other);
     }
 }
 
@@ -27279,18 +27220,38 @@ class FieldBuilder {
     }
 }
 
+/// What the rest of a block owes: the expression of a `defer`, the dispose of a `using` or the body of a `finally`.
+/// Every way out compiles it again (BytecodeCompiler.emitCleanups, closeCleanups).
+class Cleanup {
+    var expression: ExpressionSyntax?;
+    var body: BlockStatementSyntax?;
+    var span: TextSpan;
+    /// Its handler, and where the error waits while it runs.
+    var enterTry: Int = 0;
+    var pendingError: VariableSymbol? = null;
+    /// The place it is written at: the tries, the loops and the scopes open there, and what the innermost scope had.
+    var openTries: Int = 0;
+    var loopCount: Int = 0;
+    var scopeCount: Int = 0;
+    var names: Map<String, VariableSymbol> = {};
+
+    init(expression: ExpressionSyntax?, body: BlockStatementSyntax?, span: TextSpan) {
+        this.expression = expression;
+        this.body = body;
+        this.span = span;
+    }
+}
+
 class LoopContext {
     var continueTarget: Int? = null;
-    var deferredScopeCount: Int = 0;
-    var finallyScopeCount: Int = 0;
+    var cleanupCount: Int = 0;
     var openTries: Int = 0;
     var breakPatches: List<Int> = [];
     var continuePatches: List<Int> = [];
 
-    init(continueTarget: Int?, deferredScopeCount: Int, finallyScopeCount: Int, openTries: Int) {
+    init(continueTarget: Int?, cleanupCount: Int, openTries: Int) {
         this.continueTarget = continueTarget;
-        this.deferredScopeCount = deferredScopeCount;
-        this.finallyScopeCount = finallyScopeCount;
+        this.cleanupCount = cleanupCount;
         this.openTries = openTries;
     }
 }

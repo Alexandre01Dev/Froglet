@@ -1,0 +1,62 @@
+// What `throw;` and the end of a cleanup throw again is the error of their own handler, whatever was caught since and
+// however that `catch` was left.
+fun fails(code: String): Int { throw Error(code, code); }
+fun recovers(): Int { try { return fails("INNER"); } catch (error: Error) { return 1; } }
+
+fun afterBreak() {
+    try { fails("OUTER"); } catch (outer: Error) {
+        while (true) { try { fails("INNER"); } catch (inner: Error) { break; } }
+        throw;
+    }
+}
+
+fun afterContinue() {
+    try { fails("OUTER"); } catch (outer: Error) {
+        for (i in 0..2) { try { fails("INNER"); } catch (inner: Error) { continue; } }
+        throw;
+    }
+}
+
+fun afterReturn() { try { fails("OUTER"); } catch (outer: Error) { recovers(); throw; } }
+
+fun afterThrow() {
+    try { fails("OUTER"); } catch (outer: Error) {
+        try {
+            try { fails("INNER"); } catch (inner: Error) { throw Error("SECOND", "second"); }
+        } catch (second: Error) { }
+        throw;
+    }
+}
+
+fun afterFailedCall() {
+    try { fails("OUTER"); } catch (outer: Error) {
+        try {
+            try { fails("INNER"); } catch (inner: Error) { fails("SECOND"); }
+        } catch (second: Error) { }
+        throw;
+    }
+}
+
+fun throughDefer() { defer recovers(); fails("OUTER"); }
+
+fun throughFinally() {
+    try { fails("OUTER"); } finally {
+        while (true) { try { fails("INNER"); } catch (inner: Error) { break; } }
+    }
+}
+
+class Handle : Disposable { fun dispose() { recovers(); } }
+fun throughUsing() { using (var handle = Handle()) { fails("OUTER"); } }
+
+fun attempt(name: String, body: fun(): Void) {
+    try { body(); } catch (error: Error) { print("${name}: ${error.code}"); }
+}
+
+attempt("break", fun(): Void { afterBreak(); });
+attempt("continue", fun(): Void { afterContinue(); });
+attempt("return", fun(): Void { afterReturn(); });
+attempt("throw", fun(): Void { afterThrow(); });
+attempt("failed call", fun(): Void { afterFailedCall(); });
+attempt("defer", fun(): Void { throughDefer(); });
+attempt("finally", fun(): Void { throughFinally(); });
+attempt("using", fun(): Void { throughUsing(); });

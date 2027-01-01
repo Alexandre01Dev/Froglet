@@ -1,0 +1,34 @@
+first(0)
+  caught ZERO
+first(1)
+  first: open
+  first: closed
+second(0)
+  second: one
+  caught ZERO
+second(1)
+  second: two
+  second: one
+second(2)
+  second: three
+  second: two
+  second: one
+  caught TWO
+second(3)
+  second: three
+  second: two
+  second: one
+inTry(0)
+  inTry: ZERO
+  -1
+inTry(1)
+  inTry: closed
+  inTry: ONE
+  -1
+inTry(2)
+  inTry: closed
+  2
+inLoop
+  inLoop: closed 1
+  inLoop: closed 2 again
+  inLoop: closed 2

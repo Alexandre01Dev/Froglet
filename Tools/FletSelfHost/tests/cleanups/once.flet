@@ -1,0 +1,36 @@
+// Each cleanup runs once, the last one written first, and an error one raises is for the code around it.
+fun fails(name: String) { print("  ${name}"); throw Error(name.toUpper(), name); }
+
+fun atTheEnd() { defer print("  rest"); defer fails("defer"); print("  body"); }
+fun onReturn(): Int { defer print("  rest"); defer fails("defer"); return 1; }
+fun onError() { defer print("  rest"); defer fails("defer"); throw Error("BODY", "body"); }
+fun ofFinally(): Int { try { return 1; } finally { fails("finally"); } }
+fun onBreak() { while (true) { try { break; } finally { fails("finally"); } } }
+
+// The `defer` is outside the `try`: its error is not for that `catch`.
+fun pastCatch(): Int {
+    defer fails("defer");
+    try { return 1; } catch (error: Error) { print("  not here: ${error.code}"); }
+    return 2;
+}
+
+fun order(): Int {
+    defer print("  3: defer around");
+    try {
+        defer print("  1: defer inside");
+        return 1;
+    } finally { print("  2: finally"); }
+}
+
+fun attempt(name: String, body: fun(): Void) {
+    print(name);
+    try { body(); } catch (error: Error) { print("  caught ${error.code}"); }
+}
+
+attempt("at the end", fun(): Void { atTheEnd(); });
+attempt("on return", fun(): Void { print(onReturn()); });
+attempt("on an error", fun(): Void { onError(); });
+attempt("finally", fun(): Void { print(ofFinally()); });
+attempt("on break", fun(): Void { onBreak(); });
+attempt("past a catch", fun(): Void { print(pastCatch()); });
+attempt("order", fun(): Void { print("  ${order()}"); });

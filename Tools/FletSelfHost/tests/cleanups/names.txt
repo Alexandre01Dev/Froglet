@@ -1,0 +1,35 @@
+defer
+  inner
+  defer outer
+  1
+finally
+  inner
+  finally outer
+  1
+using
+  inner
+  disposed outer
+  1
+break
+  inner
+  inner
+  finally outer
+  defer outer
+propagation
+  inner
+  defer outer
+  Err(no)
+later
+  defer outer
+  1
+  later
+  defer outer
+  2
+closure
+  511
+narrowed
+  true
+  defer 7
+  1
+loops
+  left after 1

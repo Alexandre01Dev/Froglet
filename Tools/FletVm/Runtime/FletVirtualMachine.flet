@@ -2703,14 +2703,33 @@ export class FletVirtualMachine {
         return -1;
     }
 
-    fun handleThrowOp(operand: Int): FletExecutionResult? {
+    /// Forgets the errors of the handlers that instruction `ip` is not in: a break, a continue, a return or another error left them, and
+    /// no LeaveCatch took their error. `throw;` then throws the error of its own handler again.
+    fun forgetLeftErrors(ip: Int) {
+        var last = this.caughtErrors.length - 1;
+        while (last >= 0) {
+            FletThrownError caught = this.caughtErrors[last];
+            Bool isIn = caught.stop == 0 || (ip > caught.start && ip < caught.stop);
+            if (caught.frame < this.frameCount || (caught.frame == this.frameCount && isIn)) {
+                return;
+            }
+            this.caughtErrors.removeAt(last);
+            last -= 1;
+        }
+    }
+
+    fun handleThrowOp(operand: Int, ip: Int): FletExecutionResult? {
+        if (operand == 1) {
+            this.forgetLeftErrors(ip);
+        }
         if (operand == 1 && this.caughtErrors.length == 0) {
             return this.failure(this.error("FLET9026", "A bare throw was executed without an active caught error."));
         }
         var thrown: FletThrownError? = null;
         if (operand == 1) {
-            thrown = this.caughtErrors[this.caughtErrors.length - 1];
-            this.caughtErrors.removeAt(this.caughtErrors.length - 1);
+            // The handler keeps its error: a `catch` inside it may take the one thrown, and the handler go on.
+            FletThrownError own = this.caughtErrors[this.caughtErrors.length - 1];
+            thrown = FletThrownError(own.value, own.runtimeError);
         } else {
             thrown = this.createThrownError(this.pop());
         }
@@ -4564,6 +4583,7 @@ export class FletVirtualMachine {
             }
             this.exceptionHandlers.removeAt(this.exceptionHandlers.length - 1);
         } else if (op == 52) {
+            this.forgetLeftErrors(ip);
             if (this.caughtErrors.length == 0) {
                 return 2;
             }
@@ -5766,6 +5786,7 @@ export class FletVirtualMachine {
                 }
                 this.exceptionHandlers.removeAt(this.exceptionHandlers.length - 1);
             } else if (op == 52) {
+                this.forgetLeftErrors(ip);
                 if (this.caughtErrors.length == 0) {
                     this.executedInstructionCount = executed;
                     this.stackPointer = sp;
@@ -5778,7 +5799,7 @@ export class FletVirtualMachine {
                 this.executedInstructionCount = executed;
                 this.stackPointer = sp;
                 this.syncSpan(ip);
-                FletExecutionResult? throwStop = this.handleThrowOp(operand);
+                FletExecutionResult? throwStop = this.handleThrowOp(operand, ip);
                 if (throwStop != null) {
                     return throwStop;
                 }
@@ -6732,8 +6753,14 @@ export class FletVirtualMachine {
         this.truncateStack(found.stackPointer);
         this.push(thrown.value);
         this.debuggedError = null;
+        // Where the handler is: from its first instruction to where the jump before it, the end of its try's body, goes.
+        Int start = found.catchInstructionPointer;
+        this.forgetLeftErrors(start);
+        thrown.frame = this.frameCount;
+        thrown.start = start;
+        thrown.stop = if (start > 0 && this.module.ops[start - 1] == 31 && this.module.operands[start - 1] > start) this.module.operands[start - 1] else 0;
         this.caughtErrors.add(thrown);
-        this.entryPoint = found.catchInstructionPointer;
+        this.entryPoint = start;
         return true;
     }
 

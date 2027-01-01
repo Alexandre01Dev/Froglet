@@ -1608,6 +1608,10 @@ export class ExceptionHandler {
 export class FletThrownError {
     var value: Any?;
     var runtimeError: FletRuntimeError;
+    /// The handler that has it: the calls it runs in, its first instruction and the one after its last (0: not known).
+    var frame: Int = 0;
+    var start: Int = 0;
+    var stop: Int = 0;
 
     init(value: Any?, runtimeError: FletRuntimeError) {
         this.value = value;
