@@ -105,9 +105,11 @@ unlinks='case " $* " in *" -link "*) echo "unlinked not today" > /dev/null; for 
 refused() { echo '// other' >> words.flet; with "$refuses" build refused words.flet && says refused 'not today' && prints refused "$by_clang"; }
 plainly() { "$frog" build -o "$work/out/$1" "${@:2}" > "$work/out/$1.log" 2>&1 < /dev/null; }
 told() {
-    echo '// more' >> words.flet; with "$refuses" plainly told words.flet || return 1
+    # (What is kept goes by what it holds, and a comment changes nothing of it: each has a line of its own to compile.)
+    { cat words.flet; echo 'print("told");'; } > told.flet; { cat words.flet; echo 'print("hushed");'; } > hushed.flet
+    with "$refuses" plainly told told.flet || return 1
     [ "$(grep -c 'built with clang, which is slower: not today is not known to the fast compiler yet' "$work/out/told.log")" = 1 ] || { cat "$work/out/told.log"; return 1; }
-    echo '// less' >> words.flet; with "$refuses" plainly hushed --quiet words.flet && ! grep clang "$work/out/hushed.log" && prints hushed "$by_clang"
+    with "$refuses" plainly hushed --quiet hushed.flet && ! grep clang "$work/out/hushed.log" && prints hushed "$by_clang"$'\n'hushed
 }
 unlinked() { echo '// another' >> words.flet; with "$unlinks" build unlinked words.flet && says unlinked 'Apple' && prints unlinked "$by_clang"; }
 release() {

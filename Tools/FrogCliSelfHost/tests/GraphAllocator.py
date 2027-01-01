@@ -257,7 +257,7 @@ def test(frog, folder, sanitize):
         response, = folder.glob(f".frog/cache/selfhost-rt/work_{name}-*/link.rsp")
         stamp = Path(str(linked_runtime(response)) + ".key").read_text()
         assert any(" -c " in line and unit in line for line in stamp.splitlines()), name
-        assert "fletllvm-allocator.h" in stamp
+        assert re.search(r"^runtime [0-9a-f]+", stamp, re.M), (name, stamp[-300:])   # of all the runtime's files, this header's too
     lib = folder / "lib"
     (folder / "sample.flet").write_text("export fun answer(): Int { return 17; }\n")
     run(frog, "build", "--lib", "--name", "sample", "sample.flet", "-o", lib)

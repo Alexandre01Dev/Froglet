@@ -187,7 +187,7 @@ check "claude-md: and one sentence saying why it is there" grep -q 'Claude Code'
 check "claude-md: frog new says it wrote CLAUDE.md" has new "wrote CLAUDE.md"
 check "claude-md: frog ai skills keeps the CLAUDE.md that imports AGENTS.md" has ai-skills "kept CLAUDE.md (it imports AGENTS.md)"
 check "claude-md: an existing CLAUDE.md is the same byte for byte after frog new" cmp "$work/CLAUDE.orig" "$p/kept/CLAUDE.md"
-check "claude-md: and frog new says the line to add" has new-kept "add the line @AGENTS.md"
+check "claude-md: and frog new leaves a folder that holds something, and says what to do" has new-kept "already exists and is not empty"
 check "claude-md: an existing CLAUDE.md is the same byte for byte after frog ai skills" cmp "$work/CLAUDE.orig" "$p/kept2/CLAUDE.md"
 check "claude-md: and frog ai skills says the line to add" has ai-skills-kept "add the line @AGENTS.md"
 check "claude-md: frog ai skills still writes AGENTS.md beside it" test -f "$p/kept2/AGENTS.md"

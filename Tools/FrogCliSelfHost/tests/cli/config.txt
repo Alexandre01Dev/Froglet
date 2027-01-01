@@ -159,7 +159,7 @@ $ frog config list --json
       "advanced": false,
       "available": true,
       "openChoices": false,
-      "default": "0.1.0",
+      "default": "0.0.1",
       "value": {
         "text": "0.2.0"
       }
@@ -1881,7 +1881,7 @@ $ frog config apply --json
       "advanced": false,
       "available": true,
       "openChoices": false,
-      "default": "0.1.0",
+      "default": "0.0.1",
       "value": {
         "text": "0.3.0"
       }
@@ -3604,7 +3604,7 @@ $ frog config schema
       "advanced": false,
       "available": true,
       "openChoices": false,
-      "default": "0.1.0",
+      "default": "0.0.1",
       "value": {}
     },
     {
