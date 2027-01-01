@@ -27,6 +27,10 @@ import Runtime.FletTypeFacts.{FletTypeFacts};
 import Host.StringBuilder.{join};
 import Syntax.CcmelLanguage.{ccmelExtensions};
 
+/// How deep blocks and expressions may stand in one another, counted together. Each is read by a call within the call that reads what
+/// holds it: without a bound, a file of thousands of open braces ended the process instead of being refused.
+const MOST_NESTED = 1000;
+
 /// ParseMatchParts' named tuple.
 /// ParseOptionalReturnType's result and its out colon.
 class ReturnTypeClause {
@@ -109,6 +113,10 @@ export class Parser {
     private var receiverMayOmitVoid: Bool = false;
     private var extensionNesting: Int = 0;
     private var extensionNestingReported: Bool = false;
+    /// How many blocks and expressions are being read (MOST_NESTED), and how many diagnostics there were once one too many was refused:
+    /// what the parser says after that is of the end of the file it was taken to, and is not said. -1 before.
+    private var nested: Int = 0;
+    private var refusedAt: Int = -1;
     /// Where a module-level statement (or the declaration after its `export`) starts: the one place `compute` is a modifier.
     private var pendingRole: AnnotationStatementSyntax? = null;
     private var computeModifierAt: Int = 0;
@@ -291,6 +299,9 @@ export class Parser {
         this.stateAssignments.clear();
         CompilationUnitSyntax unit = CompilationUnitSyntax(statements, this.matchToken(SyntaxKind.EndOfFileToken), strictDirective);
         unit.selectionHeaders = headers;
+        while (this.refusedAt >= 0 && this.diagnostics.items.length > this.refusedAt) {
+            this.diagnostics.items.removeAt(this.diagnostics.items.length - 1);
+        }
         return unit;
     }
 
@@ -1133,7 +1144,25 @@ export class Parser {
         return statement;
     }
 
+    /// Whether what starts here is nested too deep: refused once, and nothing more of the file is read.
+    fun isTooDeep(): Bool {
+        if (this.nested <= MOST_NESTED) { return false; }
+        if (this.refusedAt < 0) {
+            this.diagnostics.report("FLET1101", "Blocks and expressions are nested more than ${MOST_NESTED} levels deep here. The rest of the file is not read.",
+                this.source, this.cur.span());
+            this.refusedAt = this.diagnostics.count();
+        }
+        this.position = this.count;
+        this.cur = this.last;
+        return true;
+    }
+
     fun parseBlockStatement(): BlockStatementSyntax {
+        this.nested += 1;
+        if (this.isTooDeep()) {
+            this.nested -= 1;
+            return BlockStatementSyntax(SyntaxToken(SyntaxKind.OpenBraceToken, this.cur.position, ""), [], SyntaxToken(SyntaxKind.CloseBraceToken, this.cur.position, ""));
+        }
         if (this.stateScopes.length > 0) { this.stateScopes.add(Map<String, String>()); }
         SyntaxToken openBrace = this.matchToken(SyntaxKind.OpenBraceToken);
         List<StatementSyntax> statements = [];
@@ -1157,6 +1186,7 @@ export class Parser {
 
         SyntaxToken closeBrace = this.matchToken(SyntaxKind.CloseBraceToken);
         if (this.stateScopes.length > 1) { this.stateScopes.removeAt(this.stateScopes.length - 1); }
+        this.nested -= 1;
         return BlockStatementSyntax(openBrace, statements, closeBrace);
     }
 
@@ -1443,6 +1473,7 @@ export class Parser {
         while (this.diagnostics.items.length > mark.diagnostics) {
             this.diagnostics.items.removeAt(this.diagnostics.items.length - 1);
         }
+        if (this.refusedAt > this.diagnostics.items.length) { this.refusedAt = -1; }
         while (this.stateAssignments.length > mark.stateAssignments) {
             this.stateAssignments.removeAt(this.stateAssignments.length - 1);
         }
@@ -2332,6 +2363,11 @@ export class Parser {
     }
 
     fun parseBinaryExpression(parentPrecedence: Int = 0): ExpressionSyntax {
+        this.nested += 1;
+        if (this.nested > MOST_NESTED && this.isTooDeep()) {
+            this.nested -= 1;
+            return LiteralExpressionSyntax(SyntaxToken(SyntaxKind.NumberToken, this.cur.position, "", 0));
+        }
         ExpressionSyntax? left = null;
         Int unaryPrecedence = SyntaxFacts.getUnaryOperatorPrecedence(this.cur.kind);
 
@@ -2391,6 +2427,7 @@ export class Parser {
             result = BinaryExpressionSyntax(result, operatorToken, right);
         }
 
+        this.nested -= 1;
         return result;
     }
 
