@@ -2005,7 +2005,7 @@ fun quotedWords(line: String): List<String> {
 /// them they are left out without a word: read the change against the adapters, then write its length and mark here
 /// (tests/GraphSources.py gives both).
 export fun auditedMemorySource(name: String, text: String): Bool {
-    if (name == "froglet-rt.c") { return text.utf8Length == 383170 && textTag(text) == "127666a9286d3f1d"; }
+    if (name == "froglet-rt.c") { return text.utf8Length == 384118 && textTag(text) == "4500482936ad3faa"; }
     if (name == "froglet-rt.h") { return text.utf8Length == 278043 && textTag(text) == "3f4611192caa6c7b"; }
     if (name == "froglet-rt-mem.h") { return text.utf8Length == 16657 && textTag(text) == "6309122b6c3605b4"; }
     return false;

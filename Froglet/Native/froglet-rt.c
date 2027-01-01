@@ -339,8 +339,6 @@ struct FrogletWorld {
     uint64_t gc_bytes_after;
     /* What the world may hold before a collection runs however few candidates wait: see froglet_gc_measure. */
     uint64_t gc_bytes_next;
-    /* The program asked for a collection itself: froglet_cycle_candidate then remembers everything from the start. */
-    bool gc_asked;
     bool gc_adaptive;
     uint64_t trim_threshold;
     uint64_t freed_since_trim;
@@ -403,6 +401,27 @@ struct FrogletWorld {
 };
 
 static FROGLET_RT_TLS FrogletWorld *froglet_world_now = NULL;
+
+/* A program built to wait for a million candidates or more before it collects its cycles (FROG_RUNTIME_GC_THRESHOLD: frog, which mostly
+ * runs for a second) is not to pay for a collection that never comes: while it holds less than 64 bytes for each of them,
+ * froglet_cycle_candidate remembers none, and no more than that can stay lost. Once it has asked for a collection itself, as one that
+ * stays open does, all are. One for all the threads, and no thread's own: it is looked at each time a count goes down. */
+#ifdef FROGLET_RT_WORKERS
+#include <stdatomic.h>
+typedef atomic_bool FrogletFlag;
+#define FROGLET_FLAG_IS(flag) atomic_load_explicit(&(flag), memory_order_relaxed)
+#define FROGLET_FLAG_SET(flag, value) atomic_store_explicit(&(flag), value, memory_order_relaxed)
+#else
+typedef bool FrogletFlag;
+#define FROGLET_FLAG_IS(flag) (flag)
+#define FROGLET_FLAG_SET(flag, value) ((flag) = (value))
+#endif
+static FrogletFlag froglet_unnoted;
+static FrogletFlag froglet_notes_settled; /* froglet_unnoted has been decided */
+static void froglet_note_cycles(void) {
+    FROGLET_FLAG_SET(froglet_notes_settled, true);
+    FROGLET_FLAG_SET(froglet_unnoted, false);
+}
 
 FROGLET_RT_API FROGLET_RT_TLS int32_t froglet_pool_capacity = FROGLET_POOL_CAPACITY;
 FROGLET_RT_API FROGLET_RT_TLS int64_t froglet_fuel_left = INT64_MAX;
@@ -544,6 +563,12 @@ static void froglet_world_apply(FrogletWorld *world, const FrogletSettings *sett
     world->gc_adaptive = settings->gc_threshold == 0 || settings->gc_threshold == FROGLET_SETTING_OFF;
     world->gc_threshold = world->gc_adaptive ? FROGLET_CYCLE_THRESHOLD : settings->gc_threshold;
     world->gc_threshold_live = world->gc_threshold;
+    /* (By the first world, the program's own: its threads start later.) */
+    if (!FROGLET_FLAG_IS(froglet_notes_settled) && !world->gc_adaptive && froglet_default_gc_threshold >= 1000000 &&
+            world->gc_threshold == (uint64_t)froglet_default_gc_threshold) {
+        FROGLET_FLAG_SET(froglet_unnoted, true);
+        FROGLET_FLAG_SET(froglet_notes_settled, true);
+    }
     uint64_t pool = settings->pool_capacity == FROGLET_SETTING_OFF ? 0 : settings->pool_capacity;
     world->pool_capacity = (int32_t)(pool > INT32_MAX ? INT32_MAX : pool);
     world->fail_at = settings->fail_at == FROGLET_SETTING_OFF ? 0 : settings->fail_at;
@@ -1114,6 +1139,8 @@ static bool froglet_mem_admit(FrogletWorld *world, size_t size) {
 
 static void froglet_mem_taken(FrogletWorld *world, size_t usable) {
     world->bytes += usable;
+    if (FROGLET_FLAG_IS(froglet_unnoted) && world->bytes >= world->gc_threshold * 64u)
+        froglet_note_cycles();
     if (world->bytes > world->peak_bytes)
         world->peak_bytes = world->bytes;
     if (world->pressure_armed && world->pressure_mark != 0 && world->bytes >= world->pressure_mark) {
@@ -2300,6 +2327,8 @@ static bool froglet_holds_cyclic(const void *cell, uint8_t type) {
 }
 
 FROGLET_RT_API void froglet_cycle_candidate(void *cell, uint8_t type) {
+    if (FROGLET_FLAG_IS(froglet_unnoted))
+        return;
     uint8_t *state = froglet_state_of(cell, type);
     if ((*state & FROGLET_COLOR_MASK) == FROGLET_PURPLE)
         return;
@@ -2316,15 +2345,9 @@ FROGLET_RT_API void froglet_cycle_candidate(void *cell, uint8_t type) {
         return;
     }
 #endif
-    FrogletWorld *world = froglet_world_current();
-    /* A program told to wait for a million candidates or more (FROG_RUNTIME_GC_THRESHOLD: frog, which mostly runs for a second) is not
-     * to pay for a collection that never comes. While it holds less than 64 bytes for each of them, none is remembered: no more than
-     * that can stay lost. Once it has asked for a collection, as one that stays open does, all are. */
-    if (world != NULL && world->gc_threshold >= 1000000u && !world->gc_adaptive && !world->gc_asked &&
-            world->bytes < world->gc_threshold * 64u)
-        return;
     if (!froglet_holds_cyclic(cell, type))
         return;
+    FrogletWorld *world = froglet_world_current();
     /* No room, and the system refuses more: the cell is not remembered. That is safe — trial deletion only ever
      * frees what it was shown — and it is counted; the next decrement of the cell proposes it again. */
     if (world == NULL || !froglet_nodes_push(&world->roots, cell, type)) {
@@ -2575,8 +2598,7 @@ FROGLET_RT_API void froglet_collect_cycles(void) {
 }
 
 FROGLET_RT_API uint64_t froglet_gc_collect(void) {
-    if (froglet_world_now != NULL)
-        froglet_world_now->gc_asked = true;
+    froglet_note_cycles();
     return froglet_collect_some(froglet_world_now, SIZE_MAX);
 }
 
@@ -2645,8 +2667,7 @@ FROGLET_RT_API bool froglet_gc_has_grown(void) {
 
 FROGLET_RT_API int64_t froglet_memory_collect(void) {
     FrogletWorld *world = froglet_world_current();
-    if (world != NULL)
-        world->gc_asked = true;
+    froglet_note_cycles();
     uint64_t freed = froglet_collect_some(world, SIZE_MAX);
     return freed > INT64_MAX ? INT64_MAX : (int64_t)freed;
 }
@@ -2654,7 +2675,7 @@ FROGLET_RT_API int64_t froglet_memory_collect(void) {
 FROGLET_RT_API int64_t froglet_memory_collect_for(int64_t microseconds) {
     if (froglet_world_current() == NULL)
         return 0;
-    froglet_world_now->gc_asked = true;
+    froglet_note_cycles();
     uint64_t budget = microseconds <= 0 ? 1u : (uint64_t)microseconds * 1000u;
     uint64_t left = froglet_gc_step(budget);
     return left > INT64_MAX ? INT64_MAX : (int64_t)left;
