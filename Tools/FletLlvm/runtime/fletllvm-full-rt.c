@@ -2678,6 +2678,10 @@ static const char *fletllvm_shown_type(const char *name, char *to, size_t size) 
 /* A library with a page (fletllvm-dom.h): what the type of a page value is called, and whether it is of a type. */
 static const char *fletllvm_page_type_name(const FrogletValue *value);
 static bool fletllvm_page_is(const FrogletValue *value, const char *bare);
+/* The type of a value of std.webgl's, NULL for another's; a member of one (fletllvm-webgl.h). */
+static const char *fletllvm_gl_type_name(const FrogletValue *value);
+static void fletllvm_gl_member(const FrogletValue *receiver, const char *name, const FrogletValue *args, int32_t argc, FrogletValue *out,
+    FrogletStatus *status);
 #endif
 
 /* The type an Ok (`ok`), or an Err, of `bare`, a Result<T, E>, holds; false for a Result without arguments. */
@@ -2829,6 +2833,10 @@ static bool fletllvm_matches_type_name(FletLlvmModule *mod, const FrogletValue *
         return val->kind == FROGLET_FUNCTION;
     if (strcmp(bare, "Function") == 0 && val->kind == FROGLET_FUNCTION)
         return true;
+#ifdef FLETLLVM_PAGE
+    if (fletllvm_gl_type_name(val) != NULL)
+        return strcmp(bare, fletllvm_gl_type_name(val)) == 0;
+#endif
     if (val->kind == FROGLET_OBJECT && froglet_class_of(froglet_as_object(*val))->order == FROGLET_CLASS_OF_HOST)
         return strcmp(bare, froglet_class_of(froglet_as_object(*val))->name) == 0;
     /* A record's type name starts with its definition's key and no other type's does: a record and another type that the
@@ -3049,6 +3057,10 @@ static const char *fletllvm_runtime_type_name(FletLlvmModule *mod, const Froglet
         case FROGLET_OBJECT: {
             FletLlvmObjectCell *obj = (FletLlvmObjectCell *)(*value).payload.reference;
             tn = froglet_class_of(&obj->header)->name;
+#ifdef FLETLLVM_PAGE
+            if (fletllvm_gl_type_name(value) != NULL)
+                tn = fletllvm_gl_type_name(value);
+#endif
             break;
         }
         case FROGLET_RECORD:
@@ -5609,6 +5621,12 @@ FROGLET_SMALL static void fletllvm_fail_member(FrogletStatus *status, const Frog
 
 static inline __attribute__((always_inline)) void fletllvm_property_known(const FrogletValue *receiver, const char *prop,
     FrogletValue *out, FrogletStatus *status) {
+#ifdef FLETLLVM_PAGE
+    if (fletllvm_gl_class_of(receiver) != NULL) {
+        fletllvm_gl_member(receiver, prop, NULL, -1, out, status);
+        return;
+    }
+#endif
 #ifdef FROGLET_RT_WORKERS
     if (receiver->kind == FROGLET_OBJECT && fletllvm_class_of(froglet_class_of((FrogletObject *)receiver->payload.reference)) == NULL) {
         FrogletValue member;
@@ -5775,6 +5793,12 @@ FROGLET_SMALL static bool fletllvm_takes_length(const FrogletValue *argument, co
 static inline __attribute__((always_inline)) void fletllvm_method_known(FletLlvmModule *mod, const FrogletValue *receiver, const char *m,
     uint8_t id, FrogletValue *args, int32_t argc, FrogletValue *out, FrogletStatus *status) {
     (void)mod;
+#ifdef FLETLLVM_PAGE
+    if (fletllvm_gl_class_of(receiver) != NULL) {
+        fletllvm_gl_member(receiver, m, args, argc, out, status);
+        return;
+    }
+#endif
 #ifdef FROGLET_RT_WORKERS
     if (receiver->kind == FROGLET_OBJECT && fletllvm_class_of(froglet_class_of((FrogletObject *)receiver->payload.reference)) == NULL) {
         FrogletValue member;
@@ -6163,6 +6187,12 @@ void fletllvm_call_by_name(FletLlvmModule *mod, const FrogletValue *receiver, in
     }
     if (flet_dynamic_call(mod, receiver, ++m, args, argc, out, status))
         return;
+#ifdef FLETLLVM_PAGE
+    if (fletllvm_gl_class_of(receiver) != NULL) {
+        fletllvm_gl_member(receiver, m, args, argc, out, status);
+        return;
+    }
+#endif
     uint8_t id = fletllvm_method_id(mod, name_const_idx, m);
     if (id == FLETLLVM_M_OTHER)
         fletllvm_fail_saying(status, "FLET2005", "A value of type '%s' has no method '%.*s'.", fletllvm_runtime_type_name(mod, receiver),

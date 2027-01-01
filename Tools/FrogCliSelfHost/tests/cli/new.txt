@@ -777,12 +777,12 @@ $ frog new ada.x --lib --json
 = exit 0
 $ frog new ada.y --targets vm,zap
 error: Invalid command
-  'zap' is not a choice of Targets: vm, il, native, web, jvm.
+  'zap' is not a choice of Targets: vm, native, web, jvm.
   → Help: frog help new
 = exit 64
 $ frog new ada.y --targets none
 error: Invalid command
-  a project runs on at least one target: vm, il, native, web, jvm.
+  a project runs on at least one target: vm, native, web, jvm.
   → Help: frog help new
 = exit 64
 $ frog new ada.y --license no license

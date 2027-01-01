@@ -56,14 +56,19 @@ check new-settings-said "frog new did not say it wrote .claude/settings.json" gr
 check settings-hook "settings.json does not run frog fix --hook on Write|Edit" bash -c "grep -q '\"command\": \"frog fix --hook\"' '$work/p/demo/.claude/settings.json' && grep -q '\"matcher\": \"Write|Edit|MultiEdit\"' '$work/p/demo/.claude/settings.json'"
 check settings-json "settings.json is not JSON" node -e 'JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"))' "$work/p/demo/.claude/settings.json"
 check settings-format "settings.json does not set FROG_FORMAT=agent" grep -q '"FROG_FORMAT": "agent"' "$work/p/demo/.claude/settings.json"
+check new-template "frog new did not write the program, its module and its test: $(ls -A "$work/p/demo" | tr '\n' ' ')" test -f "$work/p/demo/main.flet" -a -f "$work/p/demo/greeting.flet" -a -f "$work/p/demo/greeting_test.flet"
 check new-others "AGENTS.md, CLAUDE.md or .mcp.json missing" test -f "$work/p/demo/AGENTS.md" -a -f "$work/p/demo/CLAUDE.md" -a -f "$work/p/demo/.mcp.json"
 check agents-hook-line "AGENTS.md does not name the hook" grep -q "frog fix --hook" "$work/p/demo/AGENTS.md"
 f "$work/p" new bare --no-agent-files > "$work/bare.log" 2>&1
 check no-agent-files "--no-agent-files wrote an agent file: $(ls -A "$work/p/bare" | tr '\n' ' ')" \
-    bash -c "cd '$work/p/bare' && [ ! -e AGENTS.md ] && [ ! -e CLAUDE.md ] && [ ! -e .mcp.json ] && [ ! -e .claude ] && [ -f project.pad ]"
+    bash -c "cd '$work/p/bare' && [ ! -e AGENTS.md ] && [ ! -e CLAUDE.md ] && [ ! -e .mcp.json ] && [ ! -e .claude ] && [ -f project.pad ] && [ -f greeting_test.flet ]"
+f "$work/p" new kind --kind app > "$work/kind.log" 2>&1
+check kind-no-agent-files "--kind wrote an agent file: $(ls -A "$work/p/kind" | tr '\n' ' ')" \
+    bash -c "[ -f '$work/p/kind/greeting.flet' ] && [ ! -e '$work/p/kind/AGENTS.md' ] && [ ! -e '$work/p/kind/.claude' ]"
 mkdir -p "$work/p/keep/.claude"
 printf '{ "permissions": {} }\n' > "$work/p/keep/.claude/settings.json"
-f "$work/p" new keep > "$work/keep.log" 2>&1
+# (`frog new` refuses a folder that holds something: `frog init` is for those.)
+f "$work/p/keep" init > "$work/keep.log" 2>&1
 check settings-kept "an existing settings.json was changed or not said: $(grep settings "$work/keep.log")" \
     bash -c "grep -q 'kept .claude/settings.json: add' '$work/keep.log' && [ \"\$(cat '$work/p/keep/.claude/settings.json')\" = '{ \"permissions\": {} }' ]"
 

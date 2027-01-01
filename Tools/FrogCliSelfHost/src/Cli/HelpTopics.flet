@@ -838,8 +838,9 @@ fun helpBesides(name: String): List<String> {
             "--contracts           tests drawn from the contracts (--runs <n>, --seed <n>, --engine <name>)"];
     }
     if (name == "new") {
-        return ["Use --agent-files for the compact starter with project.pad, main.flet and the files agents",
-            "read (AGENTS.md, CLAUDE.md, .mcp.json, .claude/settings.json; --no-agent-files leaves them out).",
+        return ["A name alone gives a program, its test and the files agents read (AGENTS.md, CLAUDE.md,",
+            ".mcp.json, .claude/settings.json; --no-agent-files leaves these out). With --kind: no file for agents.",
+            "--ui: a screen and its styles beside a main.flet; --agent-files: that main.flet without the screen.",
             "--template alone lists the starters of the AI folder; --template <starter> copies one.",
             "This frog has no wizard and no window: --wizard and --gui are refused."];
     }

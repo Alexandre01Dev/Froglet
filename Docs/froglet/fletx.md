@@ -181,7 +181,10 @@ compiler; without it the include reports FLET1280).
 
 A class is named by what it declares, not by its style: `card` gives `lf-` and twelve digits for each of its declarations, and
 nothing in the page is called `card`. So two `.moss` files may each have a `card`, and a declaration written twice is one
-class. The frames of an animation keep its name and end with a hash of them: `rise` is `lf-kf-rise-d83fc2`.
+class. Where a style counts on the order of its own rules (a breakpoint over what the style says outside it, `padding-left` over
+`padding`, `:active` over `:hover`), the names of those rules hold the whole group, and only a style that says the same group
+shares them: the order of a page's sheets changes nothing. A breakpoint counts as its width, so `wide` may be 700px in one file and
+500px in another. The frames of an animation keep its name and end with a hash of them: `rise` is `lf-kf-rise-d83fc2`.
 
 **The names change when the style changes: never write one in a script, a style sheet or a test.** A frog built from this
 repository before 23 December 2026 wrote `.moss-card`; what looked for it finds nothing now, and nothing at build time says so.
@@ -203,6 +206,26 @@ export fun App(): Node {
 
 `Examples/Froglet/moss-names` is this example, whole. A sheet of your own that has no layer wins over the classes of a `.moss`
 file, whatever its selector: they are in layers.
+
+### An element without a style
+
+A `div` with no style is a row, not a block: two paragraphs in it are side by side. A `.moss` file that has no `page { }`
+section brings a base with it, so that an element without a style is the same in a browser and in LilyFrame's native interface.
+It applies to the whole page, not only to the styles of that file:
+
+| Element | With the base |
+| --- | --- |
+| `div`, `ul`, `ol`, `li`, `hr`, `iframe` | `display: flex`, so a row |
+| `p`, `h1` to `h6`, `span`, `a`, `img` | `display: block`; a `span` or an `a` inside a text is `inline` |
+| all of these | no margin, padding, border or list marker, the text size and weight of their parent, `position: relative` |
+
+The others (`main`, `section`, `button`) are as the browser has them. In a row, a child whose content is all `position: absolute` has
+no width, and an empty `inline-block` stands at the top instead of on the text's line. For a page written as ordinary HTML:
+
+- `display: block` in the style of that `div`: any style wins over the base;
+- or a `page { }` section, for instance `page { body { margin: 0 } }`, **in every `.moss` file of the page**. The browser's own
+  defaults are then back, with its font, its margins and its headings. One file without the section brings the base back for the
+  whole page, whatever the order of the files, and `frog build` and `frog embed` warn of it (FLET1355).
 
 ### Live tokens
 

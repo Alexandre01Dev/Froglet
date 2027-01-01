@@ -60,7 +60,7 @@ import Cli.Weight.Report.{WeightReport, sizeFrom};
 import Cli.WebEmitter.{emitWebBuild, findIncludedPage, FrogletScript, frogletScripts, sitePageHtml};
 import Moss.MossLive.{useLiveTokens, tokensAreLive};
 import Diagnostics.FixTable.{splitOn};
-import Cli.PageWriter.{directPrintModule, mossPageOf, PageStyles, writeScreenPage, writePageModule, writePageRuntime, screenCss, mossSheetsOf, partsOfModule, templatesHtml, templatesOfModule, warnOfMissing};
+import Cli.PageWriter.{directPrintModule, keepPageStyles, PageStyles, writeScreenPage, writePageModule, writePageRuntime, screenCss, mossSheetsOf, partsOfModule, templatesHtml, templatesOfModule, warnOfMissing};
 import Syntax.SyntaxTree.{SyntaxTree};
 import Syntax.SyntaxNodes.{StatementSyntax, ExportDeclarationSyntax, FunctionDeclarationSyntax, CompilationUnitSyntax, ParameterSyntax, FileSelectionHeader};
 import Syntax.SyntaxToken.{SyntaxToken};
@@ -115,7 +115,7 @@ fun frogVersion(): String {
 
 fun printHelp() {
     print(cliVersion());
-    print("AI agent: run frog brief before writing Froglet; frog new <name> --agent-files writes the project's AGENTS.md.");
+    print("AI agent: run frog brief before writing Froglet; frog new <name> writes the project's AGENTS.md.");
     print("");
     print("Usage: frog <command> [options] [file.flet] [-- program-args...]");
     print("");
@@ -147,8 +147,8 @@ fun printHelp() {
     print("  run [file] [-- args...]      Run natively by default. Use --vm for the built-in Froglet VM");
     print("  test [path…] [--filter text]  Run the test… functions of the *_test.flet files, each in a process of its own;");
     print("                               --filter: the files or tests whose name has it; --max-seconds <n>: per test (120, 0: none)");
-    print("  new <name> [--kind app|lib]  Create a project. --agent-files or --ui selects the compact starter with AGENTS.md,");
-    print("                               CLAUDE.md, .mcp.json and .claude/settings.json for agents (--no-agent-files: none)");
+    print("  new <name> [--kind app|lib]  Create a project. A name alone, or --ui for a screen, also writes AGENTS.md, CLAUDE.md,");
+    print("                               .mcp.json and .claude/settings.json for agents (--no-agent-files: none)");
     print("  new <name> --template <s>    Create a project as a copy of a starter (--template alone lists them)");
     print("  example <word|id>            Examples for a word, or one example: its code and output");
     print("  doc <Type|package|T.member>  A type or package: its members (--all: the whole page); FLETnnnn too");
@@ -418,15 +418,18 @@ fun chooseMossTokens(args: CliArguments): String? {
     return null;
 }
 
-/// With live tokens, what does not follow them in the sheets of a page: said without --warnings too, for whoever asked
-/// for them to know.
-fun tellFixedTokens(modules: List<BytecodeModule>, args: CliArguments) {
-    if (!tokensAreLive() || args.hasFlag("quiet")) { return; }
-    List<Diagnostic> fixed = [];
-    for (mod in modules) {
-        for (one in mossPageOf(mod).fixed) { fixed.add(one); }
+/// What the styles of a build's pages are warned of, said without --warnings too: some of a page's files bring the MOSS base to
+/// all of it; and with live tokens what does not follow them, for whoever asked for them to know.
+fun tellPageStyles(modules: List<BytecodeModule>, args: CliArguments) {
+    List<PageStyles> pages = keepPageStyles(modules);
+    if (args.hasFlag("quiet")) { return; }
+    List<Diagnostic> said = [];
+    for (page in pages) {
+        if (tokensAreLive()) { for (one in page.fixed) { said.add(one); } }
+        Diagnostic? mixed = page.mixed;
+        if (mixed != null) { said.add(mixed as Diagnostic); }
     }
-    printDiagnostics(withoutRepeats(fixed), true, diagnosticFormat(args));
+    printDiagnostics(withoutRepeats(said), true, diagnosticFormat(args));
 }
 
 /// Whether the module of a page is written as JavaScript. It is, unless the build is asked for the machine (--no-direct-js, or
@@ -1150,7 +1153,7 @@ fun buildScreens(args: CliArguments, input: String, manifest: ProjectManifest? =
     }
     List<BytecodeModule> modules = [];
     for (res in results) { modules.add(res.module as BytecodeModule); }
-    tellFixedTokens(modules, args);
+    tellPageStyles(modules, args);
     // One runtime for the whole build: the union of what its screens use, written once after every module.
     PageUsage usage = PageUsage(args.hasFlag("keep-all"));
     var onMachine = 0; // the modules that need it
@@ -1442,7 +1445,7 @@ fun cmdBuild(args: CliArguments): Int {
         return 1;
     }
     BytecodeModule mod = res.module as BytecodeModule;
-    if (wantWeb || wantBytecode || wantLib) { tellFixedTokens([mod], args); }
+    if (wantWeb || wantBytecode || wantLib) { tellPageStyles([mod], args); }
     var compiled = now();
     // The bytecode file is written only when one is asked for (--bytecode, or FROG_KEEP_BYTECODE=1 for the copy a
     // native build keeps beside its units): a native build hands the module to the LLVM back end in memory.

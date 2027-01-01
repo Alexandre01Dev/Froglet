@@ -1059,6 +1059,11 @@ void fletllvm_lib_runtime_destroy(uint32_t magic, void *runtime) {
     FletLibSlot *slot = fletllvm_lib_slot_of(magic, true, runtime, &place, &uses);
     if (slot == NULL)
         return;
+#ifdef FLETLLVM_PAGE
+    /* A call of this runtime is waiting for the host's answer: it would come back to a runtime that is gone. */
+    if (fletllvm_page_asking)
+        return;
+#endif
 #ifdef FROGLET_RT_WORKERS
     /* A child cannot wait for the domain it runs in to join it. */
     if (fletllvm_crew_self != NULL) {
@@ -2469,10 +2474,14 @@ static int32_t fletllvm_lib_page_dispatched(void *view, FletLlvmModule *mod, voi
         fletllvm_page_timer_set = fletllvm_page_timer_set && asked->listener != fletllvm_page_timer_wake;
         return FROGLET_LIB_OK;
     }
-    if (!froglet_dom_listener_held(asked->listener))
+    int64_t watched = fletllvm_gl_listener(asked->listener);
+    if (watched < 0 && !froglet_dom_listener_held(asked->listener))
         return fletllvm_lib_no_listener(view);
     FrogletValue argument = froglet_dom_handle(asked->event, 3);
-    fletllvm_page_run(mod, asked->listener, &argument, asked->event != 0 ? 1 : 0, &status);
+    if (watched >= 0)
+        fletllvm_gl_run(mod, watched, &status);
+    else
+        fletllvm_page_run(mod, asked->listener, &argument, asked->event != 0 ? 1 : 0, &status);
     return status.code != NULL ? fletllvm_lib_failed(view, &status) : FROGLET_LIB_OK;
 }
 
@@ -2512,7 +2521,7 @@ int32_t fletllvm_lib_dom_message(uint32_t magic, void *runtime, int64_t listener
 static int32_t fletllvm_lib_page_forgot(void *view, FletLlvmModule *mod, void *with) {
     (void)mod;
     int64_t listener = ((const FletLibPageCall *)with)->listener;
-    return fletllvm_page_is_wake(listener) || froglet_dom_forget_listener(listener) ? FROGLET_LIB_OK : fletllvm_lib_no_listener(view);
+    return fletllvm_page_is_wake(listener) || fletllvm_gl_forget(listener) || froglet_dom_forget_listener(listener) ? FROGLET_LIB_OK : fletllvm_lib_no_listener(view);
 }
 
 int32_t fletllvm_lib_dom_forget(uint32_t magic, void *runtime, int64_t listener) {

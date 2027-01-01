@@ -353,6 +353,8 @@ class Embedding {
             kept.severity = FletDiagnosticSeverity.Information;
             this.problems.add(kept);
         }
+        Diagnostic? mixed = look.mixed;
+        if (mixed != null) { this.problems.add(mixed as Diagnostic); }
         List<EmbedStyle> styles = stylesOf(look.tokens);
         List<String> properties = [];
         for (token in look.tokens) {

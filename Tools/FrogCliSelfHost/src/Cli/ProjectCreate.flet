@@ -1,5 +1,6 @@
 // `frog new` and `frog init` with the options of the C# frog (Tools/FrogCli/Cli.New.cs, Cli.Wizard.cs, Cli.NewLanguage.cs,
 // FrogProjectCreator): what they write and say, without its wizard, its window and the editors it starts. The compact starter with agent files stays available in Commands.flet.
+import Cli.AgentFiles.{writeAgentFiles};
 import Cli.CliArgs.{CliArguments};
 import Cli.Json.{JsonValue, parseJson};
 import Cli.JsonTree.{jsonText, jsonNumber, jsonObject, jsonTexts, putJson, jsonIndented};
@@ -345,7 +346,8 @@ fun commandLineOf(project: NewProject): String {
     return line;
 }
 
-fun createProject(args: CliArguments, project: NewProject, folder: String, requested: String): Int {
+/// `forAgents`: the files an AI agent reads are written too (writeAgentFiles).
+fun createProject(args: CliArguments, project: NewProject, folder: String, requested: String, forAgents: Bool = false): Int {
     String? problem = projectProblem(project);
     if (problem != null) { return sayUsage("new", problem as String); }
     if (args.getValue("open") != null) { return sayRefused("this frog starts no editor: --open is the C# frog's."); }
@@ -365,6 +367,7 @@ fun createProject(args: CliArguments, project: NewProject, folder: String, reque
         created.add(writtenLine(folder, file));
         paths.add(file.path);
     }
+    if (forAgents) { for (line in writeAgentFiles(folder, project.name)) { created.add(line); } }
     var code = 0;
     if (project.dependencies.length > 0) {
         List<String> words = ["add"];
@@ -520,10 +523,11 @@ fun asksReference(args: CliArguments): Bool {
     return (template != null && isTemplateOfReference(template as String)) || args.positionals.length > 1;
 }
 
-/// Use the project templates unless the caller asks for a self-hosted starter.
+/// Use the project templates unless the caller asks for a self-hosted starter. A name alone gives the program's template and
+/// the files an agent reads: whoever says what they want (`--kind`) gets that and nothing beside it.
 export fun newProject(args: CliArguments): Int? {
     if (!asksReference(args) && (args.hasFlag("ui") || args.hasFlag("template") || args.getValue("template") != null ||
-        args.hasFlag("agent-files") || args.hasFlag("no-agent-files"))) { return null; }
+        args.hasFlag("agent-files"))) { return null; }
     if (args.hasFlag("catalog")) { return sayRefused("this frog has no project window, so no catalog of it.", "frog new --template lists the starters."); }
     if (args.getValue("open") != null && args.hasFlag("no-open")) { return sayUsage("new", "--open and --no-open disagree: pick one."); }
     if (args.positionals.length > 1 && args.positionals[0] == "language") { return newLanguage(args); }
@@ -559,7 +563,8 @@ export fun newProject(args: CliArguments): Int? {
     if (described == null) { return sayUsage("new", Refused.message); }
     String requested = if (qualified) FletPackageNaming.shortName(word) else word;
     String folder = getFullPath(requested);
-    return if (canHold(folder, requested)) createProject(args, described as NewProject, folder, requested) else sayKept();
+    Bool forAgents = !asksReference(args) && !args.hasFlag("no-agent-files");
+    return if (canHold(folder, requested)) createProject(args, described as NewProject, folder, requested, forAgents) else sayKept();
 }
 
 /// Adopt existing sources or create the same starter as an explicit folder.
@@ -567,7 +572,7 @@ export fun initProject(args: CliArguments): Int? {
     String? requested = args.firstPositional();
     Bool asked = requested != null || args.getValue("template") != null || args.hasFlag("lib");
     String folder = if (requested == null) currentDirectory() else getFullPath(requested as String);
-    if (!asked && FletProjectManifest.findIn(folder) == null && (args.hasFlag("ui") || args.hasFlag("agent-files") || args.hasFlag("no-agent-files"))) { return null; }
+    if (!asked && FletProjectManifest.findIn(folder) == null && (args.hasFlag("ui") || args.hasFlag("agent-files"))) { return null; }
     String? found = templateKind(args);
     if (found == null) { return sayUsage("init", Refused.message); }
     String kind = found as String;
@@ -605,6 +610,7 @@ export fun initProject(args: CliArguments): Int? {
             created.add("${padded(".gitignore", 20)}  now ignores .frog/");
         }
     }
+    if (!asked && !args.hasFlag("no-agent-files")) { for (line in writeAgentFiles(folder, name)) { created.add(line); } }
     announce(kind, name, folder, created, requested);
     return 0;
 }

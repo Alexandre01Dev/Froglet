@@ -4,8 +4,8 @@
  * runtime: a program and any other library have none of it.
  *
  * Froglet's own copy of the page part of LilyFrame's page runner (native/lilyframe-host/fletvm/fletvm-dom.c, and the C
- * it takes from Froglet/Compilation/C/FletCDom.cs), without the runner's link channel and its std.webgl. The runner keeps
- * its file: it runs bytecode from the network, and this one only runs a library built from local sources.
+ * it takes from Froglet/Compilation/C/FletCDom.cs), without the runner's link channel. std.webgl is in fletllvm-webgl.h. The
+ * runner keeps its files: it runs bytecode from the network, and these only run a library built from local sources.
  */
 #ifndef FLETLLVM_DOM_H
 #define FLETLLVM_DOM_H
@@ -362,9 +362,12 @@ static const FletLlvmPageMember fletllvm_page_members[] = {
 };
 #define FLETLLVM_PAGE_MEMBERS ((int32_t)(sizeof fletllvm_page_members / sizeof fletllvm_page_members[0]))
 
-/* For each native of the module: its member from 1, 0 when it is not std.dom's, -1 when it was not looked up yet. */
+/* For each native of the module: its member from 1, 0 when it is not the page's, -1 when it was not looked up yet; from -2
+ * down, a function of std.webgl's (fletllvm_gl_functions). */
 static int16_t *fletllvm_page_natives;
 static int32_t fletllvm_page_native_count;
+
+static int32_t fletllvm_gl_function(const char *name); /* fletllvm-webgl.h */
 
 static int16_t fletllvm_page_member(const FletLlvmModule *mod, int32_t native) {
     if (fletllvm_page_native_count != mod->native_count) {
@@ -376,9 +379,13 @@ static int16_t fletllvm_page_member(const FletLlvmModule *mod, int32_t native) {
         fletllvm_page_natives = fresh;
         fletllvm_page_native_count = mod->native_count;
     }
-    if (fletllvm_page_natives[native] < 0) {
+    if (fletllvm_page_natives[native] == -1) {
         const char *name = mod->natives[native];
         int16_t found = 0;
+        if (name != NULL && strncmp(name, "std.webgl.", 10) == 0) {
+            int32_t function = fletllvm_gl_function(name + 10);
+            found = function >= 0 ? (int16_t)(-2 - function) : 0;
+        }
         if (name != NULL && strncmp(name, "std.dom.", 8) == 0)
             for (int32_t i = 0; i < FLETLLVM_PAGE_MEMBERS && found == 0; i++)
                 if (strcmp(name + 8, fletllvm_page_members[i].name) == 0)
@@ -392,6 +399,8 @@ static bool fletllvm_page_wrong(FrogletStatus *status) {
     froglet_fail(status, "FLET2005", "A page call was given a value of another type.");
     return false;
 }
+
+#include "fletllvm-webgl.h"
 
 /* One argument put in the call. False when it is refused (status says why). `*fresh` gets a listener this call added. */
 static bool fletllvm_page_argument(const FletLlvmPageMember *member, FletLlvmPageParameter parameter, FrogletValue value,
@@ -640,6 +649,10 @@ static bool fletllvm_page_call(FletLlvmModule *mod, int32_t native, uint8_t id, 
     switch (id) {
     case FLETLLVM_N_OTHER: {
         int16_t at = fletllvm_page_member(mod, native);
+        if (at < -1) { /* std.webgl's */
+            value = fletllvm_gl_call_function(-2 - at, args, argc, status);
+            break;
+        }
         if (at <= 0)
             return false;
         value = fletllvm_page_ask_member(&fletllvm_page_members[at - 1], args, argc, status);
@@ -729,6 +742,7 @@ static void froglet_dom_release(void) {
     froglet_dom_listener_index_capacity = froglet_dom_listener_index_used = froglet_dom_listener_free_from = 0;
     froglet_trace_depth = 0;
     froglet_trace_sent = 0;
+    fletllvm_gl_release();
     froglet_dom_host = NULL;
     froglet_dom_context = NULL;
     froglet_dom_document_id = 0;

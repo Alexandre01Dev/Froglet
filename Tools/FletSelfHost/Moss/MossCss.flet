@@ -1,6 +1,6 @@
 // The CSS of a resolved MOSS sheet and the classes it gives each style. A port of LilyFrame's AtomicCssEmitter and
-// CssTokenExporter (src/LilyFrame.Style/Moss, C#), without the checks of a sheet built by a program: the names, the
-// order and the text are the C#'s.
+// CssTokenExporter (src/LilyFrame.Style/Moss, C#), without the checks of a sheet built by a program: the order and the
+// text are the C#'s, and the names, but for the classes of a group and those under a width (below).
 //
 //   @layer lf-page,lf-elements,lf-base,lf-variants.v0,…,lf-combos.c0,…;   the cascade layers, in order
 //   @layer lf-page{…}                      the page base (without a `page { }` section)
@@ -12,7 +12,16 @@
 //   @keyframes lf-kf-appear-3f2a91{0%{opacity:0;}…}          the frames an `animation` names
 //
 // A class is one declaration under one condition, in one layer, and its name is a hash of the four: styles that say the
-// same thing share it, in one file or in two, and two files that name a style alike do not mix. An ancestor term
+// same thing share it, in one file or in two, and two files that name a style alike do not mix. The condition of a
+// breakpoint is its media query, not its name: two files may give `wide` two widths.
+//
+// A page has the sheets of all its files, so a rule can be written again after everything another sheet says, and with
+// one weight the last one wins: `flex-direction:column`, said by a second sheet too, undid the `row` that the first
+// writes after it under a breakpoint. So the rules of a style that count on their order (`partsInOrder`) are a group,
+// and the name of each is a hash of the whole group too: a sheet that writes one of them again writes them all, in
+// their order, whichever sheet comes last. The other rules are shared as before.
+//
+// An ancestor term
 // (`when in pane(focused)`) selects on a marker, a class with no rule (`lfm-pane-2b0a8c`), whose hash is of the file's
 // name (without its folder) and the style's.
 //
@@ -51,6 +60,29 @@ export class MossEmission {
     var styles: Map<String, MossStyleClasses> = {};
 
     init() {
+    }
+}
+
+/// What a part of a style says, one CSS declaration under one condition, before it has a class.
+class MossSaid {
+    var property: MossProperty;
+    var condition: MossCondition;
+    var key: String;
+    var text: String;
+    var written: String;
+    /// The condition and the declaration: what a class is named by, with the layer.
+    var identity: String;
+    /// Which rules of the part it counts on its order with: the same number for all of them.
+    var group: Int;
+
+    init(property: MossProperty, condition: MossCondition, key: String, text: String, written: String, identity: String, group: Int) {
+        this.property = property;
+        this.condition = condition;
+        this.key = key;
+        this.text = text;
+        this.written = written;
+        this.identity = identity;
+        this.group = group;
     }
 }
 
@@ -202,6 +234,52 @@ fun declarationName(declaration: String): String {
     return declaration.substring(0, declaration.indexOf(":"));
 }
 
+/// How many classes, attributes and pseudo-classes the end of a selector weighs: `:not(:first-child)` is one, and a
+/// pseudo-element none. What a quoted value holds is no selector.
+fun selectorWeight(selector: String): Int {
+    var weight = 0;
+    var at = 0;
+    while (at < selector.length) {
+        String character = selector.substring(at, 1);
+        if (character == "[") {
+            weight += 1;
+            var quote = "";
+            at += 1;
+            while (at < selector.length && (quote != "" || selector.substring(at, 1) != "]")) {
+                String inside = selector.substring(at, 1);
+                if (inside == "\\") { at += 1; } else if (quote != "") { if (inside == quote) { quote = ""; } } else if (inside == "\"" || inside == "'") { quote = inside; }
+                at += 1;
+            }
+        } else if (character == ":") {
+            if (selector.substring(at).startsWith("::")) { at += 1; } else if (!selector.substring(at).startsWith(":not(")) { weight += 1; }
+        }
+        at += 1;
+    }
+    return weight;
+}
+
+/// What a condition weighs beside another's of the same ancestors: every platform and theme is one attribute of the root.
+fun conditionWeight(condition: MossCondition): Int {
+    String? state = condition.state;
+    return selectorWeight((condition.qualifier ?? "") + (condition.element ?? "")) + (if (state == null) 0 else 1) + (if (condition.platform == null) 0 else 1);
+}
+
+/// The pseudo-element a condition is about, without its state; "" for the element itself.
+fun boxOf(condition: MossCondition): String {
+    String element = condition.element ?? "";
+    for (i in 2..element.length) {
+        if (element.substring(i, 1) == ":") { return element.substring(0, i); }
+    }
+    return element;
+}
+
+/// Whether two rules of one part count on the order they are written in: they weigh the same, on the same box, and set
+/// the same property, or one sets a part of what the other does.
+fun partsInOrder(a: MossSaid, b: MossSaid): Bool {
+    if (declarationName(a.text) != declarationName(b.text) && !a.property.refines.contains(b.property.name) && !b.property.refines.contains(a.property.name)) { return false; }
+    return conditionWeight(a.condition) == conditionWeight(b.condition) && boxOf(a.condition) == boxOf(b.condition);
+}
+
 fun compareAtoms(a: MossAtom, b: MossAtom): Int {
     if (a.rank != b.rank) { return a.rank - b.rank; }
     Int key = compareOrdinal(a.key, b.key);
@@ -301,34 +379,63 @@ class MossEmitter {
         return this.declarationsOf(MossResolvedDeclaration(declaration.property, live, declaration.declaredIn, declaration.themed));
     }
 
-    /// The classes of a part of a style, their rules added to the layer.
-    fun part(blocks: Map<String, MossBlockRecord>, ancestors: String, layer: String): List<String> {
-        List<String> classes = [];
+    /// What a condition is in the names: its key, a breakpoint as its media query.
+    fun conditionName(condition: MossCondition): String {
+        if (condition.breakpoint == null) { return condition.key(); }
+        MossCondition named = condition.copy();
+        named.breakpoint = this.mediaOf(condition);
+        return named.key();
+    }
+
+    /// What a part of a style says, in the order it is written, with the groups of the rules that count on it.
+    fun saidBy(blocks: Map<String, MossBlockRecord>, ancestors: String): List<MossSaid> {
+        List<MossSaid> said = [];
         for (block in orderedBlocks(blocks, this.sheet.breakpoints)) {
-            String key = block.condition.key() + (if (ancestors.length == 0) "" else " in " + ancestors);
-            Int rank = conditionOrder(block.condition, this.sheet.breakpoints);
+            String named = this.conditionName(block.condition) + (if (ancestors.length == 0) "" else " in " + ancestors);
             for (declaration in orderedDeclarations(block.declarations)) {
-                Int order = declaration.property.order;
                 List<String> plain = this.declarationsOf(declaration);
                 List<String> live = this.liveOf(declaration, plain);
                 for (i in 0..plain.length) {
-                    String text = plain[i];
-                    String identity = layer + "\n" + key + "\n" + this.identityOf(live[i], text);
-                    MossAtom? known = this.atoms.get(identity);
-                    if (known == null) {
-                        String property = declarationName(text);
-                        String name = "lf-" + hashOf([layer, key, property, this.identityOf(live[i], text).substring(property.length + 1)], 12);
-                        MossAtom made = MossAtom(name, layer, block.condition, ancestors, rank, key, order, text, live[i]);
-                        this.atoms[identity] = made;
-                        known = made;
+                    String identity = named + "\n" + this.identityOf(live[i], plain[i]);
+                    MossSaid one = MossSaid(declaration.property, block.condition, named, plain[i], live[i], identity, said.length);
+                    for (other in said) {
+                        if (other.group == one.group || !partsInOrder(other, one)) { continue; }
+                        Int joined = other.group;
+                        for (member in said) { if (member.group == joined) { member.group = one.group; } }
                     }
-                    MossAtom atom = known as MossAtom;
-                    // Two properties can write one CSS declaration (`overflow: hidden`, `ellipsis: true`): it comes where
-                    // the later one does, whichever style is first.
-                    if (atom.order < order) { atom.order = order; }
-                    if (!classes.contains(atom.className)) { classes.add(atom.className); }
+                    said.add(one);
                 }
             }
+        }
+        return said;
+    }
+
+    /// The classes of a part of a style, their rules added to the layer.
+    fun part(blocks: Map<String, MossBlockRecord>, ancestors: String, layer: String): List<String> {
+        List<String> classes = [];
+        List<MossSaid> said = this.saidBy(blocks, ancestors);
+        for (one in said) {
+            Int order = one.property.order;
+            String text = one.text;
+            List<String> group = [];
+            for (other in said) { if (other.group == one.group) { group.add(other.identity); } }
+            String together = if (group.length < 2) "" else group.join("\n\n");
+            String identity = layer + "\n" + one.identity + "\n\n" + together;
+            MossAtom? known = this.atoms.get(identity);
+            if (known == null) {
+                String property = declarationName(text);
+                List<String> named = [layer, one.key, property, this.identityOf(one.written, text).substring(property.length + 1)];
+                if (together != "") { named.add(together); }
+                String key = one.condition.key() + (if (ancestors.length == 0) "" else " in " + ancestors);
+                MossAtom made = MossAtom("lf-" + hashOf(named, 12), layer, one.condition, ancestors, conditionOrder(one.condition, this.sheet.breakpoints), key, order, text, one.written);
+                this.atoms[identity] = made;
+                known = made;
+            }
+            MossAtom atom = known as MossAtom;
+            // Two properties can write one CSS declaration (`overflow: hidden`, `ellipsis: true`): it comes where
+            // the later one does, whichever style is first.
+            if (atom.order < order) { atom.order = order; }
+            if (!classes.contains(atom.className)) { classes.add(atom.className); }
         }
         return classes;
     }

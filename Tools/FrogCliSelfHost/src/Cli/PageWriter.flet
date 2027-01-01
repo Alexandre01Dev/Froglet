@@ -711,15 +711,38 @@ export class PageStyles {
     var sheets: Map<String, String> = {};
     var tokens: List<MossPageToken> = [];
     var fixed: List<Diagnostic> = [];
+    /// Some of its files bring the MOSS base and the others do without: a warning, for the base is the whole page's.
+    var mixed: Diagnostic? = null;
 
     init() {
     }
 }
 
+/// The styles of the pages of the build under way: what is said of them and what is written come from one reading.
+class KeptStyles {
+    static var pages: Map<BytecodeModule, PageStyles> = {};
+}
+
+/// The styles of a build's pages, which the calls of mossPageOf that follow are given.
+export fun keepPageStyles(modules: List<BytecodeModule>): List<PageStyles> {
+    Map<BytecodeModule, PageStyles> none = {};
+    KeptStyles.pages = none;
+    List<PageStyles> all = [];
+    for (mod in modules) {
+        PageStyles styles = mossPageOf(mod);
+        KeptStyles.pages[mod] = styles;
+        all.add(styles);
+    }
+    return all;
+}
+
 export fun mossPageOf(mod: BytecodeModule): PageStyles {
+    PageStyles? kept = KeptStyles.pages.get(mod);
+    if (kept != null) { return kept as PageStyles; }
     PageStyles styles = PageStyles();
     List<String> sheets = [];
     List<String> names = [];
+    List<String> files = [];
     List<MossResolvedSheet> resolved = [];
     Set<String> seen = Set<String>();
     for (source in mod.sources) {
@@ -755,13 +778,32 @@ export fun mossPageOf(mod: BytecodeModule): PageStyles {
             for (note in made.notes) { styles.fixed.add(fixedToken(note, moss)); }
             sheets.add(sheet);
             names.add(sheet.substring(0, sheet.length - 4));
+            files.add(file);
             resolved.add(made);
         }
     }
+    styles.mixed = mixedBase(files, resolved);
     MossPage page = mossPage(names, resolved);
     for (i in 0..sheets.length) { styles.sheets[sheets[i]] = page.css[i]; }
     styles.tokens = page.tokens;
     return styles;
+}
+
+/// A file without a `page { }` section writes the MOSS base, for the whole page: said when others of the page have one, whose
+/// author expects the browser's own defaults.
+fun mixedBase(files: List<String>, sheets: List<MossResolvedSheet>): Diagnostic? {
+    List<String> without = [];
+    for (i in 0..files.length) { if (!sheets[i].hasPage) { without.add(files[i]); } }
+    if (without.length == 0 || without.length == files.length) { return null; }
+    List<String> named = [];
+    for (i in 0..without.length) { if (i < 2 || without.length == 3) { named.add(getFileName(without[i])); } }
+    if (without.length > 3) { named.add("${without.length - 2} others"); }
+    String last = named.pop() as String;
+    String who = if (named.length == 0) last else named.join(", ") + " and " + last;
+    Bool one = without.length == 1;
+    Diagnostic made = Diagnostic("FLET1355", "${who} ${if (one) "has" else "have"} no `page { }` section, so the MOSS base applies to the whole page: a bare `div` is a row. Add a section to ${if (one) "it" else "them"}, or remove it from the others.", without[0], TextSpan(0, 0), TextPosition(1, 1));
+    made.severity = FletDiagnosticSeverity.Warning;
+    return made;
 }
 
 fun fixedToken(note: MossLiveNote, moss: SourceText): Diagnostic {

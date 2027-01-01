@@ -569,7 +569,7 @@ export fun buildLibraryOf(tc: ToolchainPaths, program: BytecodeModule, host: Fle
     if (!inUnits) {
         cmds.add(if (windows) "copy /Y ${shellWord(combine(tc.llvmRtDir, "fletllvm-*.h"))} ${shellWord(srcDir)} >nul" else "cp ${shellWord(tc.llvmRtDir)}/fletllvm-*.h ${shellWord(srcDir)}");
         if (!needs.page) {
-            for (header in ["fletllvm-dom.h", "fletllvm-dom-members.h"]) {
+            for (header in ["fletllvm-dom.h", "fletllvm-dom-members.h", "fletllvm-webgl.h"]) {
                 cmds.add("${if (windows) "del" else "rm -f"} ${shellWord(combine(srcDir, header))}");
             }
         }

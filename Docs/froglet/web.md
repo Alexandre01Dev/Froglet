@@ -346,7 +346,7 @@ export fun start() {
   the site refuses this page, or when there are more than `most`. `imageOf(bytes, type, done)` gives an image that
   `texImage2D` takes, or null.
 
-A page that uses none of it does not carry it. A native program has no `std.webgl`. Shaders are written in
+A page that uses none of it does not carry it. A native program has no `std.webgl`; a page built as a native library has it ([c-abi.md](c-abi.md#pages-abi-2)). Shaders are written in
 [DEW](shader.md) or in GLSL.
 
 ### Int: Number where it can, BigInt where it must

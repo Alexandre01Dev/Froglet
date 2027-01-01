@@ -1,7 +1,7 @@
 @layer lf-page,lf-elements,lf-base,lf-variants,lf-combos;
 @layer lf-base{
 .lf-ace634a76866{display:inline-block;}
-.lf-1220fbe7fce6{margin:0;}
+.lf-2941fe7d66e0{margin:0;}
 .lf-cbd2770f2f07{flex:none;}
 .lf-1a4c47a3c773{width:1px;}
 .lf-f73ed310b603{width:max-content;}
@@ -13,9 +13,9 @@
 .lf-42b232457e58{font-weight:650;}
 .lf-7098897f9a64{position:absolute;}
 .lf-34347b69edc7{padding-top:1px;}
-.lf-a60a1f431bad{margin-left:4px;}
-.lf-ec67c629098e{border-bottom:1px solid #e4e7ec;}
-.lf-ea00558a7734{border-bottom-width:2px;}
+.lf-eec3e0433f4e{margin-left:4px;}
+.lf-f8752eb1a9a7{border-bottom:1px solid #e4e7ec;}
+.lf-b703016f2f85{border-bottom-width:2px;}
 .lf-70b6b6a0fc6a{-webkit-box-orient:vertical;}
 .lf-e18ae56b1fae{-webkit-line-clamp:2;}
 .lf-1fdbc94f1d27{display:-webkit-box;}
@@ -36,8 +36,8 @@
 .lf-a5c07ea5939a{-webkit-app-region:drag;}
 .lf-b4cb1397bf35{app-region:drag;}
 .lf-4d6df2ab4653{list-style:none;}
-.lf-56e2ab1df55c{text-decoration:underline;}
-.lf-59e4d2b7a87b{text-decoration-color:#3d63dd;}
+.lf-3fc9f9ef6b70{text-decoration:underline;}
+.lf-97d00d146358{text-decoration-color:#3d63dd;}
 .lf-89ddcd43b5e5{text-underline-offset:2px;}
 .lf-a39c1508d2fd{clip:rect(0 0 0 0);}
 .lf-72192c6f9324{order:-1;}
