@@ -1,0 +1,11 @@
+shout: status 0, 19 bytes: 48 c3 89 4c 4c 4f 20 e6 97 a5 e6 9c ac 20 f0 9f 90 b8 21, NUL after them: yes
+  freed: empty
+echo with a NUL: status 0, 3 bytes: 61 00 62, NUL after them: yes
+  freed: empty
+size: status 0, 11
+not UTF-8: status 3, code 'FLETC1517', message 'Parameter 'text' of 'echo' is not UTF-8 (or is NULL with a length).'
+a surrogate: status 3, code 'FLETC1517'
+NULL with a length: status 3, code 'FLETC1517'
+NULL and no length: status 0, 0 bytes:, NUL after them: yes
+  freed: empty
+a NULL result: status 0

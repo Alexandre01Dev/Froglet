@@ -1,0 +1,15 @@
+String result: status 2, code 'NO_WORD', message 'no word', result cleared: yes
+String result: 'word'
+record result: status 2, code 'NO_SPOT', message 'no spot', result cleared: yes
+enum result: status 2, code 'NO_COLOUR', message 'no colour', result cleared: yes
+handle result: status 2, code 'NO_LIST', message 'no list', result cleared: yes
+constructor: status 2, code 'NEGATIVE', message 'a box holds no negative value', result cleared: yes
+constructor: status 0
+method: status 2, code 'FLET2002', message 'Division by zero.', result cleared: yes
+method: 2
+empty list: status 0
+its size: status 0, 0
+empty map: status 0
+a count in it: status 0, 0
+Green's name: status 0, 'green'
+a colour outside the enum: status 3, code 'FLETC1517'

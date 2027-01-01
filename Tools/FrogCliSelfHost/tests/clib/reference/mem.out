@@ -1,0 +1,7 @@
+create_with NULL: status 0
+fill: status 0, 1000
+stats: status 0, size kept: yes, allocations counted: yes
+stats NULL: status 3
+collect and trim: returned
+on_pressure: status 0
+stats of a NULL runtime: status 3

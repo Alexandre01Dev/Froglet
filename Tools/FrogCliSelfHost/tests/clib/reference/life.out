@@ -1,0 +1,13 @@
+round 1: create status 0
+round 1: bump twice: 12
+round 1: a second runtime: status 3, code 'FLETC1517', set: yes
+round 1: Counter_new: status 0
+round 1: count 2
+round 1: a handle of a destroyed runtime: status 3, code 'FLETC1517'
+round 2: create status 0
+round 2: bump twice: 12
+round 2: a second runtime: status 3, code 'FLETC1517', set: yes
+round 2: Counter_new: status 0
+round 2: count 2
+round 2: a handle of a destroyed runtime: status 3, code 'FLETC1517'
+abi version 2
