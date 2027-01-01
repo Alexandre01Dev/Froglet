@@ -34,7 +34,7 @@ import Cli.LibWrappers.{renderSource};
 import Cli.NativeModule.{nativeModuleOf};
 import Cli.NativeNames.{LibraryNeeds, libraryNeeds};
 import Cli.PageBeside.{PagePlace, exportsApplication, startOf, writePageBeside};
-import Cli.NativeToolchain.{ToolchainPaths, IrObjectCache, findWriter, scheduleUnits, isWindowsHost, runBuildBatch, runParallelBuild, clangVersion, mimallocObject, placeLibraries, scheduleShims, shellWord, shimsOfText, shimsOfUnits, auditedMemorySource};
+import Cli.NativeToolchain.{ToolchainPaths, IrObjectCache, findWriter, scheduleUnits, isWindowsHost, runBuildBatch, runParallelBuild, clangVersion, mimallocObject, placeLibraries, scheduleShims, shellWord, shimsOfText, shimsOfUnits, auditedMemorySource, KnownSources, knownSources, appleLink};
 include std.cli as cli;
 include std.fs as fs;
 include std.platform as platform;
@@ -61,8 +61,8 @@ fun memoryTypesOf(tc: ToolchainPaths): String? {
 /// The text of the runtime sources the library's runtime unit is built from, for its cache key.
 fun librarySources(tc: ToolchainPaths): String? {
     List<String> parts = [];
+    List<String> memory = [];
     tc.knownReserveLayout = false;
-    var audited = 0;
     try {
         for (folder in [tc.nativeRtDir, tc.llvmRtDir]) {
             List<String> names = [];
@@ -74,19 +74,30 @@ fun librarySources(tc: ToolchainPaths): String? {
             for (file in names) {
                 parts.add(file);
                 String text = fs.readText(combine(folder, file));
-                if (folder == tc.nativeRtDir && (auditedMemorySource(file, text) ||
-                        (file == "froglet-rt-lib.h" && text.utf8Length == 13951 && textTag(text) == "07fed6765a0633b9") ||
-                        (file == "froglet-rt-text.h" && text.utf8Length == 164712 && textTag(text) == "1c6780957364d3cd"))) {
-                    audited += 1;
-                }
+                if (folder == tc.nativeRtDir) { memory.add(file); memory.add(text); }
                 parts.add(text);
             }
         }
     } catch (e: Error) {
         return null;
     }
-    tc.knownReserveLayout = audited == 5;
-    return parts.join("\n");
+    String whole = parts.join("\n");
+    KnownSources known = knownSources(tc, "library", whole, fun(): Bool {
+        var audited = 0;
+        for (i in 0..memory.length / 2) {
+            String file = memory[2 * i];
+            String text = memory[2 * i + 1];
+            if (auditedMemorySource(file, text) ||
+                    (file == "froglet-rt-lib.h" && text.utf8Length == 13951 && textTag(text) == "07fed6765a0633b9") ||
+                    (file == "froglet-rt-text.h" && text.utf8Length == 164712 && textTag(text) == "1c6780957364d3cd")) {
+                audited += 1;
+            }
+        }
+        return audited == 5;
+    });
+    tc.knownReserveLayout = known.audited;
+    tc.sourcesTag = known.tag;
+    return whole;
 }
 
 fun printProblems(file: String, problems: List<LibProblem>, asErrors: Bool) {
@@ -434,7 +445,7 @@ export fun buildLibraryOf(tc: ToolchainPaths, program: BytecodeModule, host: Fle
         objects.add(modObj);
         if (mod.shims.length > 0) { called = shimsOfText(ir); }
     }
-    String? rtTag = if (sources == null) null else textTag(sources as String);
+    String? rtTag = if (sources == null) null else tc.sourcesTag;
     if (!cache.scheduleC(bridgePath, bridgeObj, "${shellWord(tc.clang)} -std=c11 ${optFlag}${pic} -fvisibility=hidden ${includes} -c ${shellWord(bridgePath)} -o ${shellWord(bridgeObj)}",
         renderSource(writer), if (rtTag == null) null else "${rtTag}\n${header}", cmds)) {
         return null;
@@ -488,7 +499,24 @@ export fun buildLibraryOf(tc: ToolchainPaths, program: BytecodeModule, host: Fle
         if (windows) {
             cmds.add("${shellWord(tc.clang)} ${optFlag} -shared ${linkInputs}${others} -o ${shellWord(combine(outDir, "${name}.dll"))}");
         } else if (mac) {
-            cmds.add("${shellWord(tc.clang)}${oldest} -shared ${linkInputs}${others} -Wl,-x${strip} -Wl,-headerpad_max_install_names -install_name @rpath/lib${name}.dylib -o ${shellWord(combine(outDir, "lib${name}.dylib"))}");
+            String library = combine(outDir, "lib${name}.dylib");
+            String options = "-Wl,-x${strip} -Wl,-headerpad_max_install_names -install_name @rpath/lib${name}.dylib";
+            Int? linked = null;
+            if (direct) {
+                // All there is to link is compiled first, then Apple's linker is started by itself.
+                if (compiles.length > 0 && runParallelBuild(tc, compiles, cache.sizes, [], workDir) != 0) {
+                    cli.eprint("error: library build failed: what a compiler says is above");
+                    return null;
+                }
+                compiles = List<String>();
+                linked = appleLink(tc, "${oldest} -shared${others} ${options}", objects, library, workDir);
+            }
+            if (linked == null) {
+                cmds.add("${shellWord(tc.clang)}${oldest} -shared ${linkInputs}${others} ${options} -o ${shellWord(library)}");
+            } else if (linked != 0) {
+                cli.eprint("error: library build failed: the link gave exit code ${linked}");
+                return null;
+            }
         } else {
             cmds.add("${shellWord(tc.clang)} -shared ${linkInputs}${others} -Wl,-soname,lib${name}.so -s${strip}${system} -o ${shellWord(combine(outDir, "lib${name}.so"))}");
         }
@@ -534,8 +562,10 @@ export fun buildLibraryOf(tc: ToolchainPaths, program: BytecodeModule, host: Fle
     if (windows) {
         for (command in cmds) { compiles.add(command); }
         rc = runBuildBatch(tc, compiles, workDir);
-    } else {
+    } else if (compiles.length > 0) {
         rc = runParallelBuild(tc, compiles, cache.sizes, cmds, workDir);
+    } else if (cmds.length > 0) {
+        rc = runBuildBatch(tc, cmds, workDir);
     }
     if (rc != 0) {
         cli.eprint("error: library build failed with exit code ${rc}");

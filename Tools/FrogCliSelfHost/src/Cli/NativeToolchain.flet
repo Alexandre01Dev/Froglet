@@ -37,6 +37,9 @@ export class ToolchainPaths {
     var mimalloc: String = "";
     var gcPreallocate: Bool = false;
     var knownReserveLayout: Bool = false;
+    // The runtime's sources as this build read them (runtimeSources), and their tag.
+    var sources: String? = null;
+    var sourcesTag: String = "";
 
     /// What the runtime is compiled with to take its memory from mimalloc, after a space; "" when it does not.
     fun mimallocFlags(): String {
@@ -313,7 +316,7 @@ export fun workFolder(tc: ToolchainPaths, kind: String, name: String, entryPath:
         String c = name.substring(i, 1);
         plain = plain + (if ("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._-".contains(c)) c else "_");
     }
-    String folder = combine(tc.cacheDir, "${kind}_${plain}-${textTag(entryPath)}");
+    String folder = combine(tc.cacheDir, "${kind}_${plain}-${textTag(if (holdsFolders()) "held\n" + entryPath else entryPath)}");
     if (aloneIn(folder)) {
         return folder;
     }
@@ -358,7 +361,7 @@ var clangVersionOf: Map<String, String> = {};
 /// stamps); throws as process.output does when it cannot be asked. On Windows, where starting clang takes 80 ms, its
 /// last answer is kept in <cache>/clang-<tag of its path and of the names in its lib/clang folder>.txt: a newer clang
 /// installed in the same place under the same major version is noticed by the first build it compiles something for
-/// (clangUsed), and nothing else depends on it.
+/// (clangUsed), and nothing else depends on it. On a Mac it is kept while Apple's tools are the same (appleTools).
 export fun clangVersion(tc: ToolchainPaths): String {
     String? known = clangVersionOf.get(tc.clang);
     if (known != null) {
@@ -395,8 +398,12 @@ fun askedClangVersion(tc: ToolchainPaths): String {
     return version;
 }
 
-/// Where clang's version is kept (clangVersion); null elsewhere than on Windows, or when its folder is not known.
+/// Where clang's version is kept (clangVersion); null elsewhere than on Windows and a Mac, or when what it depends on is not known.
 fun clangVersionPath(tc: ToolchainPaths): String? {
+    String? tools = appleTools(tc);
+    if (tools != null) {
+        return combine(tc.cacheDir, "clang-${textTag("${tc.clang}\n${tools}")}.txt");
+    }
     String? folder = getDirectoryName(tc.clang);
     if (!isWindowsHost() || folder == null || folder == "") {
         return null;
@@ -413,6 +420,157 @@ fun clangVersionPath(tc: ToolchainPaths): String? {
     return combine(tc.cacheDir, "clang-${textTag(tc.clang + "\n" + names.join("\n"))}.txt");
 }
 
+var appleToolsOf: Map<String, String?> = {};
+
+/// What says which of Apple's compilers and linkers `tc` names, read and not asked: each start of /usr/bin/clang takes 14 ms,
+/// half of them to find the real one. The version of the Xcode that xcode-select chose (the link leads into it) and of the one in
+/// its usual place, the receipt of the command line tools, the SDKs they have, and the system's version, which is that of the
+/// programs unless a variable says another. Null on another system, for a compiler the user names, when a variable chooses the
+/// tools, or when neither Xcode nor the command line tools say their version: clang is then asked, as elsewhere.
+fun appleTools(tc: ToolchainPaths): String? {
+    if (appleToolsOf.containsKey(tc.clang)) {
+        return appleToolsOf[tc.clang];
+    }
+    String? found = readAppleTools(tc);
+    appleToolsOf[tc.clang] = found;
+    return found;
+}
+
+fun readAppleTools(tc: ToolchainPaths): String? {
+    if (hostPlatform.name() != "macos" || cli.frogPath() != null || cachesDisabled() ||
+            (tc.clang != "/usr/bin/clang" && (tc.clang != "clang" || findOnPath("clang") != "/usr/bin/clang"))) {
+        return null;
+    }
+    for (name in ["DEVELOPER_DIR", "SDKROOT", "TOOLCHAINS", "CCC_OVERRIDE_OPTIONS", "COMPILER_PATH"]) {
+        if (textVariable(name) != "") {
+            return null;
+        }
+    }
+    List<String> parts = [];
+    for (name in ["MACOSX_DEPLOYMENT_TARGET", "LIBRARY_PATH", "CPATH"]) {
+        parts.add("${name}=${textVariable(name)}");
+    }
+    String chosen = "/var/db/xcode_select_link";
+    String installed = "/Library/Developer/CommandLineTools";
+    var versions = 0;
+    for (path in ["${chosen}/../version.plist", "/Applications/Xcode.app/Contents/version.plist",
+            "/Library/Apple/System/Library/Receipts/com.apple.pkg.CLTools_Executables.plist",
+            "${installed}/SDKs/MacOSX.sdk/SDKSettings.json", "/System/Library/CoreServices/SystemVersion.plist"]) {
+        var held = "-";
+        try {
+            // A receipt is binary.
+            List<String> numbers = [];
+            for (byte in fs.readBytes(path)) { numbers.add("${byte}"); }
+            held = numbers.join(" ");
+            versions += if (path.endsWith("version.plist") || path.contains("Receipts")) 1 else 0;
+        } catch (e: Error) {
+            held = "-";
+        }
+        parts.add("${path}: ${held}");
+    }
+    for (folder in ["${chosen}/Platforms/MacOSX.platform/Developer/SDKs", "${installed}/SDKs"]) {
+        var names = "-";
+        try {
+            List<String> entries = [];
+            for (entry in fs.list(folder)) { entries.add(getFileName(entry)); }
+            entries.sort();
+            names = entries.join(" ");
+        } catch (e: Error) {
+            names = "-";
+        }
+        parts.add("${folder}: ${names}");
+    }
+    return if (versions == 0) null else parts.join("\n");
+}
+
+/// The command by which clang has Apple's linker make a program or a library with `options` (what clang is given besides the
+/// objects and the output), as clang says it (-###), so that the link starts one program and not three; null when it cannot be
+/// known: clang then links. Asked once, and kept in <cache>/linker-<tag> under all that it depends on (appleTools). `object`: any
+/// object that is there, for clang to accept the command. Its words, where "\tobjects" and "\toutput" stand for these.
+fun appleLinker(tc: ToolchainPaths, options: String, object: String, workDir: String): List<String>? {
+    String? tools = appleTools(tc);
+    if (tools == null) {
+        return null;
+    }
+    String head = "frog linker 1\n${tc.clang}\n${options}\n${tools}\n\tcommand\n";
+    String keptPath = combine(tc.cacheDir, "linker-${textTag(head)}.txt");
+    try {
+        if (fileExists(keptPath)) {
+            String said = fs.readText(keptPath);
+            if (said.startsWith(head) && said.endsWith("\n\tend")) {
+                List<String> kept = splitOn(said.substring(head.length, said.length - head.length - 5), "\n");
+                if (kept.length > 2 && fileExists(kept[0])) {
+                    return kept;
+                }
+            }
+        }
+    } catch (e: Error) {
+        // Unreadable: asked again below.
+    }
+    String saidPath = combine(workDir, "linker.said");
+    if (runBuildBatch(tc, ["${shellWord(tc.clang)} -### ${shellWord(object)} ${options} -o frog-linker 2> ${shellWord(saidPath)}"], workDir) != 0) {
+        return null;
+    }
+    List<String> words = [];
+    try {
+        for (line in splitOn(fs.readText(saidPath), "\n")) {
+            if (line.startsWith(" \"")) {
+                words = quotedWords(line);
+            }
+        }
+    } catch (e: Error) {
+        return null;
+    }
+    var objects = 0;
+    var outputs = 0;
+    for (i in 0..words.length) {
+        if (words[i].contains("\n") || words[i].contains("\t")) {
+            return null;
+        }
+        if (words[i] == object) {
+            words[i] = "\tobjects";
+            objects += 1;
+        } else if (words[i] == "frog-linker") {
+            words[i] = "\toutput";
+            outputs += 1;
+        }
+    }
+    if (objects != 1 || outputs != 1 || !words[0].endsWith("/ld") || !fileExists(words[0])) {
+        return null;
+    }
+    writeAllText(keptPath, head + words.join("\n") + "\n\tend");
+    return words;
+}
+
+/// Links `objects` into `output` with `options`, Apple's linker started directly where its command is known (appleLinker); its
+/// exit code. Null when it is not: clang is to link.
+export fun appleLink(tc: ToolchainPaths, options: String, objects: List<String>, output: String, workDir: String): Int? {
+    if (objects.length == 0) {
+        return null;
+    }
+    for (path in objects) {
+        // The linker's list has a path a line, and what follows a comma is a folder.
+        if (path.contains(",") || path.contains("\n")) {
+            return null;
+        }
+    }
+    List<String>? command = appleLinker(tc, options, objects[0], workDir);
+    String listPath = combine(workDir, "link.list");
+    if (command == null || !writeAllText(listPath, objects.join("\n") + "\n")) {
+        return null;
+    }
+    List<String> words = [];
+    for (word in command as List<String>) {
+        if (word == "\tobjects") {
+            words.add("-filelist");
+            words.add(listPath);
+        } else {
+            words.add(if (word == "\toutput") output else word);
+        }
+    }
+    return runTool(words[0], words[1:]);
+}
+
 /// The rest of an error when clang is needed and there is none.
 fun clangMissing(): String {
     return "clang is not installed: `winget install LLVM.LLVM` and the Visual Studio Build Tools (C++ workload), then `frog doctor`";
@@ -421,7 +579,7 @@ fun clangMissing(): String {
 /// Called before clang compiles something: its kept version is asked again. When it is another, what this build stamps
 /// carries the former one, which no later build matches.
 fun clangUsed(tc: ToolchainPaths): Void {
-    if (clangVersionPath(tc) == null) {
+    if (!isWindowsHost() || clangVersionPath(tc) == null) {
         return;
     }
     try {
@@ -1775,7 +1933,7 @@ fun quotedWords(line: String): List<String> {
 /// them they are left out without a word: read the change against the adapters, then write its length and mark here
 /// (tests/GraphSources.py gives both).
 export fun auditedMemorySource(name: String, text: String): Bool {
-    if (name == "froglet-rt.c") { return text.utf8Length == 378422 && textTag(text) == "7d398dfd025226ec"; }
+    if (name == "froglet-rt.c") { return text.utf8Length == 382124 && textTag(text) == "7565913c629b7d07"; }
     if (name == "froglet-rt.h") { return text.utf8Length == 277286 && textTag(text) == "71ffd76019fdc82a"; }
     if (name == "froglet-rt-mem.h") { return text.utf8Length == 16657 && textTag(text) == "6309122b6c3605b4"; }
     return false;
@@ -1784,9 +1942,12 @@ export fun auditedMemorySource(name: String, text: String): Bool {
 /// What the runtime objects are built from: the runtime's .c files and every header of the two runtime folders,
 /// each as its name and its text, sorted by name. Null when a folder or a file cannot be read.
 fun runtimeSources(tc: ToolchainPaths): String? {
+    if (tc.sources != null) {
+        return tc.sources;
+    }
     List<String> parts = [];
+    List<String> memory = [];
     tc.knownReserveLayout = false;
-    var audited = 0;
     try {
         for (dir in [tc.nativeRtDir, tc.llvmRtDir]) {
             List<String> names = [];
@@ -1801,15 +1962,47 @@ fun runtimeSources(tc: ToolchainPaths): String? {
             for (name in names) {
                 parts.add(name);
                 String text = fs.readText(combine(dir, name));
-                if (dir == tc.nativeRtDir && auditedMemorySource(name, text)) { audited += 1; }
+                if (dir == tc.nativeRtDir) { memory.add(name); memory.add(text); }
                 parts.add(text);
             }
         }
     } catch (e: Error) {
         return null;
     }
-    tc.knownReserveLayout = audited == 3;
-    return parts.join("\n");
+    String whole = parts.join("\n");
+    KnownSources known = knownSources(tc, "runtime", whole, fun(): Bool {
+        var audited = 0;
+        for (i in 0..memory.length / 2) {
+            if (auditedMemorySource(memory[2 * i], memory[2 * i + 1])) { audited += 1; }
+        }
+        return audited == 3;
+    });
+    tc.knownReserveLayout = known.audited;
+    tc.sourcesTag = known.tag;
+    tc.sources = whole;
+    return whole;
+}
+
+/// What is known of the text of the runtime's sources: its tag (textTag), and whether those that matter are the audited ones.
+export record KnownSources { tag: String, audited: Bool }
+
+/// The same, as the last build found it for this very text, which it kept beside (<cache>/sources-<name>.txt): reading it again and
+/// comparing takes a tenth of the time of two hashes of 2.6 MB.
+export fun knownSources(tc: ToolchainPaths, name: String, text: String, audits: fun(): Bool): KnownSources {
+    String path = combine(tc.cacheDir, "sources-${name}.txt");
+    try {
+        if (!cachesDisabled() && fileExists(path)) {
+            String kept = fs.readText(path);
+            if (kept.length == text.length + 20 && kept.endsWith(text) && kept.substring(18, 2) == "\n\n") {
+                return KnownSources(tag: kept.substring(0, 16), audited: kept.substring(17, 1) == "1");
+            }
+        }
+    } catch (e: Error) {
+        // Unreadable: found again.
+    }
+    KnownSources found = KnownSources(tag: textTag(text), audited: audits());
+    writeAllText(path, "${found.tag} ${if (found.audited) "1" else "0"}\n\n" + text);
+    return found;
 }
 
 /// sha256sum normally returns one line for each object in argument order.
@@ -1959,6 +2152,10 @@ export fun ownProcessId(): String {
         return "0";
     }
     try {
+        String? own = environmentVariable("FROGLET_PID");
+        if (own != null) {
+            return own;
+        }
         return toolOutput("sh", ["-c", "echo \$PPID"]).trim();
     } catch (e: Error) {
         return "0";
@@ -1967,10 +2164,16 @@ export fun ownProcessId(): String {
 
 /// Takes `<workDir>.lock` for this build: a folder holding the frog's process id, made under a temporary name and
 /// renamed into place, so that it never exists without its id. A lock whose process has ended is taken over. False
-/// when another running build holds it. Windows: true, workFolder has seen to it.
+/// when another running build holds it. Windows: true, workFolder has seen to it. A native frog has the system hold the folder
+/// itself for it (FROGLET_ALONE, froglet-rt.c): its folders have a tag of their own (workFolder), so that no frog of before, which
+/// knows the other lock only, is ever in one.
 fun lockWorkDir(workDir: String, pid: String): Bool {
     if (isWindowsHost()) {
         return true;
+    }
+    if (holdsFolders()) {
+        createFolder(workDir);
+        return environmentVariable("FROGLET_ALONE:" + workDir) == "yes";
     }
     String lock = workDir + ".lock";
     for (attempt in 0..3) {
@@ -1994,8 +2197,15 @@ fun lockWorkDir(workDir: String, pid: String): Bool {
     return false;
 }
 
+/// Whether the system can hold a folder for this program: it then knows its own number too.
+fun holdsFolders(): Bool {
+    return !isWindowsHost() && environmentVariable("FROGLET_PID") != null;
+}
+
 fun unlockWorkDir(workDir: String): Void {
-    if (!isWindowsHost()) {
+    if (holdsFolders()) {
+        environmentVariable("FROGLET_LEAVE:" + workDir);
+    } else if (!isWindowsHost()) {
         runTool("rm", ["-rf", workDir + ".lock"]);
     }
 }
@@ -2516,7 +2726,7 @@ fun buildNativeIn(tc: ToolchainPaths, mod: Module, bytecode: List<UInt8>?, outpu
     String? rtSources = runtimeSources(tc);
     String? rtTag = null;
     if (rtSources != null) {
-        rtTag = textTag(rtSources as String);
+        rtTag = tc.sourcesTag;
     }
     Bool linksItself = cache.writer != "" && isWindowsHost();
     Bool workers = usesWorkers(mod);
@@ -2748,8 +2958,15 @@ fun buildNativeIn(tc: ToolchainPaths, mod: Module, bytecode: List<UInt8>?, outpu
             print("  linking with lld");
         }
         List<String>? linkerArgs = linkerArguments(tc, rtObjs[0], workDir);
+        List<String> linkedObjects = [];
+        for (list in [objFiles, externObjects, rtObjs]) {
+            for (o in list) { linkedObjects.add(o); }
+        }
+        Int? direct = if (linker != "" || tc.pgoOutput != null) null else appleLink(tc, "${optFlag} ${linkExtra}", linkedObjects, outputExePath, workDir);
         Int linked = 1;
-        if (linkerArgs != null) {
+        if (direct != null) {
+            linked = direct;
+        } else if (linkerArgs != null) {
             List<String> words = ["\"-out:${outputExePath}\""];
             for (argument in linkerArgs as List<String>) {
                 // A backslash before the closing quote would escape it.

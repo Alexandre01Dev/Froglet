@@ -1394,6 +1394,7 @@ fun cmdBuild(args: CliArguments): Int {
     var started = now();
     // A build whose inputs are all unchanged gives what the last one wrote, compiling nothing (Cli/BuildCache.flet).
     BuildCache cache = BuildCache();
+    ToolchainPaths? toolchain = null;
     String cachedOut = "";
     // Windows starts a program only by a name with an extension: -o <path> without one writes <path>.exe.
     var exeAdded = "";
@@ -1412,6 +1413,7 @@ fun cmdBuild(args: CliArguments): Int {
             exeAdded = " (.exe added: Windows starts a program by its extension)";
         }
         ToolchainPaths early = toolchainFor(args, proj);
+        toolchain = early;
         if (!args.measuring && args.exportFormat == "" && !usesProfile(args) && early.error == null) {
             cache = openBuildCache(early.cacheDir, args, "native", getFullPath(target.entryPath), nativeCacheKey(early, args.hasFlag("dev")));
         }
@@ -1526,7 +1528,7 @@ fun cmdBuild(args: CliArguments): Int {
         return lightenBuild(args, outDir, built, proj);
     }
 
-    ToolchainPaths tc = toolchainFor(args, proj);
+    ToolchainPaths tc = toolchain ?? toolchainFor(args, proj);
     tc.exportFormat = args.exportFormat;
     tc.measuring = args.measuring;
     applyProfile(args, tc);

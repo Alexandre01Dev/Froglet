@@ -7567,6 +7567,89 @@ static bool froglet_env_grant_allows(const char *name) {
     return false;
 }
 
+#if !defined(_WIN32) && !defined(__wasi__) && !defined(__EMSCRIPTEN__)
+#include <fcntl.h>
+#include <sys/file.h>
+#if defined(__APPLE__)
+int csops(pid_t pid, unsigned int ops, void *useraddr, size_t usersize); /* <sys/codesign.h>, which no SDK has */
+#endif
+
+/* What frog asks of itself, where it started a shell for each: names that no variable has, answered to a program that nothing
+ * holds, to any other as an unset variable. None writes anything on the disk. Null: not known here.
+ *   FROGLET_PID              this process
+ *   FROGLET_IDENTITY         a Mac: the hash of the running program's signature, which covers every page of its file as it was
+ *                            when it started; a file put in its place since is not it
+ *   FROGLET_ALONE:<folder>   "yes" when no other running program holds this folder, which has to be there, and this one holds it
+ *                            until it ends, however it does, or leaves it; "no" when one does (Windows: a name, above)
+ *   FROGLET_LEAVE:<folder>   it no longer does */
+#define FROGLET_ENV_HELD 16
+static struct {
+    char *folder;
+    int file;
+} froglet_env_held[FROGLET_ENV_HELD];
+
+static const char *froglet_env_alone(const char *folder) {
+    int place = -1;
+    for (int k = 0; k < FROGLET_ENV_HELD; k++) {
+        if (froglet_env_held[k].folder == NULL)
+            place = place < 0 ? k : place;
+        else if (strcmp(froglet_env_held[k].folder, folder) == 0)
+            return "yes";
+    }
+    int file = place < 0 ? -1 : open(folder, O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+    if (file < 0)
+        return NULL;
+    if (flock(file, LOCK_EX | LOCK_NB) != 0) {
+        bool other = errno == EWOULDBLOCK;
+        close(file);
+        return other ? "no" : NULL;
+    }
+    froglet_env_held[place].folder = strdup(folder);
+    if (froglet_env_held[place].folder == NULL) {
+        close(file);
+        return NULL;
+    }
+    froglet_env_held[place].file = file;
+    return "yes";
+}
+static void froglet_env_leave(const char *folder) {
+    for (int k = 0; k < FROGLET_ENV_HELD; k++) {
+        if (froglet_env_held[k].folder == NULL || strcmp(froglet_env_held[k].folder, folder) != 0)
+            continue;
+        close(froglet_env_held[k].file);
+        free(froglet_env_held[k].folder);
+        froglet_env_held[k].folder = NULL;
+    }
+}
+/* True when `name` is one of these: `answer` is then what it says, or NULL. */
+static bool froglet_env_asked(const char *name, const char **answer, char said[64]) {
+    *answer = NULL;
+    if (strncmp(name, "FROGLET_", 8) != 0)
+        return false;
+    bool held = !froglet_runtime_grants.unrestricted;
+    if (strcmp(name, "FROGLET_PID") == 0) {
+        snprintf(said, 64, "%ld", (long)getpid());
+        *answer = held ? NULL : said;
+    } else if (strcmp(name, "FROGLET_IDENTITY") == 0) {
+#if defined(__APPLE__)
+        unsigned char hash[20];
+        if (!held && csops(getpid(), 5 /* CS_OPS_CDHASH */, hash, sizeof hash) == 0) {
+            for (int k = 0; k < 20; k++)
+                snprintf(said + 2 * k, 3, "%02x", hash[k]);
+            *answer = said;
+        }
+#endif
+    } else if (strncmp(name, "FROGLET_ALONE:/", 15) == 0) {
+        *answer = held ? NULL : froglet_env_alone(name + 14);
+    } else if (strncmp(name, "FROGLET_LEAVE:/", 15) == 0) {
+        if (!held)
+            froglet_env_leave(name + 14);
+    } else
+        return false;
+    return true;
+}
+#endif
+
 FROGLET_RT_API FrogletValue froglet_std_env_get(FrogletValue name, FrogletStatus *status) {
     if (name.kind != FROGLET_STRING || froglet_as_text(name)->length == 0 ||
             froglet_text_contains_nul(name) || froglet_text_contains_char(name, '=')) {
@@ -7658,6 +7741,14 @@ FROGLET_RT_API FrogletValue froglet_std_env_get(FrogletValue name, FrogletStatus
         ssize_t length = readlink("/proc/self/exe", self, sizeof self);
         free(utf8);
         return length > 0 ? froglet_text_from_utf8((const uint8_t *)self, (size_t)length, status) : froglet_null();
+    }
+#endif
+#if !defined(__wasi__) && !defined(__EMSCRIPTEN__)
+    char said[64];
+    const char *answer;
+    if (froglet_env_asked(utf8, &answer, said)) {
+        free(utf8);
+        return answer == NULL ? froglet_null() : froglet_text_from_utf8((const uint8_t *)answer, strlen(answer), status);
     }
 #endif
     const char *val = getenv(utf8);
