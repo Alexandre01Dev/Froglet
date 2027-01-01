@@ -8,7 +8,8 @@
  *   shape      blocks joined, tests of one or two values copied into the blocks that jump to them (so a loop tests at its
  *              end), dominators, loops, a block before each loop;
  *   walk       variables become values; what is constant, already computed, already loaded or already tested is not done
- *              again; what a loop does not change is done before it;
+ *              again; what a loop does not change is done before it. The fields of an object that turned out to live in
+ *              the frame alone are then variables too, and this is done again (promote);
  *   choose     which nodes an instruction does together: an address, a load, a test and its branch;
  *   scan       registers, by a linear scan that splits lives, the cold blocks last;
  *   write      the code, of x86-64 or of ARM64, in an object for Windows (COFF), for Linux (ELF) or for macOS (Mach-O).
@@ -298,7 +299,7 @@ static int newVar(int t) {
 
 /* The values written again wherever they are needed: one node for each. */
 TLS i32 *pool;
-TLS u32 *poolGen, genNow;
+TLS u32 *poolGen, genNow, walkNow; /* the function, the walk */
 TLS int cPool, nPool;
 static u32 mix(u64 h) {
     h ^= h >> 33;
@@ -2059,11 +2060,11 @@ static void coldBlocks(void) {
         b->cold = cold;
     }
 }
-static void shape(void) {
+static void shape(bool first) {
     cfg();
     if (skipBlocks()) cfg();
     if (joinBlocks()) cfg();
-    for (int k = 0; k < 3; k++) {
+    for (int k = 0; k < 3 && first; k++) {
         if (!copyTests()) break;
         cfg();
         if (skipBlocks()) cfg();
@@ -2105,7 +2106,7 @@ TLS struct Def {
 TLS int cDefs, nDefs;
 static struct Def *defAt(int b, int v) {
     u32 j = mix((u64)(u32)b << 32 | (u32)v) & (u32)(cDefs - 1);
-    while (defs[j].gen == genNow && (defs[j].blk != b || defs[j].var != v)) j = (j + 1) & (u32)(cDefs - 1);
+    while (defs[j].gen == walkNow && (defs[j].blk != b || defs[j].var != v)) j = (j + 1) & (u32)(cDefs - 1);
     return &defs[j];
 }
 static void define(int b, int v, int n) {
@@ -2116,15 +2117,15 @@ static void define(int b, int v, int n) {
         defs = mem(0, (size_t)cDefs * sizeof *defs);
         memset(defs, 0, (size_t)cDefs * sizeof *defs);
         for (int i = 0; i < old; i++)
-            if (o[i].gen == genNow) *defAt(o[i].blk, o[i].var) = o[i];
+            if (o[i].gen == walkNow) *defAt(o[i].blk, o[i].var) = o[i];
         free(o);
     }
     struct Def *d = defAt(b, v);
-    if (d->gen != genNow) nDefs++;
+    if (d->gen != walkNow) nDefs++;
     d->blk = b;
     d->var = v;
     d->val = n;
-    d->gen = genNow;
+    d->gen = walkNow;
 }
 TLS u8 *done; /* the blocks walked; 2: not reached after all */
 TLS int cDone;
@@ -2293,7 +2294,7 @@ static int readVar(int b, int v) {
     int at = b;
     for (;;) {
         struct Def *d = cDefs ? defAt(at, v) : 0;
-        if (d && d->gen == genNow) {
+        if (d && d->gen == walkNow) {
             int r = d->val;
             if (at != b) define(b, v, r);
             return r;
@@ -2516,15 +2517,15 @@ static void remember(int key, int val) {
     m->h = h;
     m->key = key;
     m->val = val;
-    m->next = madeOf[j].gen == genNow ? madeOf[j].first : -1;
-    madeOf[j].gen = genNow;
+    m->next = madeOf[j].gen == walkNow ? madeOf[j].first : -1;
+    madeOf[j].gen = walkNow;
     madeOf[j].first = nMade++;
 }
 static int recall(int n, int b) {
     if (OFF(4)) return -1;
     u32 h = keyOf(&N[n]), j = h & (LEN(madeOf) - 1);
     int tries = 0;
-    for (int m = madeOf[j].gen == genNow ? madeOf[j].first : -1; m >= 0 && tries < 32; m = made[m].next)
+    for (int m = madeOf[j].gen == walkNow ? madeOf[j].first : -1; m >= 0 && tries < 32; m = made[m].next)
         if (made[m].h == h) {
             if (alike(&N[made[m].key], &N[n]) && dominates(N[made[m].key].blk, b)) return find(made[m].val);
             tries++;
@@ -3316,6 +3317,7 @@ static void away(int n) {
     if (n >= 0 && N[n].op == N_FRAME) loose = F[N[n].x].loose = true;
 }
 static void walk(void) {
+    walkNow++;
     ROOM(done, nB, cDone);
     memset(done, 0, (size_t)nB);
     kept = false;
@@ -3353,6 +3355,7 @@ static void walk(void) {
                 away(i->b);
                 away(i->c);
             }
+    for (int v = 0; v < nVar; v++) V[v].sets = -1;
     for (int o = 0; o < nO; o++) {
         int l = B[order[o]].loop;
         for (int n = B[order[o]].first; n >= 0; n = N[n].next) {
@@ -3549,6 +3552,111 @@ static void tidy(void) {
         if (n != 1) L[l].pre = -1;
     }
     coldBlocks();
+}
+/* A place of the frame that only its own loads and stores use, now that the walk knows their addresses: a field of an object that
+ * lives in the frame, once its constructor and its methods were written in place. */
+TLS struct Cell {
+    i32 f, k, var, next;
+    u8 t;
+} *cells;
+TLS int nCells, cCells;
+TLS i32 *cellOf; /* the first cell of each frame; -2: its address goes elsewhere */
+TLS int cCellOf;
+static void goesOut(int n) {
+    if (n >= 0 && N[n].op == N_FRAME) cellOf[N[n].x] = -2;
+}
+/* The cell that the load or the store i is of: -1 when the frame has none there that is the same. */
+static int cellAt(Node *i, bool make) {
+    int f = N[i->a].x, size = sizeOf(i->t);
+    i64 k = N[i->a].k + i->k;
+    for (int c = cellOf[f]; c >= 0; c = cells[c].next) {
+        if (cells[c].k == k && sizeOf(cells[c].t) == size && (cells[c].t == T_DBL) == (i->t == T_DBL)) return c;
+        if (k < cells[c].k + sizeOf(cells[c].t) && cells[c].k < k + size) return -1;
+    }
+    if (!make || k < 0 || k + size > F[f].size || nCells >= 4096) return -1;
+    GROW(cells, nCells, cCells);
+    cells[nCells] = (struct Cell){f, (i32)k, -1, cellOf[f], i->t};
+    cellOf[f] = nCells;
+    return nCells++;
+}
+/* Makes variables of such places, and of the phis with them, for another walk. False when there is none. */
+static bool promote(void) {
+    if (OFF(2048) || !nF) return false;
+    ROOM(cellOf, nF, cCellOf);
+    for (int f = 0; f < nF; f++) cellOf[f] = -1;
+    nCells = 0;
+    for (int o = 0; o < nO; o++) {
+        int b = order[o];
+        for (int n = B[b].phis; n >= 0; n = N[n].next)
+            for (int k = 0; k < N[n].y; k++) goesOut(PA[N[n].x + k].val);
+        for (int n = B[b].first; n >= 0; n = N[n].next) {
+            Node *i = &N[n];
+            bool of = (i->op == N_LD || i->op == N_ST) && i->b < 0 && N[i->a].op == N_FRAME;
+            if (!of) goesOut(i->a);
+            else if (cellOf[N[i->a].x] != -2 && cellAt(i, true) < 0) goesOut(i->a);
+            if (i->op == N_CALL)
+                for (int k = 0; k < i->k; k++) goesOut(A[i->b + k]);
+            else if (i->op != N_ASSUME) goesOut(i->b);
+            goesOut(i->c);
+        }
+    }
+    bool any = false;
+    for (int c = 0; c < nCells; c++) any |= cellOf[cells[c].f] != -2;
+    if (!any) return false;
+    for (int c = 0; c < nCells; c++) cells[c].var = newVar(cells[c].t == T_DBL ? T_DBL : T_I64);
+    for (int o = 0; o < nO; o++) {
+        int b = order[o];
+        for (int n = B[b].first, next; n >= 0; n = next) {
+            next = N[n].next;
+            Node *i = &N[n];
+            if ((i->op != N_LD && i->op != N_ST) || N[i->a].op != N_FRAME || cellOf[N[i->a].x] == -2) continue;
+            int c = cellAt(i, false), type = i->t, v = i->c;
+            if (i->op == N_ST && type < T_I64 && !clean(v, type)) { /* a load gives the rest as 0 */
+                int z = newN(N_ZX, T_I64);
+                N[z].a = v;
+                N[z].y = type;
+                insert(z, b, n);
+                v = z;
+            }
+            i = &N[n];
+            bool stores = i->op == N_ST;
+            i->op = stores ? N_STV : N_LDV;
+            i->t = V[cells[c].var].t;
+            i->a = stores ? v : -1;
+            i->b = i->c = i->y = -1;
+            i->x = cells[c].var;
+            i->k = 0;
+            i->cc = 0;
+        }
+    }
+    for (int o = 0; o < nO; o++) {
+        int b = order[o];
+        for (int n = B[b].phis, next; n >= 0; n = next) {
+            next = N[n].next;
+            int v = newVar(N[n].t), at = N[n].x, many = N[n].y;
+            for (int k = 0; k < many; k++) {
+                int s = newN(N_STV, N[n].t), p = PA[at + k].blk;
+                N[s].a = PA[at + k].val;
+                N[s].x = v;
+                N[s].y = -1;
+                insert(s, p, termOf(p));
+            }
+            Node *i = &N[n];
+            i->op = N_LDV;
+            i->x = v;
+            i->y = i->a = i->b = i->c = -1;
+            i->k = 0;
+            i->cc = 0;
+            insert(n, b, B[b].first);
+        }
+        B[b].phis = -1;
+    }
+    for (int n = 0; n < nN; n++) {
+        N[n].fact = N[n].seen = -1;
+        N[n].to = n;
+        N[n].fl &= LIKELY | UNLIKELY;
+    }
+    return true;
 }
 /* The order of the blocks in the code: a loop's blocks together, the cold ones last. */
 TLS i32 *lay, *itemNext, *listFirst, *listLast;
@@ -7546,11 +7654,19 @@ static void function(const char *p, int symbol, const char *params) {
     body(p, 0, 0);
     settle();
     dump("read");
-    shape();
+    shape(true);
     dump("shape");
     walk();
-    if (kept && abi.arm) die("a loop entered from its own end only", 0); /* not tried on ARM64: clang compiles the unit */
+    bool everKept = kept;
     tidy();
+    for (int k = 0; k < 3 && promote(); k++) {
+        dump("promoted");
+        shape(false);
+        walk();
+        everKept |= kept;
+        tidy();
+    }
+    if (everKept && abi.arm) die("a loop entered from its own end only", 0); /* not tried on ARM64: clang compiles the unit */
     dump("walk");
     layout();
     choose();
