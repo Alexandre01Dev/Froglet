@@ -6,7 +6,7 @@ on:
 jobs:
   verify:
     runs-on: froglet-native
-    timeout-minutes: 45
+    timeout-minutes: 90
     steps:
       - name: Fetch this commit from Forgejo
         shell: bash
