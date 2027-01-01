@@ -232,11 +232,16 @@ static bool froglet_dom_forget_listener(int64_t listener) {
     return true;
 }
 
-/* While the host answers a call of the page: it may not come back into the library, nor end its runtime, before that. */
+/* While the host answers a call of the page: it may not come back into the library before that, but to end its runtime. */
 static bool fletllvm_page_asking;
 
 static void fletllvm_page_ask(const FrogletDomCall *call, FrogletDomResult *result) {
     memset(result, 0, sizeof *result);
+    if (froglet_dom_host == NULL) {
+        /* It ended its runtime while it answered the question before this one. */
+        result->status = 1;
+        return;
+    }
     fletllvm_page_asking = true;
     froglet_dom_host(froglet_dom_context, call, result);
     fletllvm_page_asking = false;

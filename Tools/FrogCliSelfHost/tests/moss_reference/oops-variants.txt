@@ -1,0 +1,18 @@
+LF1013 app.moss:24:14 a pseudo-element block cannot appear inside a pseudo-element block pseudo-element blocks go inside a style, a variant, a `when`, a breakpoint or a state block
+LF1126 app.moss:4:11 variant `selected` is declared more than once in style `item` keep one declaration; to change what an inherited variant does, give this style a variant of another name or a `when` on the inherited one
+LF1127 app.moss:5:11 variant name `padding` is the name of a style property choose a plain name that is not a property and not `variant`, `when`, `and` or `default`
+LF1132 app.moss:6:50 variant `size` marks both `medium` and `large` as default keep `default` before one option only
+LF1128 app.moss:6:58 option `small` is listed more than once in variant `size` list each option once
+LF1129 app.moss:8:5 variant `size` has no option `huge` list `huge` in the header: `variant size: … | huge`
+LF1128 app.moss:9:5 option `small` of variant `size` has more than one block merge the blocks into one
+LF1129 app.moss:11:21 variant `size` has no option `tiny` use one of `small`, `medium`, `large`
+LF1131 app.moss:12:8 `size` is a choice: say which option write one of `size.small`, `size.medium`, `size.large`
+LF1131 app.moss:13:8 `selected` is a yes/no variant and has no option `on` write `selected` alone
+LF1131 app.moss:14:21 `when` names variant `selected` twice name each variant once; write one `when` block per option
+LF1130 app.moss:15:8 style `item` has no variant `nope` declare `variant nope { … }` in that style or in the one it extends
+LF1133 app.moss:17:8 style `item` already has a `when` for selected merge the two blocks into one
+LF1014 app.moss:18:8 unknown state `:hovr` did you mean `:hover`?
+LF1143 app.moss:23:3 unknown pseudo-element `::befor` did you mean `::before`?
+LF1126 app.moss:22:11 variant `selected` is already declared by `item`, which `child` extends keep one declaration; to change what an inherited variant does, give this style a variant of another name or a `when` on the inherited one
+LF1140 app.moss:19:8 `in panel` names a style that does not exist an ancestor term names a style of the same file
+exit 1

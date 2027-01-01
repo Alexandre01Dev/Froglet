@@ -1,0 +1,2 @@
+LF1125 app.moss:8:79 untyped token `spin` contains a keyframe name without a CSS export property context choose its intended whole-property CSS view with WithProperty(tokenName, propertyName), or omit untyped CSS exports with CssTokenExports.None; typed MOSS expansion is unchanged
+exit 1

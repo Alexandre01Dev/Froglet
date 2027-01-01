@@ -39,6 +39,10 @@ $cc -O1 $sources $flags -fsanitize=address,undefined -fno-sanitize-recover=undef
 ./driven > driven.out 2> driven.err
 if diff expected.txt driven.out > driven.diff && [ ! -s driven.err ]; then pass "a host drives it, and each wrong call is refused"
 else fail "a host drives it, and each wrong call is refused" driven.diff; head -20 driven.txt driven.err; fi
+$cc -O1 ${sources/host.c/closes.c} $flags -fsanitize=address,undefined -fno-sanitize-recover=undefined -o closes > closes.txt 2>&1
+./closes > closes.out 2> closes.err
+check "a page that closes its window while it asks something: its host may free its own, and is not called again" closes.err \
+    test "$(cat closes.out)" = "closed at each question: more than 3 of its start, more than 1 of a call; the host called 0 times after that"
 
 # The compiler's std.dom and the runtime's table name the same members (bind and list are written in Froglet).
 sed 's/\\\$/$/g' "$root/Tools/FrogCliSelfHost/src/Cli/DefaultHostSurface.flet" |

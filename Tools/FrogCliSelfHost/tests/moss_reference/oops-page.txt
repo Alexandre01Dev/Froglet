@@ -1,0 +1,14 @@
+LF1113 app.moss:1:39 breakpoint `mid` must have a strictly increasing non-negative px width write widths in ascending order, for example `compact: 0px`, `medium: 768px`
+LF1113 app.moss:1:51 `ios` names a platform, not a breakpoint give the breakpoint another name; `@ios { }` in a style is that platform's block
+LF1113 app.moss:1:61 breakpoint `small` is declared more than once use unique breakpoint names
+LF1115 app.moss:3:14 keyframes `spinn` does not exist declare `@keyframes spinn { … }`
+LF1102 app.moss:6:15 `unknown transition target` is not a valid transition value use a transitionable property name, such as `background` or `opacity`
+LF1102 app.moss:7:16 `heavy` is not a valid font-weight value use normal, bold or a whole number from 1 to 1000
+LF1101 app.moss:8:3 unknown style property `border-radius` use a property from the LilyFrame style registry
+LF1102 app.moss:9:10 `-3px` is not a valid `width` value: it cannot be negative a browser would drop this declaration; use a value CSS accepts for this property
+LF1112 app.moss:4:3 unknown breakpoint `@mid` did you mean `@big`?
+LF1141 app.moss:12:3 `Button` is not an element name a page rule names elements by their tag, in lower case (`button`, `td`), `*` for every element, or a pseudo-element of the page (`::scrollbar`)
+LF1143 app.moss:13:3 unknown pseudo-element `::scrolbar` did you mean `::scrollbar`?
+LF1141 app.moss:14:55 a pseudo-element of the page takes declarations and states only write the structural condition, the attribute or the other pseudo-element in a rule of its own
+LF1141 app.moss:15:9 a page rule has no variants: its `when` takes ancestor terms only write `when in style(variant) { … }`
+exit 1

@@ -1,0 +1,2 @@
+LF1103 app.moss:7:17 unknown token `color.panel` declare it in `tokens { }`
+exit 1

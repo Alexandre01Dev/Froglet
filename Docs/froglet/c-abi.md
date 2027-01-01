@@ -742,8 +742,10 @@ makes the library, and the page that uses it:
 What the four functions are given is checked: a runtime of another library, a listener the library never handed or let
 go, text that is not UTF-8 or has no address, an event given to a listener that takes a message. Each gives
 `<LIB>_MISUSE` or `<LIB>_FAILED` with a message, and the page goes on. While the host answers a call it may not come
-back into the library: that is `<LIB>_MISUSE` too. `runtime_destroy` may be called there, by a page that closes its
-window for one: the call it is in ends, then the runtime is gone and any other call is `<LIB>_MISUSE`.
+back into the library: that is `<LIB>_MISUSE` too. `runtime_destroy` may be called there, when a page closes its window for
+one. The host is not called again, so it may free what it gave as its context at once; what the page still asks in that call
+fails with `FLET3301`, the call ends, and the runtime with it: any other call is then `<LIB>_MISUSE`, and another runtime
+may be created. (A runtime that is shared keeps its page: it is its last view that ends it.)
 
 Only files are built this way. A page of the network (`flet://`) is bytecode, run by FletVm's page runner
 ([tiered-loading.md](tiered-loading.md)); it never becomes native code. What a host may ask of that runner for a

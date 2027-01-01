@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# Compares `frog check` of the frog written in Froglet (MOSS ported to Froglet, Tools/FletSelfHost/Moss) with the C#
-# frog built with LilyFrame's MOSS compiler, step P3.10 of Tools/FrogletEvals/DESIGN-AI-FIRST.md:
+# Compares `frog check` of the native frog (MOSS ported to Froglet, Tools/FletSelfHost/Moss) with what the C# frog built with LilyFrame's
+# MOSS compiler answered, step P3.10 of Tools/FrogletEvals/DESIGN-AI-FIRST.md:
 #
-# - every .moss file of the repository and the broken styles below (oops-*): the same diagnostics, code, line, column
+# - every .moss file of the repository has no mistake, but for those that show one; these and the broken styles below (oops-*) have the same diagnostics, code, line, column
 #   and message, in the same order (less the follow-on errors the Froglet frog hides after a hinted FLET1202);
 # - screens: a correct one (exit 0), an unknown style name, an unknown property, a wrong value, a wrong variant, a
 #   wrong option, a missing .moss file: the same diagnostics and exit code;
@@ -10,17 +10,17 @@
 # - a .fletx screen checks (exit 0), and `--format agent` says a style mistake in one line;
 # - a page with a theme (`tokens @dark`, `@dark { }` blocks) builds, with the C#'s rules under the theme in its CSS.
 #
-#   Tools/FrogCliSelfHost/tests/Moss.sh <C# frog with MOSS> <work folder>
+#   Tools/FrogCliSelfHost/tests/Moss.sh <native frog> <work folder> [--write <C# frog with MOSS>]
 #
-# <C# frog with MOSS>: Tools/FrogCli/bin/Debug/net10.0/frog built with
-#   dotnet build Tools/FrogCli -c Debug -p:LilyFrameRoot=<LilyFrame checkout>
-# (without MOSS it answers FLET1280 and every comparison fails). <work folder>: a new or empty folder. The C# frog
-# checks the cases four at a time; the frog written in Froglet runs hosted on the C# frog's IL tier, as in
-# FirstUse.sh. Takes four to eight minutes. One `ok` or `FAIL` line per check, then `N of M checks pass`; exit 0 when
-# every check passes.
+# <work folder>: a new or empty folder. The C# frog's answers are kept in tests/moss_reference: a file a case, its errors a line each then
+# `exit <code>`, and its rules under a theme; --write writes them again. One `ok` or `FAIL` line per check, then `N of M checks pass`;
+# exit 0 when every check passes.
 set -u
-csfrog=$(cd "$(dirname "${1:?usage: Moss.sh <C# frog with MOSS> <work folder>}")" && pwd)/$(basename "$1")
-work=${2:?usage: Moss.sh <C# frog with MOSS> <work folder>}
+usage="usage: Moss.sh <native frog> <work folder> [--write <C# frog with MOSS>]"
+frog=$(cd "$(dirname "${1:?$usage}")" && pwd)/$(basename "$1")
+work=${2:?$usage}
+csfrog=""
+if [ "${3:-}" = --write ]; then csfrog=$(cd "$(dirname "${4:?$usage}")" && pwd)/$(basename "$4"); fi
 root=$(cd "$(dirname "$0")/../../.." && pwd)
 mkdir -p "$work"
 work=$(cd "$work" && pwd)
@@ -29,13 +29,9 @@ if [ -n "$(ls -A "$work" 2>/dev/null)" ]; then
     exit 2
 fi
 
-# ── the CLI's sources (as FirstUse.sh) ──
-src=$work/src
-bash "$root/Tools/FrogCliSelfHost/tests/hosted_sources.sh" "$src" || exit 1
-
 # ── the cases: a folder each, main.flet (or a screen) beside app.moss ──
 cases=$work/cases
-names=()
+names=() repository=()
 add_moss_case() { # <name> <.moss file>
     mkdir -p "$cases/$1"
     cp "$2" "$cases/$1/app.moss"
@@ -46,6 +42,7 @@ i=0
 while IFS= read -r m; do
     i=$((i + 1))
     add_moss_case "repo-$i-$(basename "$(dirname "$m")")" "$root/$m"
+    repository+=("repo-$i-$(basename "$(dirname "$m")")|$m")
 done < <(cd "$root" && git ls-files '*.moss')
 
 mkdir -p "$work/oops"
@@ -145,6 +142,7 @@ style x {
   margin: var(--x);
 }
 MOSS
+names=()
 for m in "$work"/oops/*.moss; do add_moss_case "oops-$(basename "$m" .moss)" "$m"; done
 
 style=$root/Examples/Froglet/fletx/styles/app.moss
@@ -160,7 +158,7 @@ include "app.moss" as s;
 print(className(s.card));
 print(className(s.item(selected: true, size: ItemSize.large)));
 print(tokens().colorText);'
-sed -i 's/tokens()/s.tokens()/' "$cases/screen-correct/main.flet"
+perl -pi -e 's/tokens\(\)/s.tokens()/' "$cases/screen-correct/main.flet"
 screen_case screen-style-name 'include std.ui;
 include "app.moss" as s;
 
@@ -237,24 +235,17 @@ printf '%s\n' 'include std.dom;' 'include "app.moss" as s;' '' 'export fun start
 printf '%s\n' '<!DOCTYPE html>' '<html lang="en">' '<head>' '<meta charset="utf-8">' '<title>Themes</title>' \
     '<link rel="stylesheet" href="app.css">' '</head>' '<body>' '<script type="application/froglet" src="app.fletx"></script>' \
     '</body>' '</html>' > "$theme/app.html"
-(cd "$theme" && timeout 300 "$csfrog" build --target web . -o "$work/themecss-cs" > "$work/themecss-cs.log" 2>&1)
+export FROG_REPO_ROOT=$root
 
-# ── the C# frog, four cases at a time: its output in cs.log, its exit code in cs.exit ──
-printf '%s\n' "${names[@]}" | xargs -P 4 -I{} sh -c 'cd "$1/{}" && timeout 300 "$2" check main.flet > cs.log 2>&1; echo $? > cs.exit' _ "$cases" "$csfrog"
-
-# ── the frog written in Froglet: one hosted program, each check between "=== <name>" and "exit <code>" ──
-boot=$src/moss_boot.flet
+# ── the calls: each gives "=== <name>", what it says, then "exit <code>" ──
 {
-    echo 'import Cli.Commands.{runCli};'
-    for n in "${names[@]}"; do
-        echo "print(\"=== $n\"); print(\"exit \${runCli([\"check\", \"$cases/$n/main.flet\"])}\");"
-    done
-    echo "print(\"=== screen-fletx\"); print(\"exit \${runCli([\"check\", \"$cases/screen-fletx/app.fletx\"])}\");"
-    echo "print(\"=== agent-style-name\"); print(\"exit \${runCli([\"check\", \"--format\", \"agent\", \"$cases/screen-style-name/main.flet\"])}\");"
-    echo "print(\"=== themecss\"); print(\"exit \${runCli([\"build\", \"--target\", \"web\", \"$theme\", \"-o\", \"$work/themecss-fl\"])}\");"
-} > "$boot"
-(cd "$src" && FROG_CWD="$work" timeout 660 "$csfrog" run --il moss_boot.flet > "$work/run.log" 2>&1)
-echo "hosted run exited $? (log: $work/run.log)"
+    for one in "${repository[@]}"; do printf '%s|"check", "--no-fix", "%s"\n' "${one%%|*}" "$cases/${one%%|*}/main.flet"; done
+    for n in "${names[@]}"; do printf '%s|"check", "--no-fix", "%s"\n' "$n" "$cases/$n/main.flet"; done
+    printf '%s|"check", "%s"\n' screen-fletx "$cases/screen-fletx/app.fletx"
+    printf '%s|"check", "--no-fix", "--format", "agent", "%s"\n' agent-style-name "$cases/screen-style-name/main.flet"
+    printf '%s|"build", "--target", "web", "%s", "-o", "%s"\n' themecss "$theme" "$work/themecss-fl"
+} > "$work/calls"
+(cd "$work" && python3 "$root/Tools/FrogCliSelfHost/tests/native_calls.py" "$frog" "$work/calls" > "$work/run.log" 2>&1)
 
 section() { awk -v s="=== $1" '$0 == s {f = 1; next} /^=== / {f = 0} f' "$work/run.log"; }
 # The errors of a `frog check` output, one line each: CODE file:line:col message (the file's name only).
@@ -277,18 +268,48 @@ expected_errors() { # <case>
          {split($2, a, ":"); if (($1 == "FLET1213" || $1 == "FLET1218") && (a[1] ":" a[2]) in hinted && !($0 in shown)) next; print}' \
         "$cases/$1/fl.txt" "$cases/$1/cs.txt"
 }
+# The C# frog's answers, when they are written again.
+reference=$root/Tools/FrogCliSelfHost/tests/moss_reference
+# Each declaration under a theme, one per line: the media query if any, the selector with its classes as .X, the
+# declaration.
+themed_rules() { # <css file>
+    tr '}' '\n' < "$1" | sed -E 's/^@layer [^{]*\{//; s/^@media ([^{]*)\{/\1 /; s/\.(lf|moss)-[A-Za-z0-9_-]+/.X/g' | grep 'data-theme' |
+        awk -F'{' '{n = split($2, d, ";"); for (i = 1; i <= n; i++) if (d[i] != "") print $1 " {" d[i] "}"}' | LC_ALL=C sort -u
+}
+# A case of ours is kept under its name, a file of the repository under its path: Site/a/b.moss as Site__a__b.moss.
+kept_as() { if [ -n "${2:-}" ]; then printf '%s' "$2" | sed 's|/|__|g'; else printf '%s' "$1"; fi; }
+if [ -n "$csfrog" ]; then
+    mkdir -p "$reference"
+    for one in "${names[@]/%/|}" "${repository[@]}"; do
+        n=${one%%|*} shown=${one#*|}
+        (cd "$cases/$n" && timeout 300 "$csfrog" check main.flet > cs.log 2>&1; echo "exit $?" > cs.exit)
+        [ -n "$shown" ] && grep -qx 'exit 0' "$cases/$n/cs.exit" && continue
+        { errors < "$cases/$n/cs.log" | sed "s|$cases/||g"; cat "$cases/$n/cs.exit"; } > "$reference/$(kept_as "$n" "$shown").txt"
+    done
+    (cd "$theme" && timeout 300 "$csfrog" build --target web . -o "$work/themecss-cs" > "$work/themecss-cs.log" 2>&1)
+    themed_rules "$work/themecss-cs/app.css" > "$reference/themecss.txt"
+fi
+for one in "${names[@]/%/|}" "${repository[@]}"; do
+    n=${one%%|*} kept=$reference/$(kept_as "$n" "${one#*|}").txt
+    [ -n "${one#*|}" ] && [ ! -f "$kept" ] && continue
+    grep -v '^exit ' "$kept" > "$cases/$n/cs.txt"
+    grep '^exit ' "$kept" > "$cases/$n/cs.exit"
+done
 same_errors() { # <case>: the same errors, in the same order
-    errors < "$cases/$1/cs.log" > "$cases/$1/cs.txt"
-    section "$1" | errors > "$cases/$1/fl.txt"
+    section "$1" | errors | sed "s|$cases/||g" > "$cases/$1/fl.txt"
     expected_errors "$1" > "$cases/$1/cs-shown.txt"
     cmp -s "$cases/$1/cs-shown.txt" "$cases/$1/fl.txt" || { diff "$cases/$1/cs-shown.txt" "$cases/$1/fl.txt" | head -5 >&2; return 1; }
 }
-same_exit() { [ "$(cat "$cases/$1/cs.exit")" = "$(section "$1" | sed -n 's/^exit //p' | tail -1)" ]; }
+same_exit() { [ "$(cat "$cases/$1/cs.exit")" = "$(section "$1" | grep '^exit ' | tail -1)" ]; }
 has() { section "$1" | grep -qF -- "$2"; }
 lacks() { ! section "$1" | grep -qF -- "$2"; }
+for one in "${repository[@]}"; do
+    n=${one%%|*}
+    if [ -f "$cases/$n/cs.exit" ]; then check "${one#*|}, which shows mistakes: those the C# frog said" same_errors "$n"
+    else check "${one#*|}: no mistake" has "$n" "exit 0"; fi
+done
 for n in "${names[@]}"; do
-    count=$(errors < "$cases/$n/cs.log" | wc -l)
-    check "$n: same diagnostics as the C# frog ($count)" same_errors "$n"
+    check "$n: same diagnostics as the C# frog ($(wc -l < "$cases/$n/cs.txt" | tr -d ' '))" same_errors "$n"
     check "$n: same exit code" same_exit "$n"
 done
 check "screen-correct: exits 0" has screen-correct "exit 0"
@@ -304,22 +325,16 @@ check "screen-fletx: a .fletx screen with its style checks" has screen-fletx "ex
 check "agent format: the style mistake in one line, with its hint" has agent-style-name 'main.flet:4:19 FLET1213 Undefined native property '"'"'crad'"'"'. app.moss has no style `crad`; the nearest: `s.card`'
 check "agent format: the one name at edit distance 1 as a write line (to check)" has agent-style-name '  write: print(className(s.card));'
 check "agent format: no FLET1202 on the alias, which exists" lacks agent-style-name "FLET1202 Undefined name 's'"
-# Each declaration under a theme, one per line: the media query if any, the selector with its classes as .X, the
-# declaration.
-themed_rules() { # <css file>
-    tr '}' '\n' < "$1" | sed -E 's/^@layer [^{]*\{//; s/^@media ([^{]*)\{/\1 /; s/\.(lf|moss)-[A-Za-z0-9_-]+/.X/g' | grep 'data-theme' |
-        awk -F'{' '{n = split($2, d, ";"); for (i = 1; i <= n; i++) if (d[i] != "") print $1 " {" d[i] "}"}' | sort -u
-}
 same_themed() {
-    themed_rules "$work/themecss-cs/app.css" > "$work/themecss-cs.txt"
     themed_rules "$work/themecss-fl/app.css" > "$work/themecss-fl.txt"
-    [ -s "$work/themecss-cs.txt" ] && cmp -s "$work/themecss-cs.txt" "$work/themecss-fl.txt" ||
-        { diff "$work/themecss-cs.txt" "$work/themecss-fl.txt" | head -5 >&2; return 1; }
+    [ -s "$reference/themecss.txt" ] && cmp -s "$reference/themecss.txt" "$work/themecss-fl.txt" ||
+        { diff "$reference/themecss.txt" "$work/themecss-fl.txt" | head -5 >&2; return 1; }
 }
 check "themecss: the page builds" has themecss "exit 0"
 check "themecss: the same rules under the theme as the C# frog, class names aside" same_themed
 check "themecss: a theme block on html is on the root itself" grep -qF 'html:where(:root)[data-theme=dark]{color-scheme:dark;}' "$work/themecss-fl/app.css"
-check "themecss: user-select and app-region with their -webkit- twins, as the C# writes them" sh -c "grep -qF -- '-webkit-user-select:none;user-select:none;' '$work/themecss-fl/app.css' && grep -qF -- '-webkit-app-region:drag;app-region:drag;' '$work/themecss-fl/app.css'"
-check "themecss: a theme block the style writes wins over its themed token" sh -c "grep -c 'color:#ff0000' '$work/themecss-fl/app.css' | grep -qx 2"
+written() { local one; for one in "$@"; do grep -qF -- "$one" "$work/themecss-fl/app.css" || return 1; done; }
+check "themecss: user-select and app-region with their -webkit- twins, as the C# writes them" written '-webkit-user-select:none;user-select:none;' '{-webkit-app-region:drag;' '{app-region:drag;'
+check "themecss: a theme block the style writes wins over its themed token" test "$(grep -o 'color:#ff0000' "$work/themecss-fl/app.css" | wc -l | tr -d ' ')" = 2
 echo "$((total - failed)) of $total checks pass"
 [ "$failed" -eq 0 ]
