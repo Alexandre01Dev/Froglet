@@ -1,21 +1,18 @@
 #!/usr/bin/env bash
 # Checks the lookups and starting projects of the frog written in Froglet: frog example, frog doc, frog brief,
 # frog new --template, their MCP tools frog_example and frog_doc, and the one line said when the AI folder is missing.
-# The CLI runs hosted on the C# frog's IL tier, as in FirstUse.sh: the script assembles the CLI's sources into the
-# work folder and calls Cli.Commands.runCli from one program per run (two runs: the folder found through FROG_AI_HOME,
-# then no FROG_AI_HOME and no ~/.frog/ai).
+# Two runs: the folder found through FROG_AI_HOME, then no FROG_AI_HOME and no ~/.frog/ai.
 #
-#   Tools/FrogCliSelfHost/tests/Lookup.sh <C# frog> <ai folder> <work folder>
+#   Tools/FrogCliSelfHost/tests/Lookup.sh <native frog> [<ai folder>] <work folder>
 #
-# <C# frog>: Tools/FrogCli/bin/Debug/net10.0/frog (dotnet build Tools/FrogCli -c Debug). <ai folder>: the folder an
-# install puts at ~/.frog/ai (installer/ai/assemble.sh of branch feat/evals). <work folder>: a new or empty folder; it
-# keeps the assembled sources, the projects, run.log and missing.log. Takes about three minutes.
-# Exit 0 when every check passes.
+# <ai folder>: the folder an install puts at ~/.frog/ai; without it, the one installer/ai/assemble.sh makes of this tree. <work folder>:
+# a new or empty folder; it keeps the projects, run.log and missing.log. Exit 0 when every check passes.
 set -u
-usage="usage: Lookup.sh <C# frog> <ai folder> <work folder>"
-csfrog=$(cd "$(dirname "${1:?$usage}")" && pwd)/$(basename "$1")
-ai=$(cd "${2:?$usage}" && pwd) || exit 2
-work=${3:?$usage}
+usage="usage: Lookup.sh <native frog> [<ai folder>] <work folder>"
+frog=$(cd "$(dirname "${1:?$usage}")" && pwd)/$(basename "$1")
+ai=""
+if [ $# -ge 3 ]; then ai=$(cd "$2" && pwd) || exit 2; shift; fi
+work=${2:?$usage}
 root=$(cd "$(dirname "$0")/../../.." && pwd)
 mkdir -p "$work"
 work=$(cd "$work" && pwd)
@@ -23,31 +20,18 @@ if [ -n "$(ls -A "$work" 2>/dev/null)" ]; then
     echo "Lookup.sh: $work is not empty" >&2
     exit 2
 fi
+if [ -z "$ai" ]; then ai=$work/ai; bash "$root/installer/ai/assemble.sh" "$root" "$ai" > "$work/ai.txt" || exit 2; fi
 if [ ! -f "$ai/pack/by-keyword.md" ]; then
     echo "Lookup.sh: $ai has no pack/by-keyword.md: give the assembled AI folder" >&2
     exit 2
 fi
 
-# ── the CLI's sources ──
-src=$work/src
-bash "$root/Tools/FrogCliSelfHost/tests/hosted_sources.sh" "$src" || exit 1
-
 # The first run finds the folder through FROG_AI_HOME; the second has no FROG_AI_HOME and a home without .frog/ai.
 mkdir -p "$work/empty-home" "$work/projects"
 p=$work/projects
 
-# ── one program per run: each call prints "=== <name>", then the CLI's output, then "exit <code>" ──
-write_boot() { # <file> <call>...
-    local file=$1; shift
-    {
-        echo 'import Cli.Commands.{runCli};'
-        for c in "$@"; do
-            echo "print(\"=== ${c%%|*}\");"
-            echo "print(\"exit \${runCli([${c#*|}])}\");"
-        done
-    } > "$file"
-}
-write_boot "$src/lookup_boot.flet" \
+# ── two runs: each call gives "=== <name>", what it says, then "exit <code>" ──
+printf '%s\n' \
     "help|\"help\"" \
     "example-word|\"example\", \"split\"" \
     "example-id|\"example\", \"text-split\"" \
@@ -73,12 +57,12 @@ write_boot "$src/lookup_boot.flet" \
     "template-area|\"new\", \"$p/counter\", \"--template\", \"interface/counter\"" \
     "template-again|\"new\", \"$p/fromstarter\", \"--template\", \"modules\"" \
     "template-unknown|\"new\", \"$p/bad\", \"--template\", \"nope\"" \
-    "mcp|\"mcp\""
-write_boot "$src/missing_boot.flet" \
+    "mcp|\"mcp\"" > "$work/calls"
+printf '%s\n' \
     "example|\"example\", \"split\"" \
     "doc|\"doc\", \"List\"" \
     "brief|\"brief\"" \
-    "template|\"new\", \"--template\""
+    "template|\"new\", \"--template\"" > "$work/calls2"
 {
     echo '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"lookup","version":"0"}}}'
     echo '{"jsonrpc":"2.0","id":2,"method":"tools/list"}'
@@ -86,17 +70,14 @@ write_boot "$src/missing_boot.flet" \
     echo '{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"frog_doc","arguments":{"name":"List.sort"}}}'
     echo '{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"frog_doc","arguments":{"name":"Lst"}}}'
 } > "$work/mcp-in.jsonl"
-(cd "$src" && FROG_AI_HOME="$ai" FROG_CWD="$p" FROG_REPO_ROOT="$root" USERPROFILE="$work/empty-home" HOME="$work/empty-home" \
-    timeout 600 "$csfrog" run --il lookup_boot.flet < "$work/mcp-in.jsonl" > "$work/run.log" 2>&1)
-echo "hosted run exited $? (log: $work/run.log)"
-(cd "$src" && env -u FROG_AI_HOME FROG_CWD="$p" FROG_REPO_ROOT="$root" USERPROFILE="$work/empty-home" \
-    HOME="$work/empty-home" timeout 600 "$csfrog" run --il missing_boot.flet < /dev/null > "$work/missing.log" 2>&1)
-echo "hosted run without the folder exited $? (log: $work/missing.log)"
+(cd "$p" && FROG_AI_HOME="$ai" FROG_REPO_ROOT="$root" USERPROFILE="$work/empty-home" HOME="$work/empty-home" \
+    python3 "$root/Tools/FrogCliSelfHost/tests/native_calls.py" "$frog" "$work/calls" "$work/mcp-in.jsonl" > "$work/run.log" 2>&1)
+(cd "$p" && env -u FROG_AI_HOME FROG_REPO_ROOT="$root" USERPROFILE="$work/empty-home" HOME="$work/empty-home" \
+    python3 "$root/Tools/FrogCliSelfHost/tests/native_calls.py" "$frog" "$work/calls2" > "$work/missing.log" 2>&1)
 
-# The output of one call, without the C# compiler's warnings about the CLI's own sources.
+# The output of one call.
 section_of() { # <log> <name>
-    awk -v s="=== $2" '$0 == s {f = 1; next} /^=== / {f = 0} f' "$1" |
-        awk '/^warning FLET[0-9]+: /{skip=1; next} skip && (/^ *-->/ || /^ *[0-9]* *\|/ || /^ *\|/ || /^$/){next} {skip=0; print}'
+    awk -v s="=== $2" '$0 == s {f = 1; next} /^=== / {f = 0} f' "$1"
 }
 section() { section_of "$work/run.log" "$1" | sed '$d'; }   # without the "exit <code>" line
 total=0

@@ -6,19 +6,16 @@
 # skill of `frog ai skills --user` (written under a throw-away HOME, never the real one), the line of `frog help` for an
 # agent, `frog brief` from a folder with no project, and the `frog brief` line after a failed compilation that no
 # AGENTS.md nor CLAUDE.md is above.
-# The CLI runs hosted on the C# frog's IL tier, as the self-hosted frog cannot yet compile itself in time: the script
-# assembles the CLI's sources (as assemble.ps1 does) into the work folder and calls Cli.Commands.runCli from one
-# program per run, the MCP requests coming on the first one's standard input. The second run starts in a folder with
-# no project. HOME and USERPROFILE of both runs are folders of the work folder.
+# The MCP requests come on the standard input of the call of `frog mcp`. The second run starts in a folder with no project. HOME and
+# USERPROFILE of both runs are folders of the work folder.
 #
-#   Tools/FrogCliSelfHost/tests/FirstUse.sh <C# frog> <work folder>
+#   Tools/FrogCliSelfHost/tests/FirstUse.sh <native frog> <work folder>
 #
-# <C# frog>: Tools/FrogCli/bin/Debug/net10.0/frog (dotnet build Tools/FrogCli -c Debug). <work folder>: a new or
-# empty folder; it keeps the assembled sources, the projects, run.log and noproject.log. Takes three to five minutes.
+# <work folder>: a new or empty folder; it keeps the projects, run.log and noproject.log. Takes half a minute.
 # Exit 0 when every check passes.
 set -u
-csfrog=$(cd "$(dirname "${1:?usage: FirstUse.sh <C# frog> <work folder>}")" && pwd)/$(basename "$1")
-work=${2:?usage: FirstUse.sh <C# frog> <work folder>}
+frog=$(cd "$(dirname "${1:?usage: FirstUse.sh <native frog> <work folder>}")" && pwd)/$(basename "$1")
+work=${2:?usage: FirstUse.sh <native frog> <work folder>}
 root=$(cd "$(dirname "$0")/../../.." && pwd)
 mkdir -p "$work"
 work=$(cd "$work" && pwd)
@@ -26,10 +23,6 @@ if [ -n "$(ls -A "$work" 2>/dev/null)" ]; then
     echo "FirstUse.sh: $work is not empty" >&2
     exit 2
 fi
-
-# ── the CLI's sources ──
-src=$work/src
-bash "$root/Tools/FrogCliSelfHost/tests/hosted_sources.sh" "$src" || exit 1
 
 # ── the newcomer's folders ──
 p=$work/projects
@@ -83,9 +76,9 @@ export fun App(): Node {
 }
 EOF
 
-# ── one program: each call prints "=== <name>", then the CLI's output, then "exit <code>" ──
+# ── the calls: each gives "=== <name>", what it says, then "exit <code>" ──
 calls=(
-    "new|\"new\", \"$p/hello\""
+    "new|\"new\", \"$p/hello\", \"--agent-files\""
     "build|\"build\""
     "check-plain|\"check\", \"$p/screen/plain.fletx\""
     "check-moss|\"check\", \"$p/screen/site/app.fletx\""
@@ -95,7 +88,7 @@ calls=(
     "ai-skills|\"ai\", \"skills\""
     "new-ui|\"new\", \"$p/windowed\", \"--ui\""
     "doctor|\"doctor\""
-    "new-kept|\"new\", \"$p/kept\""
+    "new-kept|\"new\", \"$p/kept\", \"--agent-files\""
     "ai-skills-kept|\"ai\", \"skills\", \"$p/kept2\""
     "check-told|\"check\", \"$p/told/bad.flet\""
     "check-loose|\"check\", \"$p/loose/bad.flet\""
@@ -107,18 +100,8 @@ calls2=(
     "brief|\"brief\""
     "ai-skills-user|\"ai\", \"skills\", \"--user\""
 )
-write_boot() { # <file> <call>...
-    local file=$1; shift
-    {
-        echo 'import Cli.Commands.{runCli};'
-        for c in "$@"; do
-            echo "print(\"=== ${c%%|*}\");"
-            echo "print(\"exit \${runCli([${c#*|}])}\");"
-        done
-    } > "$file"
-}
-write_boot "$src/first_use_boot.flet" "${calls[@]}"
-write_boot "$src/noproject_boot.flet" "${calls2[@]}"
+printf '%s\n' "${calls[@]}" > "$work/calls"
+printf '%s\n' "${calls2[@]}" > "$work/calls2"
 {
     echo '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"first-use","version":"0"}}}'
     echo '{"jsonrpc":"2.0","method":"notifications/initialized"}'
@@ -128,18 +111,15 @@ write_boot "$src/noproject_boot.flet" "${calls2[@]}"
     echo '{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"frog_check","arguments":{"path":"'"$p"'/hello"}}}'
     echo '{"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"frog_explain","arguments":{"code":"FLET1101"}}}'
 } > "$work/mcp-in.jsonl"
-(cd "$src" && FROG_CWD="$p/hello" FROG_REPO_ROOT="$root" USERPROFILE="$work/home" HOME="$work/home" \
-    timeout 660 "$csfrog" run --il first_use_boot.flet < "$work/mcp-in.jsonl" > "$work/run.log" 2>&1)
-echo "hosted run exited $? (log: $work/run.log)"
+(cd "$p/hello" && FROG_REPO_ROOT="$root" USERPROFILE="$work/home" HOME="$work/home" \
+    python3 "$root/Tools/FrogCliSelfHost/tests/native_calls.py" "$frog" "$work/calls" "$work/mcp-in.jsonl" > "$work/run.log" 2>&1)
 touch "$work/before-noproject"
-(cd "$src" && FROG_CWD="$p/empty" FROG_REPO_ROOT="$root" USERPROFILE="$work/home2" HOME="$work/home2" \
-    timeout 660 "$csfrog" run --il noproject_boot.flet < /dev/null > "$work/noproject.log" 2>&1)
-echo "hosted run with no project exited $? (log: $work/noproject.log)"
+(cd "$p/empty" && FROG_REPO_ROOT="$root" USERPROFILE="$work/home2" HOME="$work/home2" \
+    python3 "$root/Tools/FrogCliSelfHost/tests/native_calls.py" "$frog" "$work/calls2" > "$work/noproject.log" 2>&1)
 
-# The output of one call, without the C# compiler's warnings about the CLI's own sources.
+# The output of one call.
 section() {
-    awk -v s="=== $1" '$0 == s {f = 1; next} /^=== / {f = 0} f' "${log:-$work/run.log}" |
-        awk '/^warning FLET[0-9]+: /{skip=1; next} skip && (/^ *-->/ || /^ *[0-9]* *\|/ || /^$/){next} {skip=0; print}'
+    awk -v s="=== $1" '$0 == s {f = 1; next} /^=== / {f = 0} f' "${log:-$work/run.log}"
 }
 total=0
 failed=0

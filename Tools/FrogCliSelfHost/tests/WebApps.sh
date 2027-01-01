@@ -1,30 +1,25 @@
 #!/usr/bin/env bash
-# The repository's real applications built for the web by the frog written in Froglet, against the C# frog: each target
-# is built by both (`frog build --target web <input> -o <folder>`), and when both build it and the C# frog's build
-# writes a page, both pages are opened in headless Chromium (as PageSize.sh opens one: served from 127.0.0.1, every
-# other host unreachable) and must show the text chosen from the C# frog's page, after the actions.
+# The repository's real applications built for the web by the native frog (`frog build --target web <input> -o <folder>`): each must
+# build, and each that writes a page is opened in headless Chromium (as PageSize.sh opens one: served from 127.0.0.1, every other host
+# unreachable), where it must show the text of the table below, after the actions. The texts were chosen from the C# frog's pages.
 #
-#   bash Tools/FrogCliSelfHost/tests/WebApps.sh <frog> <C# frog> <work folder>
+#   bash Tools/FrogCliSelfHost/tests/WebApps.sh <native frog> <work folder>
 #
-# <frog> is a native frog of this tree (selfcompile.sh's frog-next) or tests/frog-hosted.sh (then one hosted frog builds
-# every target, `--batch`). <C# frog> is a built Tools/FrogCli (with MOSS: ~/worktrees/p3-lookup's). <work folder> is
-# made if missing: cs/<target> and frog/<target> hold each build, with <target>.log and <target>.code beside.
-# One line per target, then "N of M targets build and show what they must", where M counts the targets the C# frog
-# builds (a target it does not build either is not a gap of this frog: it is listed, not counted), and the targets that
-# still fail with their first error line. WEB_APPS_ONLY=<name>[,<name>] keeps those targets only. Exit 1 when one of
-# the M targets fails.
+# <work folder> is made if missing: frog/<target> holds each build, with <target>.log and <target>.code beside. One line per target, then
+# "N of M targets build and show what they must" and those that fail with their first error line. CAPTURE_BROWSER names the browser; with
+# none, a page is not opened, and that is a failure. WEB_APPS_ONLY=<name>[,<name>] keeps those targets only. Exit 1 when one fails.
 set -u
-usage="usage: WebApps.sh <frog> <C# frog> <work folder>"
-frog=${1:?$usage}
-csfrog=${2:?$usage}
-work=${3:?$usage}
+usage="usage: WebApps.sh <native frog> <work folder>"
+frog=$(cd "$(dirname "${1:?$usage}")" && pwd)/$(basename "$1")
+work=${2:?$usage}
 here=$(cd "$(dirname "$0")" && pwd)
 root=$(cd "$here/../../.." && pwd)
-mkdir -p "$work/cs" "$work/frog"
+mkdir -p "$work/frog"
 work=$(cd "$work" && pwd)
 export FROG_REPO_ROOT=$root
 
-# <name>|<input, from the repository root>|<the page to open, - when the C# frog writes none>|<actions>|<CSS selector>|
+# <name>|<input, from the repository root>|<the page to open, - when it is only built, ribbit when it is
+# not: it needs the package frogengine.ribbit, which is not in this repository>|<actions>|<CSS selector>|
 # <its text after the actions>. An action is - (none), click:<selector> or input:<selector>=<text> (PageSize.sh's).
 TARGETS=(
     "form-variants|Examples/Froglet/fletx/form-variants|app.html|-|.badge|Inbox (3)"
@@ -34,14 +29,14 @@ TARGETS=(
     "sources-folder|Tools/FrogCliSelfHost/tests/webapps/sources-folder/content|page.html|click:#more click:#more|#count|Pressed 2 times"
     "site|Tools/FrogCliSelfHost/tests/webapps/site|index.html|click:#add click:#add|#clicks|Clicks: 2"
     "ribbit-module-web|Examples/modular/ribbit-module/web|app.html|-|main p|42"
-    "lilyframe-hello-window|Examples/Extensions/lilyframe/examples/hello-window/ui/app.fletx|-|-|-|-"
-    "lilyframe-desktop-app|Examples/Extensions/lilyframe/templates/desktop-app/ui/app.fletx|-|-|-|-"
+    "lilyframe-hello-window|$work/copy/hello-window/ui/app.fletx|app.html|-|h1|Hello from Ada"
+    "lilyframe-desktop-app|$work/copy/desktop-app/ui/app.fletx|app.html|-|h1|Hello from Ada"
     "project-window-renamed-copy|$work/copy/ProjectWindow/src|project.html|click:nav>button:nth-of-type(2)|h1|Libraries"
     "registry-ui|Froglet.Registry/Web/Ui|-|-|-|-"
     "registry-home|Froglet.Registry/Web/Ui/home.fletx|-|-|-|-"
-    "fgram|Editors/Ribbit.Fgram/fgram.fletx|-|-|-|-"
-    "site-shell|Site/shell/site.fletx|-|-|-|-"
-    "site-book|Site/content/en/book|-|-|-|-"
+    "fgram|Editors/Ribbit.Fgram/fgram.fletx|ribbit|-|-|-"
+    "site-shell|Site/shell/site.fletx|ribbit|-|-|-"
+    "site-book|Site/content/en/book|ribbit|-|-|-"
     "ribbit|Examples/modular/ribbit|-|-|-|-"
 )
 if [ -n "${WEB_APPS_ONLY:-}" ]; then
@@ -55,17 +50,17 @@ fi
 field() { printf '%s' "$1" | cut -d'|' -f"$2"; }
 absolute() { case "$1" in /*) printf '%s' "$1" ;; *) printf '%s' "$root/$1" ;; esac; }
 
-# The project window as the C# frog builds it today needs one change of its own: std.dom has had a global `location`
-# since 2026-12-10, and the window's store a field `location` since 12-07, so both compilers refuse it as it is
-# (FLET1308). The target is a copy, made here from the tracked files, with that field renamed; the application itself
-# is not changed (HANDOVER-real-apps-web.md says what the author has to decide).
+# Two templates, with their name and their title filled as `frog new` fills them.
 rm -rf "$work/copy"
 mkdir -p "$work/copy"
+cp -R "$root/Examples/Extensions/lilyframe/examples/hello-window" "$root/Examples/Extensions/lilyframe/templates/desktop-app" "$work/copy/"
+find "$work/copy" -type f -exec perl -pi -e 's/\{\{name\}\}/Ada/g; s/\{\{answer\.title\}\}/Hello from Ada/g' {} +
+# The project window needs one change of its own: std.dom has had a global `location` since 2026-12-10, and the window's store a field
+# `location` since 12-07, so the compiler refuses it as it is (FLET1308). The target is a copy, made here from the tracked files, with
+# that field renamed; the application itself is not changed (HANDOVER-real-apps-web.md says what the author has to decide).
 cp -R "$root/Tools/ProjectWindow" "$work/copy/ProjectWindow"
-sed -i 's/\blocation\b/locationText/g' "$work/copy/ProjectWindow/src/app/store.fletx" \
-    "$work/copy/ProjectWindow/src/views/browser.fletx"
-sed -i 's/\bsetLocation\b/setLocationText/g' "$work/copy/ProjectWindow/src/app/store.fletx" \
-    "$work/copy/ProjectWindow/src/views/"*.fletx
+perl -pi -e 's/\blocation\b/locationText/g' "$work/copy/ProjectWindow/src/app/store.fletx" "$work/copy/ProjectWindow/src/views/browser.fletx"
+perl -pi -e 's/\bsetLocation\b/setLocationText/g' "$work/copy/ProjectWindow/src/app/store.fletx" "$work/copy/ProjectWindow/src/views/"*.fletx
 first_error() {
     local line
     line=$(grep -m1 -E '(^| )(error|Error|exception|FLET[A-Z]*[0-9]+)' "$1" 2>/dev/null | cut -c1-200)
@@ -73,44 +68,15 @@ first_error() {
     printf '%s' "${line:-no output}"
 }
 
-# The C# frog's builds, each from the target's folder.
 for target in "${TARGETS[@]}"; do
+    [ "$(field "$target" 3)" = ribbit ] && continue
     name=$(field "$target" 1)
     input=$(absolute "$(field "$target" 2)")
     dir=$input; [ -f "$dir" ] && dir=$(dirname "$dir")
-    rm -rf "$work/cs/$name"
-    (cd "$dir" && timeout 300 "$csfrog" build --target web "$input" -o "$work/cs/$name") > "$work/cs/$name.log" 2>&1
-    echo $? > "$work/cs/$name.code"
+    rm -rf "$work/frog/$name"
+    (cd "$dir" && timeout 600 "$frog" build --target web "$input" -o "$work/frog/$name") > "$work/frog/$name.log" 2>&1
+    echo $? > "$work/frog/$name.code"
 done
-
-# The frog's builds: one hosted frog for all of them, or the native frog once per target.
-if [ "$(basename "$frog")" = "frog-hosted.sh" ]; then
-    : > "$work/batch.txt"
-    for target in "${TARGETS[@]}"; do
-        name=$(field "$target" 1)
-        rm -rf "$work/frog/$name"
-        printf 'build\t--target\tweb\t%s\t-o\t%s\n' "$(absolute "$(field "$target" 2)")" "$work/frog/$name" >> "$work/batch.txt"
-    done
-    bash "$frog" --batch "$work/batch.txt" > "$work/batch.log" 2>&1
-    grep -q "^frog-hosted-batch-done$" "$work/batch.log" || echo "FAIL  the hosted frog did not finish its batch"
-    i=0
-    for target in "${TARGETS[@]}"; do
-        name=$(field "$target" 1)
-        awk -v i="$i" '$0 == "frog-hosted-run " i {on=1; next} on && $0 ~ "^frog-hosted-exit " i " " {exit} on' \
-            "$work/batch.log" > "$work/frog/$name.log"
-        sed -n "s/^frog-hosted-exit $i \\(-\\{0,1\\}[0-9]*\\)\$/\\1/p" "$work/batch.log" > "$work/frog/$name.code"
-        i=$((i + 1))
-    done
-else
-    for target in "${TARGETS[@]}"; do
-        name=$(field "$target" 1)
-        input=$(absolute "$(field "$target" 2)")
-        dir=$input; [ -f "$dir" ] && dir=$(dirname "$dir")
-        rm -rf "$work/frog/$name"
-        (cd "$dir" && timeout 600 "$frog" build --target web "$input" -o "$work/frog/$name") > "$work/frog/$name.log" 2>&1
-        echo $? > "$work/frog/$name.code"
-    done
-fi
 
 # The browser, as PageSize.sh finds it, and its open.py, taken from PageSize.sh so that both open a page alike.
 browser="${CAPTURE_BROWSER:-}"
@@ -134,7 +100,7 @@ open_page() {
     read -r -a actions <<< "$(field "$target" 4)"
     [ "${actions[0]:-}" = "-" ] && actions=()
     LD_LIBRARY_PATH="${libs}${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" timeout 120 python3 "$work/open.py" "$browser" \
-        "$folder" "$(field "$target" 3)" "$(field "$target" 5)" "${actions[@]}" > "$folder.browser" 2>&1
+        "$folder" "$(field "$target" 3)" "$(field "$target" 5)" ${actions[@]+"${actions[@]}"} > "$folder.browser" 2>&1
     got=$(sed -n 's/^text: //p' "$folder.browser" | head -1)
     if [ "$got" = "$(field "$target" 6)" ] && ! grep -q -E '^(exception|outside|failed): ' "$folder.browser"; then
         echo "shows"
@@ -143,58 +109,42 @@ open_page() {
     fi
 }
 
-counted=0
 passed=0
+skipped=0
 failing=()
-notcs=()
 for target in "${TARGETS[@]}"; do
     name=$(field "$target" 1)
     page=$(field "$target" 3)
-    cscode=$(cat "$work/cs/$name.code")
-    code=$(cat "$work/frog/$name.code" 2>/dev/null)
-    if [ "$cscode" != "0" ]; then
-        cs="C# frog: no ($(first_error "$work/cs/$name.log"))"
-    else
-        cs="C# frog: built"
+    if [ "$page" = ribbit ]; then
+        skipped=$((skipped + 1))
+        echo "skip  $name: needs frogengine.ribbit"
+        continue
     fi
-    if [ "$code" = "0" ]; then mine="frog: built"; else mine="frog: no (exit ${code:-none})"; fi
-    shown="-"
+    code=$(cat "$work/frog/$name.code")
     ok=0
-    if [ "$cscode" = "0" ] && [ "$code" = "0" ]; then
-        if [ "$page" = "-" ]; then
-            shown="no page to open (the C# frog writes none)"
-            ok=1
-        elif [ -z "$browser" ] || ! command -v python3 > /dev/null 2>&1; then
-            shown="not opened: no headless Chromium or no python3"
-        elif [ ! -f "$work/frog/$name/$page" ]; then
-            shown="frog wrote no $page"
-        else
-            want="$(field "$target" 5) \"$(field "$target" 6)\" after $(field "$target" 4)"
-            csshown=$(open_page "$work/cs/$name" "$target")
-            frogshown=$(open_page "$work/frog/$name" "$target")
-            shown="page: C# $csshown, frog $frogshown ($want)"
-            [ "$frogshown" = "shows" ] && [ "$csshown" = "shows" ] && ok=1
-        fi
-    fi
-    if [ "$cscode" = "0" ]; then
-        counted=$((counted + 1))
-        if [ "$ok" = "1" ]; then
-            passed=$((passed + 1))
-            echo "pass  $name: $cs; $mine; $shown"
-        else
-            echo "FAIL  $name: $cs; $mine; $shown"
-            if [ "$code" != "0" ]; then
-                failing+=("$name: $(first_error "$work/frog/$name.log")")
-            else
-                failing+=("$name: $shown")
-            fi
-        fi
+    if [ "$code" != "0" ]; then
+        shown="not built (exit $code): $(first_error "$work/frog/$name.log")"
+    elif [ "$page" = "-" ]; then
+        shown="built"
+        ok=1
+    elif [ -z "$browser" ]; then
+        shown="built, not opened: no headless Chromium"
+    elif [ ! -f "$work/frog/$name/$page" ]; then
+        shown="built, and wrote no $page"
     else
-        echo "skip  $name: $cs; $mine"
-        notcs+=("$name")
+        got=$(open_page "$work/frog/$name" "$target")
+        shown="built; its page $got ($(field "$target" 5) \"$(field "$target" 6)\" after $(field "$target" 4))"
+        [ "$got" = "shows" ] && ok=1
+    fi
+    if [ "$ok" = "1" ]; then
+        passed=$((passed + 1))
+        echo "pass  $name: $shown"
+    else
+        echo "FAIL  $name: $shown"
+        failing+=("$name")
     fi
 done
-echo "$passed of $counted targets build and show what they must"
-if [ "${#notcs[@]}" -gt 0 ]; then echo "not built by the C# frog either (not counted): ${notcs[*]}"; fi
-for line in "${failing[@]}"; do echo "  still failing: $line"; done
+counted=$((${#TARGETS[@]} - skipped))
+echo "$passed of $counted targets build and show what they must ($skipped not tried: they need frogengine.ribbit)"
+if [ "${#failing[@]}" -gt 0 ]; then echo "still failing: ${failing[*]}"; fi
 [ "$passed" = "$counted" ]

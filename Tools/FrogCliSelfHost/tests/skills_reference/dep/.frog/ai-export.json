@@ -1,0 +1,25 @@
+{
+  "formatVersion": 1,
+  "formats": [
+    "agents",
+    "claude"
+  ],
+  "files": {
+    ".agents/skills/frogpkg-fixture-json/SKILL.md": {
+      "package": "fixture.json",
+      "skills": {
+        "recipes": "sha256:5f0b7771a23cabb5ab90f962301d0957cb42e003677d6ba094cb9490e4340c2b"
+      },
+      "nonce": "d5adf336415d",
+      "sha256": "246207fdac5c0773dba4ad8fd11b43e9e41e52f755681a85083d55e56be004c0"
+    },
+    ".claude/skills/frogpkg-fixture-json/SKILL.md": {
+      "package": "fixture.json",
+      "skills": {
+        "recipes": "sha256:5f0b7771a23cabb5ab90f962301d0957cb42e003677d6ba094cb9490e4340c2b"
+      },
+      "nonce": "0d8f734773a5",
+      "sha256": "1b7cd3ead5dc3bb818ef5d7150c8f954095626f991e778f30d179e10a71055db"
+    }
+  }
+}

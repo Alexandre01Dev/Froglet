@@ -1,0 +1,25 @@
+{
+  "formatVersion": 1,
+  "formats": [
+    "agents",
+    "claude"
+  ],
+  "files": {
+    ".agents/skills/frogpkg-tool-fixture-lint/SKILL.md": {
+      "package": "fixture.lint",
+      "skills": {
+        "usage": "sha256:7339d27c285923295eb53b2448da123b38c3d0aebed9c37b9e18a26634f74eb1"
+      },
+      "nonce": "4063494b6bdf",
+      "sha256": "aac1c28beb72ad43cff197fe9f14357c7b94624d483a9b4cd0f5c596a2bc05aa"
+    },
+    ".claude/skills/frogpkg-tool-fixture-lint/SKILL.md": {
+      "package": "fixture.lint",
+      "skills": {
+        "usage": "sha256:7339d27c285923295eb53b2448da123b38c3d0aebed9c37b9e18a26634f74eb1"
+      },
+      "nonce": "87b57b624a1c",
+      "sha256": "941485353ffcd2d13020f23f9a8e5088ec0fe9b26262fcaf6739d9605b9e47c9"
+    }
+  }
+}
