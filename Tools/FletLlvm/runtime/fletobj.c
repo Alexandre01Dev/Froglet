@@ -1721,6 +1721,7 @@ typedef struct {
     i32 head, parent, depth, pre;
     u32 writes; /* the kinds of memory it changes */
     i32 sets; /* the variables it sets: words of bits in setBits, from here */
+    i32 held; /* choose(): the constants put in registers before it; -1: it calls functions */
 } Loop;
 TLS Loop *L;
 TLS int nL, cL;
@@ -3888,6 +3889,32 @@ static void use(i32 *slot, int n) { /* the operand *slot of a node becomes n */
     inc(n);
     dec(old);
 }
+/* ARM64: the operand *slot of node n in block b, a constant that no instruction holds, is made before the loops around it which
+ * call nothing, where it can stay in a register: a divisor's four pieces, a bound. No more than nine a loop. */
+static void beforeLoops(int n, int b, bool second) {
+    int c = second ? N[n].b : N[n].a;
+    if (!abi.arm || OFF(4096) || !isC(c) || B[b].cold) return;
+    int l = B[b].loop, out = -1;
+    for (; l >= 0 && L[l].pre >= 0 && L[l].held >= 0 && L[l].held < 9; l = L[l].parent) out = l;
+    if (out < 0) return;
+    int to = L[out].pre, r = -1;
+    for (int k = nImm - 1; k >= 0 && k > nImm - 64 && r < 0; k--)
+        if (imms[k].c == c && dominates(imms[k].blk, to)) r = imms[k].node;
+    if (r < 0) {
+        r = newN(N_IMM, T_I64);
+        N[r].a = c;
+        N[r].fl |= LIVE;
+        insert(r, to, termOf(to));
+        roomFor(r);
+        inc(c);
+        GROW(imms, nImm, cImm);
+        imms[nImm].c = c;
+        imms[nImm].node = r;
+        imms[nImm++].blk = to;
+        L[out].held++;
+    }
+    use(second ? &N[n].b : &N[n].a, r);
+}
 static void address1(int n) { /* the address of a load or a store: base + index * scale + k */
     for (;;) {
         Node *i = &N[n];
@@ -3963,7 +3990,15 @@ static void choose1(int b, int n) {
                 r = inRegister(N[n].a, b, n);
                 use(&N[n].a, r);
             }
-        }
+        } else if (i->op == N_MUL && i->t == T_I64 && isC(i->b)) {
+            u64 k = (u64)N[i->b].k;
+            if (k > 2 && k & (k - 1) && (k - 1) & (k - 2) && (k + 1) & k) beforeLoops(n, b, true);
+        } else if ((i->op == N_ADD || i->op == N_OADD) && i->t == T_I64 && isC(i->b) && (N[i->b].k > 4095 || N[i->b].k < -4095) &&
+                   N[i->b].k & 4095)
+            beforeLoops(n, b, true);
+        break;
+    case N_MULH:
+        if (i->t == T_I64) beforeLoops(n, b, true);
         break;
     case N_SET: {
         if ((i->cc == 12 || i->cc == 13) && isK(i->b, 1)) { /* below 1, from 1: of 0 */
@@ -3979,6 +4014,10 @@ static void choose1(int b, int n) {
             int r = inRegister(i->b, b, n);
             use(&N[n].b, r);
             break;
+        }
+        if (i->y == T_I64 && isC(i->b) && (N[i->b].k > 4095 || N[i->b].k < -4095) && N[i->b].k & 4095) {
+            beforeLoops(n, b, true);
+            i = &N[n];
         }
         /* A number known to be short is compared as one. */
         int a = i->a;
@@ -4213,8 +4252,12 @@ static void choose(void) {
     ROOM(cnt, nN, cCnt);
     memset(cnt, 0, (size_t)nN * 4);
     nImm = 0;
+    for (int l = 0; l < nL; l++) L[l].held = 0;
     for (int o = 0; o < nO; o++) {
         int b = order[o];
+        bool calls = false;
+        for (int n = B[b].first; n >= 0 && !calls; n = N[n].next) calls = N[n].op == N_CALL;
+        for (int l = calls && !B[b].cold ? B[b].loop : -1; l >= 0; l = L[l].parent) L[l].held = -1;
         for (int n = B[b].phis; n >= 0; n = N[n].next)
             for (int k = 0; k < N[n].y; k++) inc(PA[N[n].x + k].val);
         for (int n = B[b].first; n >= 0; n = N[n].next) {
