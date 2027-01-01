@@ -228,6 +228,8 @@ TLS struct Frame {
     i32 size, off, var;
     u8 t;
     bool escapes, used;
+    bool loose; /* its address goes where the walk does not follow it: what is read from any address may be there */
+    u32 kinds; /* those its own loads and stores say */
 } *F;
 TLS int nF, cF;
 /* The phis of the text: at the end of block `pred`, variable `var` is `val`. */
@@ -398,7 +400,10 @@ static Name *nameOf(const char *s, int len, int scope, bool label) {
 /* What memory a load reads or a store writes, by the number of its !tbaa less 10; the emitter's (memoryNote), which gives
  * two places the same number whenever they can be the same place. M_ANY: any but the frame's; M_FRAME: this function's
  * own; M_FIXED: never written once a program can read it (!invariant.load), like M_CELL, which a cell's end takes away.
- * M_FREED is no place: what may give memory back writes it. The fields of objects come from M_FIELD on, by number. */
+ * M_FREED is no place: what may give memory back writes it. The fields of objects come from M_FIELD on, by number.
+ *   An object may be in the frame: a place there has the number it would have elsewhere, M_FRAME when its loads and stores
+ * say none, and the one place may be read both ways (writesOf). What an object there never changes is written again when the
+ * next one takes its place, so M_CELL is written like the others when it is the frame's (unchanging). */
 enum {
     M_ANY, M_FRAME, M_FIXED, M_FIRST, M_COUNT = M_FIRST, M_VERSION, M_LENGTH, M_SHAPE, M_ELEMENT, M_GLOBAL, M_CAPTURE,
     M_STATUS, M_CELL, M_FREED, M_FIELD, NM = 32
@@ -867,6 +872,11 @@ static int store(int t, int a, int c) {
         N[n].y = N[a].x;
     } else N[n].c = c;
     return n;
+}
+/* What memory is at the address a, for a load or a store that says so. */
+static int kindAt(int a, int said) {
+    if (said < 0 || said >= NM) said = M_ANY;
+    return N[a].op == N_FRAME && (said == M_ANY || said == M_FIXED) ? M_FRAME : said;
 }
 static void jump(int t) { made1(N_JMP, T_VOID, -1, -1)->x = t; }
 
@@ -1418,7 +1428,7 @@ static void body(const char *p, int scope, Way *way) {
             } else {
                 v = value(&p, scope);
                 int said = tail(p);
-                if (v.lo >= 0 && N[v.lo].op == N_LD) N[v.lo].x = N[N[v.lo].a].op == N_FRAME ? M_FRAME : said < NM ? said : 0;
+                if (v.lo >= 0 && N[v.lo].op == N_LD) N[v.lo].x = kindAt(N[v.lo].a, said);
             }
             nameOf(s, n, scope, false)->val = v;
             if (asked.end) goto ended;
@@ -1432,7 +1442,7 @@ static void body(const char *p, int scope, Way *way) {
             if (!eat(&p, " monotonic")) eat(&p, " release"); /* both a plain store on x86-64 */
             if (t < T_I8 || t > T_DBL) die("a store", line);
             int s = store(t, a, v), said = tail(p);
-            if (N[s].op == N_ST) N[s].x = N[a].op == N_FRAME ? M_FRAME : said < NM ? said : 0;
+            if (N[s].op == N_ST) N[s].x = kindAt(a, said);
         } else if (eat(&p, "call ")) {
             call(&p, scope);
             tail(p);
@@ -2419,10 +2429,12 @@ static int recall(int n, int b) {
 TLS u32 *memNow; /* of each block, NM numbers: which writes of each kind of memory its loads see */
 TLS int cMemNow;
 TLS u32 memN;
-TLS bool loose; /* an address in the frame goes where the walk does not follow it: any memory can be it */
+TLS bool loose; /* an address in the frame goes where the walk does not follow it (Frame.loose) */
+/* With what else a write of these kinds writes: what a load that says none reads. */
+static u32 withUnsaid(u32 kinds) { return OUTSIDE(kinds) ? kinds | BIT(M_ANY) | (loose ? BIT(M_FRAME) : 0) : kinds; }
 static void wrote(int b, u32 kinds) {
     u32 *m = &memNow[b * NM];
-    if (OUTSIDE(kinds)) kinds |= BIT(M_ANY);
+    kinds = withUnsaid(kinds);
     for (int k = 0; kinds; k++, kinds >>= 1)
         if (kinds & 1) m[k] = ++memN;
 }
@@ -2449,10 +2461,25 @@ static void wroteBy(int b, u32 kinds, int store) {
         }
 }
 static u32 writesOf(Node *i) {
-    if (i->op == N_ST) return i->x == M_ANY ? ALL_MEM & ~BIT(M_FREED) : BIT(i->x) | (loose && i->x == M_FRAME ? BIT(M_ANY) : 0);
-    if (i->op == N_ZERO) return N[i->a].op != N_FRAME ? ALL_MEM & ~BIT(M_FREED) : BIT(M_FRAME) | (loose ? BIT(M_ANY) : 0);
-    if (i->op == N_CALL) return i->x >= 0 ? S[i->x].writes : ALL_MEM;
-    return 0;
+    if (i->op == N_CALL) {
+        u32 w = i->x >= 0 ? S[i->x].writes : ALL_MEM;
+        u32 given = 0; /* what it can write of the places of the frame it is given */
+        if (w & BIT(M_FRAME))
+            for (int j = 0; j < i->k; j++)
+                if (N[A[i->b + j]].op == N_FRAME) given |= F[N[A[i->b + j]].x].kinds | (w == ALL_MEM ? BIT(M_CELL) : 0);
+        return w | given;
+    }
+    if (i->op != N_ST && i->op != N_ZERO) return 0;
+    u32 all = (ALL_MEM & ~BIT(M_FREED)) | BIT(M_CELL);
+    int kind = i->op == N_ST ? i->x : N[i->a].op == N_FRAME ? M_FRAME : M_ANY;
+    if (kind == M_ANY) return all;
+    if (N[i->a].op != N_FRAME) return BIT(kind) | (loose ? BIT(M_FRAME) | BIT(M_ANY) : 0);
+    struct Frame *f = &F[N[i->a].x];
+    u32 w = BIT(M_FRAME) | BIT(kind) | (f->loose ? BIT(M_ANY) : 0);
+    if (kind != M_FRAME) return w;
+    /* It says none: whatever is read there, which is a count or a version at the start of an object. */
+    if (!f->loose) return w | f->kinds;
+    return i->op == N_ST && N[i->a].k + i->k + sizeOf(i->t) <= 8 ? w | f->kinds | BIT(M_COUNT) | BIT(M_VERSION) : all;
 }
 
 static i64 fold(int op, i64 a, i64 b) {
@@ -2962,7 +2989,9 @@ static bool readable(int base, int kind, i64 k, int blk) {
     }
     return false;
 }
-static bool fixed(int kind) { return NEVER >> kind & 1; }
+/* Whether the load n gives the same whenever it is done: of a cell's own memory, not of a place in the frame, where the
+ * next object is made over the former one. */
+static bool unchanging(Node *i) { return NEVER >> i->x & 1 && N[i->a].op != N_FRAME; }
 TLS bool doubles; /* the function has doubles */
 /* The load n, by what was known before the last writes, when they were elsewhere in the same cell. */
 static int earlier(int n) {
@@ -2972,8 +3001,10 @@ static int earlier(int n) {
         if (N[n].c >= cBack || !back[N[n].c].store) break;
         struct Back *w = &back[N[n].c];
         Node *s = &N[w->store];
-        bool apart = s->a == N[n].a ? s->k + sizeOf(s->t) <= N[n].k || N[n].k + sizeOf(N[n].t) <= s->k
-                                    : N[s->a].op == N_FRAME && N[N[n].a].op == N_FRAME && N[s->a].x != N[N[n].a].x;
+        bool frames = N[s->a].op == N_FRAME && N[N[n].a].op == N_FRAME;
+        i64 at = s->k + (frames ? N[s->a].k : 0), from = N[n].k + (frames ? N[N[n].a].k : 0);
+        bool apart = frames && N[s->a].x != N[N[n].a].x;
+        if (s->a == N[n].a || frames) apart |= at + sizeOf(s->t) <= from || from + sizeOf(N[n].t) <= at;
         if (!apart) break;
         N[n].c = w->was;
         r = recall(n, here);
@@ -2988,10 +3019,12 @@ static int loaded(int n) {
         insert(n, here, before);
         return n;
     }
+    i->x = kindAt(i->a, i->x);
     int kind = i->x, t = i->t, a = i->a;
-    i->c = fixed(kind) ? 0 : (i32)memNow[here * NM + kind];
+    bool still = unchanging(i);
+    i->c = still ? 0 : (i32)memNow[here * NM + kind];
     int r = recall(n, here);
-    if (r < 0 && !fixed(kind)) r = earlier(n);
+    if (r < 0 && !still) r = earlier(n);
     if (r >= 0) return r;
     if (doubles && (t == T_I64 || t == T_DBL)) { /* there as the other sort of register? */
         i->t = t == T_I64 ? T_DBL : T_I64;
@@ -3001,11 +3034,11 @@ static int loaded(int n) {
     }
     int b = here;
     for (int l = B[here].loop; l >= 0; l = L[l].parent) {
-        if (L[l].writes >> kind & 1 || !outside(a, l)) break;
+        if ((!still && L[l].writes >> kind & 1) || !outside(a, l)) break;
         /* Before the loop it must be readable: the loop's first block runs whatever happens, or the same cell was read
          * on the way there. */
         if (b != L[l].head && N[a].op != N_SYM && N[a].op != N_FRAME && !readable(a, kind, N[n].k, L[l].pre)) break;
-        if (!fixed(kind) && memNow[L[l].pre * NM + kind] != (u32)N[n].c) break;
+        if (!still && memNow[L[l].pre * NM + kind] != (u32)N[n].c) break;
         b = L[l].pre;
     }
     insert(n, b, b == here ? before : termOf(b));
@@ -3109,11 +3142,11 @@ static void walkBlock(int b) {
             int x = i->x, t = i->t, c = i->c, a = i->a;
             i64 at = i->k;
             wroteBy(b, writesOf(i), n);
-            if (!fixed(x) && (t == T_DBL || t == T_I64 || clean(c, t))) { /* read there, it is c */
+            if (!unchanging(&N[n]) && (t == T_DBL || t == T_I64 || clean(c, t))) { /* read there, it is c */
                 int l = newN(N_LD, t);
                 N[l].a = a;
                 N[l].k = at;
-                N[l].x = x;
+                N[l].x = x = kindAt(a, x);
                 N[l].c = (i32)memNow[b * NM + x];
                 N[l].blk = b;
                 remember(l, c);
@@ -3172,6 +3205,10 @@ static void unreached(void) {
             if (N[n].y > 0) N[n].y = many;
         }
 }
+/* The address n, if it is one in the frame, goes where the walk does not follow it. */
+static void away(int n) {
+    if (n >= 0 && N[n].op == N_FRAME) loose = F[N[n].x].loose = true;
+}
 static void walk(void) {
     ROOM(done, nB, cDone);
     memset(done, 0, (size_t)nB);
@@ -3187,15 +3224,28 @@ static void walk(void) {
         for (int l = 0; l < nL; l++) L[l].sets = l * words;
     }
     doubles = loose = false;
+    for (int f = 0; f < nF; f++) {
+        F[f].loose = false;
+        F[f].kinds = 0;
+    }
     if (nF)
         for (int o = 0; o < nO; o++)
             for (int n = B[order[o]].first; n >= 0; n = N[n].next) {
                 Node *i = &N[n];
-                if (i->op == N_CALL || i->op == N_SET || i->op == N_RET) continue;
+                if (i->op == N_SET || i->op == N_RET) continue;
+                if (i->op == N_CALL) {
+                    /* The runtime's functions write the slots they are given as known() says; one of the program's, whatever
+                     * sort of memory it says. */
+                    Sym *y = i->x >= 0 ? &S[i->x] : NULL;
+                    if (y && y->len > 7 && !memcmp(y->s, "flcall_", 7))
+                        for (int j = 0; j < i->k; j++) away(A[i->b + j]);
+                    continue;
+                }
                 bool of = i->op == N_LD || i->op == N_ST || i->op == N_ZERO;
-                if ((!of && i->a >= 0 && N[i->a].op == N_FRAME) || (i->b >= 0 && N[i->b].op == N_FRAME) ||
-                    (i->c >= 0 && N[i->c].op == N_FRAME))
-                    loose = true;
+                if (!of) away(i->a);
+                else if (N[i->a].op == N_FRAME && i->op != N_ZERO) F[N[i->a].x].kinds |= BIT(i->x);
+                away(i->b);
+                away(i->c);
             }
     for (int o = 0; o < nO; o++) {
         int l = B[order[o]].loop;
@@ -3209,7 +3259,7 @@ static void walk(void) {
         }
     }
     for (int l = 0; l < nL; l++) { /* the inner loops come first */
-        if (OUTSIDE(L[l].writes)) L[l].writes |= BIT(M_ANY);
+        L[l].writes = withUnsaid(L[l].writes);
         int p = L[l].parent;
         if (p < 0) continue;
         L[p].writes |= L[l].writes;
@@ -3222,8 +3272,8 @@ static void walk(void) {
         u32 w = 0;
         for (int o = 0; o < nO; o++)
             for (int n = B[order[o]].first; n >= 0; n = N[n].next)
-                if (N[n].op != N_CALL || N[n].x != self) {
-                    u32 k = writesOf(&N[n]);
+                if (N[n].op == N_CALL ? N[n].x != self : (N[n].op == N_ST || N[n].op == N_ZERO) && N[N[n].a].op != N_FRAME) {
+                    u32 k = writesOf(&N[n]) & ~BIT(M_CELL);
                     w |= k == ALL_MEM ? k : k & ~BIT(M_FRAME);
                 }
         S[self].writes = w;
@@ -3762,9 +3812,7 @@ static bool clobbers(int m, int l) {
         if (d >= sizeOf(j->t) || -d >= sizeOf(i->t)) return false;
         return true;
     }
-    u32 w = writesOf(i);
-    if (OUTSIDE(w)) w |= BIT(M_ANY);
-    return w >> j->x & 1;
+    return withUnsaid(writesOf(i)) >> j->x & 1;
 }
 /* Whether the load o can be done by the instruction `at`, later in its block, that uses it. */
 static bool sinks(int o, int at) {
