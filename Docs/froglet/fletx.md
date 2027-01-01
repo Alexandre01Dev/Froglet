@@ -62,7 +62,8 @@ export fun App(): Node {
   FLET1920). A value is a string or `{expression}`: a `String`, an `Int`, a `Float`, a `Bool`, a `Style`
   ([below](#styles-moss)) or a `String?` (`null` removes the attribute). A `Bool` puts the attribute or takes it
   away (`hidden={x}`); on `aria-*` and `data-*` it writes `true` or `false`. `style={…}` takes a
-  `Map<String, String>` of CSS properties; `value={…}` sets the control's value.
+  `Map<String, String>` of CSS properties, and follows what it reads as the others do: a property it gives no more is
+  taken away; `value={…}` sets the control's value.
 - **Functions as arguments.** A component's parameter that takes a function says its whole type
   (`onOpen: fun(String): Void`), and the function given says the same (`fun(pid: String): Void { … }`): Froglet
   compares function signatures exactly.

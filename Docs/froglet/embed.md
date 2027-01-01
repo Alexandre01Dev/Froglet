@@ -94,7 +94,7 @@ in a folder D, it writes:
 
 | File | |
 |---|---|
-| `D/hud.html` | the page, whole: templates and style sheets inside. Its first line is `<!doctype html><!-- frog embed: hud.fletx -->`; a file of that name without this line is someone's, and is never written over (FLET1883). |
+| `D/hud.html` | the page, whole: templates and the style sheets of the `.moss` files inside, and a link to each `.css` file beside it, for the fonts (`@font-face`) and the rules a `.moss` file has no words for. Its first line is `<!doctype html><!-- frog embed: hud.fletx -->`; a file of that name without this line is someone's, and is never written over (FLET1883). |
 | `D/.lily/froglet/hud_embed.fletbc` | the program, as bytecode; none for one that calls a native library |
 | `D/.lily/froglet/hud_embed.dylib` (`.so`, `.dll`) | with `--release`: the program as a native library, and `libhud_embed.dylib` beside it outside Windows. A build without `--release` removes it: an older library must not run with a newer page. |
 | `D/.lily/embed/hud.json` | [the description](#the-description), written last |

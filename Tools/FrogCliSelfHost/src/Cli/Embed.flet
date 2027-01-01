@@ -307,6 +307,8 @@ class Embedding {
         for (i in 2..lines.length) {
             List<String> parts = cutAt(lines[i], "\t");
             if (parts.length == 2 && parts[0] == "absent" && fs.exists(parts[1])) { return null; }
+            // A style sheet put beside the page, or taken away: the page links others.
+            if (parts.length == 2 && parts[0] == "beside" && parts[1] != sheetsBeside(this.target.folder).join("/")) { return null; }
             if (parts.length == 3 && (parts[0] == "read" || parts[0] == "written")) {
                 paths.add(parts[1]);
                 facts.add(parts[2]);
@@ -424,6 +426,7 @@ class Embedding {
             record.add("read\t${path}\t${fact.text()} ${digests[i]}");
         }
         for (path in absent) { record.add("absent\t${path}"); }
+        if (this.target.isPage) { record.add("beside\t${sheetsBeside(this.target.folder).join("/")}"); }
 
         EmbedDescription description = describe(binding, this.target.name, this.target.prefix, getFileName(this.target.entry), !callsNative, styles, sources, native, this.frog);
         for (language in this.languages) {
@@ -629,7 +632,7 @@ class Embedding {
     fun pageText(program: BytecodeModule, sheets: Map<String, String>): String {
         String title = this.target.name.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;");
         List<String> out = [this.target.mark(), "<html>", "<head>", "<meta charset=\"utf-8\">", "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">", "<title>${title}</title>"];
-        for (sheet in includedSheets(program, this.target.folder)) { out.add("<link rel=\"stylesheet\" href=\"${sheet.replace("&", "&amp;").replace("\"", "&quot;")}\">"); }
+        for (sheet in pageSheets(program, this.target.folder)) { out.add("<link rel=\"stylesheet\" href=\"${sheet.replace("&", "&amp;").replace("\"", "&quot;")}\">"); }
         for (sheet in sheets) { out.add("<style>\n" + sheets[sheet].replace("</", "<\\/") + "\n</style>"); }
         out.add("</head>");
         out.add("<body>");
@@ -822,6 +825,24 @@ fun usesTimers(graph: SourceModuleGraph): Bool {
         }
     }
     return false;
+}
+
+/// The .css files an embedded page links: those its sources include, then the others beside it, by name, as the page a library
+/// has written for it does (Cli/PageBeside.flet, generatedPage): the same page has its fonts whichever way it is built.
+fun pageSheets(program: BytecodeModule, folder: String): List<String> {
+    List<String> sheets = includedSheets(program, folder);
+    for (name in sheetsBeside(folder)) { if (!sheets.contains(name)) { sheets.add(name); } }
+    return sheets;
+}
+
+/// The .css files of a folder, by name.
+fun sheetsBeside(folder: String): List<String> {
+    List<String> beside = [];
+    for (name in namesIn(folder)) {
+        if (name.toLower().endsWith(".css") && !name.startsWith(".") && !isDirectory(combine(folder, name))) { beside.add(name); }
+    }
+    beside.sort();
+    return beside;
 }
 
 /// The .css files the program's sources include, from the page's folder, in order.

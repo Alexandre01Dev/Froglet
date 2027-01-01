@@ -138,6 +138,17 @@ check("where it is wrong in it", told(q, "lf:set", ["tree", {"name": "a", "under
 check("its functions", [told(q, "lf:call", [1, *call])[0][1][1] for call in (["str", [1]], ["c", [7]], ["c", [8, "low"]], ["o", [[]]], ["x", []])], ["mine", 7, 8, "two", "high"])
 q.close()
 
+f = host.open_program(pages, "follows", runner, {})
+f.take()
+styles = lambda: {i: f.find("#" + i).style for i in ("same", "looks", "given", "row-a", "row-b", "fades", "fixed")}
+at = lambda share, whole, fades: {"same": {"width": share, "height": "2px"}, "looks": {"width": share, "--share": whole}, "given": {"width": share}, "row-a": {"left": share}, "row-b": {"left": share}, "fades": fades, "fixed": {"color": "red"}}
+check("the styles of a page as it opens", styles(), at("25.0%", "0.25", {"opacity": "0.5"}))
+told(f, "lf:set", ["n", 0.5])
+check("a style follows a state, as the attribute beside it", (styles(), f.find("#same").attributes.get("title")), (at("50.0%", "0.50", {"opacity": "0.5"}), "50.0%"))
+told(f, "lf:set", ["bold", True])
+check("a property a style gives no more is taken away", styles()["fades"], {"font-weight": "700"})
+f.close()
+
 s = host.open_program(pages, "script", runner, {"random": lambda most: 1 if most > 0 else 1 / 0})
 check("a script is ready", s.take(), [("lf:ready", {"values": {"turns": 0, "side": "left"}})])
 check("a script's call", told(s, "lf:call", [1, "turn", []]), [("lf:value", ["turns", 1]), ("lf:value", ["side", "right"]), ("lf:return", [1, "right"])])

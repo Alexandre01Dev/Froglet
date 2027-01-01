@@ -1,0 +1,28 @@
+// Styles that follow a state, as the attributes beside them do: written in the markup, given by a function, handed to a
+// component, inside a list, and one whose properties come and go.
+include std.dom;
+
+store {
+    n: Float = 0.25,
+    bold: Bool = false
+}
+
+fun part(v: Float): String { return (v * 100.0).toFixed(1) + "%"; }
+fun looks(): Map<String, String> { return {"width": part(n()), "--share": n().toFixed(2)}; }
+fun weight(): Map<String, String> {
+    if (bold()) { return {"font-weight": "700"}; }
+    return {"opacity": "0.5"};
+}
+
+fun Bar(value: Float): Node { return <p id="given" style={{"width": part(value)}}></p>; }
+
+export fun App(): Node {
+    return <main>
+        <p id="same" title={part(n())} style={{"width": part(n()), "height": "2px"}}></p>
+        <p id="looks" style={looks()}></p>
+        <Bar value={n()}/>
+        <ul>{for (name in ["a", "b"]) key(name) <li id={"row-" + name} style={{"left": part(n())}}></li>}</ul>
+        <p id="fades" style={weight()}></p>
+        <p id="fixed" style={{"color": "red"}}></p>
+    </main>;
+}

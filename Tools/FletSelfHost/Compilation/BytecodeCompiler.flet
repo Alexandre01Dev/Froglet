@@ -7642,6 +7642,13 @@ export class BytecodeCompiler {
         if (suffix == "F") { type = "Float"; }
         if (suffix == "B") { type = "Bool"; }
         TypeReferenceSyntax resultType = TypeReferenceSyntax(SyntaxToken(SyntaxKind.IdentifierToken, at, type), null, null, null, null, question);
+        if (suffix == "M") {
+            List<TypeReferenceSyntax> texts = [TypeReferenceSyntax(SyntaxToken(SyntaxKind.IdentifierToken, at, "String")),
+                TypeReferenceSyntax(SyntaxToken(SyntaxKind.IdentifierToken, at, "String"))];
+            List<SyntaxToken> comma = [SyntaxToken(SyntaxKind.CommaToken, at, ",")];
+            resultType = TypeReferenceSyntax(SyntaxToken(SyntaxKind.IdentifierToken, at, "Map"), SyntaxToken(SyntaxKind.LessToken, at, "<"),
+                texts, comma, SyntaxToken(SyntaxKind.GreaterToken, at, ">"));
+        }
         return AnonymousFunctionExpressionSyntax(keyword, open, parameters, close, colon, resultType, null, arrow, value);
     }
 
@@ -7665,6 +7672,15 @@ export class BytecodeCompiler {
             MemberAccessExpressionSyntax attribute = MemberAccessExpressionSyntax(target.receiver, target.dotToken,
                 SyntaxToken(SyntaxKind.IdentifierToken, at, "fx_a"));
             return this.uiCall(CallExpressionSyntax(attribute, call.openParenthesisToken, bound, call.closeParenthesisToken), generating, expectedType);
+        }
+        if (name == "fx_style" && generating && call.arguments.length == 3 && this.uiReads(call.arguments[2])) {
+            // A style that reads a state follows it, as the other attributes do.
+            List<ExpressionSyntax> bound = call.arguments[:];
+            bound[2] = BytecodeCompiler.uiFunction(call.arguments[2], "M", false);
+            MemberAccessExpressionSyntax style = MemberAccessExpressionSyntax(target.receiver, target.dotToken,
+                SyntaxToken(SyntaxKind.IdentifierToken, target.nameToken.position, "fx_bM"));
+            this.compileCallExpression(CallExpressionSyntax(style, call.openParenthesisToken, bound, call.closeParenthesisToken), expectedType);
+            return "List<Element>";
         }
         Int index = 0;
         String allowed = " S I F N L E OS OI OF ON ";

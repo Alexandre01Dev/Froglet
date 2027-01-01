@@ -84,6 +84,8 @@ echo 'export fun who(): String { return when role { client => "for the client", 
 check "--role chooses, and a run for another role is another run" roles.txt eval '! grep -q "nothing changed" roles.txt && [ "$(grep -c "^Embedded" roles.txt)" = 2 ] && ! cmp -s client.fletbc roles/.lily/froglet/who_embed.fletbc'
 "$frog" embed pages/names.fletx --release > names.txt 2>&1
 check "a page whose names are the bridge's too, with a start of its own" names.txt eval '[ "$(wc -l < names.txt)" -eq 1 ] && grep -q "^Embedded" names.txt'
+"$frog" embed pages/follows.fletx --release > follows.txt 2>&1
+check "a page whose styles follow its state" follows.txt eval '[ "$(wc -l < follows.txt)" -eq 1 ] && grep -q "^Embedded" follows.txt'
 check "nothing is left of the writing" pages eval '[ -z "$(find pages -name ".new-*" -o -name "*.tmp")" ]'
 
 # The programs, driven.
@@ -196,6 +198,12 @@ mkdir -p ship/img; cp pages/plain.fletx ship/app.fletx; echo pixels > ship/img/a
 "$frog" embed ship/app.fletx > /dev/null 2>&1; "$frog" embed ship -o ship/build --release > ship.txt 2>&1
 ( cd ship/build && find . -type f | sed -E 's/\.(dylib|so)$/.lib/' | LC_ALL=C sort ) > shipped.txt
 check "-o gives a folder to ship, with the other files" shipped.txt eval '[ "$(tr "\n" " " < shipped.txt)" = "./.lily/.gitignore ./.lily/embed/app.built ./.lily/embed/app.json ./.lily/froglet/app_embed.fletbc ./.lily/froglet/app_embed.lib ./.lily/froglet/libapp_embed.lib ./app.html ./img/a.png ./other.html ./own.css " ]'
+links() { grep -o 'rel="stylesheet" href="[^"]*"' "$1" | cut -d'"' -f4 | tr "\n" " "; }
+check "the page links the style sheet beside it" ship/build/app.html eval '[ "$(links ship/build/app.html)" = "own.css " ]'
+echo 'i{}' > ship/also.css; "$frog" embed ship > ship3.txt 2>&1
+check "one put beside it since is linked too" ship3.txt eval '! grep -q "nothing changed" ship3.txt && [ "$(links ship/app.html)" = "also.css own.css " ]'
+rm ship/also.css; "$frog" embed ship > ship3.txt 2>&1
+check "and no more once it is gone" ship3.txt eval '[ "$(links ship/app.html)" = "own.css " ]'
 echo more >> ship/img/a.png; "$frog" embed ship -o ship/build --release > ship2.txt 2>&1
 check "a picture alone changed: it is copied" ship2.txt eval 'grep -q "nothing changed" ship2.txt && cmp ship/img/a.png ship/build/img/a.png'
 
