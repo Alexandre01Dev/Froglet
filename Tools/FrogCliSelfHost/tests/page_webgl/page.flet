@@ -1,0 +1,73 @@
+// std.webgl in a page library: what page_webgl/host.c is asked, and what the page makes of its answers.
+include std.dom;
+include std.webgl;
+include std.webgl.names as GL;
+
+var gl: WebGL2RenderingContext? = null;
+var program: WebGLProgram? = null;
+
+fun failing(what: fun(): Any?): String {
+    try { return "no failure: " + str(what() ?? "null"); } catch (e: Error) { return e.code; }
+}
+
+export fun arrays(): String {
+    const f = Float32Array([1.5, 2, -3.25, 4]);
+    const tail = f.part(1);
+    tail.set(0, 9.0);
+    const bytes = Uint8Array(3);
+    bytes.setAll([255, 256, -1]);
+    const words = Uint16Array(4);
+    words.fill(7, 1, -1);
+    const ints = Int32Array(f);
+    const whole = Uint32Array([4294967295.0, -1]);
+    const all: List<Any> = [f.get(1), tail.length, bytes.get(0), bytes.get(1), bytes.get(2), words.get(0), words.get(2), words.get(3),
+        ints.get(2), whole.get(1), f.asInts().get(0), Uint8Array(0).length];
+    var text = "";
+    for (one in all) { text = text + str(one) + " "; }
+    return text + failing(fun(): Any? { return f.get(4); }) + " " + failing(fun(): Any? { return Uint8Array(-1); }) + " " +
+        failing(fun(): Any? { f.setAll([1, 2], 3); return null; }) + " " + failing(fun(): Any? { return Float32Array("no"); });
+}
+
+export fun matrices(): String {
+    const m = Float32Array(16);
+    const inverse = Float32Array(16);
+    const one = Float32Array(16);
+    matrixPlace(m, 1.0, 2.0, 3.0, 0.4, 0.5, 0.6, 2.0, 2.0, 2.0);
+    const can = matrixInverse(inverse, m);
+    matrixProduct(one, m, inverse);
+    const flat = matrixInverse(inverse, Float32Array(16));
+    return str(can) + " " + one.get(0).toFixed(3) + " " + one.get(1).toFixed(3) + " " + one.get(15).toFixed(3) + " " + str(flat) + " " +
+        failing(fun(): Any? { matrixProduct(one, m, Float32Array(4)); return null; });
+}
+
+export fun opens(): String {
+    const canvas = document.querySelector("canvas");
+    if (canvas == null) { return "no canvas"; }
+    const made = webgl2(canvas, {"alpha": false, "depth": true});
+    gl = made;
+    if (made == null) { return "none"; }
+    const buffer = made.createBuffer();
+    made.bindBuffer(GL.ARRAY_BUFFER, buffer);
+    made.bufferData(GL.ARRAY_BUFFER, Float32Array([1.0, 2.0]), GL.STATIC_DRAW);
+    const back = Uint8Array(4);
+    made.readPixels(0, 0, 1, 1, GL.RGBA, GL.UNSIGNED_BYTE, back);
+    const same = made.createBuffer();
+    program = made.createProgram();
+    const info = made.getActiveUniform(program as WebGLProgram, 0);
+    const loose: Any? = made;
+    return str(back.get(0)) + " " + str(back.get(3)) + " " + str(made.drawingBufferWidth) + " " + str(buffer == same) + " " +
+        (if (info == null) "null" else info.name + ":" + str(info.size)) + " " + str(loose is WebGL2RenderingContext) + " " + str(loose is WebGLBuffer);
+}
+
+export fun refused(): String { return failing(fun(): Any? { gl?.lineWidth(2.0); return null; }); }
+
+export fun waits() {
+    const canvas = document.querySelector("canvas");
+    if (canvas == null) { return; }
+    const id = requestAnimationFrame(fun(at: Float) { document.title = "frame " + str(at); });
+    cancelAnimationFrame(id);
+    onPixels(canvas, fun(w: Int, h: Int) { document.title = "size " + str(w) + "x" + str(h); });
+    onScreen(canvas, fun(here: Bool) { document.title = "seen " + str(here); });
+    onContent(canvas, fun() { document.title = "content"; });
+    loadBytes("ball.bin", 100, fun(bytes: Any?) { document.title = if (bytes is Uint8Array b) "bytes " + str(b.length) + " " + str(b.get(1)) else "none"; });
+}
