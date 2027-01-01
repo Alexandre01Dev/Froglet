@@ -204,8 +204,8 @@ jobs, download counts (batched every 30 s) all live in the database. The bucket 
 protocol v1 (`v1/packages/<name>` and `v1/packages/<name>/<version>.zip`, written by the `mirror` job), so a CDN in
 front of it keeps `frog install` working with every node down; frog checks each archive against the SHA-256 the
 index gives, and the signature against the key `frog.lock` pinned. `deploy/frogpkg/` has a commented
-configuration of each profile. The project's own registry runs on the local network only, on the agents VM
-(`deploy/frogpkg/lan/`, http://192.168.0.81:8790/; `QUESTIONS.md`, Q4).
+configuration of each profile. The public registry is
+https://frogpkg.com: `frog setup --only registry --yes` writes it, and `--registry <https address or folder>` another.
 
 ## Protocol
 

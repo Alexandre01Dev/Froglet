@@ -200,7 +200,7 @@ FLET1736 names `std.http` and quotes the manifest's `include http` line as writt
 $ frog add std.ui
 std.ui ships with Froglet 0.1.0: nothing to install, `import std.ui` works in every project.
   capabilities: none   runs on: VM, typed IL, native C, web
-  docs: frog doc std.ui   (or http://192.168.0.81:8790/packages/std.ui)
+  docs: frog doc std.ui   (or https://pkg.example.com/packages/std.ui)
 ```
 
 - `frog add std.x` changes nothing and exits 0 (Q3); `frog add std.nope` says no such bundled package and lists
