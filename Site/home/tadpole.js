@@ -63,7 +63,7 @@ export function tadpole(toile, { change, joue, ligne, musique = () => {} }) {
   // ---------- ou ils se posent : de gauche a droite, ou de haut en bas sur un telephone
   function range() {
     const R = toile.clientWidth; bas = R < 560; toile.classList.toggle('bas', bas); const k = max(1, m.alors.length, m.sinon.length)
-    if (bas) { Z = 1; W = R; const c = (W - 14) / 2; pose('entree', 0, 0); pose('si', W - noeuds.get('si').offsetWidth, 26); for (const [b, X] of [['alors', 0], ['sinon', c + 14]]) m[b].forEach((p, i) => { noeuds.get(p.id).style.width = c + 'px'; pose(p.id, X, 178 + i * 104) }); H = 178 + k * 104 + 74 }
+    if (bas) { Z = 1; W = R; const c = (W - 14) / 2; pose('entree', 0, 0); pose('si', W - noeuds.get('si').offsetWidth, 102); for (const [b, X] of [['alors', 0], ['sinon', c + 14]]) m[b].forEach((p, i) => { noeuds.get(p.id).style.width = c + 'px'; pose(p.id, X, 254 + i * 104) }); H = 254 + k * 104 + 74 }
     else { const l = 142, lp = 156, g = 28, tout = l * 2 + k * lp + (k + 1) * g + 52; W = max(tout, R / max(LISIBLE, min(1, R / tout))); H = 372; const g1 = min(60, (W - 52 - l * 2 - k * lp) / (k + 1)); for (const [b, Y] of [['alors', 14], ['sinon', 196]]) m[b].forEach((p, i) => { noeuds.get(p.id).style.width = lp + 'px'; pose(p.id, l * 2 + g1 * 2 + i * (lp + g1), Y) }); pose('entree', 0, 104); pose('si', l + g1, 84) }
     plan.style.width = W + 'px'; plan.style.height = H + 'px'; toile.style.height = (bas ? H : HAUT) + 'px'; fils.setAttribute('viewBox', `0 0 ${W} ${H}`)
     if (bas) { Object.assign(V, { x: 0, y: 0, k: 1 }); Object.assign(but, V); colle() } else if (!prise) { const k = max(LISIBLE, min(1, R / W)); va(W * k > R + 1 ? but.x : (R - W * k) / 2, (HAUT - H * k) / 2, k, !vu) } else va(but.x, but.y, but.k, !vu)

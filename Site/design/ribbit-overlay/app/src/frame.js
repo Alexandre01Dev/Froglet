@@ -138,13 +138,18 @@ async function frog({ id, args, cwd }) {
 
 // ---- The keyboard
 
-// Escape leaves only when Ribbit has no use for it: a suggestion, a list, a search, a pane being carried, a field, the
-// terminal, then the settings come first. The first listener sees the key before Ribbit, the second after it (what
+// Escape leaves only when Ribbit has no use for it: a suggestion, a list, a search, a pane being carried, a field, a program
+// that runs in the terminal, then the settings come first. The first listener sees the key before Ribbit, the second after it (what
 // Ribbit takes is prevented, or never gets there).
 let free = false, field = null;
 const busy = '[data-popup]:not([hidden]), [data-carry="true"], [data-sizing="true"]';
 addEventListener('keydown', (e) => {
-  if (e.key === 'Escape') { field = inField(); free = !e.repeat && !e.isComposing && !document.querySelector(busy); }
+  if (e.key === 'Escape') {
+    field = inField();
+    free = !e.repeat && !e.isComposing && !document.querySelector(busy);
+    // The terminal takes every key. Once its program has ended, this one has no other use there.
+    if (free && !running.size && field?.closest('[data-fid="terminal-view"]')) { e.preventDefault(); e.stopImmediatePropagation(); page?.leave(); return; }
+  }
   // The browser would save, print or open a page: these keys are Ribbit's here, wherever the focus is.
   if ((e.metaKey || e.ctrlKey) && !e.altKey && ['s', 'p', 'o'].includes(e.key.toLowerCase())) e.preventDefault();
 }, true);

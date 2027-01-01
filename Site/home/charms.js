@@ -70,6 +70,6 @@ export const CHARMS = {
   // a small bird that flutters, sharp as a dart
   dart: ['flutter run', `<g>${move('translate', '-2 3;3 -3;-2 3', 2.6)}<path d="M29,62L6,60L16,68L8,79L31,71Z" fill="${GOLD}" stroke="${GOLD}" stroke-width="2.5" stroke-linejoin="round"/><path class="ks" d="M78,37L99,32" stroke-width="3.6" stroke-linecap="round"/><path class="d" d="M50,46C54,30 62,14 78,4C78,20 74,36 62,50Z">${move('rotate', '-46 56 48;2 56 48;-46 56 48', .22)}</path><path class="t" d="M26,69C30,52 44,42 58,39C62,30 72,26 79,31C85,36 82,46 74,51C62,60 44,66 26,69Z"/><path class="l" d="M36,64C50,62 64,57 74,51C70,60 54,68 36,64Z"/><circle class="w" cx="71" cy="37" r="4.7"/>${blink(72.5, 37, 2.6)}<path class="t" d="M44,52C36,36 34,18 42,2C54,14 60,32 58,50Z" style="fill:color-mix(in oklab,var(--tone) 84%,#10271F)">${move('rotate', '26 52 50;-38 52 50;26 52 50', .22)}</path></g>`],
 }
-/** The drawing of a language, or nothing. still: without its movements. */
-export const charm = (key, still) => { const c = CHARMS[key]?.[1]; return c ? `<svg viewBox="0 0 100 84" aria-hidden="true">${still ? c.replace(/<animate(Transform|Motion)?\b[^>]*\/>/g, '').replace(/ opacity="0"/g, '') : c}</svg>` : '' }
+/** The drawing of a language, or nothing. still: without its movements, nor a word that comes only during them. */
+export const charm = (key, still) => { const c = CHARMS[key]?.[1]; return c ? `<svg viewBox="0 0 100 84" aria-hidden="true">${still ? c.replace(/<text\b[^>]* opacity="0"[^>]*>[\s\S]*?<\/text>/g, '').replace(/<animate(Transform|Motion)?\b[^>]*\/>/g, '').replace(/ opacity="0"/g, '') : c}</svg>` : '' }
 export const wink = key => CHARMS[key]?.[0] ?? ''

@@ -32,7 +32,8 @@ clones: Ribbit, whose tokenizer colours the code (the folder that `project.pad` 
 LilyFrame, which reads the texts of `locales/` (`--lilyframe <folder>`). `--check` compiles each example to a native
 program: `frog doctor` must say `Status: OK`. Run one build at a time for a `<folder>`.
 
-Two folders make the code of the pages live. Without them the site builds all the same, and its code is only read:
+Two folders make the code of the pages live. One page builds without them, and its code is only read. The whole site asks for
+both, so that a published site never loses its "Open in Ribbit" in silence (`--read-only` builds it without them):
 
 - `--page <folder>`: the compiler, the runtime and the command line for a page (`design/page-compiler/build.sh` makes it);
 - `--desk <folder>`: Ribbit in a window over a page (`design/ribbit-overlay/build.sh`).
@@ -195,7 +196,7 @@ all the wider ones: write the wide form first, then what each narrower range cha
 `shell/web/site.css` (an element inside a style, a drawing, the letters of other languages), and so is what today's frog
 leaves out without a word: the `when in <style> { }` of a page rule, and the dark colour of a `::before`. A style's class is
 `moss-<style>`. `shell/drawings/` has the logo, the frog at each of its eight ages and a few of its poses. A page asks for
-nothing outside the site.
+nothing outside the site, but the number of stars, of GitHub, at most once a day (`shell/web/site.js`).
 
 Before a change of the look is done, look at a chapter, a page of the reference, an error page and the search, in both themes,
 at 390, 800, 1100 and 1360 px.

@@ -327,17 +327,33 @@ html:not([data-js]) [data-ui~="blocPane"][hidden] { display: block; margin-top: 
     [data-ui~="topbarInner"] > [data-theme-turn] { display: none; }
     [data-ui~="topbarInner"] > [data-ui~="experimental"] { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
     [data-ui~="topbar"] [data-ui~="menuButton"] { padding-inline: 8px; }
-    [data-ui~="menuList"] > [data-theme-turn] { display: flex; align-items: center; gap: 9px; border: 0; border-top: 1px solid var(--lf-rule); border-radius: 0 0 10px 10px; background: none; font-family: inherit; line-height: inherit; text-align: start; cursor: pointer; }
+    [data-ui~="menuList"] > [data-theme-turn] { display: flex; align-items: center; gap: 11px; border: 0; border-top: 1px solid var(--lf-rule); border-radius: 0 0 10px 10px; background: none; font-family: inherit; line-height: inherit; text-align: start; cursor: pointer; }
     [data-ui~="menuList"] > [data-theme-turn]:hover { background: var(--lf-soft); }
 }
+/* The menu of the bar: each line is for a thumb. GitHub and Discord have their mark before their name, and a line above them. */
+[data-ui~="siteMenu"] > [data-ui~="menuList"] > * { min-height: 44px; box-sizing: border-box; align-items: center; }
+[data-ui~="siteMenu"] > [data-ui~="menuList"] > a { display: flex; }
+[data-ui~="menuAway"] { gap: 11px; }
+[data-ui~="siteMenu"] > [data-ui~="menuList"] > * > svg { width: 22px; }
+[data-ui~="menuAway"] > [data-ui~="stars"] { margin-inline-start: auto; padding-inline-start: 8px; font-size: 15px; }
+[data-ui~="menuAway"] [data-stars] { text-align: start; }
+[data-ui~="menuBreak"] { position: relative; margin-top: 9px; }
+[data-ui~="menuBreak"]::before { content: ""; position: absolute; inset: -6px 0 auto; border-top: 1px solid var(--lf-rule); }
+/* The mark of Discord ends where the bar does. */
+[data-ui~="discord"] { margin-inline: -8px -7px; }
 @media (max-width: 419.98px) { [data-version] > b { display: none; } }
 @media (max-width: 359.98px) {
     [data-ui~="topbarInner"] { gap: 3px; }
     [data-ui~="menuButton"] > [data-ui~="languageMark"] { display: none; }
 }
 /* On a tablet or in a small window the bar has more words than a phone's, and less room than a wide one. */
-@media (min-width: 760px) and (max-width: 1279.98px) {
+@media (min-width: 760px) and (max-width: 1399.98px) {
     [data-ui~="topbarInner"] { gap: 14px; }
     [data-ui~="experimental"] { margin-left: 0; }
     [data-ui~="search"] { min-width: 150px; }
+}
+/* The names of the entries are there, and little else fits beside them in the longest language: the search is its glass, and the version its word. */
+@media (min-width: 1040px) and (max-width: 1199.98px) {
+    [data-ui~="search"] { min-width: 0; padding-inline: 8px; }
+    [data-ui~="search"] > :is(span, kbd), [data-version] > b { display: none; }
 }

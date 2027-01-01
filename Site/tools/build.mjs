@@ -24,6 +24,7 @@
 //   --page <folder>     Froglet for a page, made by design/page-compiler/build.sh: a reader can change and run the code of
 //                       the pages, and each example that is wrong on purpose shows what frog says of it (or FROGLET_PAGE)
 //   --desk <folder>     Ribbit over a page, made by design/ribbit-overlay/build.sh (or FROGLET_DESK)
+//   --read-only         builds the whole site without --page or --desk: its code is read, and nothing opens in Ribbit
 //   --cache <folder>    where a build keeps what the next one can use again (default: Site/.cache, which Git ignores)
 //   --fresh             uses nothing an earlier build kept
 import { spawnSync } from "node:child_process";
@@ -78,6 +79,7 @@ const lilyGiven = option("--lilyframe", process.env.FROGLET_LILYFRAME ?? "");
 const cacheFolder = path.resolve(option("--cache", path.join(site, ".cache")));
 const check = flag("--check");
 const fresh = flag("--fresh");
+const readOnly = flag("--read-only");
 const unknown = args.find((word) => word.startsWith("--"));
 if (unknown) stop(`${unknown} is not an option of this build: the first lines of Site/tools/build.mjs list them`);
 if (!["list", "refuse"].includes(phrases)) stop('--phrases is "list" or "refuse"');
@@ -85,6 +87,8 @@ const whole = args.length === 0;
 const source = settings.languages[0];
 const languages = langGiven === "all" || (!langGiven && whole) ? settings.languages : (langGiven || source).split(",");
 for (const language of languages) if (!settings.languages.includes(language)) stop(`${language} is not a language of the site: Site/tools/settings.json lists them`);
+// A site published on 30 December 2026 had lost "Open in Ribbit" because one folder was not given, and nothing had said so.
+if (whole && !readOnly && !(pageGiven && deskGiven)) stop(`The whole site needs ${[!pageGiven && "--page <folder>", !deskGiven && "--desk <folder>"].filter(Boolean).join(" and ")}: without ${pageGiven || deskGiven ? "it" : "them"}, readers cannot ${pageGiven ? "open the code in Ribbit" : "change or run the code"}. Site/WRITING.md says how the two folders are made. For a site that is only read, say --read-only.`);
 const everyLanguage = settings.languages.every((language) => languages.includes(language));
 
 // ---- The frog, and the sources it needs beside its own
@@ -345,6 +349,7 @@ const folderOf = (given, file, name) => {
 const page = folderOf(pageGiven, "froglet-page.js", "--page");
 const desk = folderOf(deskGiven, "ribbit-ide.js", "--desk");
 if (!page) say("Without --page, the code of the pages cannot be changed or run.");
+if (!desk) say("Without --desk, nothing opens in Ribbit, and its buttons are hidden.");
 const inPage = page && new InPage(page);
 const pageKey = page && hash(read(tools, "inpage.mjs"), ...["compiler.js", "froglet-run.js", "frog.js"].map((name) => read(page, name)));
 /** What each example does in a page, by its id (inpage.mjs). */

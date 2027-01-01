@@ -119,7 +119,10 @@ const ed = volet($('ecran'), GABARIT.replace('= 4', '= ' + depart), { change: li
 const recadre = () => { c0 = cadre(); sc.cadre(c0); mare.peins() }; recadre(); lis(ed.texte, false)
 // l'editeur s'ouvre sur cet exemple, et ce qu'on y change revient dans la page
 const ouvre = () => openRibbit({ 'main.fletx': ed.texte, [ROUE_]: er.texte }, 'main.fletx', phrase('wheelFile'), $('hero'), f => { let change = false; for (const [v, n] of [[ed, 'main.fletx'], [er, ROUE_]]) if (f[n] !== undefined && f[n] !== v.texte) { v.mets(f[n]); change = true } if (change) { lis.vite = true; lis(ed.texte) } })
-for (const b of document.querySelectorAll('.ouvre-ribbit')) if (hasRibbit) { b.addEventListener('pointerenter', warmRibbit, { once: true }); b.addEventListener('click', e => { e.preventDefault(); ouvre() }) } else b.hidden = true
+// On a phone the row of the files is not there, so its button stands under the numbers. Safari does not give the focus to a button that is clicked:
+// the button takes it, and has it again when the window closes.
+if (phone) $('hero').append(document.querySelector('.ouvre-ribbit.etroit'))
+for (const b of document.querySelectorAll('.ouvre-ribbit')) if (hasRibbit) { for (const comes of ['pointerenter', 'focus']) b.addEventListener(comes, warmRibbit, { once: true }); b.addEventListener('click', () => { b.focus({ preventScroll: true }); ouvre() }) } else b.hidden = true
 for (const z of document.querySelectorAll('[data-modifiable]')) z.addEventListener('pointerenter', () => charge().catch(() => {}), { once: true })
 // ---------- le petit tuto, accroche au nombre
 let frappe = 0

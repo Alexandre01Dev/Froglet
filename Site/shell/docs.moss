@@ -202,7 +202,8 @@ style door {
     font-size: 15px
     font-weight: 600
     text-decoration: none
-    padding: 5px 0
+    // As much above as the line below: the words stay in the middle of the bar.
+    padding: 8px 0 5px
     border-bottom: 3px solid transparent
     :hover { color: link }
     variant current {
@@ -358,6 +359,59 @@ style searchKeys {
     color: muted
     display: block
     @xs { display: none }
+}
+
+// GitHub with its star, and Discord: as high as the search, and only in a bar that is not a menu.
+style repo {
+    flex: none
+    display: flex
+    align: center
+    gap: 9px
+    height: 36px
+    border: 1px solid rule
+    radius: 10px
+    padding: 0 10px
+    background: card
+    color: words
+    font-size: 15px
+    font-weight: 700
+    line-height: 1
+    text-decoration: none
+    :hover { border-color: ruleStrong; color: ink }
+    @xs { display: none }
+    @md { display: none }
+}
+
+style discord {
+    flex: none
+    display: flex
+    align: center
+    justify: center
+    width: 36px
+    height: 36px
+    radius: 10px
+    color: words
+    :hover { background: soft; color: ink }
+    @xs { display: none }
+    @md { display: none }
+}
+
+style mark {
+    flex: none
+    display: block
+}
+
+style stars {
+    flex: none
+    display: flex
+    align: center
+    gap: 5px
+}
+
+// The number takes the place of the word, and nothing around it moves.
+style starCount {
+    min-width: 38px
+    text-align: center
 }
 
 // The menu of a narrow screen: a <details> (it opens without a script); its list drops under the bar.
