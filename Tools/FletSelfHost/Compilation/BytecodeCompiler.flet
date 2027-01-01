@@ -7524,6 +7524,12 @@ export class BytecodeCompiler {
                                 return this.uiReads(builder.body);
                             }
                         }
+                        // What an item reads to be made, its list follows. An element's holes follow their own.
+                        if (name == "fx_item" && call.arguments.length > 0) {
+                            if (call.arguments[call.arguments.length - 1] is AnonymousFunctionExpressionSyntax item) {
+                                if (!BytecodeCompiler.uiBuilds(item) && this.uiReads(item.body)) { return true; }
+                            }
+                        }
                     } else if (this.currentModule.source.moduleAliases.contains(receiver.identifierToken.text) && this.uiReaders().contains(name)) {
                         return true;
                     }
@@ -7535,6 +7541,21 @@ export class BytecodeCompiler {
             }
         }
         for (child in node.getChildren()) { if (this.uiReads(child)) { return true; } }
+        return false;
+    }
+
+    /// Whether a for's item (`fun(): Node { return __ui.fx_node(…); }`) is an element built by statements (fx_build).
+    static fun uiBuilds(item: AnonymousFunctionExpressionSyntax): Bool {
+        BlockStatementSyntax? body = item.body;
+        if (body == null || body.statements.length == 0) { return false; }
+        if (body.statements[0] is ReturnStatementSyntax shown) {
+            if (shown.expression is CallExpressionSyntax node) {
+                if (node.arguments.length == 0) { return false; }
+                if (node.arguments[0] is CallExpressionSyntax value) {
+                    if (value.target is MemberAccessExpressionSyntax member) { return member.nameToken.text == "fx_build"; }
+                }
+            }
+        }
         return false;
     }
 

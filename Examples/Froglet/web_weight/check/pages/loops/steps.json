@@ -1,0 +1,16 @@
+[
+  {"text": "#index"}, {"text": "#fixed"}, {"text": "#element"}, {"text": "#word"}, {"text": "#own"}, {"text": "#outside"}, {"text": "#derived"}, {"text": "#limited"},
+  {"text": "#helper"}, {"text": "#text"}, {"text": "#either"}, {"text": "#children"}, {"text": "#picked"}, {"click": "#made"},
+  {"each": ".counted"},
+  {"click": "#french"},
+  {"text": "#index"}, {"text": "#fixed"}, {"text": "#element"}, {"text": "#word"}, {"text": "#own"}, {"text": "#outside"}, {"text": "#derived"}, {"text": "#limited"},
+  {"text": "#helper"}, {"text": "#text"}, {"text": "#children"}, {"text": "#picked"}, {"text": "#keeps"}, {"click": "#made"},
+  {"click": "#french"},
+  {"text": "#index"}, {"text": "#fixed"}, {"text": "#element"}, {"text": "#word"}, {"text": "#own"}, {"text": "#outside"}, {"text": "#derived"}, {"text": "#limited"},
+  {"text": "#helper"}, {"text": "#text"}, {"text": "#children"}, {"click": "#made"},
+  {"click": "#pick"},
+  {"text": "#either"}, {"text": "#picked"}, {"text": "#keeps"}, {"click": "#made"},
+  {"click": "#most"}, {"text": "#limited"}, {"click": "#most"}, {"text": "#limited"}, {"click": "#french"}, {"text": "#limited"},
+  {"click": "#french"}, {"text": "#limited"},
+  {"dump": true}
+]

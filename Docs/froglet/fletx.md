@@ -148,7 +148,8 @@ The button is made once; each click rewrites the two texts that read `count`.
 - **A component runs with no observer**: what its body reads outside its markup makes nothing depend on it.
 - **`{for (x in xs) key(k) …}` over a state keeps each item's nodes by its key**: a new item is rendered, an item
   whose value changed (its `str`) is rendered again, a gone one is removed, the others keep their nodes and only
-  those out of order are moved. Without `key` the key is the position.
+  those out of order are moved. Without `key` the key is the position. An item that reads a state to be made, as in
+  `{for (i in 0..3) <Word text={words()[i]}/>}`, is rendered again when that state changes.
 - **`store { name: Type = value … }`** at the top of a file declares shared state: the file is the store. Each field
   is read with `name()`, written with `setName(value)` (which does nothing when the value is the one it holds: equal
   records and strings, the same list), and said changed with `touchName()` after it was changed in place (a list
