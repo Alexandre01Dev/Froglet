@@ -1089,8 +1089,8 @@ class FullWriter {
                         homes[c.index] = 3;
                     }
                 }
-            } else if (op == 5 && homes[a] == 2 && this.kindAt(ip) % 64 != 25) {
-                // A reference of the runtime's, to a value as it has them.
+            } else if (op == 5 && homes[a] == 2 && this.runs(ip) && this.kindAt(ip) % 64 != 25) {
+                // A reference of the runtime's, to a value as it has them. One that never runs is of no kind.
                 homes[a] = 1;
             }
         }
