@@ -18,7 +18,7 @@ What `--dev` changes:
 
 - A page's library (`--lib` of a file that asks `std.dom`) is cut into units, as a program is, and keeps those that
   did not change; its `src/` then holds the C wrappers alone. Without `--dev` it is one unit, whose IR stays in
-  `src/`. One line changed in an application of 5,000 lines, on a Mac with Apple's processor: 0.6 s with `--dev`, 1.4
+  `src/`. One line changed in an application of 5,000 lines, on a Mac with Apple's processor: 0.6 s with `--dev`, 1.2
   s without, 13 s with `--release`.
 - Where clang makes the program (not on x86-64 Windows, nor on such a Mac), its units are compiled at `-O1`
   (`FROG_DEV_OPT=0|1|2` to choose another level). `-O0` halves clang's time on a cold build of the frog (47 s against 91
