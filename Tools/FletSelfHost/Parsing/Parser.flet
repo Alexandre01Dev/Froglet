@@ -116,7 +116,7 @@ export class Parser {
     /// How many blocks and expressions are being read (MOST_NESTED), and how many diagnostics there were once one too many was refused:
     /// what the parser says after that is of the end of the file it was taken to, and is not said. -1 before.
     private var nested: Int = 0;
-    private var refusedAt: Int = -1;
+    private var refusedAt: Int = 0;
     /// Where a module-level statement (or the declaration after its `export`) starts: the one place `compute` is a modifier.
     private var pendingRole: AnnotationStatementSyntax? = null;
     private var computeModifierAt: Int = 0;
@@ -138,6 +138,7 @@ export class Parser {
         this.diagnostics = DiagnosticBag();
         this.computeModifierAt = -1;
         this.bareBlockBrace = -1;
+        this.refusedAt = -1;
         this.source = source;
         if (source.filePath.toLower().endsWith(".fletx")) { this.stateScopes.add(Map<String, String>()); }
         this.extensions = extensions ?? FletActiveSyntaxSet.empty();
@@ -166,6 +167,7 @@ export class Parser {
         if (screen) { this.stateScopes.add(Map<String, String>()); }
         this.computeModifierAt = -1;
         this.bareBlockBrace = -1;
+        this.refusedAt = -1;
         this.source = source;
         this.extensions = extensions;
         List<SyntaxToken> filtered = [];
