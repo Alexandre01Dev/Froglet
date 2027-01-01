@@ -14,7 +14,7 @@ import Text.TextSpan.{TextSpan};
 import Text.SourceText.{SourceText};
 import Text.TextPosition.{TextPosition};
 import Diagnostics.DiagnosticBag.{DiagnosticBag};
-import Lexing.Lexer.{Lexer};
+import Lexing.Lexer.{Lexer, LexedSource};
 import Lexing.InterpolatedStringTokenValue.{InterpolatedStringTokenValue, InterpolatedStringTokenPart, InterpolatedStringTextTokenPart, InterpolatedStringExpressionTokenPart};
 import Syntax.SyntaxKind.{SyntaxKind};
 import Syntax.SyntaxToken.{SyntaxToken};
@@ -133,21 +133,20 @@ export class Parser {
         this.source = source;
         if (source.filePath.toLower().endsWith(".fletx")) { this.stateScopes.add(Map<String, String>()); }
         this.extensions = extensions ?? FletActiveSyntaxSet.empty();
-        Lexer lexer = Lexer(source);
-        List<SyntaxToken> lexed = lexer.lexAll();
-        if (lexer.madeNoBadToken()) {
+        LexedSource lexed = Lexer.read(source);
+        if (lexed.madeNoBadToken) {
             // No BadToken to drop: the lexer's list is the parser's.
-            this.tokens = lexed;
+            this.tokens = lexed.tokens;
         } else {
             List<SyntaxToken> filtered = [];
             this.tokens = filtered;
-            for (token in lexed) {
+            for (token in lexed.tokens) {
                 if (token.kind != SyntaxKind.BadToken) {
                     this.tokens.add(token);
                 }
             }
         }
-        this.diagnostics.addRange(lexer.diagnostics.items);
+        this.diagnostics.addRange(lexed.diagnostics);
         this.count = this.tokens.length;
         this.last = Parser.lastOf(this.tokens);
         this.cur = if (this.count > 0) this.tokens[0] else this.last;
