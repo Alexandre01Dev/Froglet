@@ -1058,7 +1058,8 @@ fun shareUnits(units: FullUnits, which: List<Int>): List<List<Int>> {
     if (count > 16) {
         count = 16;
     }
-    if (count < 2 || cli.frogPath() != null) {
+    // (UnitShares gives a thread facts, which the units of a library have none of.)
+    if (count < 2 || units.library || cli.frogPath() != null) {
         return shares;
     }
     for (s in 0..count) {
@@ -2177,7 +2178,7 @@ fun filesTag(files: List<String>): String? {
 }
 
 /// The functions of the shims that the code of `units` calls: a function nothing reaches is not written.
-fun shimsOfUnits(units: FullUnits): Set<String> {
+export fun shimsOfUnits(units: FullUnits): Set<String> {
     Module mod = units.module;
     Set<String> called = Set<String>();
     Facts facts = units.facts;
@@ -2393,6 +2394,88 @@ fun symbolsThere(tc: ToolchainPaths, library: GivenLibrary, file: String, compil
     return false;
 }
 
+/// Has fletobj write the objects of the program's units, and link it on Windows, where it can (unitWriterSource): else clang
+/// compiles them, -O2 or the dev level (devOptLevel) with --dev. What fletobj refuses clang compiles too, at -O2 but for the
+/// development builds of a Mac.
+export fun findWriter(tc: ToolchainPaths, cache: IrObjectCache, mod: Module, devMode: Bool, workDir: String): Void {
+    // Its list has a tab between two paths and a line for each unit. --gc static is proven on clang's own units.
+    String? source = if (workDir.contains("\t") || workDir.contains("\n") || workDir.contains("\r") ||
+        (hostPlatform.name() == "macos" && mod.graphMode == "static")) null else unitWriterSource(tc, devMode);
+    if (source == null) {
+        return;
+    }
+    String tag = textTag(source as String);
+    String? program = unitWriterProgram(tc, tag, workDir);
+    if (program != null) {
+        cache.writer = program as String;
+        cache.writerTag = tag;
+    }
+}
+
+/// The objects of `units`, by path, in `workDir`: those of the last build where nothing they are made from has changed, and the
+/// others left to compile (`cmds`, or the code writer). Null after an error, said. `started`: when the build began to write IR.
+export fun scheduleUnits(tc: ToolchainPaths, cache: IrObjectCache, units: FullUnits, optFlag: String, workDir: String, started: Duration, verbose: Bool, cmds: List<String>): List<String>? {
+    List<String> objFiles = [];
+    List<String?> keys = [];
+    List<String> candidatePaths = [];
+    List<String> candidateDigests = [];
+    List<String> candidateKeys = [];
+    List<Int> candidateUnits = [];
+    for (i in 0..units.count()) {
+        String llPath = combine(workDir, "${units.unitName(i)}.ll");
+        String objPath = combine(workDir, "${units.unitName(i)}.o");
+        objFiles.add(objPath);
+        keys.add(cache.unitKey(units, i));
+        List<String>? record = cache.recorded(tc, optFlag, llPath, objPath);
+        if (record != null) {
+            candidatePaths.add(objPath);
+            candidateKeys.add(record[0]);
+            candidateDigests.add(record[1]);
+            candidateUnits.add(i);
+        }
+    }
+    // An object is trusted when it is, byte for byte, the one compiled then; reused without writing its IR when it
+    // was also compiled for this key.
+    List<Bool> trusted = [];
+    List<Bool> onKey = [];
+    for (i in 0..units.count()) {
+        trusted.add(false);
+        onKey.add(false);
+    }
+    List<String?> found = objectDigests(candidatePaths, cache.writer);
+    for (c in 0..candidatePaths.length) {
+        if (found[c] != null && found[c] == candidateDigests[c]) {
+            Int unit = candidateUnits[c];
+            trusted[unit] = true;
+            String? key = keys[unit];
+            onKey[unit] = key != null && key == candidateKeys[c];
+        }
+    }
+    if (verbose) {
+        print("  unit keys computed in ${now() - started}");
+    }
+    List<Int> left = [];
+    List<String> llPaths = [];
+    for (i in 0..units.count()) {
+        llPaths.add(combine(workDir, "${units.unitName(i)}.ll"));
+        if (onKey[i]) {
+            if (digitsVariable("FROG_CHECK_NATIVE_MODULE") > 0 && fs.readText(llPaths[i]) != units.unitIr(i)) {
+                // A test of FullUnits.key: what the unit is written from has changed, and its key has not.
+                cli.eprint("error: the unit ${units.unitName(i)} was to be reused, and its IR is another.");
+                return null;
+            }
+            cache.reused += 1;
+            cache.unwritten += 1;
+        } else {
+            left.add(i);
+        }
+    }
+    if (!cache.writeIr(tc, optFlag, units, left, llPaths, objFiles, keys, trusted, verbose, cmds)) {
+        return null;
+    }
+    return objFiles;
+}
+
 fun buildNativeIn(tc: ToolchainPaths, mod: Module, bytecode: List<UInt8>?, outputExePath: String, entryFuncName: String?, devMode: Bool, chunksPerUnit: Int, workDir: String, verbose: Bool): Bool {
     if (chunksPerUnit < 1) {
         cli.eprint("error: --chunks must be positive");
@@ -2424,25 +2507,12 @@ fun buildNativeIn(tc: ToolchainPaths, mod: Module, bytecode: List<UInt8>?, outpu
         }
         tc.pgoFlags = " " + shellWord("-fprofile-use=" + indexed);
     }
-    // The program's own units are written by fletobj, and linked by it, where it can (unitWriterSource); else compiled by
-    // clang: -O2, or the dev level (devOptLevel) with --dev. Refusals use -O2 except on the Mac development path.
-    // Its list has a tab between two paths and a line for each unit. --gc static is proven on clang's own units.
-    Bool mac = hostPlatform.name() == "macos";
-    String? writerSource = if (workDir.contains("\t") || workDir.contains("\n") || workDir.contains("\r") ||
-        (mac && mod.graphMode == "static")) null else unitWriterSource(tc, devMode);
-    if (writerSource != null) {
-        String writerTag = textTag(writerSource as String);
-        String? program = unitWriterProgram(tc, writerTag, workDir);
-        if (program != null) {
-            cache.writer = program as String;
-            cache.writerTag = writerTag;
-        }
-    }
+    findWriter(tc, cache, mod, devMode, workDir);
     if (cache.writer == "" && tc.clang == "") {
         cli.eprint("error: the runtime folder ships no fletobj for its sources, and ${clangMissing()}.");
         return false;
     }
-    String optFlag = if (devMode && (cache.writer == "" || mac)) devOptLevel() else "-O2";
+    String optFlag = if (devMode && (cache.writer == "" || hostPlatform.name() == "macos")) devOptLevel() else "-O2";
     String? rtSources = runtimeSources(tc);
     String? rtTag = null;
     if (rtSources != null) {
@@ -2518,58 +2588,11 @@ fun buildNativeIn(tc: ToolchainPaths, mod: Module, bytecode: List<UInt8>?, outpu
         if (verbose) {
             print("  emitting ${units.count()} LLVM IR units (${mod.functions.length} functions)...");
         }
-        List<String?> keys = [];
-        List<String> candidatePaths = [];
-        List<String> candidateDigests = [];
-        List<String> candidateKeys = [];
-        List<Int> candidateUnits = [];
-        for (i in 0..units.count()) {
-            String llPath = combine(workDir, "${units.unitName(i)}.ll");
-            String objPath = combine(workDir, "${units.unitName(i)}.o");
-            objFiles.add(objPath);
-            keys.add(cache.unitKey(units, i));
-            List<String>? record = cache.recorded(tc, optFlag, llPath, objPath);
-            if (record != null) {
-                candidatePaths.add(objPath);
-                candidateKeys.add(record[0]);
-                candidateDigests.add(record[1]);
-                candidateUnits.add(i);
-            }
-        }
-        // An object is trusted when it is, byte for byte, the one compiled then; reused without writing its IR when it
-        // was also compiled for this key.
-        List<Bool> trusted = [];
-        List<Bool> onKey = [];
-        for (i in 0..units.count()) {
-            trusted.add(false);
-            onKey.add(false);
-        }
-        List<String?> found = objectDigests(candidatePaths, cache.writer);
-        for (c in 0..candidatePaths.length) {
-            if (found[c] != null && found[c] == candidateDigests[c]) {
-                Int unit = candidateUnits[c];
-                trusted[unit] = true;
-                String? key = keys[unit];
-                onKey[unit] = key != null && key == candidateKeys[c];
-            }
-        }
-        if (verbose) {
-            print("  unit keys computed in ${now() - emitStarted}");
-        }
-        List<Int> left = [];
-        List<String> llPaths = [];
-        for (i in 0..units.count()) {
-            llPaths.add(combine(workDir, "${units.unitName(i)}.ll"));
-            if (onKey[i]) {
-                cache.reused += 1;
-                cache.unwritten += 1;
-            } else {
-                left.add(i);
-            }
-        }
-        if (!cache.writeIr(tc, optFlag, units, left, llPaths, objFiles, keys, trusted, verbose, cmds)) {
+        List<String>? made = scheduleUnits(tc, cache, units, optFlag, workDir, emitStarted, verbose, cmds);
+        if (made == null) {
             return false;
         }
+        objFiles = made as List<String>;
         if (mod.graphMode == "static" || mod.inspectCycles) {
             mod.graphProblem = units.graphFailure();
             mod.graphProven = mod.graphProblem == "";

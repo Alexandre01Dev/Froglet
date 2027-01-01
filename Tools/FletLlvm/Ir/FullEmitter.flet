@@ -13225,7 +13225,7 @@ fun addTypeRef(refs: UnitRefs, facts: Facts, fact: Int) {
 }
 
 /// The definition of every unit table, in the initialization unit.
-fun refTableDefinitions(module: Module, tables: List<UnitRefs>, out: List<String>) {
+fun refTableDefinitions(module: Module, tables: List<UnitRefs>, hidden: Bool, out: List<String>) {
     for (t in tables) {
         if (t.values.length > 0) {
             List<String> items = [];
@@ -13233,7 +13233,7 @@ fun refTableDefinitions(module: Module, tables: List<UnitRefs>, out: List<String
                 Int value = t.values[slot];
                 items.add("i32 ${if (t.kinds[slot] == "p") module.functions[value].entryPoint else value}");
             }
-            out.add("${t.table} = constant [${t.values.length} x i32] [${items.join(", ")}]");
+            out.add("${t.table} = ${if (hidden) "hidden " else ""}constant [${t.values.length} x i32] [${items.join(", ")}]");
         }
     }
 }
@@ -13252,6 +13252,41 @@ fun tagsText(layout: Layout): String {
         text += "${tag},";
     }
     return text;
+}
+
+/// The functions of an LLVM module hidden from outside the library, whose wrappers alone call them.
+export fun hiddenFunctions(ir: String): String {
+    return ir.replace("\ndefine ", "\ndefine hidden ").replace("\ndefine hidden internal ", "\ndefine internal ");
+}
+
+/// What a writer knows of a library: that any of its functions may run, with any values, and what its code alone says (FullWriter.know).
+fun noFacts(module: Module): Facts {
+    Facts facts = Facts();
+    for (ip in 0..module.ops.length) {
+        facts.kinds.add(0);
+        facts.types.add(0);
+        facts.flags.add(0);
+        facts.places.add(0);
+    }
+    for (f in module.functions) {
+        List<Int> shape = [];
+        List<Int> captured = [];
+        for (c in f.captures) { captured.add(0); }
+        facts.shapes.add(shape);
+        facts.upvalues.add(captured);
+        facts.reached.add(true);
+        facts.valued.add(true);
+    }
+    for (r in module.records) { facts.recordParts.add(null); }
+    for (e in module.enums) { facts.enumParts.add(null); }
+    for (k in 0..(module.classes.length + module.records.length + module.enums.length)) {
+        facts.layouts.add(Layout());
+        facts.orders.add(0);
+    }
+    facts.freshGlobals = freshGlobalsOf(module);
+    facts.origins = originsOf(module, facts.freshGlobals);
+    facts.ownEquals = declaresEquals(module);
+    return facts;
 }
 
 /// The LLVM units of a module: unit 0 holds the top-level code and the program's entry; the units after it the
@@ -13288,8 +13323,11 @@ export class FullUnits {
     var closedGraphs: Set<Int>;
     var graphFactories: Set<Int>;
     var graphReads: Set<Int>;
+    // The units of a library (emitFullModule): nothing is taken for granted of its values, and what its units share is hidden from outside.
+    var library: Bool = false;
 
-    init(module: Module, funcsPerUnit: Int, entryFuncName: String?) {
+    init(module: Module, funcsPerUnit: Int, entryFuncName: String?, library: Bool = false) {
+        this.library = library;
         keepCaught(module);
         this.ownEquals = declaresEquals(module);
         this.module = module;
@@ -13298,8 +13336,8 @@ export class FullUnits {
         this.ends = functionRegionEnds(module);
         this.symbols = stableSymbols(module, this.ends);
         nameResults(module, this.ends);
-        this.facts = factsOf(module, this.ends, entryFunctions(module, entryFuncName));
-        if (module.classes.length > 0 || module.records.length > 0) {
+        this.facts = if (library) noFacts(module) else factsOf(module, this.ends, entryFunctions(module, entryFuncName));
+        if (!library && (module.classes.length > 0 || module.records.length > 0)) {
             this.graphPolicy = graphWorld(module, this.facts, this.ends);
         }
         this.inspectGraphs = this.graphPolicy > 0;
@@ -13364,6 +13402,7 @@ export class FullUnits {
     /// Facts.inside: all functions but those that the top-level code, another unit or the module's tables name. (Not with a
     /// unit for each function, where that would be none, and a new call would write its callee's unit again.)
     fun findInside() {
+        if (this.library) { return; }
         Module module = this.module;
         List<Int> homes = [];
         for (f in module.functions) {
@@ -13525,8 +13564,13 @@ export class FullUnits {
         FullWriter w = FullWriter(this.module, StringPool());
         w.symbols = this.symbols;
         w.refs = table;
-        w.know(this.facts);
+        w.know(this.known());
         return w;
+    }
+
+    /// What a writer may take for granted: of a library, nothing.
+    fun known(): Facts? {
+        return if (this.library) null else this.facts;
     }
 
     /// For units requiring the full graph module the exact IR is the key.
@@ -13543,7 +13587,7 @@ export class FullUnits {
     fun key(i: Int): String {
         if (this.needsGraphModule(i)) { return this.unitIr(i); }
         UnitRefs table = this.tables[i];
-        List<String> parts = ["fletllvm unit key 60 check ${this.facts.check}", "${this.unitName(i)}${if (this.module.places == null) "" else " places"}${if (meetsOthers(this.module)) " others" else ""} table ${table.values.length}"];
+        List<String> parts = ["fletllvm unit key 60 check ${this.facts.check}${if (this.library) " library" else ""}", "${this.unitName(i)}${if (this.module.places == null) "" else " places"}${if (meetsOthers(this.module)) " others" else ""} table ${table.values.length}"];
         for (slot in 0..table.values.length) {
             if (table.kinds[slot] == "r" || table.kinds[slot] == "e") {
                 parts.add("${table.kinds[slot]}${slot} ${this.typeText(table, table.kinds[slot] == "r", table.values[slot])}");
@@ -13744,6 +13788,11 @@ export class FullUnits {
 
     /// The IR of unit `i`.
     fun unitIr(i: Int): String {
+        String text = this.textOf(i);
+        return if (this.library) hiddenFunctions(text).replace(" = external constant [", " = external hidden constant [") else text;
+    }
+
+    fun textOf(i: Int): String {
         Module module = this.module;
         List<String> u = [];
         if (i == 0) {
@@ -13779,27 +13828,27 @@ export class FullUnits {
         }
         if (i == this.count() - 1) {
             List<String> initOut = [];
-            emitModuleInit(module, initOut, this.symbols, this.facts);
+            emitModuleInit(module, initOut, this.symbols, this.known());
             u.add("; Generated by FletLlvm FullEmitter — unit_init (module initialization).");
             u.add("");
             emitRuntimeDecls(u);
             for (fi in 0..module.functions.length) {
-                if (commonlyEntered(this.facts, fi)) {
+                if (commonlyEntered(this.known(), fi)) {
                     u.add("declare void @${this.symbols[fi]}(ptr, ptr, ptr, i32, ptr, ptr)");
                 }
             }
-            for (fi in knownDirectly(module, this.facts)) {
-                u.add(directDeclaration(module, fi, directSymbolOf(this.symbols[fi]), this.facts));
+            for (fi in knownDirectly(module, this.known())) {
+                u.add(directDeclaration(module, fi, directSymbolOf(this.symbols[fi]), this.known()));
             }
             u.add("");
-            refTableDefinitions(module, this.tables, u);
+            refTableDefinitions(module, this.tables, this.library, u);
             u.add("");
             for (line in initOut) {
                 u.add(line);
             }
             return u.join("\n");
         }
-        return functionUnitIr(module, this.unitName(i), this.tables[i], this.members[i - 1], this.symbols, this.ends, this.facts,
+        return functionUnitIr(module, this.unitName(i), this.tables[i], this.members[i - 1], this.symbols, this.ends, this.known(),
             if (this.needsGraphModule(i)) this else null);
     }
 
@@ -13830,7 +13879,7 @@ fun tellOthers(module: Module, out: List<String>) {
 /// `ends` holding every function's symbol and the end of its code. It reads of the module only what FullUnits.key holds
 /// (a thread gives it a module, and facts, with nothing else: UnitShares.flet).
 /// Only the coordinator supplies `whole` for units with interprocedural proofs.
-export fun functionUnitIr(module: Module, name: String, table: UnitRefs, functions: List<Int>, symbols: List<String>, ends: List<Int>, facts: Facts, whole: FullUnits? = null): String {
+export fun functionUnitIr(module: Module, name: String, table: UnitRefs, functions: List<Int>, symbols: List<String>, ends: List<Int>, facts: Facts?, whole: FullUnits? = null): String {
     FullWriter w = FullWriter(module, StringPool());
     w.symbols = symbols;
     w.refs = table;
