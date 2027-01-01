@@ -65,7 +65,23 @@ jobs:
         if: startsWith(forgejo.ref, 'refs/tags/frog-native-v')
         shell: bash
         run: bash installer/native/build-linux.sh release
-      - name: Upload the tested Linux archive and update its channel
+      - name: Fetch the archives made and tried on a Mac and on Windows
+        if: startsWith(forgejo.ref, 'refs/tags/frog-native-v')
+        shell: bash
+        env:
+          RELEASE_REF: ${{ forgejo.ref }}
+          REPO: ${{ forgejo.repository }}
+          FORGE: ${{ forgejo.server_url }}
+          READ_TOKEN: ${{ secrets.FORGEJO_TOKEN }}
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0
+          export GIT_CONFIG_COUNT=2 GIT_CONFIG_KEY_0=http.extraHeader GIT_CONFIG_KEY_1=http.followRedirects GIT_CONFIG_VALUE_1=false
+          GIT_CONFIG_VALUE_0="Authorization: Basic $(printf 'x-access-token:%s' "$READ_TOKEN" | base64 -w0)"
+          export GIT_CONFIG_VALUE_0
+          unset READ_TOKEN
+          bash installer/native/made-elsewhere.sh fetch "${RELEASE_REF#refs/tags/frog-native-v}" "${FORGE%/}/$REPO.git"
+      - name: Upload the tested archives and update their channels
         if: startsWith(forgejo.ref, 'refs/tags/frog-native-v')
         shell: bash
         env:

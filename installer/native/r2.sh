@@ -40,11 +40,25 @@ version=${RELEASE_REF#refs/tags/frog-native-v}
 tar -xOzf "native-dist/$archive" VERSION >"$scratch/version"
 printf 'frog %s (native Froglet, zero .NET)\n%s\nlinux-x64\n' "$version" "$revision" >"$scratch/expected"
 cmp "$scratch/expected" "$scratch/version"
-put "native-dist/$archive" "$archive" application/gzip 'public,max-age=31536000,immutable'
-curl --proto '=https' -fsS --max-time 180 --retry 3 "https://get.froglet.run/$archive" -o "$scratch/public"
-cmp "native-dist/$archive" "$scratch/public"
+# Those made elsewhere go with it (archives.txt). Every archive is sent and read back before the first channel changes.
+bash installer/native/made-elsewhere.sh check "$version"
+for channel in native-dist/native-*.txt; do
+    read -r revision expected <"$channel"
+    rid=${channel#native-dist/native-}; rid=${rid%.txt}
+    archive="frog-$revision-$rid.tar.gz" type=application/gzip
+    if [[ "$rid" == win-x64 ]]; then archive="frog-$revision-$rid.zip" type=application/zip; fi
+    echo "$expected  native-dist/$archive" | sha256sum --check -
+    put "native-dist/$archive" "$archive" "$type" 'public,max-age=31536000,immutable'
+    curl --proto '=https' -fsS --max-time 180 --retry 3 "https://get.froglet.run/$archive" -o "$scratch/public"
+    cmp "native-dist/$archive" "$scratch/public"
+done
 # The installer must accept both the previous and new channels during promotion.
 put installer/native/install.sh install.sh 'text/x-sh; charset=utf-8' 'no-store'
 curl --proto '=https' -fsS --max-time 60 --retry 3 https://get.froglet.run/install.sh -o "$scratch/installer"
 cmp installer/native/install.sh "$scratch/installer"
-put "native-dist/$manifest" "$manifest" text/plain 'no-store'
+if [[ -f native-dist/native-win-x64.txt ]]; then
+    put installer/native/install.ps1 install.ps1 'text/plain; charset=utf-8' 'no-store'
+fi
+for channel in native-dist/native-*.txt; do
+    put "$channel" "${channel#native-dist/}" text/plain 'no-store'
+done
