@@ -429,8 +429,9 @@ export fun buildLibraryOf(tc: ToolchainPaths, program: BytecodeModule, host: Fle
     // A page's library built with --dev is cut into units, as a program is (FullUnits): a save compiles again what it changed. Any
     // other is one unit, where clang knows all its functions.
     Bool inUnits = devMode && needs.page && !compact;
-    // What its values can be, when its callers are known for what they do: smaller and faster code.
-    List<Int>? outside = if (needs.page) writer.onlyCalled() else null;
+    // What its values can be, when its callers are known for what they do: smaller and faster code. (With --dev, the 60 ms that
+    // finding it out takes are more than it saves of a changed unit.)
+    List<Int>? outside = if (needs.page && !devMode) writer.onlyCalled() else null;
     cache.dev = devMode;
     List<String> objects = [];
     Set<String> called = Set<String>();
@@ -439,8 +440,7 @@ export fun buildLibraryOf(tc: ToolchainPaths, program: BytecodeModule, host: Fle
         findWriter(tc, cache, mod, workDir);
     }
     if (inUnits) {
-        FullUnits units = FullUnits(mod, 16, null, true, outside);
-        if (factsChecked() && outside != null) { units.checkFacts(); }
+        FullUnits units = FullUnits(mod, 16, null, true);
         mod.librarySymbols = units.symbols;
         List<String>? made = scheduleUnits(tc, cache, units, optFlag + pic, workDir, now(), false, cmds);
         if (made == null) {
