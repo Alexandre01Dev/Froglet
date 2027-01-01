@@ -42,7 +42,7 @@
             $env:Path = "$bin;$env:Path"
         }
         Write-Host "$version installed in $bin"
-        Write-Host 'Try frog doctor, then frog new hello. Install Clang and its build tools for native builds.'
+        Write-Host 'Try frog doctor, then frog new hello. Nothing else is needed: Clang is for --clang and frog build --lib only.'
     } finally {
         if (Test-Path -LiteralPath $tmp) { Remove-Item -LiteralPath $tmp -Recurse -Force }
     }

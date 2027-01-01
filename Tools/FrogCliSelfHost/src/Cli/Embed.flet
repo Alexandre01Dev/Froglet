@@ -38,6 +38,7 @@ import Cli.EmbedBridge.{Binding, readBinding, cutAt, probesOf, bridgedTexts, pat
 import Cli.EmbedDescription.{EmbedDescription, EmbedSource, EmbedStyle, describe, descriptionJson, stylesOf};
 import Cli.EmbedRuntime.{embedRuntime};
 import Cli.EmbedTypes.{isTypedFile, typedFile, typedLanguages};
+import Cli.Tools.{runTool, toolOutput};
 import Cli.EmbedTypesModel.{TypedFile};
 import Cli.LibBuild.{BuiltLibrary, buildLibraryOf};
 import Cli.LibEmitter.{normalizeLibraryName};
@@ -81,8 +82,8 @@ export fun factsOf(paths: List<String>): Map<String, FileFacts> {
         if (isWindowsHost()) {
             List<String> quoted = [];
             for (path in there) { quoted.add("'" + path.replace("'", "''") + "'"); }
-            said = process.output("powershell", ["-NoProfile", "-Command",
-                "foreach (\$p in ${quoted.join(",")}) { \$i = Get-Item -LiteralPath \$p; '{0} {1} {2}' -f \$i.Length, ([DateTimeOffset]\$i.LastWriteTimeUtc).ToUnixTimeMilliseconds(), \$p }"]);
+            said = toolOutput("powershell", ["-NoProfile", "-Command",
+                "[Console]::OutputEncoding = New-Object Text.UTF8Encoding \$false; foreach (\$p in ${quoted.join(",")}) { \$i = Get-Item -LiteralPath \$p; '{0} {1} {2}' -f \$i.Length, ([DateTimeOffset]\$i.LastWriteTimeUtc).ToUnixTimeMilliseconds(), \$p }"]);
         } else if (fs.exists("/System/Library")) {
             List<String> arguments = ["-L", "-f", "%z %Fm %N"];
             for (path in there) { arguments.add(path); }
@@ -683,7 +684,7 @@ class Embedding {
         }
         if (old.length == 0) { return; }
         if (isWindowsHost()) {
-            for (path in old) { process.run("cmd", ["/d", "/c", "del", "/f", "/q", path.replace("/", "\\")]); }
+            for (path in old) { runTool("cmd", ["/d", "/c", "del", "/f", "/q", path.replace("/", "\\")]); }
         } else {
             List<String> arguments = ["-f"];
             for (path in old) { arguments.add(path); }
@@ -768,7 +769,7 @@ class Publication {
     fun putCopy(from: String, place: String) {
         String part = this.partFor(place);
         try {
-            Int status = if (isWindowsHost()) process.run("cmd", ["/d", "/c", "copy", "/y", "/b", from.replace("/", "\\"), part.replace("/", "\\"), ">nul"]) else process.run("cp", ["-f", from, part]);
+            Int status = if (isWindowsHost()) runTool("cmd", ["/d", "/c", "copy", "/y", "/b", from.replace("/", "\\"), part.replace("/", "\\"), ">nul"]) else process.run("cp", ["-f", from, part]);
             if (status != 0) { this.failed = place; }
         } catch (error: Error) {
             this.failed = place;
@@ -778,7 +779,7 @@ class Publication {
     /// Leaves nothing of what was not published.
     fun discard() {
         try {
-            if (isWindowsHost()) { process.run("cmd", ["/d", "/c", "rd", "/s", "/q", this.folder.replace("/", "\\")]); } else { process.run("rm", ["-rf", this.folder]); }
+            if (isWindowsHost()) { runTool("cmd", ["/d", "/c", "rd", "/s", "/q", this.folder.replace("/", "\\")]); } else { process.run("rm", ["-rf", this.folder]); }
         } catch (error: Error) {
             // The files are frog's own, in a folder no other run uses.
             this.failed = this.folder;
@@ -794,9 +795,9 @@ class Publication {
         try {
             if (isWindowsHost()) {
                 for (i in 0..this.parts.length) {
-                    process.output("cmd", ["/d", "/c", "move", "/y", this.parts[i].replace("/", "\\"), this.places[i].replace("/", "\\")]);
+                    toolOutput("cmd", ["/d", "/c", "move", "/y", this.parts[i].replace("/", "\\"), this.places[i].replace("/", "\\")]);
                 }
-                process.run("cmd", ["/d", "/c", "rd", "/q", this.folder.replace("/", "\\")]);
+                runTool("cmd", ["/d", "/c", "rd", "/q", this.folder.replace("/", "\\")]);
             } else {
                 List<String> arguments = ["-c", "while [ \$# -gt 1 ]; do mv -f \"\$1\" \"\$2\" || exit 1; shift 2; done; rmdir \"\$0\"; find \"\${0%/*}\" -maxdepth 1 -name '.new-*' -mmin +60 -exec rm -rf {} +; :", this.folder];
                 for (i in 0..this.parts.length) {

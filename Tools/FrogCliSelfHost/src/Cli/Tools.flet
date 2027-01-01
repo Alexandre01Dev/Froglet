@@ -26,7 +26,8 @@ fun startedAs(program: String, arguments: List<String>): List<String> {
     List<String> words = [program];
     if (separator() == "\\") {
         // Windows looks for a program in the current folder before its own.
-        String own = combine(combine(environmentVariable("WINDIR") ?? "", "System32"), program + ".exe");
+        String system = combine(environmentVariable("WINDIR") ?? "", "System32");
+        String own = combine(if (program == "powershell") combine(combine(system, "WindowsPowerShell"), "v1.0") else system, program + ".exe");
         words = if (program.contains("\\") || program.contains("/") || !fileExists(own)) words else [own];
     } else if (pathWithoutHere() != null) {
         words = ["/usr/bin/env", "PATH=${pathWithoutHere()}", program];

@@ -1944,7 +1944,7 @@ fun runOrKeep(program: String, args: CliArguments): Int {
             all.add(argument);
             line = line + " \"${argument}\"";
         }
-        return if (isWindowsHost()) process.run("cmd", ["/d", "/s", "/c", "\"${line}\""]) else process.run("sh", all);
+        return if (isWindowsHost()) runTool("cmd", ["/d", "/s", "/c", "\"${line}\""]) else process.run("sh", all);
     }
     if (kept == null) {
         return process.run(program, args.passthrough);

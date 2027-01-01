@@ -68,7 +68,7 @@ fun measure(all: List<Kept>) {
             List<String> quoted = [];
             for (each in some) { quoted.add("'" + each.path.replace("'", "''") + "'"); }
             sizes(toolOutput("powershell", ["-NoProfile", "-Command",
-                "foreach (\$p in ${quoted.join(",")}) { \$s = (Get-ChildItem -LiteralPath \$p -Recurse -File | Measure-Object Length -Sum).Sum; \"\$([long](\$s / 1KB))`t\$p\" }"]), byPath);
+                "[Console]::OutputEncoding = New-Object Text.UTF8Encoding \$false; foreach (\$p in ${quoted.join(",")}) { \$s = (Get-ChildItem -LiteralPath \$p -Recurse -File | Measure-Object Length -Sum).Sum; \"\$([long](\$s / 1KB))`t\$p\" }"]), byPath);
         } else {
             sizes(toolOutput("du", folders), byPath);
         }
