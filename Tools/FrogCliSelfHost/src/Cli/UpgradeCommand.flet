@@ -1,0 +1,190 @@
+// `frog upgrade`: the newest frog of the channel that the installer reads (installer/native/install.sh), put beside this one in
+// ~/.frog/native; the two lines that start `frog` change last, in one step, so that a stopped upgrade leaves this one. `--back` starts the
+// one before again, `--check` only says, `--clean` removes what is older than the last two. Nothing of it happens, and nothing is looked
+// for on the network, unless it is asked. On Windows, where a program that runs cannot be replaced, the installer itself does the same:
+// another folder beside, and the PATH names it.
+import Cli.CliArgs.{CliArguments};
+import Cli.Embed.{factsOf, FileFacts};
+import Cli.Jvm.{removeOwnFolder};
+import Cli.NativeToolchain.{frogFolder, isWindowsHost};
+import Cli.Said.{homeFolder, sayRefused, sayUsage};
+import Cli.Tools.{runTool, toolOutput};
+import Host.FileSystem.{combine, combineAll, fileExists, getDirectoryName, getFileName, getFullPath, isDirectory};
+import Host.Files.{createFolder, listDir, readTextAlone, writeAllText};
+import ProjectSystem.FletVersions.{splitText};
+include std.cli as cli;
+
+const CHANNEL: String = "https://get.froglet.run";
+
+/// A frog that is installed: its folder in ~/.frog/native, and the three lines of its VERSION: what it says of itself, the commit it was
+/// built from, the system it is for.
+class Installed {
+    var name: String;
+    var says: String = "";
+    var revision: String = "";
+    var system: String = "";
+    /// When it came, in milliseconds.
+    var came: Int = 0;
+
+    init(root: String, name: String) {
+        this.name = name;
+        List<String> lines = splitText(readTextAlone(combineAll([root, name, "VERSION"])) ?? "", "\n");
+        if (lines.length >= 3) {
+            this.says = lines[0].trim();
+            this.revision = lines[1].trim();
+            this.system = lines[2].trim();
+        }
+    }
+
+    /// `frog 0.0.1 (1f7d7e628, 2027-01-01 …)`: two frogs of one version are told apart by their commit.
+    fun shown(): String {
+        Int space = this.says.indexOf(" (");
+        return "${if (space < 0) this.says else this.says.substring(0, space)} (${this.revision.substring(0, min(9, this.revision.length))})";
+    }
+}
+
+fun isHex(text: String, length: Int): Bool {
+    if (text.length != length) { return false; }
+    for (i in 0..length) { if (!"0123456789abcdef".contains(text.substring(i, 1))) { return false; } }
+    return true;
+}
+
+/// What is installed, the newest first.
+fun installed(root: String): List<Installed> {
+    List<Installed> all = [];
+    List<String> marks = [];
+    for (name in listDir(root) ?? List<String>()) {
+        Installed one = Installed(root, name);
+        if (isHex(one.revision, 40)) { all.add(one); marks.add(combineAll([root, name, "VERSION"])); }
+    }
+    Map<String, FileFacts> facts = factsOf(marks);
+    for (one in all) { one.came = facts.get(combineAll([root, one.name, "VERSION"]))?.modified ?? 0; }
+    all.sort(fun(a: Installed, b: Installed): Int { return b.came - a.came; });
+    return all;
+}
+
+/// A file of the channel, over https alone, redirections included. Null, and said, when it does not come.
+fun fetched(file: String, to: String): Bool {
+    return runTool("curl", ["--proto", "=https", "--proto-redir", "=https", "--fail", "--silent", "--show-error", "--location", "--retry", "2",
+        "--max-time", "600", "${CHANNEL}/${file}", "-o", to]) == 0;
+}
+
+/// The two lines that start `frog`, for this folder: they take the place of the ones there in one step.
+fun start(root: String, name: String): Bool {
+    String launcher = combineAll([root, "bin", "frog"]);
+    String next = launcher + ".next";
+    return writeAllText(next, "#!/bin/sh\nexec \"\$HOME/.frog/native/${name}/bin/frog\" \"\$@\"\n") && runTool("chmod", ["755", next]) == 0 &&
+        runTool("mv", ["-f", next, launcher]) == 0;
+}
+
+fun sha256(file: String): String {
+    for (tool in [["sha256sum"], ["shasum", "-a", "256"]]) {
+        try {
+            List<String> arguments = [];
+            for (i in 1..tool.length) { arguments.add(tool[i]); }
+            arguments.add(file);
+            return toolOutput(tool[0], arguments).trim().substring(0, 64);
+        } catch (e: Error) {
+            // The other one.
+        }
+    }
+    return "";
+}
+
+/// Puts the archive's frog beside the others, once it is what the channel says and it starts. Answers its folder's name; else why not.
+fun placed(root: String, archive: String, work: String, revision: String, digest: String, system: String): Installed? {
+    if (sha256(archive) != digest) { sayRefused("The archive is not what the channel says: its SHA-256 is another.", "Nothing was changed."); return null; }
+    String release = combine(work, "release");
+    if (!createFolder(release) || runTool("tar", ["-xzf", archive, "-C", release]) != 0) { sayRefused("The archive cannot be unpacked.", "Nothing was changed."); return null; }
+    Installed next = Installed(work, "release");
+    String said = "";
+    try { said = toolOutput(combineAll([release, "bin", "frog"]), ["--version"]).trim(); } catch (e: Error) { said = ""; }
+    Bool whole = fileExists(combineAll([release, "runtime", "native", "froglet-rt.c"])) && fileExists(combineAll([release, "runtime", "llvm", "fletllvm-full-rt.c"]));
+    if (next.revision != revision || next.system != system || !whole || said != next.says) {
+        sayRefused("The new frog does not start here, or it is for another system.", "Nothing was changed.");
+        return null;
+    }
+    String name = "${revision}-${system}-${getFileName(work).replace(".download.", "")}";
+    if (runTool("mv", [release, combine(root, name)]) != 0) { sayRefused("Cannot write in ${root}.", "Nothing was changed."); return null; }
+    return Installed(root, name);
+}
+
+/// What is older than the last two of `all`, which begins with the newest.
+fun older(all: List<Installed>, current: Installed, before: Installed?): List<Installed> {
+    List<Installed> rest = [];
+    for (one in all) { if (one.name != current.name && (before == null || one.name != (before as Installed).name)) { rest.add(one); } }
+    return rest;
+}
+
+/// The one that came last before `current`; else, when it is the oldest, none.
+fun previous(all: List<Installed>, current: Installed): Installed? {
+    var past = false;
+    for (one in all) {
+        if (past) { return one; }
+        if (one.name == current.name) { past = true; }
+    }
+    return null;
+}
+
+fun offerToClean(all: List<Installed>, current: Installed) {
+    Int count = older(all, current, previous(all, current)).length;
+    if (count > 0) { print("${count} older ${if (count == 1) "one is" else "ones are"} still there: frog upgrade --clean removes ${if (count == 1) "it" else "them"}."); }
+}
+
+export fun runUpgrade(args: CliArguments): Int {
+    if (args.positionals.length > 0) { return sayUsage("upgrade", "Expected no file: frog upgrade [--check | --back | --clean]."); }
+    if (isWindowsHost()) {
+        if (args.hasFlag("check") || args.hasFlag("back") || args.hasFlag("clean")) { return sayRefused("On Windows, only frog upgrade is there yet.", "It installs the newest frog beside this one."); }
+        return runTool("powershell", ["-NoProfile", "-Command", "irm ${CHANNEL}/install.ps1 | iex"]);
+    }
+    String root = combineAll([homeFolder(), ".frog", "native"]);
+    String? bin = frogFolder();
+    String? release = if (bin == null) null else getDirectoryName(bin as String);
+    if (release == null || getDirectoryName(release as String) != root) {
+        return sayRefused("This frog was not put there by Froglet's installer: ${bin ?? "its folder is not known"}.", "Install it beside: curl -fsSL ${CHANNEL}/install.sh | sh");
+    }
+    Installed current = Installed(root, getFileName(release as String));
+    List<Installed> all = installed(root);
+    if (args.hasFlag("back")) {
+        Installed? before = previous(all, current);
+        if (before == null) { return sayRefused("No older frog is installed.", "${current.shown()} stays."); }
+        if (!start(root, (before as Installed).name)) { return sayRefused("Cannot write in ${root}.", "${current.shown()} stays."); }
+        print("${(before as Installed).shown()} again, instead of ${current.shown()}. To come forward: frog upgrade");
+        return 0;
+    }
+    if (args.hasFlag("clean")) {
+        List<Installed> rest = older(all, current, previous(all, current));
+        for (one in rest) {
+            removeOwnFolder(combine(root, one.name));
+            print("removed ${one.shown()}");
+        }
+        if (rest.length == 0) { print("Nothing older than the last two."); }
+        return 0;
+    }
+    String work = toolOutput("mktemp", ["-d", combine(root, ".download.XXXXXXXX")]).trim();
+    Int code = upgraded(root, work, current, all, args.hasFlag("check"));
+    removeOwnFolder(work);
+    return code;
+}
+
+fun upgraded(root: String, work: String, current: Installed, all: List<Installed>, onlyCheck: Bool): Int {
+    String channel = combine(work, "channel");
+    if (!fetched("native-${current.system}.txt", channel)) { return sayRefused("${CHANNEL} does not answer.", "${current.shown()} stays."); }
+    List<String> said = splitText((readTextAlone(channel) ?? "").trim(), " ");
+    if (said.length != 2 || !isHex(said[0], 40) || !isHex(said[1], 64)) { return sayRefused("The channel does not say what it should.", "${current.shown()} stays."); }
+    if (said[0] == current.revision) { print("${current.shown()} is the newest."); return 0; }
+    if (onlyCheck) { print("Another frog is there, of ${said[0].substring(0, 9)}; this one is ${current.shown()}. To take it: frog upgrade"); return 0; }
+    // (One that is here already, after --back: nothing is fetched again.)
+    Installed? next = null;
+    for (one in all) { if (next == null && one.revision == said[0] && one.system == current.system) { next = one; } }
+    if (next == null) {
+        String archive = combine(work, "archive");
+        if (!fetched("frog-${said[0]}-${current.system}.tar.gz", archive)) { return sayRefused("The archive does not come.", "${current.shown()} stays."); }
+        next = placed(root, archive, work, said[0], said[1], current.system);
+        if (next == null) { return 1; }
+    }
+    if (!start(root, (next as Installed).name)) { return sayRefused("Cannot write in ${root}.", "${current.shown()} stays."); }
+    print("${(next as Installed).shown()}, instead of ${current.shown()}. To go back: frog upgrade --back");
+    offerToClean(installed(root), next as Installed);
+    return 0;
+}

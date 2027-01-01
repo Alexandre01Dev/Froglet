@@ -250,7 +250,10 @@ export class BuildCache {
                 return null;
             }
             String? now = replayInputs(fs.readText(this.indexPath()));
-            return if (now != null && now == fs.readText(this.recordPath())) now else null;
+            if (now == null || now != fs.readText(this.recordPath())) { return null; }
+            // (When it was last used: what frog cache lets go of first is what was not for the longest.)
+            writeAllText(combine(this.slot, "used"), "");
+            return now;
         } catch (e: Error) {
             return null;
         }

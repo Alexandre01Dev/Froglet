@@ -1,0 +1,203 @@
+// What frog keeps from a build to the next, in its cache folder: under `builds` what an unchanged program is started from, in `work_…` what
+// a changed one is built again with. The two are bounded: a gigabyte, less on a nearly full disk, those used the longest ago going first.
+// It is done after a build, by another frog that this one does not wait for; `frog cache` says what there is, `frog cache clear` empties it.
+import Cli.BuildCache.{cachesDisabled};
+import Cli.CliArgs.{CliArguments};
+import Cli.Embed.{factsOf, FileFacts};
+import Cli.Jvm.{removeOwnFolder};
+import Cli.NativeToolchain.{frogFolder, isWindowsHost, toolchainCacheDir};
+import Cli.Said.{sayUsage, variableOrNull};
+import Cli.Tools.{runTool, toolOutput};
+import Host.FileSystem.{combine, fileExists, getFileName};
+import Host.Files.{listDir, writeAllText};
+import Host.Numbers.{tryParseInt};
+import ProjectSystem.FletVersions.{splitText};
+include std.cli as cli;
+
+const MOST_KB: Int = 1048576;
+/// What was used in the last ten minutes stays, whatever it weighs: another frog may be building with it.
+const RECENT_MS: Int = 600000;
+
+class Kept {
+    var path: String;
+    var kb: Int = 0;
+    /// When it was last used, in milliseconds.
+    var used: Int = 0;
+
+    init(path: String) { this.path = path; }
+}
+
+
+fun kept(cache: String): List<Kept> {
+    List<Kept> all = [];
+    String builds = combine(cache, "builds");
+    for (name in listDir(builds) ?? List<String>()) { all.add(Kept(combine(builds, name))); }
+    for (name in listDir(cache) ?? List<String>()) {
+        if (name.startsWith("work_")) { all.add(Kept(combine(cache, name))); }
+    }
+    return all;
+}
+
+/// The size of each, and when it was last used: the newest of the folder, its key and the mark of its last use.
+fun measure(all: List<Kept>) {
+    var from = 0;
+    while (from < all.length) {
+        List<Kept> some = [];
+        while (from < all.length && some.length < 200) {
+            some.add(all[from]);
+            from += 1;
+        }
+        Map<String, Kept> byPath = {};
+        List<String> files = [];
+        List<String> folders = ["-sk"];
+        for (each in some) {
+            byPath[each.path] = each;
+            folders.add(each.path);
+            files.add(each.path);
+            files.add(combine(each.path, "key"));
+            files.add(combine(each.path, "used"));
+        }
+        Map<String, FileFacts> facts = factsOf(files);
+        for (each in some) {
+            for (file in [each.path, combine(each.path, "key"), combine(each.path, "used")]) {
+                FileFacts? fact = facts.get(file);
+                if (fact != null) { each.used = max(each.used, (fact as FileFacts).modified); }
+            }
+        }
+        if (isWindowsHost()) {
+            List<String> quoted = [];
+            for (each in some) { quoted.add("'" + each.path.replace("'", "''") + "'"); }
+            sizes(toolOutput("powershell", ["-NoProfile", "-Command",
+                "foreach (\$p in ${quoted.join(",")}) { \$s = (Get-ChildItem -LiteralPath \$p -Recurse -File | Measure-Object Length -Sum).Sum; \"\$([long](\$s / 1KB))`t\$p\" }"]), byPath);
+        } else {
+            sizes(toolOutput("du", folders), byPath);
+        }
+    }
+}
+
+fun sizes(said: String, byPath: Map<String, Kept>) {
+    for (line in splitText(said, "\n")) {
+        Int tab = line.indexOf("\t");
+        if (tab <= 0) { continue; }
+        Kept? one = byPath.get(line.substring(tab + 1).replace("\r", ""));
+        Int? kb = tryParseInt(line.substring(0, tab));
+        if (one != null && kb != null) { (one as Kept).kb = kb as Int; }
+    }
+}
+
+fun total(all: List<Kept>): Int {
+    var kb = 0;
+    for (each in all) { kb += each.kb; }
+    return kb;
+}
+
+/// What FROG_CACHE_LIMIT says (`500M`, `2G`), else a gigabyte, or a tenth of what the disk has left when that is less.
+fun mostKb(cache: String): Int {
+    String? asked = variableOrNull("FROG_CACHE_LIMIT");
+    if (asked != null && (asked as String).length > 1) {
+        String said = (asked as String).toUpper();
+        Int? count = tryParseInt(said.substring(0, said.length - 1));
+        if (count != null && count >= 0 && said.endsWith("M")) { return (count as Int) * 1024; }
+        if (count != null && count >= 0 && said.endsWith("G")) { return (count as Int) * MOST_KB; }
+    }
+    if (isWindowsHost()) { return MOST_KB; }
+    List<String> words = [];
+    List<String> lines = splitText(toolOutput("df", ["-Pk", cache]), "\n");
+    if (lines.length > 1) {
+        for (word in splitText(lines[1], " ")) { if (word != "") { words.add(word); } }
+    }
+    Int? free = if (words.length > 3) tryParseInt(words[3]) else null;
+    return if (free == null) MOST_KB else min(MOST_KB, (free as Int) / 10);
+}
+
+/// A folder gone in two steps: renamed, so that a frog that comes finds none rather than half of one, then removed.
+fun letGo(path: String): Bool {
+    String gone = path + ".gone";
+    if (isWindowsHost()) {
+        // (One whose program runs cannot be renamed: it stays.)
+        if (runTool("cmd", ["/d", "/c", "ren", path.replace("/", "\\"), getFileName(gone)]) != 0) { return false; }
+    } else if (runTool("mv", [path, gone]) != 0) {
+        return false;
+    }
+    removeOwnFolder(gone);
+    return true;
+}
+
+/// Lets go of what was used the longest ago, until what is kept is a fifth under the bound. Answers the kilobytes given back.
+fun trim(cache: String): Int {
+    List<Kept> all = kept(cache);
+    for (each in all) {
+        // (Left by one that was stopped.)
+        if (each.path.endsWith(".gone")) { removeOwnFolder(each.path); }
+    }
+    all = kept(cache);
+    measure(all);
+    Int most = mostKb(cache);
+    Int held = total(all);
+    if (held <= most) { return 0; }
+    String mark = combine(cache, "tended");
+    writeAllText(mark, "");
+    FileFacts? now = factsOf([mark]).get(mark);
+    if (now == null) { return 0; }
+    all.sort(fun(a: Kept, b: Kept): Int { return a.used - b.used; });
+    Int given = 0;
+    for (each in all) {
+        if (held - given <= most / 5 * 4 || (now as FileFacts).modified - each.used < RECENT_MS) { break; }
+        if (letGo(each.path)) { given += each.kb; }
+    }
+    return given;
+}
+
+/// After a build: once in ten minutes at most, another frog looks at what is kept, and this one goes on.
+export fun tendCache(cache: String) {
+    String? folder = frogFolder();
+    String frog = if (folder == null) "" else combine(folder as String, if (isWindowsHost()) "frog.exe" else "frog");
+    if (cachesDisabled() || frog == "" || !fileExists(frog)) { return; }
+    try {
+        if (isWindowsHost()) {
+            runTool("cmd", ["/d", "/c", "start", "", "/b", frog, "cache", "trim", "--quiet"]);
+        } else {
+            runTool("sh", ["-c", "[ -n \"\$(find \"\$1/tended\" -mmin -10 2>/dev/null)\" ] && exit 0; : > \"\$1/tended\"; nohup \"\$2\" cache trim --quiet > /dev/null 2>&1 < /dev/null &",
+                "sh", cache, frog]);
+        }
+    } catch (e: Error) {
+        // It is looked at after another build.
+    }
+}
+
+fun shown(kb: Int): String {
+    return if (kb < 1024) "${kb} KB" else if (kb < MOST_KB) "${kb / 1024} MB" else "${(Float(kb) / 1048576.0).toFixed(1)} GB";
+}
+
+export fun runCache(args: CliArguments): Int {
+    String what = args.firstPositional() ?? "";
+    if (!["", "clear", "trim"].contains(what) || args.positionals.length > 1) { return sayUsage("cache", "Expected nothing, clear or trim."); }
+    String cache = toolchainCacheDir();
+    if (what == "trim") {
+        Int given = trim(cache);
+        if (!args.hasFlag("quiet")) { print(if (given == 0) "Nothing to let go of." else "${shown(given)} given back."); }
+        return 0;
+    }
+    List<Kept> all = kept(cache);
+    measure(all);
+    if (what == "clear") {
+        Int held = total(all);
+        var left = 0;
+        for (each in all) { if (!letGo(each.path)) { left += 1; } }
+        print("${shown(held)} given back: the next build of each program makes all of it again.");
+        if (left > 0) { print("${left} could not be removed: a program built there is running."); }
+        return if (left > 0) 1 else 0;
+    }
+    var builds = 0;
+    var works = 0;
+    var buildsKb = 0;
+    for (each in all) {
+        if (getFileName(each.path).startsWith("work_")) { works += 1; } else { builds += 1; buildsKb += each.kb; }
+    }
+    print("${cache}");
+    print("  programs kept     ${builds}, ${shown(buildsKb)}");
+    print("  to build again    ${works}, ${shown(total(all) - buildsKb)}");
+    print("  at most           ${shown(mostKb(cache))}, those used the longest ago go first (FROG_CACHE_LIMIT=500M says another)");
+    print("Empty it: frog cache clear");
+    return 0;
+}

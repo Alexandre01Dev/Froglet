@@ -4,6 +4,8 @@ import Cli.VmCommand.{runVmBytes};
 import Cli.BindCommand.{runBind};
 import Cli.ExportCommand.{exportApplication};
 import Cli.Bindings.Python.{pythonOptionsError};
+import Cli.CacheCommand.{runCache, tendCache};
+import Cli.UpgradeCommand.{runUpgrade};
 import Cli.SetupCommand.{checkComponents, setupComponents, legacyDiagnosis};
 import Cli.Diagnose.{diagnose, manageProfiler};
 import Cli.RegistryAccount.{account, runKey, yankVersion};
@@ -176,6 +178,8 @@ fun printHelp() {
     print("  translate <file> --to <target.fgram>   Write the same core operations in another language");
     print("  explain <code>               Explain a diagnostic code (e.g. FLET1101)");
     print("  doctor [--toolchain|--ides]  Check the installation, native toolchain or editors");
+    print("  upgrade [--check|--back]     The newest frog beside this one, or the one before again");
+    print("  cache [clear]                What frog keeps of its builds, a gigabyte at most");
     print("  info|show <name> [--json]    Read a package card from the registry or bundled catalogue");
     print("  search <words> [--json]      Search the Froglet registry (--kind bundled|libraries|extensions|packs)");
     print("  add|remove <name>[@version]  Edit dependencies and install from the registry");
@@ -1615,6 +1619,7 @@ fun cmdBuild(args: CliArguments): Int {
         cache.cycleNote = native.cycleNote;
         if (!args.measuring && !args.hasFlag("strip") && !placesLibrary(mod)) {
             cache.store(outPath);
+            tendCache(tc.cacheDir);
         }
         String placed = if (args.exportFormat != "") "" else placeLibraries(inputLogIndex(), outPath);
         if (!args.hasFlag("quiet")) {
@@ -1920,6 +1925,7 @@ fun cmdRun(args: CliArguments): Int {
     cache.cycleNote = native.cycleNote;
     if (!placesLibrary(res.module as BytecodeModule)) {
         cache.store(binPath);
+        tendCache(tc.cacheDir);
     }
     if (!args.hasFlag("quiet")) { warnOfCycles(cache.cycleNote, args, target.project); }
     return runOrKeep(binPath, args);
@@ -2293,6 +2299,8 @@ fun dispatch(args: CliArguments): Int {
     if (args.command == "lower") { return cmdLower(args); }
     if (args.command == "translate") { return runTranslate(args); }
     if (args.command == "explain") { return cmdExplain(args); }
+    if (args.command == "cache") { return runCache(args); }
+    if (args.command == "upgrade") { return runUpgrade(args); }
     if (args.command == "doctor" && args.hasFlag("ides")) { return printEditors(); }
     if (args.command == "doctor") {
         if (args.hasFlag("toolchain")) { return cmdDiagnose(args); }

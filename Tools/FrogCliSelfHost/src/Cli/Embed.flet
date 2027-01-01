@@ -48,7 +48,7 @@ import Cli.NativeToolchain.{ToolchainPaths, ExternProblem, holdExternProblems, o
 import Cli.PageWriter.{PageStyles, jsonText, mossPageOf, templatesHtml, templatesOfModule};
 
 /// The size of a file and when it was written, in milliseconds since 1970.
-class FileFacts {
+export class FileFacts {
     var size: Int;
     var modified: Int;
 
@@ -69,7 +69,7 @@ fun fileProblem(message: String, file: String, help: String?): Diagnostic {
 }
 
 /// The facts of `paths`; a file that cannot be looked at has none.
-fun factsOf(paths: List<String>): Map<String, FileFacts> {
+export fun factsOf(paths: List<String>): Map<String, FileFacts> {
     Map<String, FileFacts> facts = {};
     List<String> there = [];
     for (path in paths) {

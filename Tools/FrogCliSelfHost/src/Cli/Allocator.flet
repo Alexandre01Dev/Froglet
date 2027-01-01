@@ -30,6 +30,7 @@ export fun toolchainFor(args: CliArguments, project: ProjectManifest?): Toolchai
     }
     // On Windows the runtime comes compiled, without mimalloc: clang makes the program then.
     ToolchainPaths tc = resolveToolchain(args.getValue("cc"), args.getValue("runtime"), wantsClang(args) || (source != "" && isWindowsHost()));
+    tc.quiet = args.hasFlag("quiet");
     String? reserve = args.getValue("gc-preallocate");
     tc.gcPreallocate = if (reserve != null) reserve == "on" else project != null && project.gcPreallocate;
     if (tc.error != null) {

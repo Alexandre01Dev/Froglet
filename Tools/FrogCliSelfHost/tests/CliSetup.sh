@@ -41,5 +41,17 @@ setup --yes --force --registry packages; check "a folder, by its full path" "0 r
 rm -f "$config"; "$frog" doctor > "$work/out" 2>&1
 check "frog doctor: no registry is no fault" 1 "$(grep -c '^  optional  registry' "$work/out")"
 
+# The first thing that people are asked to run: what an installer leaves on the PATH is two lines that start the program of its release.
+release=$FROG_HOME/native/0123456789-test-Aa1; mkdir -p "$release/bin" "$FROG_HOME/native/bin" "$work/other"
+cp "$frog" "$release/bin/frog"
+printf '%s\n' '#!/bin/sh' 'exec "$HOME/.frog/native/0123456789-test-Aa1/bin/frog" "$@"' > "$FROG_HOME/native/bin/frog"
+printf '%s\n' '#!/bin/sh' 'echo another' > "$work/other/frog"; chmod 755 "$FROG_HOME/native/bin/frog" "$work/other/frog"
+says() { PATH=$1 "$2" doctor 2>&1 | sed -n 's/^  [a-z]* *frog  */&/p' | sed -n 's/^  \([a-z]*\) *frog  *\(.*\)$/\1 \2/p' | head -1; }
+check "frog doctor: installed, and typed by the installer's launcher" "ok $FROG_HOME/native/bin/frog" "$(says "$FROG_HOME/native/bin:/usr/bin:/bin" frog)"
+check "frog doctor: in its own folder" "ok $release/bin/frog" "$(says "$release/bin:/usr/bin:/bin" "$release/bin/frog")"
+check "frog doctor: not on the PATH" "missing not on your PATH: this one is in $release/bin" "$(says /usr/bin:/bin "$release/bin/frog")"
+check "frog doctor: another one comes first" "missing another one is started first: $work/other/frog; this one is in $release/bin" "$(says "$work/other:$FROG_HOME/native/bin:/usr/bin:/bin" "$release/bin/frog")"
+rm -rf "$FROG_HOME/native"
+
 if grep -rnE '192\.168\.|registry = ' "$root/installer/frog/install.sh" "$root/installer/frog/install.ps1"; then echo "FAIL an installer writes a registry"; failed=1; else echo "ok   no registry is written in the installers"; fi
 exit $failed

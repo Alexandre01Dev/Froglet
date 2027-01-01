@@ -446,6 +446,33 @@ fun referenceHelp(name: String): List<String>? {
             "  ones (FrogLight, the C compiler, an unreachable registry) only warn."
         ];
     }
+    if (name == "upgrade") {
+        return [
+            "frog upgrade [--check | --back | --clean]",
+            "",
+            "  Puts the newest frog beside this one, as the installer does: fetched from",
+            "  get.froglet.run, checked against its SHA-256, started once, and only then",
+            "  the one that `frog` starts. Nothing is looked for unless you ask.",
+            "",
+            "  --check   only says whether there is another one.",
+            "  --back    starts the one before again.",
+            "  --clean   removes those older than the last two."
+        ];
+    }
+    if (name == "cache") {
+        return [
+            "frog cache",
+            "frog cache clear",
+            "",
+            "  What frog keeps from a build to the next, so that a program that did not change",
+            "  starts at once: how many programs, and how much room they take. It is a gigabyte",
+            "  at most, less on a nearly full disk; after a build, those used the longest ago",
+            "  go first. FROG_CACHE_LIMIT=500M (or 2G) says another bound.",
+            "",
+            "  clear    empties it: the next build of each program takes longer, once.",
+            "  trim     lets go now of what is over the bound, as is done after a build."
+        ];
+    }
     if (name == "trace") {
         return [
             "frog trace [app] [--list]",

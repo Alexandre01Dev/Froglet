@@ -7,6 +7,7 @@
 #   workers     a program with threads, whose runtime has data of its own for each
 #   native      a program that calls a C file of the project
 #   refused     a fletobj that refuses every unit: clang compiles them, --verbose says why, the program is right
+#   told        the same without --verbose: one line says what it does not know, and --quiet hides it
 #   unlinked    a fletobj that does not link: Apple's linker does, --verbose says why, the program is right
 #   release     --release: clang alone; --clang: clang alone; the same output
 #   library     a shared library: what it exports, its name, its signature; loaded and called
@@ -102,6 +103,12 @@ refuses='list=; report=; for a in "$@"; do case $before in -list) list=$a ;; -re
 if [ -n "$list" ]; then while read -r line; do echo "refused not today"; done < "$list" > "$report"; exit 0; fi'
 unlinks='case " $* " in *" -link "*) echo "unlinked not today" > /dev/null; for a in "$@"; do [ "$before" = -report ] && echo "unlinked not today" > "$a"; before=$a; done; exit 1 ;; esac'
 refused() { echo '// other' >> words.flet; with "$refuses" build refused words.flet && says refused 'not today' && prints refused "$by_clang"; }
+plainly() { "$frog" build -o "$work/out/$1" "${@:2}" > "$work/out/$1.log" 2>&1 < /dev/null; }
+told() {
+    echo '// more' >> words.flet; with "$refuses" plainly told words.flet || return 1
+    [ "$(grep -c 'built with clang, which is slower: not today is not known to the fast compiler yet' "$work/out/told.log")" = 1 ] || { cat "$work/out/told.log"; return 1; }
+    echo '// less' >> words.flet; with "$refuses" plainly hushed --quiet words.flet && ! grep clang "$work/out/hushed.log" && prints hushed "$by_clang"
+}
 unlinked() { echo '// another' >> words.flet; with "$unlinks" build unlinked words.flet && says unlinked 'Apple' && prints unlinked "$by_clang"; }
 release() {
     build release --release words.flet && prints release "$by_clang" && ! grep 'fletobj wrote\|by fletobj' "$work/out/release.log" &&
@@ -119,6 +126,6 @@ library() {
 }
 older() { otool -l "$work/out/lib/libsums.dylib" | grep -A4 LC_BUILD_VERSION | grep -q 'minos 11.0'; }
 
-for name in linked dev copied workers native refused unlinked release library older; do case_ "$name" "$name"; done
+for name in linked dev copied workers native refused told unlinked release library older; do case_ "$name" "$name"; done
 echo "FletobjMac.sh: $passed of $total cases"
 [ "$passed" = "$total" ]

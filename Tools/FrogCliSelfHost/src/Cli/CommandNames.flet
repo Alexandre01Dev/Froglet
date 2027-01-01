@@ -11,7 +11,7 @@ fun referenceCommands(): List<String> {
 
 /// The commands of this frog alone.
 fun ownCommands(): List<String> {
-    return ["profiler", "export", "fix", "dew", "embed", "audit", "example", "brief", "lsp", "version", "translate", "bench"];
+    return ["profiler", "cache", "upgrade", "export", "fix", "dew", "embed", "audit", "example", "brief", "lsp", "version", "translate", "bench"];
 }
 
 /// The command another name of it stands for.
