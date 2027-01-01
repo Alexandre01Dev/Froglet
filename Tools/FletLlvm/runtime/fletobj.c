@@ -1108,11 +1108,18 @@ static Val value(const char **p, int scope) {
     if (IS("load")) {
         if (!eat(p, "atomic ")) eat(p, "volatile ");
         int t = type(p);
-        if (t < T_I8 || t > T_DBL) die("a load", q);
+        if (t < T_I1 || t > T_DBL) die("a load", q);
         need(p, ", ptr ");
         int a = frameOf(p, scope);
         if (!eat(p, " monotonic")) eat(p, " acquire"); /* both a plain load on x86-64 */
-        return word(t, load(t, a));
+        if (t != T_I1) return word(t, load(t, a));
+        int byte = load(T_I8, a); /* an i1 in memory is a byte that is 0 or 1 */
+        if (N[byte].op == N_LD) N[byte].x = kindAt(a, M_ANY);
+        r.t = T_I1;
+        r.lo = mk(N_SET, T_I1, byte, cst(0));
+        N[r.lo].cc = 5;
+        N[r.lo].y = T_I8;
+        return r;
     }
     if (IS("getelementptr")) {
         eat(p, "inbounds ");
@@ -1331,7 +1338,7 @@ static Val value(const char **p, int scope) {
         GROW(F, nF, cF);
         F[nF].used = false;
         F[nF].size = size;
-        F[nF].t = (u8)(t == T_PTR ? T_I64 : t);
+        F[nF].t = (u8)(t == T_PTR ? T_I64 : t == T_I1 ? T_I8 : t);
         F[nF].var = -1;
         F[nF].escapes = t == T_FV || t == T_ARR;
         return word(T_PTR, same(N_FRAME, nF++, 0));
@@ -1440,7 +1447,11 @@ static void body(const char *p, int scope, Way *way) {
             need(&p, ", ptr ");
             int a = frameOf(&p, scope);
             if (!eat(&p, " monotonic")) eat(&p, " release"); /* both a plain store on x86-64 */
-            if (t < T_I8 || t > T_DBL) die("a store", line);
+            if (t < T_I1 || t > T_DBL) die("a store", line);
+            if (t == T_I1) {
+                v = isC(v) ? cst(N[v].k & 1) : widen(v, T_I1);
+                t = T_I8;
+            }
             int s = store(t, a, v), said = tail(p);
             if (N[s].op == N_ST) N[s].x = kindAt(a, said);
         } else if (eat(&p, "call ")) {
