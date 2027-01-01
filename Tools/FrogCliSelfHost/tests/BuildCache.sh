@@ -18,7 +18,7 @@
 #  11. A file of the project's folder that nothing reads, added: still reused.
 #  12. Lib/Words.flet, two imports away, changed: built again, its new word printed.
 #  13. FROG_NO_CACHE=1: built again although nothing changed.
-#  14. Another frog whose program differs by one byte: built again (the compiler's identity is its content; on
+#  14. Another frog whose program differs (by one byte; on a Mac, by its signature): built again (the compiler's identity is its content; on
 #      Windows, the stamp of its sources: reused).
 #  15. A copy of the same frog at another path: reused (the identity is the content, not the path).
 #  16. The runtime (FROG_REPO_ROOT) unchanged: reused; one of its headers changed by a comment: built again.
@@ -138,7 +138,11 @@ FROG_NO_CACHE=1 build b9.log
 check "FROG_NO_CACHE=1 builds again" bash -c "! grep -qF '(reused)' '$work/b9.log' && grep -q 'compiled in' '$work/b9.log'"
 
 cp "$frog" "$work/frog-other"
-printf '\0' >> "$work/frog-other"
+case "$(uname -s)" in
+    # A Mac knows a program by the hash of its signature, which covers all of its pages and its identifier.
+    Darwin) codesign --force --sign - --identifier frog.other "$work/frog-other" 2> /dev/null ;;
+    *) printf '\0' >> "$work/frog-other" ;;
+esac
 build b10.log "$work/frog-other"
 case "$(uname -s)" in
     MINGW*|MSYS*|CYGWIN*)

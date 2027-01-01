@@ -1991,7 +1991,8 @@ export record KnownSources { tag: String, audited: Bool }
 export fun knownSources(tc: ToolchainPaths, name: String, text: String, audits: fun(): Bool): KnownSources {
     String path = combine(tc.cacheDir, "sources-${name}.txt");
     try {
-        if (!cachesDisabled() && fileExists(path)) {
+        // (fs, which the build cache does not record: what is kept here says nothing of the program.)
+        if (!cachesDisabled() && fs.exists(path)) {
             String kept = fs.readText(path);
             if (kept.length == text.length + 20 && kept.endsWith(text) && kept.substring(18, 2) == "\n\n") {
                 return KnownSources(tag: kept.substring(0, 16), audited: kept.substring(17, 1) == "1");
@@ -2730,7 +2731,9 @@ fun buildNativeIn(tc: ToolchainPaths, mod: Module, bytecode: List<UInt8>?, outpu
     }
     Bool linksItself = cache.writer != "" && isWindowsHost();
     Bool workers = usesWorkers(mod);
-    mod.directMemoryState = !workers && cache.writer == "" && !factsChecked();
+    // (fletobj reads what the code then does too, where it has been tried: on a Mac. And what the program is told of its cycles must
+    // not depend on who writes its objects.)
+    mod.directMemoryState = !workers && !factsChecked() && (cache.writer == "" || hostPlatform.name() == "macos");
     mod.needsGraphWorld = false;
     mod.graphWorldAdapter = mod.directMemoryState && tc.knownReserveLayout && !isWindowsHost() &&
         rtSources != null && (rtSources as String).contains("int32_t fletllvm_graph_immediate(int32_t closed)") &&

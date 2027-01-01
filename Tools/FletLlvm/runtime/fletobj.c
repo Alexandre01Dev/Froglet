@@ -987,6 +987,26 @@ static Val call(const char **p, int scope) {
                 } else made1(N_ZERO, T_VOID, a, -1)->x = (i32)len;
                 return r;
             }
+            if (!memcmp(s, "llvm.memcpy", 11)) {
+                int as[3];
+                need(p, "ptr ");
+                as[0] = operand(T_PTR, p, scope).lo;
+                need(p, ", ptr ");
+                as[1] = operand(T_PTR, p, scope).lo;
+                need(p, ", i64 ");
+                as[2] = operand(T_I64, p, scope).lo;
+                need(p, ", i1 false)");
+                int a0 = nA;
+                for (int k = 0; k < 3; k++) {
+                    address(as[k]);
+                    GROW(A, nA, cA);
+                    A[nA++] = as[k];
+                }
+                int c = mk(N_CALL, T_VOID, -1, a0);
+                N[c].x = symOf("memcpy", 6);
+                N[c].k = 3;
+                return r;
+            }
             if (!memcmp(s, "llvm.sqrt", 9) || !memcmp(s, "llvm.fabs", 9)) {
                 need(p, "double ");
                 r.lo = mk(N_FNEG, T_DBL, operand(T_DBL, p, scope).lo, -1);
@@ -1097,7 +1117,8 @@ static Val value(const char **p, int scope) {
         int i = operand(it, p, scope).lo;
         if (isC(i)) a = further(a, N[i].k * size);
         else {
-            if (it != T_I64) die("a narrow index", q);
+            if (it == T_I32) i = mk(N_SX, T_I64, i, -1); /* with its sign */
+            else if (it != T_I64) die("a narrow index", q);
             address(a);
             i64 k = 0;
             if (N[a].op == N_ADDR && N[a].b < 0) {
