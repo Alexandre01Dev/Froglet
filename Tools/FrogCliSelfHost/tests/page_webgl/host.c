@@ -111,8 +111,10 @@ int main(void) {
     memcpy(kept, listeners, sizeof kept);
     for (listener_count = 0; listener_count < count; listener_count++) {
         page_status called = page_dom_dispatch(runtime, kept[listener_count], 0);
-        printf("told %d: %d, forgotten %d, again %d\n", listener_count, called, page_dom_forget(runtime, kept[listener_count]),
-            page_dom_dispatch(runtime, kept[listener_count], 0) != PAGE_OK);
+        /* (One after the other: a call's arguments are worked out in the order the compiler likes, the last first on Windows.) */
+        int forgotten = (int)page_dom_forget(runtime, kept[listener_count]);
+        int again = page_dom_dispatch(runtime, kept[listener_count], 0) != PAGE_OK;
+        printf("told %d: %d, forgotten %d, again %d\n", listener_count, called, forgotten, again);
     }
     page_runtime_destroy(runtime);
     return 0;

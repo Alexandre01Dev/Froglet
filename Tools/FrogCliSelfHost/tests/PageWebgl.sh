@@ -14,14 +14,18 @@ export FROG_REPO_ROOT=$root USERPROFILE=$work/home
 mkdir -p "$work/home"; cp -R "$here"/page_webgl/. "$work/"
 cd "$work" || exit 1
 bad=0
+# Windows has no libm of its own, names a program .exe, and looks for the sanitizers' library on PATH.
+libm=-lm; exe=""
+case "$(uname -s)" in MINGW* | MSYS* | CYGWIN*) libm=""; exe=.exe; rt=$("${CC:-clang}" -print-resource-dir)/lib
+    PATH="$(cygpath -u "$rt")/windows:$(cygpath -u "$("${CC:-clang}" -print-runtime-dir)"):$PATH" ;; esac
 pass() { echo "ok    $1"; }
 fail() { bad=$((bad + 1)); echo "FAIL  $1"; [ -z "${2:-}" ] || head -30 "$2"; }
 
 "$frog" build --lib page.flet --shared -o lib > lib.txt 2>&1
 if [ -s lib/page.h ] && ! grep -q FLETC1502 lib.txt; then pass "a page that asks std.webgl is built with no warning"; else fail "a page that asks std.webgl is built with no warning" lib.txt; fi
 ${CC:-clang} -O1 lib/src/page.ll lib/src/page_lib.c lib/src/fletllvm-lib.c host.c -Ilib -Ilib/src -DFLETLLVM_PAGE=1 -DFROGLET_STANDALONE=1 \
-    -DFROGLET_TRACK_ALLOCATIONS -Wno-override-module -lm -fsanitize=address,undefined -fno-sanitize-recover=undefined -o driven > driven.txt 2>&1
-FROGLET_LEAK_REPORT=1 ./driven > driven.out 2> driven.err
-if [ -s driven.out ] && diff expected.txt driven.out > driven.diff && ! grep -qE "ERROR|runtime error|leak" driven.err; then pass "a host answers each call, and nothing is left"
+    -DFROGLET_TRACK_ALLOCATIONS -Wno-override-module $libm -fsanitize=address,undefined -fno-sanitize-recover=undefined -o "driven$exe" > driven.txt 2>&1
+FROGLET_LEAK_REPORT=1 "./driven$exe" > driven.out 2> driven.err
+if [ -s driven.out ] && diff <(tr -d '\r' < expected.txt) <(tr -d '\r' < driven.out) > driven.diff && ! grep -qE "ERROR|runtime error|leak" driven.err; then pass "a host answers each call, and nothing is left"
 else fail "a host answers each call, and nothing is left" driven.diff; head -20 driven.txt driven.err; fi
 [ "$bad" = 0 ]

@@ -636,14 +636,14 @@ static const uint8_t *fletllvm_gl_take_bytes(uint32_t *length) {
 
 /* The next value of the answer. `depth`: a list holds values, and its values may be lists, a few deep at most. */
 static FrogletValue fletllvm_gl_read(int depth, FrogletStatus *status) {
-    uint8_t tag = 0, small = 0;
+    uint8_t tag = 0, octet = 0;
     uint32_t words[5];
     if (!fletllvm_gl_take(&tag, 1))
         return fletllvm_gl_unread(status);
     switch (tag) {
     case 0:
     case 1: return froglet_null();
-    case 2: return fletllvm_gl_take(&small, 1) ? froglet_from_bool(small != 0) : fletllvm_gl_unread(status);
+    case 2: return fletllvm_gl_take(&octet, 1) ? froglet_from_bool(octet != 0) : fletllvm_gl_unread(status);
     case 3: {
         double v = 0;
         if (!fletllvm_gl_take(&v, 8))
@@ -664,14 +664,14 @@ static FrogletValue fletllvm_gl_read(int depth, FrogletStatus *status) {
         return froglet_null();
     }
     case 5: {
-        if (!fletllvm_gl_take(&small, 1) || !fletllvm_gl_take(words, sizeof words))
+        if (!fletllvm_gl_take(&octet, 1) || !fletllvm_gl_take(words, sizeof words))
             return fletllvm_gl_unread(status);
         fletllvm_gl_begin();
         FrogletValue made = froglet_object_new(&fletllvm_gl_thing_class, status);
         if (froglet_failed(status))
             return froglet_null();
         FletLlvmGlThing *thing = (FletLlvmGlThing *)made.payload.reference;
-        thing->numbers[0] = small;
+        thing->numbers[0] = octet;
         for (int i = 0; i < 5; i++)
             thing->numbers[i + 1] = words[i];
         return made;
@@ -692,12 +692,12 @@ static FrogletValue fletllvm_gl_read(int depth, FrogletStatus *status) {
         return froglet_failed(status) ? froglet_null() : list;
     }
     case 7: {
-        const uint8_t *bytes = fletllvm_gl_take(&small, 1) ? fletllvm_gl_take_bytes(words) : NULL;
+        const uint8_t *bytes = fletllvm_gl_take(&octet, 1) ? fletllvm_gl_take_bytes(words) : NULL;
         if (bytes == NULL)
             return fletllvm_gl_unread(status);
-        FrogletValue array = fletllvm_gl_array_new(small, words[0] / fletllvm_gl_width(small), status);
+        FrogletValue array = fletllvm_gl_array_new(octet, words[0] / fletllvm_gl_width(octet), status);
         if (!froglet_failed(status))
-            memcpy(fletllvm_gl_data(fletllvm_gl_array(&array)), bytes, (size_t)(words[0] / fletllvm_gl_width(small) * fletllvm_gl_width(small)));
+            memcpy(fletllvm_gl_data(fletllvm_gl_array(&array)), bytes, (size_t)(words[0] / fletllvm_gl_width(octet) * fletllvm_gl_width(octet)));
         return array;
     }
     case 8: {
@@ -705,7 +705,7 @@ static FrogletValue fletllvm_gl_read(int depth, FrogletStatus *status) {
         return fletllvm_gl_take(&node, 8) ? froglet_dom_handle(node, 2) : fletllvm_gl_unread(status);
     }
     case 9: {
-        if (!fletllvm_gl_take(&small, 1))
+        if (!fletllvm_gl_take(&octet, 1))
             return fletllvm_gl_unread(status);
         FrogletValue fields = fletllvm_gl_read(depth + 1, status);
         if (froglet_failed(status) || fields.kind != FROGLET_LIST) {
@@ -716,7 +716,7 @@ static FrogletValue fletllvm_gl_read(int depth, FrogletStatus *status) {
         FrogletValue made = froglet_object_new(&fletllvm_gl_info_class, status);
         if (!froglet_failed(status)) {
             FletLlvmGlInfo *info = (FletLlvmGlInfo *)made.payload.reference;
-            info->kind = small;
+            info->kind = octet;
             for (int64_t i = 0; i < 3 && i < froglet_as_list(fields)->count; i++)
                 info->fields[i] = froglet_retain(((const FrogletValue *)froglet_as_list(fields)->items)[i]);
         }
