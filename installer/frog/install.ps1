@@ -13,7 +13,7 @@
 #   -Yes            add frog to the user's PATH without asking            [FROG_YES=1]
 #   -NoModifyPath   never change PATH (only print what to do)              [FROG_NO_MODIFY_PATH=1]
 #   -From <path>    install this frog.exe or .zip instead of downloading  [FROG_FROM]
-#   -NoRegistry     do not write the package registry to ~\.frog\config   [FROG_NO_REGISTRY=1]
+#   -NoRegistry     accepted, and does nothing: no registry is written. Yours: frog setup --only registry
 #
 # Environment
 #   FROG_HOME            where frog lives (default %USERPROFILE%\.frog); the binary goes to $FROG_HOME\bin
@@ -38,7 +38,6 @@ Set-StrictMode -Version 2.0
 $Forge = 'https://forge.home.taillet.net'
 $ForgeRepository = 'alexandre/froglet'
 $TagPrefix = 'frog-v'
-$RegistryUrl = 'http://192.168.0.81:8790'
 
 function Stop-Install([string]$Message, [string]$Hint = '') {
     Write-Host "error: $Message" -ForegroundColor Red
@@ -51,7 +50,6 @@ if ($env:FROG_YES -eq '1') { $Yes = $true }
 if ($env:FROG_NO_MODIFY_PATH -eq '1') { $NoModifyPath = $true }
 if (-not $From -and $env:FROG_FROM) { $From = $env:FROG_FROM }
 if ($Setup -or $env:FROG_SETUP -eq '1') { throw 'Use the built-in frog lsp. Legacy setup is available from aa94f6bcfba4.' }
-if ($env:FROG_NO_REGISTRY -eq '1') { $NoRegistry = $true }
 
 $FrogHome = if ($env:FROG_HOME) { $env:FROG_HOME } else { Join-Path $env:USERPROFILE '.frog' }
 $Bin = Join-Path $FrogHome 'bin'
@@ -230,23 +228,6 @@ try {
     }
     if (($env:Path -split ';') -notcontains $Bin) { $env:Path = "$Bin;$env:Path" }
 
-    # ---- registry ----
-
-    # The package registry, for every project, unless one is already chosen: FROG_REGISTRY (which wins over the
-    # file, user variable included) or the file's line (frog reads ~\.frog\config).
-    $config = Join-Path $FrogHome 'config'
-    $registryWritten = $false
-    $chosen = $env:FROG_REGISTRY
-    if (-not $chosen) { $chosen = [Environment]::GetEnvironmentVariable('FROG_REGISTRY', 'User') }
-    if (-not $NoRegistry -and -not $chosen) {
-        $existing = if (Test-Path -LiteralPath $config) { Get-Content -LiteralPath $config } else { @() }
-        if (-not ($existing | Where-Object { $_ -match '^\s*registry\s*=' })) {
-            $lines = @($existing) + "registry = $RegistryUrl"
-            [System.IO.File]::WriteAllText($config, (($lines -join "`n") + "`n"), (New-Object System.Text.UTF8Encoding $false))
-            $registryWritten = $true
-        }
-    }
-
     # ---- done ----
 
     if ($previous -and $previous -ne $version) {
@@ -268,9 +249,6 @@ try {
         Write-Host 'An editor or an agent started before now does not see frog until it is restarted.'
     } elseif (-not $onUserPath) {
         Write-Host "frog works in this terminal. For the next ones, add $Bin to your user PATH."
-    }
-    if ($registryWritten) {
-        Write-Host "Package registry: $RegistryUrl (in $config)."
     }
     if ($aiInstalled) {
         Write-Host "For an AI agent: $(Join-Path $ai 'README.md') (the language's text, starters and examples, offline)."
