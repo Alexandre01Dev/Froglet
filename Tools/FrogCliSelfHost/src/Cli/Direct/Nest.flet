@@ -100,6 +100,7 @@ class NestRun {
         this.write();
         List<Around> none = [];
         body.body = this.place(0, none);
+        this.throwOwn(body.body, null);
     }
 
     // ---- Blocks
@@ -676,6 +677,7 @@ class NestRun {
             List<Ex> stack = [];
             if (given != null) { stack = given; }
             b.out = this.run(b, stack);
+            if (b.out.length > 0 && b.out.last.s == "rethrow") { b.out.last.v = this.caughtFor(this.f.code[b.e - 1]); }
             for (j in 0..b.next.length) {
                 Int t = b.next[j];
                 Block to = all[t];
@@ -712,6 +714,30 @@ class NestRun {
         for (way in b.ways) { this.bring(way.from, k, way.stack, vars); }
         for (v in vars) { given.add(if (v.k == "ref") v else this.w.readOf(v.v)); }
         b.given = given;
+    }
+
+    /// What the handler caught that a Throw is written in; null when its code does not say.
+    fun caughtFor(x: PageOp): Var? {
+        PageOp? own = x.handler;
+        if (own == null) { return null; }
+        for (b in this.blocks) { if (this.f.code[b.e - 1] == own) { return this.blocks[b.next[1]].caught; } }
+        return null;
+    }
+
+    /// `rethrow` is the error of the catch it stands in, `caught`. What comes after a loop that only a break leaves stands where the
+    /// break is, maybe in a catch of the loop: it then throws what its own handler caught.
+    fun throwOwn(list: List<St>, caught: Var?) {
+        for (i in 0..list.length) {
+            St x = list[i];
+            if (x.s == "rethrow") {
+                Var? own = x.v;
+                x.v = null;
+                if (own != null && own != caught) { list[i] = St("throw", [this.w.thrown(read(own), "Error")]); }
+                continue;
+            }
+            this.throwOwn(x.a, caught);
+            this.throwOwn(x.b, if (x.s == "try") x.v else caught);
+        }
     }
 
     fun isTemp(v: Var?): Bool { return if (v == null) false else v.temp; }

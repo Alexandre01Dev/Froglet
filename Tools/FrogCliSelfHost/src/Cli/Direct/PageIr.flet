@@ -13,6 +13,7 @@ export class PageOp {
     var safe: Bool = false;     // a loop whose collection nothing changes
     var sure: Bool = false;     // a key or a place that is there
     var last: Bool = false;     // the last place of a list
+    var handler: PageOp? = null;    // Throw, of the error caught: the EnterTry of the handler it is written in
 
     init(o: String, a: Int, b: Int) {
         this.o = o; this.a = a; this.b = b;
@@ -321,6 +322,7 @@ fun cut(ops: List<String>, code: List<Int>, from: Int, to: Int): List<PageOp> {
         if (op.jumps()) { op.a -= from; }
         out.add(op);
     }
+    findHandlers(out);
     return out;
 }
 
@@ -340,6 +342,22 @@ fun drop(f: PageFunction, keep: List<Bool>) {
         out.add(x);
     }
     f.code = out;
+}
+
+/// Tells each Throw of the error caught which handler it is written in. A handler goes from what its EnterTry names to where the
+/// jump before it, the end of its try's body, goes: to be asked of the code as the compiler wrote it, before a jump is changed.
+fun findHandlers(c: List<PageOp>) {
+    for (i in 0..c.length) {
+        if (c[i].o != "Throw" || c[i].a != 1) { continue; }
+        var known = true;
+        PageOp? own = null;
+        for (x in c) {
+            if (x.o != "EnterTry" || x.a > i) { continue; }
+            if (x.a < 1 || c[x.a - 1].o != "Jump" || c[x.a - 1].a <= x.a) { known = false; }
+            else if (c[x.a - 1].a > i && (own == null || x.a > own.a)) { own = x; }
+        }
+        if (known) { c[i].handler = own; }
+    }
 }
 
 /// Without the instructions that no way leads to, the jumps to a jump and those to the next instruction.
