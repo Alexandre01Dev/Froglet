@@ -4,6 +4,7 @@ import Cli.VmCommand.{runVmBytes};
 import Cli.BindCommand.{runBind};
 import Cli.ExportCommand.{exportApplication};
 import Cli.Bindings.Python.{pythonOptionsError};
+import Cli.CacheCommand.{runCache, tendCache};
 import Cli.SetupCommand.{checkComponents, setupComponents, legacyDiagnosis};
 import Cli.Diagnose.{diagnose, manageProfiler};
 import Cli.RegistryAccount.{account, runKey, yankVersion};
@@ -1612,6 +1613,7 @@ fun cmdBuild(args: CliArguments): Int {
         cache.cycleNote = native.cycleNote;
         if (!args.measuring && !args.hasFlag("strip") && !placesLibrary(mod)) {
             cache.store(outPath);
+            tendCache(tc.cacheDir);
         }
         String placed = if (args.exportFormat != "") "" else placeLibraries(inputLogIndex(), outPath);
         if (!args.hasFlag("quiet")) {
@@ -1917,6 +1919,7 @@ fun cmdRun(args: CliArguments): Int {
     cache.cycleNote = native.cycleNote;
     if (!placesLibrary(res.module as BytecodeModule)) {
         cache.store(binPath);
+        tendCache(tc.cacheDir);
     }
     if (!args.hasFlag("quiet")) { warnOfCycles(cache.cycleNote, args, target.project); }
     return runOrKeep(binPath, args);
@@ -2290,6 +2293,7 @@ fun dispatch(args: CliArguments): Int {
     if (args.command == "lower") { return cmdLower(args); }
     if (args.command == "translate") { return runTranslate(args); }
     if (args.command == "explain") { return cmdExplain(args); }
+    if (args.command == "cache") { return runCache(args); }
     if (args.command == "doctor" && args.hasFlag("ides")) { return printEditors(); }
     if (args.command == "doctor") {
         if (args.hasFlag("toolchain")) { return cmdDiagnose(args); }
