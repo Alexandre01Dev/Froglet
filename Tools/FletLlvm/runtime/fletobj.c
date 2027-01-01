@@ -14,7 +14,7 @@
  *   scan       registers, by a linear scan that splits lives, the cold blocks last;
  *   write      the code, of x86-64 or of ARM64, in an object for Windows (COFF), for Linux (ELF) or for macOS (Mach-O).
  *
- *   fletobj -j <threads> -list <file> -report <file> [-link <file>]
+ *   fletobj -j <at once> -list <file> -report <file> [-link <file>]
  *       the list: one "<unit.ll><tab><object.o>" a line; the report: one line a unit, in the list's order,
  *       "ok <SHA-256 of the object>", "refused <why>" (a shape it does not read) or "failed <why>" (a file).
  *       Exit code 0 when the report is written, whatever it says. With -link, whose file names the program and then its
@@ -34,7 +34,12 @@
 #include <windows.h>
 #else
 #include <pthread.h>
+#include <sys/mman.h>
+#include <sys/stat.h>
+#include <sys/wait.h>
+#include <unistd.h>
 #endif
+#include <errno.h>
 #include <setjmp.h>
 #include <stdatomic.h>
 #include <stdbool.h>
@@ -43,7 +48,13 @@
 #include <stdlib.h>
 #include <string.h>
 
+/* What belongs to the unit being written. Windows writes several at once in as many threads; the other systems in as many processes,
+ * where it is plain memory: on a Mac each look at a thread's own variable is a call, a fifth of the whole time. */
+#if defined(_WIN32)
 #define TLS static _Thread_local
+#else
+#define TLS static
+#endif
 typedef uint8_t u8;
 typedef uint16_t u16;
 typedef uint32_t u32;
@@ -10106,10 +10117,11 @@ typedef struct {
     size_t size;
     char said[600];
 } Job;
-static Job *jobs;
+static Job *jobs; /* in memory that the processes share */
 static int nJob;
-static atomic_int nextJob;
+static atomic_int *nextJob;
 static bool linking, digesting;
+static bool child; /* a process of its own, whose memory goes with it */
 static void unit(Job *j) {
     char digest[65];
     if (digesting) {
@@ -10130,7 +10142,7 @@ static void unit(Job *j) {
     else {
         sha256(obj.b, obj.n, digest);
         snprintf(j->said, sizeof j->said, "ok %s", digest);
-        if (linking && (j->made = malloc(obj.n))) {
+        if (linking && !child && (j->made = malloc(obj.n))) {
             memcpy(j->made, obj.b, obj.n);
             j->size = obj.n;
         }
@@ -10138,9 +10150,9 @@ static void unit(Job *j) {
     free(text);
 }
 static void work(void) {
-    for (int k; (k = atomic_fetch_add(&nextJob, 1)) < nJob;) unit(&jobs[k]);
+    for (int k; (k = atomic_fetch_add(nextJob, 1)) < nJob;) unit(&jobs[k]);
 }
-/* The jobs, by so many threads; one that cannot be started leaves its units to the others. */
+/* The jobs, by so many threads or processes; one that cannot be started leaves its units to the others. */
 enum { STACK = 16 << 20 }; /* of a thread, in bytes: what follows a value from use to use calls itself */
 #if defined(_WIN32)
 static DWORD WINAPI worker(LPVOID x) {
@@ -10148,6 +10160,7 @@ static DWORD WINAPI worker(LPVOID x) {
     work();
     return 0;
 }
+static void *sharedRoom(size_t n) { return calloc(1, n); }
 static void workers(int threads) {
     HANDLE h[64];
     int started = 0;
@@ -10166,16 +10179,46 @@ static void *worker(void *x) {
     work();
     return x;
 }
-static void workers(int threads) {
-    pthread_t h[64];
+static void *sharedRoom(size_t n) {
+    void *room_ = mmap(0, n, PROT_READ | PROT_WRITE, MAP_SHARED | MAP_ANON, -1, 0);
+    return room_ == MAP_FAILED ? 0 : room_;
+}
+/* The units that are left, in a thread for its deep stack. */
+static void deep(void) {
+    pthread_t h;
     pthread_attr_t a;
-    int started = 0;
     pthread_attr_init(&a);
     pthread_attr_setstacksize(&a, STACK);
-    for (int k = 0; k < threads; k++) started += !pthread_create(&h[started], &a, worker, 0);
+    bool started = !pthread_create(&h, &a, worker, 0);
     pthread_attr_destroy(&a);
-    if (!started) work();
-    for (int k = 0; k < started; k++) pthread_join(h[k], 0);
+    if (started) pthread_join(h, 0);
+    else work();
+}
+static void workers(int threads) {
+    /* A process for each quarter of a megabyte of text, or four megabytes of objects: starting one takes a millisecond. */
+    i64 bytes = 0;
+    for (int k = 0; k < nJob; k++) {
+        struct stat s;
+        if (!stat(jobs[k].in, &s)) bytes += s.st_size;
+    }
+    i64 enough = bytes / (digesting ? 4 << 20 : 256 << 10) + 1;
+    if (threads > enough) threads = (int)enough;
+    pid_t started[64];
+    int many = 0;
+    for (int k = 1; k < threads; k++) {
+        pid_t one = fork();
+        if (!one) {
+            child = true;
+            deep();
+            _exit(0);
+        }
+        if (one > 0) started[many++] = one;
+    }
+    deep();
+    for (int k = 0; k < many; k++)
+        while (waitpid(started[k], 0, 0) < 0 && errno == EINTR) {}
+    for (int k = 0; k < nJob; k++)
+        if (!jobs[k].said[0]) snprintf(jobs[k].said, sizeof jobs[k].said, digesting ? "failed" : "refused by a process that stopped on it");
 }
 #endif
 
@@ -10316,8 +10359,9 @@ static int command(int argc, char **argv) {
     }
     int lines = 0;
     for (char *p = text; *p; p++) lines += *p == '\n';
-    jobs = calloc((size_t)lines + 1, sizeof *jobs);
-    if (!jobs) return 1;
+    jobs = sharedRoom(((size_t)lines + 1) * sizeof *jobs);
+    nextJob = sharedRoom(sizeof *nextJob);
+    if (!jobs || !nextJob) return 1;
     for (char *p = text; *p;) {
         char *end = strchr(p, '\n'), *tab = memchr(p, '\t', (size_t)(end - p));
         *end = 0;
