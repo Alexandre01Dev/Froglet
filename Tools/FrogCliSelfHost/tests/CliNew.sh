@@ -2,7 +2,7 @@
 # `frog new` and `frog init` with the options of the C# frog, in the frog written in Froglet, against the C# frog's answers
 # (tests/cli/new.txt): what they say, every file they write, and what they refuse. The C# frog does not write the `features`
 # line of project.pad, nor the `capability` of a site that `--kind site` makes: the transcript has them by hand, to put back
-# after a --write.
+# after a --write, and so the first version of a project, 0.0.1 here (the C# frog said 0.1.0).
 #
 #   Tools/FrogCliSelfHost/tests/CliNew.sh <frog> <work folder> [--write]           (tests/cli/transcript.sh)
 . "$(dirname "$0")/cli/transcript.sh" new "$@"

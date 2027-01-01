@@ -75,7 +75,7 @@ $ cat pond/./project.pad
 // project.pad: the manifest of 'ada.pond'. Edit it by hand or with frog config;
 // either way your comments stay.
 project ada.pond {
-    version = "0.1.0"
+    version = "0.0.1"
     froglet = "0.1"
     description = "A Froglet program"
     license = "MIT"
@@ -169,7 +169,7 @@ $ cat nets/./project.pad
 // project.pad: the manifest of 'ada.nets'. Edit it by hand or with frog config;
 // either way your comments stay.
 project ada.nets {
-    version = "0.1.0"
+    version = "0.0.1"
     froglet = "0.1"
     description = "Nets and \"knots\""
     include std
@@ -325,7 +325,7 @@ $ cat My Game/./project.pad
 // project.pad: the manifest of 'my_game'. Edit it by hand or with frog config;
 // either way your comments stay.
 project my_game {
-    version = "0.1.0"
+    version = "0.0.1"
     froglet = "0.1"
     description = "A Froglet game"
     license = "MIT"
@@ -515,7 +515,7 @@ $ cat site/./project.pad
 // project.pad: the manifest of 'ada.site'. Edit it by hand or with frog config;
 // either way your comments stay.
 project ada.site {
-    version = "0.1.0"
+    version = "0.0.1"
     froglet = "0.1"
     description = "A web site in Froglet"
     license = "MIT"
@@ -573,7 +573,7 @@ $ cat kit/./project.pad
 // project.pad — the manifest of the pack 'ada.kit' (Docs/PACKAGES.md, "Packs").
 // A pack has no code: it brings packages, which a project that adds it imports by their own names.
 pack ada.kit {
-    version     = "0.1.0"
+    version     = "0.0.1"
     froglet     = "0.1"
     description = "A Froglet pack"
     license     = "Apache-2.0"
@@ -681,7 +681,7 @@ $ cat toy/./project.pad
 // project.pad: the manifest of 'ada.toy'. Edit it by hand or with frog config;
 // either way your comments stay.
 project ada.toy {
-    version = "0.1.0"
+    version = "0.0.1"
     froglet = "0.1"
     description = "A language for editors, served by froglet-lsp"
     license = "MIT"
@@ -909,7 +909,7 @@ $ cat form/project.pad
 // project.pad: the manifest of 'ada.form'. Edit it by hand or with frog config;
 // either way your comments stay.
 project ada.form {
-    version = "0.1.0"
+    version = "0.0.1"
     froglet = "0.1"
     description = "By a form"
     targets vm, native
@@ -1031,7 +1031,7 @@ print(greet("world"));
 $ cat one/./project.pad
 // project.pad — the manifest of 'one' (Docs/MANIFEST.md).
 project one {
-    version     = "0.1.0"
+    version     = "0.0.1"
     froglet     = "0.1"
     description = "A Froglet program"
     license     = "MIT"
@@ -1083,7 +1083,7 @@ Next
 $ cat three/project.pad
 // project.pad — the manifest of 'three' (Docs/MANIFEST.md).
 project three {
-    version     = "0.1.0"
+    version     = "0.0.1"
     froglet     = "0.1"
     description = "A web site in Froglet"
     license     = "MIT"
@@ -1148,7 +1148,7 @@ $ cat three/deep/./er/project.pad
 // project.pad — the manifest of the pack 'er' (Docs/PACKAGES.md, "Packs").
 // A pack has no code: it brings packages, which a project that adds it imports by their own names.
 pack er {
-    version     = "0.1.0"
+    version     = "0.0.1"
     froglet     = "0.1"
     description = "A Froglet pack"
     license     = "MIT"
@@ -1173,7 +1173,7 @@ Next
 $ cat four/project.pad
 // project.pad — the manifest of 'four' (Docs/MANIFEST.md).
 project four {
-    version     = "0.1.0"
+    version     = "0.0.1"
     froglet     = "0.1"
     description = "A Froglet library"
     license     = "MIT"
@@ -1215,7 +1215,7 @@ Next
 $ cat five/project.pad
 // project.pad — the manifest of 'five' (Docs/MANIFEST.md).
 project five {
-    version     = "0.1.0"
+    version     = "0.0.1"
     froglet     = "0.1"
     description = "A web site in Froglet"
     license     = "MIT"
