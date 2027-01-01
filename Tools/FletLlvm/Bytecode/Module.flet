@@ -445,6 +445,11 @@ export class Module {
     var needsGraphWorld: Bool = false;
     /// Function IDs exposed by the generated C wrappers. Never serialized.
     var libraryEntries: Set<Int>;
+    /// The functions a library's host can call, for the emitter to leave out what nothing reaches; null: everything is kept. Never
+    /// serialized.
+    var libraryRoots: List<Int>? = null;
+    /// By function id, those the emitter left out of the library. Empty: none. Never serialized.
+    var unreached: List<Bool> = [];
     /// Native build policy only. The bytecode never grants a lifetime proof.
     var graphMode: String = "auto";
     var graphProblem: String = "";

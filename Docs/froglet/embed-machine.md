@@ -12,6 +12,9 @@ Three libraries, built by `Tools/FletVm/build-runners.sh <folder>` with the self
 | `libfletvm_page` | `Tools/FletVm/PageLogic.flet` | a page's logic without a document |
 | `libfletvm_embed` | `Tools/FletVm/Embed.flet` | any functions, called one by one, with objects and lists held by handle: what [java.md](java.md) and [python.md](python.md) stand on |
 
+The first is in each release of frog, in `fletvm` beside `bin`: the script leaves the commit it built from in `fletvm.commit`, and a
+release takes no other than its own (`installer/native/package.py`).
+
 Their C ABI is the one of `frog build --lib` ([c-abi.md](c-abi.md)). They hold no C beside it and read no file but the
 one the host opens.
 

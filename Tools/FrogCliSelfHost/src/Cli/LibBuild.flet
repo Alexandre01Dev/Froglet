@@ -388,6 +388,9 @@ export fun buildLibraryOf(tc: ToolchainPaths, program: BytecodeModule, host: Fle
         return null;
     }
     mod.graphMode = graphMode;
+    List<Int> roots = [];
+    for (fn in writer.functions) { roots.add(fn.id); }
+    mod.libraryRoots = roots;
     Set<Int> entries = Set<Int>();
     if (graphs && graphMode == "auto") {
         for (fn in writer.functions) {

@@ -17,7 +17,7 @@
 //   on status->code != null without setjmp/longjmp.
 // - Supports both single-file output (emitFullModule) and multi-unit chunked output (emitFullModuleUnits) for
 //   large self-hosted programs.
-import Bytecode.Module.{Module, regionEnd, ModulePlaces, isShimHandle, isFloatName, Function, Constant, Parameter, Capture, ClassDef, ClassField, ClassMethod, EnumDef, EnumVariantDef, RecordDef, RecordFieldDef, EventHandlerDef, ExternDef, ExportedGlobal};
+import Bytecode.Module.{Module, regionEnd, ModulePlaces, isShimHandle, isFloatName, Function, Constant, Parameter, Capture, ClassDef, ClassConstructor, ClassField, ClassMethod, EnumDef, EnumVariantDef, RecordDef, RecordFieldDef, EventHandlerDef, ExternDef, ExportedGlobal};
 import Bytecode.ByteSource.{hexDigit};
 import Ir.StackEffects.{enumVariantArity, opPops, opPushes};
 import Ir.Kinds.{Facts, canBeBox, afterDot, originsOf, resultTested, resultMark, freshGlobalsOf, takenAsFloat, givesFloat, declaresEquals, marksPersistent, Layout, packedEnum, byAddress, elementLayout, widthOf};
@@ -12218,6 +12218,48 @@ fun symbolOf(symbols: List<String>?, id: Int): String {
     return (symbols as List<String>)[id];
 }
 
+/// Whether the emitter left function `id` out of a library: its place in the table has fletllvm_unreached_fn.
+fun leftOut(module: Module, id: Int): Bool {
+    return id < module.unreached.length && module.unreached[id];
+}
+
+/// By function id, those that nothing in a library can run: no instruction that is kept calls one or makes a closure of it
+/// (CallFlet, MakeClosure), from the top-level code, the functions of its host (`roots`), the handlers of its events and every
+/// method and constructor of its classes, which a name or the runtime finds. Unlike Facts.reached it follows no value: whatever is
+/// written in a function that is kept counts, run or not.
+fun unreachedInLibrary(module: Module, roots: List<Int>, ends: List<Int>): List<Bool> {
+    Int count = module.functions.length;
+    List<Bool> out = [];
+    for (i in 0..count) { out.add(true); }
+    List<Int> work = [];
+    for (id in roots) { work.add(id); }
+    for (handler in module.events) { work.add(handler.functionId); }
+    for (each in module.classes) {
+        for (method in each.methods) { work.add(method.functionId); }
+        for (method in each.staticMethods) { work.add(method.functionId); }
+        for (made in each.constructors) { work.add(made.functionId); }
+        if (each.unnamedConstructor != null) { work.add((each.unnamedConstructor as ClassConstructor).functionId); }
+    }
+    var from = 0;
+    var end = regionEnd(module, 0);
+    while (true) {
+        for (ip in from..end) {
+            if (module.ops[ip] == 33 || module.ops[ip] == 60) { work.add(module.operands[ip]); }
+        }
+        var next = -1;
+        while (work.length > 0 && next < 0) {
+            Int id = work[work.length - 1];
+            work.removeAt(work.length - 1);
+            if (id >= 0 && id < count && out[id]) { next = id; }
+        }
+        if (next < 0) { return out; }
+        out[next] = false;
+        from = module.functions[next].entryPoint;
+        end = ends[next];
+    }
+    return out;
+}
+
 /// Whether function `id` has a common entry, which the module's tables, closures and methods reach: with `facts`, only a
 /// function the program calls otherwise than by a known direct call (Facts.shapes).
 fun commonlyEntered(facts: Facts?, id: Int): Bool {
@@ -12248,11 +12290,11 @@ fun emitModuleInit(module: Module, unit: List<String>, symbols: List<String>?, f
     List<String> code = [];
     Map<Int, Bool> direct = {};
     for (fi in knownDirectly(module, facts)) {
-        direct[fi] = true;
+        if (!leftOut(module, fi)) { direct[fi] = true; }
     }
     for (fi in 0..module.functions.length) {
         Function f = module.functions[fi];
-        Bool common = commonlyEntered(facts, fi);
+        Bool common = commonlyEntered(facts, fi) && !leftOut(module, fi);
         t.text(f.name);
         t.number(4 * f.parameters.length + (if (direct.containsKey(fi)) 2 else 0) + (if (common) 1 else 0));
         t.number(f.captures.length);
@@ -12795,8 +12837,11 @@ export fun emitFullModule(module: Module, entryFuncName: String? = null, library
     List<Int> emptyCaps = [];
     w.measuring = measuring;
     w.emitBody("flet_top", -1, 0, regionEnd(module, 0), 0, 0, emptyCaps);
+    List<Bool> none = [];
+    module.unreached = if (library && !check && module.libraryRoots != null) unreachedInLibrary(module, module.libraryRoots as List<Int>, ends) else none;
     for (fi in 0..module.functions.length) {
         Function f = module.functions[fi];
+        if (leftOut(module, fi)) { continue; }
         w.emitBody("flet_fn_${fi}", fi, f.entryPoint, ends[fi], f.localCount, f.parameters.length, f.capturedLocals);
     }
     if (library) { module.libraryEntries.clear(); }

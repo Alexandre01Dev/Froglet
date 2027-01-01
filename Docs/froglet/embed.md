@@ -104,6 +104,13 @@ in a folder D, it writes:
 - **`-o <folder>`** writes the same there, with every other file of D (images, fonts, `.css`, `.js`, `.html`; not the
   Froglet and MOSS sources, `project.pad`, `frog.lock`, nor a name that starts with a dot): a folder to ship, with
   `--release`, that needs neither frog nor the sources.
+
+**What runs the bytecode.** Without `--release` the program is a `.fletbc`, which the application's `lilyframe_embed` gives to
+`libfletvm_dom` ([embed-machine.md](embed-machine.md)). A release of frog holds it in `fletvm`, beside `bin`, built from frog's own
+commit; `frog doctor` says so on its line « edit and see ». A page is then seen again about half a second after it is saved. With a frog
+that does not hold it, `lilyframe_embed` asks for `--release` at each save, which takes the seconds clang needs (`frog embed` itself
+changes nothing to what it makes). A page that another version of frog made, and that this one cannot run, is refused when it opens,
+with the command that makes it again.
 - **`--json`** prints one line on the standard output, for a program that starts the command, and nothing else:
   `{"ok":true,"description":"/…/hud.json","diagnostics":[…]}` or `{"ok":false,"diagnostics":[…]}`. A diagnostic is
   `{"severity":"error","code":"FLET1202","message":"…","file":"/…/hud.fletx","line":12,"column":32,"endColumn":37,"help":"…","source":"…"}`;
