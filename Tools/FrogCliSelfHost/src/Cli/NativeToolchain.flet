@@ -2609,10 +2609,22 @@ fun externProblem(code: String, message: String, library: String, symbol: String
     (heldProblems as List<ExternProblem>).add(ExternProblem(code: code, message: message, library: library, symbol: symbol));
 }
 
+/// Whether `library` is Windows' own (kernel32) and `folder`, the source's, has no file of that name: the program then looks for it
+/// where Windows does, and does not name a folder of the machine it was built on, where anybody may put such a file later.
+fun onlyOfWindows(library: String, folder: String): Bool {
+    String system = combine(combine(textVariable("SystemRoot"), "System32"), library + ".dll");
+    return fileExists(system) && !fileExists(combine(folder, library + ".dll")) && !fileExists(combine(folder, "lib${library}.dll"));
+}
+
 /// Gives the externs of a library that the project places their file (Cli/ExternLibraries.flet). False after an error: a
 /// library that is not where project.pad says, or one without a symbol the program names, is told before the program is
 /// linked.
 export fun placeLibraries(tc: ToolchainPaths, externs: List<ExternDef>, compiler: String, workDir: String): Bool {
+    if (isWindowsHost()) {
+        for (function in externs) {
+            if (function.folder != null && onlyOfWindows(function.library, function.folder as String)) { function.folder = null; }
+        }
+    }
     List<GivenLibrary> given = givenLibraries(externs);
     String platform = if (given.length > 0) nativePlatform(tc) else "";
     for (k in 0..given.length) {
