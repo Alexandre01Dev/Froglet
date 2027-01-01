@@ -1646,16 +1646,32 @@ export class BytecodeCompiler {
 
     /// Everything a module's bodies read but what each body's record checks itself (the inferred return types it
     /// read, the cast warnings already said): its text and what every module declares (uiReadersKey adds the rest
-    /// for bodies that ask which functions read UI state).
+    /// for bodies that ask which functions read UI state). A style or a page that it includes is a module, whose functions
+    /// it calls: what they are called and give is declared. A constant that it includes is written in the code: the text of
+    /// the file that has it counts.
     fun moduleBodyKey(module: ModuleState): String {
         TextHash hash = TextHash();
         hash.addText(this.programShapeHash);
+        BytecodeCompiler.addModuleText(hash, module);
+        List<String> files = [];
+        for (name in module.source.constantModules) {
+            String file = module.source.constantModules[name].filePath;
+            if (file != module.source.syntaxTree.text.filePath && !files.contains(file)) {
+                files.add(file);
+                BytecodeCompiler.addModuleText(hash, this.modulesByPath[file]);
+            }
+        }
+        for (alias in module.source.styleAliases) { hash.addText("style ${alias}"); }
+        for (alias in module.source.pageAliases) { hash.addText("page ${alias}"); }
+        return hash.hex();
+    }
+
+    static fun addModuleText(hash: TextHash, module: ModuleState) {
         List<Int> codes = module.source.syntaxTree.text.codeUnits();
         hash.addCodes(codes, 0, codes.length);
         // Two texts a lowering makes the same one of have other places.
         List<Int> written = module.source.syntaxTree.text.author().codeUnits();
         hash.addCodes(written, 0, written.length);
-        return hash.hex();
     }
 
     /// The part of a key that says which functions read UI state (uiReaders), a whole-program answer.
@@ -1670,12 +1686,15 @@ export class BytecodeCompiler {
         return "u" + hash.hex();
     }
 
-    /// Whether a module's bodies can be recorded: not when it includes pages, styles or constant modules, whose
-    /// files are not part of its text.
-    static fun moduleBodiesCacheable(module: ModuleState): Bool {
+    /// Whether a module's bodies can be recorded: not when it includes HTML fragments or CSS files, nor constants of a file
+    /// that is not a module, none of which its key holds (moduleBodyKey).
+    fun moduleBodiesCacheable(module: ModuleState): Bool {
         SourceModule source = module.source;
-        return source.fragmentAliases.length == 0 && source.cssAliases.length == 0 && source.constantModules.length == 0 &&
-            source.styleAliases.length == 0 && source.pageAliases.length == 0;
+        if (source.fragmentAliases.length != 0 || source.cssAliases.length != 0) { return false; }
+        for (name in source.constantModules) {
+            if (!this.modulesByPath.containsKey(source.constantModules[name].filePath)) { return false; }
+        }
+        return true;
     }
 
     fun bodyModeOf(function: FunctionBuilder): Int {
@@ -1688,7 +1707,7 @@ export class BytecodeCompiler {
         ModuleState module = function.module;
         String path = module.source.syntaxTree.text.filePath;
         var mode = 3;
-        if (BytecodeCompiler.moduleBodiesCacheable(module)) {
+        if (this.moduleBodiesCacheable(module)) {
             ModuleBodyRecord? kept = cache.modules.get(path);
             String key = this.moduleBodyKey(module);
             if (kept != null && kept.key == key + (if (kept.readsUiReaders) this.uiReadersKey() else "")) {
@@ -1700,7 +1719,7 @@ export class BytecodeCompiler {
                 mode = 2;
             }
         } else {
-            cache.refusals.add("${path}: includes pages, styles or constants, whose files are not in its text");
+            cache.refusals.add("${path}: includes HTML fragments, CSS or constants, whose files are not in its key");
         }
         this.bodyModes[index] = mode;
         return mode;
