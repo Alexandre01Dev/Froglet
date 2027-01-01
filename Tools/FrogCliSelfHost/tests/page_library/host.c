@@ -31,12 +31,15 @@ static void host(void *context, const FrogletDomCall *call, FrogletDomResult *re
             printf(" '%.*s'", (int)call->text2_length, call->text2);
         printf("\n");
     }
+    if (inside != NULL && strcmp(inside, "destroy") == 0) {
+        page_runtime_destroy(runtime);
+        inside = NULL;
+    }
     if (inside != NULL) {
         /* The host may not come back into the library before it answered. */
         page_status status = strcmp(inside, "dispatch") == 0 ? page_dom_dispatch(runtime, click, 5)
             : strcmp(inside, "forget") == 0 ? page_dom_forget(runtime, click)
             : strcmp(inside, "attach") == 0 ? page_dom_attach(runtime, NULL, NULL) : page_start(runtime);
-        page_runtime_destroy(runtime);
         printf("%s from inside a page call: %d\n", inside, status);
         inside = NULL;
     }
@@ -144,6 +147,23 @@ int main(void) {
     say("click", page_dom_dispatch(runtime, click, 5));
     say("detach", page_dom_attach(runtime, NULL, NULL));
     text_of("detached", page_fails);
+    page_runtime_destroy(runtime);
+#ifdef FROGLET_TRACK_ALLOCATIONS
+    printf("alive: %llu\n", (unsigned long long)page_debug_live_cells());
+#endif
+
+    /* Destroyed while the host answers a call, as by a page that closes its window: that call ends, and the runtime with it. */
+    if (page_runtime_create(&runtime) != PAGE_OK || page_dom_attach(runtime, host, "page") != PAGE_OK || page_start(runtime) != PAGE_OK)
+        return 1;
+    inside = "destroy";
+    text_of("destroyed from inside a page call, which ends", page_types);
+    say("the next call", page_dom_dispatch(runtime, click, 5));
+#ifdef FROGLET_TRACK_ALLOCATIONS
+    printf("alive: %llu\n", (unsigned long long)page_debug_live_cells());
+#endif
+    if (page_runtime_create(&runtime) != PAGE_OK || page_dom_attach(runtime, host, "page") != PAGE_OK)
+        return 1;
+    say("another one starts", page_start(runtime));
     page_runtime_destroy(runtime);
 #ifdef FROGLET_TRACK_ALLOCATIONS
     printf("alive: %llu\n", (unsigned long long)page_debug_live_cells());
