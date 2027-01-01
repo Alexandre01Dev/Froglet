@@ -51,3 +51,4 @@ for mode in reference nocompile wrong nocode fail timeout; do
 done
 echo "work: $TEST_WORK"
 echo "$pass of $total"
+[ "$total" -gt 0 ] && [ "$pass" = "$total" ]
