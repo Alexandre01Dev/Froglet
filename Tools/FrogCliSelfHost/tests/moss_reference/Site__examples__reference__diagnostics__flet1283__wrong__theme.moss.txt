@@ -1,0 +1,2 @@
+FLET1283 app.moss:1:1 Two styles are named 'bigCard' in Froglet ('bigCard' is one): rename one.
+exit 1

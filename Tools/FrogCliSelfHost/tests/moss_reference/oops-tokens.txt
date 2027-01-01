@@ -1,0 +1,14 @@
+LF1109 app.moss:4:3 token `space.m` is declared more than once keep one declaration for each token name
+LF1124 app.moss:6:3 tokens `size-a` and `size.a` both normalize to CSS `--lf-size-a` rename one token and update its references so their names remain distinct after dots are replaced by hyphens; no automatic fix can choose the intended public name
+LF1142 app.moss:9:3 token `color.brnd` is restated under `@dark` but is not declared did you mean `color.brand`?
+LF1109 app.moss:11:3 token `color.brand` is restated more than once under `@dark` keep one value for each token and theme
+LF1142 app.moss:13:8 tokens cannot be restated under `@blue` the themes are `@dark` and `@light`
+LF1106 app.moss:25:7 style `card` is declared more than once keep one declaration for each style name
+LF1108 app.moss:27:7 style `a` participates in an extends cycle remove one `extends` clause from the cycle
+LF1101 app.moss:16:3 unknown style property `colr` did you mean `color`?
+LF1114 app.moss:18:3 `color` is set more than once in base remove the duplicate declaration; use a child style or a condition block to override it
+LF1105 app.moss:19:11 `5` is a number, not a length add a unit such as `px`, `rem` or `%`
+LF1112 app.moss:21:3 unknown breakpoint `@huge` declare it in `breakpoints { }`
+LF1102 app.moss:23:21 `expected a unitless number in range` is not a valid number value write a number from 0 to 1
+LF1107 app.moss:26:20 style `crad` does not exist did you mean `card`?
+exit 1

@@ -1,0 +1,14 @@
+LF1010 app.moss:13:5 expected a pseudo-element name after `::`, found `-` write `::after { … }`
+LF1116 app.moss:4:12 keyframes `spin` is declared more than once use a unique keyframes name
+LF1116 app.moss:5:19 invalid keyframe selector use `from`, `to` or a percentage from 0% to 100%
+LF1116 app.moss:5:1 keyframes `none` has no valid frames add at least one valid frame selector
+LF1116 app.moss:3:40 invalid keyframe selector use `from`, `to` or a percentage from 0% to 100%
+LF1101 app.moss:3:66 unknown style property `colr` did you mean `color`?
+LF1115 app.moss:7:14 keyframes `spinn` does not exist did you mean `spin`?
+LF1114 app.moss:16:3 `color` is set more than once in base remove the duplicate declaration; use a child style or a condition block to override it
+LF1102 app.moss:18:11 `var()` takes the name of a custom property, then an optional fallback write the name without its two dashes: `var(tint)` is the CSS `var(--tint)`, `var(tint, #ffffff)` adds a fallback; a MOSS token is used by its name alone
+LF1142 app.moss:9:11 `color` reads a token that `@dark` restates, inside @wide a themed token is followed in a style, a state, a variant or a `when`; inside a breakpoint or a platform block, write the `@dark` value in a theme block of its own
+LF1142 app.moss:10:14 `background` reads a token that `@dark` restates, inside @windows a themed token is followed in a style, a state, a variant or a `when`; inside a breakpoint or a platform block, write the `@dark` value in a theme block of its own
+LF1142 app.moss:11:10 `color` reads a token that `@dark` restates, inside @ios a themed token is followed in a style, a state, a variant or a `when`; inside a breakpoint or a platform block, write the `@dark` value in a theme block of its own
+LF1013 app.moss:12:14 `::before` cannot be in a state of its own put the pseudo-element inside the state: `:hover { ::… { … } }`; only the scrollbar's parts take states themselves
+exit 1

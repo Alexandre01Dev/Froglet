@@ -1,0 +1,2 @@
+LF1101 app.moss:2:5 unknown style property `colour` did you mean `color`?
+exit 1

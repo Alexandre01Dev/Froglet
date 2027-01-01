@@ -1,0 +1,12 @@
+(prefers-color-scheme:dark) :where(:root):not([data-theme]) .X {color:#eeeeee}
+(prefers-color-scheme:dark) :where(:root):not([data-theme]) .X {color:#ff0000}
+(prefers-color-scheme:dark) :where(:root):not([data-theme]) .X:hover {background:#000000}
+(prefers-color-scheme:dark) :where(:root):not([data-theme]) body {background:#000000}
+(prefers-color-scheme:dark) :where(:root):not([data-theme]) body {color:#eeeeee}
+(prefers-color-scheme:dark) html:where(:root):not([data-theme]) {color-scheme:dark}
+:where(:root)[data-theme=dark] .X {color:#eeeeee}
+:where(:root)[data-theme=dark] .X {color:#ff0000}
+:where(:root)[data-theme=dark] .X:hover {background:#000000}
+:where(:root)[data-theme=dark] body {background:#000000}
+:where(:root)[data-theme=dark] body {color:#eeeeee}
+html:where(:root)[data-theme=dark] {color-scheme:dark}

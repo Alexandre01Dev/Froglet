@@ -1,0 +1,3 @@
+LF1102 app.moss:2:18 `heavy` is not a valid font-weight value use normal, bold or a whole number from 1 to 1000
+LF1105 app.moss:3:14 `4` is a number, not a length add a unit such as `px`, `rem` or `%`
+exit 1

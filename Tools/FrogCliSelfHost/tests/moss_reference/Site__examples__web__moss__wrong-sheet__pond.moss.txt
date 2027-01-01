@@ -1,0 +1,4 @@
+LF1102 app.moss:4:17 `seagreen` is not a valid background value use a colour, `linear-gradient(angle, colour, colour, …)` or `none`
+LF1101 app.moss:5:5 unknown style property `pading` did you mean `padding`?
+LF1112 app.moss:6:5 unknown breakpoint `@medum` did you mean `@medium`?
+exit 1

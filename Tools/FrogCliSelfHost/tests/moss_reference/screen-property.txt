@@ -1,0 +1,2 @@
+LF1101 app.moss:2:5 unknown style property `text-shadow` use a property from the LilyFrame style registry
+exit 1

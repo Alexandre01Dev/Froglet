@@ -1,0 +1,3 @@
+FLET1202 main.flet:4:17 Undefined name 's'.
+FLET1213 main.flet:4:19 Undefined native property 'crad'.
+exit 1
