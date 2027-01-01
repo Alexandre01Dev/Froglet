@@ -2242,7 +2242,8 @@ fun dispatch(args: CliArguments): Int {
         if (graphOptions(args)) { return sayUsage("run", "--gc options do not apply to --compare."); }
         return runCompared(args, loadHost(args));
     }
-    if ((args.command == "check" || args.command == "build" || args.command == "run") && !projectInstalled(args)) {
+    Bool isFixing = args.command == "fix" && !args.hasFlag("hook") && !args.hasFlag("list");
+    if ((args.command == "check" || args.command == "build" || args.command == "run" || isFixing) && !projectInstalled(args)) {
         return 1;
     }
     if (args.command == "check") { return briefHintAfter(cmdCheck(args)); }

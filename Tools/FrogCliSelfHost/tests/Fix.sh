@@ -1,18 +1,14 @@
 #!/usr/bin/env bash
 # Checks `frog fix` (Tools/FrogCliSelfHost/src/Cli/Fix.flet, step P3.6) of the frog written in Froglet: a file that
 # compiles stays byte for byte, a certain repair is applied, a repair to check is printed and not applied, a file that
-# needs too many repairs is refused and left as it was, --dry-run writes nothing, and a project folder. The CLI runs
-# hosted on the C# frog's IL tier, as in FirstUse.sh: the script assembles the CLI's sources into the work folder and
-# calls Cli.Commands.runCli from one program.
+# needs too many repairs is refused and left as it was, --dry-run writes nothing, and a project folder.
 #
-#   Tools/FrogCliSelfHost/tests/Fix.sh <C# frog> <work folder>
+#   Tools/FrogCliSelfHost/tests/Fix.sh <native frog> <work folder>
 #
-# <C# frog>: Tools/FrogCli/bin/Debug/net10.0/frog (dotnet build Tools/FrogCli -c Debug). <work folder>: a new or empty
-# folder; it keeps the assembled sources, the files and run.log. Takes two to four minutes. Exit 0 when every check
-# passes.
+# <work folder>: a new or empty folder; it keeps the files and run.log. Takes half a minute. Exit 0 when every check passes.
 set -u
-csfrog=$(cd "$(dirname "${1:?usage: Fix.sh <C# frog> <work folder>}")" && pwd)/$(basename "$1")
-work=${2:?usage: Fix.sh <C# frog> <work folder>}
+frog=$(cd "$(dirname "${1:?usage: Fix.sh <native frog> <work folder>}")" && pwd)/$(basename "$1")
+work=${2:?usage: Fix.sh <native frog> <work folder>}
 root=$(cd "$(dirname "$0")/../../.." && pwd)
 mkdir -p "$work"
 work=$(cd "$work" && pwd)
@@ -21,12 +17,9 @@ if [ -n "$(ls -A "$work" 2>/dev/null)" ]; then
     exit 2
 fi
 
-# ── the CLI's sources ──
-src=$work/src
-bash "$root/Tools/FrogCliSelfHost/tests/hosted_sources.sh" "$src" || exit 1
-
 # ── the files ──
 f=$work/files
+export FROG_REPO_ROOT=$root # (where a native frog that is not installed finds the runtime)
 mkdir -p "$f/project/lib"
 cat > "$f/compiles.flet" <<'X'
 // Already Froglet.
@@ -354,7 +347,12 @@ printf 'var count = 0\r\nvar word = "frog"\r\ncount = word.length\r\nprint(count
 for x in compiles tocheck toomany syntaxmany dry ported-check repeated; do cp "$f/$x.flet" "$f/$x.orig"; done
 cp "$f/project/main.flet" "$f/project/main.orig"
 
-# ── one program: each call prints "=== <name>", then the CLI's output, then "exit <code>" ──
+# A file whose only error is another file's.
+mkdir -p "$f/elsewhere"
+printf 'export fun twice(x: Int): Int { return x * missing; }\n' > "$f/elsewhere/helper.flet"
+printf 'import helper.{twice};\n\nprint(twice(2));\n' > "$f/elsewhere/main.flet"
+
+# ── the calls: each gives "=== <name>", what it says, then "exit <code>" ──
 calls=(
     "help|\"help\""
     "compiles|\"fix\", \"$f/compiles.flet\""
@@ -378,21 +376,13 @@ calls=(
     "chainrep|\"fix\", \"--dry-run\", \"--report\", \"$f/chain.json\", \"$f/chainrep.flet\""
     "keysfor|\"fix\", \"$f/keysfor.flet\""
     "check-certain|\"check\", \"$f/certain.flet\""
+    "elsewhere|\"fix\", \"$f/elsewhere/main.flet\""
 )
-boot=$src/fix_boot.flet
-{
-    echo 'import Cli.Commands.{runCli};'
-    for c in "${calls[@]}"; do
-        echo "print(\"=== ${c%%|*}\");"
-        echo "print(\"exit \${runCli([${c#*|}])}\");"
-    done
-} > "$boot"
-(cd "$src" && USERPROFILE="$work/home" HOME="$work/home" timeout 660 "$csfrog" run --il fix_boot.flet > "$work/run.log" 2>&1)
-echo "hosted run exited $? (log: $work/run.log)"
+printf '%s\n' "${calls[@]}" > "$work/calls"
+(cd "$work" && USERPROFILE="$work/home" HOME="$work/home" FROG_REPO_ROOT="$root" python3 "$root/Tools/FrogCliSelfHost/tests/native_calls.py" "$frog" "$work/calls" > "$work/run.log" 2>&1)
 
 section() {
-    awk -v s="=== $1" '$0 == s {f = 1; next} /^=== / {f = 0} f' "$work/run.log" |
-        awk '/^warning FLET[0-9]+: /{skip=1; next} skip && (/^ *-->/ || /^ *[0-9]* *\|/ || /^$/){next} {skip=0; print}'
+    awk -v s="=== $1" '$0 == s {f = 1; next} /^=== / {f = 0} f' "$work/run.log"
 }
 total=0
 failed=0
@@ -458,29 +448,29 @@ check 'foreign syntax 1: compiles after its 8 repairs' has foreign1 'foreign1.fl
 check 'foreign syntax 1: a Rust header in one repair' has foreign1 '  + fun twice(n: Int): Int {'
 check 'foreign syntax 1: a typed local gets var' has foreign1 '  + var total: Int = n * 2'
 check 'foreign syntax 1: a val field becomes var' has foreign1 '  + var side: Int'
-check 'foreign1: the repaired file prints what it means' test "$(cd "$f" && HOME="$work/home" USERPROFILE="$work/home" timeout 120 "$csfrog" run foreign1.flet 2>&1)" = '42
+check 'foreign1: the repaired file prints what it means' test "$(cd "$f" && HOME="$work/home" USERPROFILE="$work/home" timeout 120 "$frog" run --gc-warning off foreign1.flet 2>&1)" = '42
 sq: 9
 4
 5'
 check 'foreign syntax 2: compiles after its 2 repairs' has foreign2 'foreign2.flet compiles after 2 repairs.'
 check 'foreign syntax 2: a Rust match gets its brackets' has foreign2 '  + return match (light) {'
 check 'foreign syntax 2: a bare if, denied by the project, gets its brackets' has foreign2 '  + if (w.length > best) {'
-check 'foreign2: the repaired file prints what it means' test "$(cp "$f/bare/foreign2.flet" "$f/foreign2.flet" && cd "$f" && HOME="$work/home" USERPROFILE="$work/home" timeout 120 "$csfrog" run foreign2.flet 2>&1)" = '30
+check 'foreign2: the repaired file prints what it means' test "$(cp "$f/bare/foreign2.flet" "$f/foreign2.flet" && cd "$f" && HOME="$work/home" USERPROFILE="$work/home" timeout 120 "$frog" run --gc-warning off foreign2.flet 2>&1)" = '30
 4'
 check 'foreign syntax 2b: the brackets go on around an accepted len(), the bare if denied' has foreign2b '  + if (len(w) >= 2) {'
 check 'foreign syntax 2b: compiles after its repair' has foreign2b 'foreign2b.flet compiles after 1 repair.'
-check 'foreign2b: the repaired file prints what it means' test "$(cp "$f/bare/foreign2b.flet" "$f/foreign2b.flet" && cd "$f" && HOME="$work/home" USERPROFILE="$work/home" timeout 120 "$csfrog" run foreign2b.flet 2>&1)" = '1'
+check 'foreign2b: the repaired file prints what it means' test "$(cp "$f/bare/foreign2b.flet" "$f/foreign2b.flet" && cd "$f" && HOME="$work/home" USERPROFILE="$work/home" timeout 120 "$frog" run --gc-warning off foreign2b.flet 2>&1)" = '1'
 check 'foreign syntax 3: an if expression without braces' has foreign3 '  + var a = if (x < 0) -x else x'
 check 'foreign syntax 3: an expression body as a block' has foreign3 '  + fun area(w: Int, h: Int): Int { return w * h }'
 check 'foreign syntax 3: an else-if chain without braces' has foreign3 '  + return if (score >= 90) "A" else if (score >= 70) "B" else "C"'
-check 'foreign3: the repaired file prints what it means' test "$(cd "$f" && HOME="$work/home" USERPROFILE="$work/home" timeout 120 "$csfrog" run foreign3.flet 2>&1)" = '4
+check 'foreign3: the repaired file prints what it means' test "$(cd "$f" && HOME="$work/home" USERPROFILE="$work/home" timeout 120 "$frog" run --gc-warning off foreign3.flet 2>&1)" = '4
 B
 12
 true'
 check 'names 1: a field gets this and its Map put in one change' has foreignB10 '  + this.counts[name] = (held + n)'
 check 'names 1: a one-letter name is new when used again' has foreignB10 '  + var v = m.get(key) ?? -1'
 check 'names 1: compiles after its repairs' has foreignB10 'foreignB10.flet compiles after 5 repairs.'
-check 'foreignB10: the repaired file prints what it means' test "$(cd "$f" && HOME="$work/home" USERPROFILE="$work/home" timeout 120 "$csfrog" run foreignB10.flet 2>&1)" = '5
+check 'foreignB10: the repaired file prints what it means' test "$(cd "$f" && HOME="$work/home" USERPROFILE="$work/home" timeout 120 "$frog" run --gc-warning off foreignB10.flet 2>&1)" = '5
 -1'
 check "chain: two links needed, the field repair is undone and says why" has chain2 "undone $f/chain2.flet:5 FLET1202 names hint.FLET1202.is-a-field-of-a-method: it adds FLET1213 at line 5"
 check "chain: that file is left as it was" cmp "$f/chain2.flet" "$f/chain2.orig"
@@ -491,8 +481,10 @@ check "chain: the report names the first link" grep -qF "hint.FLET1202.is-a-fiel
 check "chain: the report names the second link" grep -qF "map.put()" "$f/chain.json"
 check 'maps 2: a for over keys() walks the map itself' has keysfor '  + for (item in stock) {'
 check 'maps 2: both loops repaired, and it compiles' has keysfor 'keysfor.flet compiles after 2 repairs.'
-check 'keysfor: the repaired file prints what it means' test "$(cd "$f" && HOME="$work/home" USERPROFILE="$work/home" timeout 120 "$csfrog" run keysfor.flet 2>&1)" = 'pens
+check 'keysfor: the repaired file prints what it means' test "$(cd "$f" && HOME="$work/home" USERPROFILE="$work/home" timeout 120 "$frog" run --gc-warning off keysfor.flet 2>&1)" = 'pens
 cups
 pens;cups;'
+check 'elsewhere: a file whose error is in another one is said so, not "0 errors left"' has elsewhere 'main.flet still fails after 0 repairs: what fails is not in this file, and frog check says where it is.'
+
 echo "$((total - failed)) of $total checks pass"
 [ "$failed" -eq 0 ]
