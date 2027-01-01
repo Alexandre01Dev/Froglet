@@ -245,10 +245,10 @@ error: Runtime error
 2" "$out
 $code"
 
-# The object of the externs' C file follows the externs, and nothing else.
+# The object of the externs' C file follows the externs, and nothing else. (--clang: its files are counted.)
 program() { # <C symbol> <added to its result>
     printf 'extern "shapes" fun op(a: Int32, b: Int32): Int32 as "%s"\nextern "shapes" fun add_i64(a: Int, b: Int): Int\nprint(op(40, 2) + %s, add_i64(1, 2));\n' "$1" "$2" > changed.flet
-    "$frog" build --native --verbose -o "$work/changed" changed.flet > changed.log 2>&1 || cat changed.log
+    "$frog" build --native --clang --verbose -o "$work/changed" changed.flet > changed.log 2>&1 || cat changed.log
     printf '%s %s' "$("$work/changed" 2>&1)" "$(grep -o '[0-9]* files compiled by clang' changed.log)"
 }
 check "a first build compiles the unit and the externs" "42 3 2 files compiled by clang" "$(program add_i32 0)"

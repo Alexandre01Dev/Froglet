@@ -10,8 +10,8 @@
 #   foreign     a key file written by another frog (another identity): compiled again
 #   together    two builds at once in the same cache: both right, no lock left behind
 #   namesakes   two programs of the same name, in two folders, built at once: each is its own
-#   stale       a lock left by a build that ended: taken over, the units reused (not on Windows, whose lock ends with
-#               its build)
+#   stale       a lock of a frog of before, left by a build that ended: it holds nobody back (not on Windows)
+#   killed      a build stopped by force in the middle: the next one is right, and does not wait for it
 #
 #   bash Tools/FrogCliSelfHost/tests/UnitCache.sh <native frog> [work folder]
 #
@@ -210,13 +210,16 @@ mkdir -p "$units.lock"
 echo "$dead" > "$units.lock/pid"
 build stale
 check stale stale 0 19
-total=$((total + 1))
-if [ ! -e "$units.lock" ]; then
-    passed=$((passed + 1))
-    echo "ok   stale: the lock is gone"
-else
-    echo "FAIL stale: the lock is still there"
-fi
+rm -rf "$units.lock"
+
+write_program 7 "x * x * x"
+HOME="$home" USERPROFILE="$home" "$frog" build --native --chunks 2 --entry main -o "$work/out/stopped" "$work/p/p.flet" > "$work/stopped.log" 2>&1 &
+building=$!
+sleep 0.1
+kill -9 "$building" 2> /dev/null
+wait "$building" 2> /dev/null
+build killed
+check killed killed "" 37
 
 echo "UnitCache.sh: $passed of $total cases"
 [ "$passed" = "$total" ]

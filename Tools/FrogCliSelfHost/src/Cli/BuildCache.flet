@@ -96,7 +96,8 @@ fun stampOf(text: String): String? {
 /// (std.cli.frogPath is the host's) has none here: the sources it runs are not in the host's program, so it never uses
 /// the cache. Else, for a --dev build and on Windows, the SHA-256 of the sources it was assembled from
 /// (Cli/BuildStamp.flet: no 44 MB read, and a program on Windows cannot name its own executable); for a release build
-/// elsewhere, the SHA-256 of its executable (a frog that differs by one byte is another compiler). Null when neither is
+/// elsewhere, the SHA-256 of its executable (a frog that differs by one byte is another compiler), or on a Mac the hash of
+/// its signature, which covers the same bytes and which the system knows of the running program. Null when neither is
 /// known: no cache.
 export fun compilerIdentity(dev: Bool): String? {
     if (cli.frogPath() != null) {
@@ -106,7 +107,8 @@ export fun compilerIdentity(dev: Bool): String? {
     if (stamp != null && (dev || separator() == "\\")) {
         return "sources " + (stamp as String);
     }
-    return executableDigest();
+    String? signature = environmentVariable("FROGLET_IDENTITY");
+    return if (signature != null) "signature " + signature else executableDigest();
 }
 
 /// The identity of what writes an LLVM unit's IR from its key, for the cache of LLVM objects: the SHA-256 of the
@@ -274,7 +276,7 @@ export class BuildCache {
             return;
         }
         String record = inputLogRecord();
-        if ((outPath != this.artifactPath() && !copyFile(outPath, this.artifactPath(), makesSmallProgram(record))) || !writeAllText(this.indexPath(), inputLogIndex()) ||
+        if ((outPath != this.artifactPath() && !keepArtifact(outPath, this.artifactPath(), makesSmallProgram(record))) || !writeAllText(this.indexPath(), inputLogIndex()) ||
             !writeAllText(this.recordPath(), record)) {
             return;
         }
@@ -369,6 +371,17 @@ export fun placeLibraries(index: String, program: String): String {
         }
     }
     return if (placed.length == 0) "" else ", with ${placed.join(", ")} beside it";
+}
+
+/// copyFile into a slot that no key matches: nothing reads the file before it is whole.
+fun keepArtifact(from: String, to: String, small: Bool): Bool {
+    if (platform.name() != "macos") { return copyFile(from, to, small); }
+    try {
+        // -c: a clone, which takes no time and no room.
+        return runTool("cp", ["-cf", from, to]) == 0;
+    } catch (e: Error) {
+        return false;
+    }
 }
 
 /// Copies a file, the executable bit kept, through a temporary file renamed into place (a running program can be

@@ -35,7 +35,7 @@ export fun targetWeb(host: FletHost, build: Bool): Void {
     host.platform = "web";
     host.buildTarget = FletBuildTarget.Web;
     host.leavesOutAbsentModules = build;
-    String? source = host.generatedSources.get("std.platform");
+    String? source = host.generatedSource("std.platform");
     if (source != null) {
         var web = source.replace("target(): String { return \"native\"; }", "target(): String { return \"web\"; }");
         web = web.replace("isNative(): Bool { return true; }", "isNative(): Bool { return false; }");
@@ -48,7 +48,7 @@ export fun targetWeb(host: FletHost, build: Bool): Void {
 /// Makes `host` the one of the jvm target, on this machine's platform (FROGLET_SPEC.md §15.4.16).
 export fun targetJvm(host: FletHost): Void {
     host.buildTarget = FletBuildTarget.Jvm;
-    String? source = host.generatedSources.get("std.platform");
+    String? source = host.generatedSource("std.platform");
     if (source != null) {
         String named = source.replace("target(): String { return \"native\"; }", "target(): String { return \"jvm\"; }");
         host.generatedSources["std.platform"] = named.replace("isNative(): Bool { return true; }", "isNative(): Bool { return false; }");

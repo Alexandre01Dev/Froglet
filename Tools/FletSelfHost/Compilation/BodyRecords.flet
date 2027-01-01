@@ -348,12 +348,7 @@ export class TextHash {
     }
 
     fun addText(text: String) {
-        List<UInt8> bytes = toUtf8(text);
-        List<Int> units = [];
-        for (index in 0..bytes.length) {
-            Int unit = bytes[index];
-            units.add(unit);
-        }
+        List<Int> units = toUtf8(text) as List<Int>;
         this.addCodes(units, 0, units.length);
         // A separator no UTF-8 byte (+1) can be: "ab"+"c" and "a"+"bc" hash apart.
         this.addCodes([300], 0, 1);

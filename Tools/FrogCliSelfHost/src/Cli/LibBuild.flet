@@ -6,7 +6,8 @@
 //   <out>/lib<name>.so   the shared library (lib<name>.dylib on macOS, <name>.dll on Windows)
 //   <out>/<name>.api.json  what the library exports, which other languages are written from (Cli/Bindings/)
 //   <out>/<language>/    with --for: the library as that language expects one
-//   <out>/src/           the library's sources: the LLVM IR of the module, the wrappers and the runtime unit
+//   <out>/src/           the library's sources: the LLVM IR of the module, the wrappers and the runtime unit (of a page's library
+//                        built with --dev, the wrappers alone)
 import Host.Files.{writeAllText, readAllText, readAllBytes, createFolder, environmentVariable, listDir, FileText};
 import Host.FileSystem.{combine, fileExists, getFileName};
 import Text.SourceText.{SourceText};
@@ -17,7 +18,7 @@ import Bytecode.BytecodeModule.{BytecodeModule};
 import Diagnostics.FixTable.{splitOn};
 import Llvm.Bytecode.Module.{Module, ExternDef, ShimDef, isShimHandle};
 import Llvm.Ir.ExternCalls.{externFile};
-import Llvm.Ir.FullEmitter.{emitFullModule};
+import Llvm.Ir.FullEmitter.{emitFullModule, FullUnits, hiddenFunctions};
 import Foreign.CPreprocessor.{CPlatform};
 import Foreign.ForeignModel.{foreignRust};
 import Cli.BuildCache.{textTag};
@@ -33,7 +34,7 @@ import Cli.LibWrappers.{renderSource};
 import Cli.NativeModule.{nativeModuleOf};
 import Cli.NativeNames.{LibraryNeeds, libraryNeeds};
 import Cli.PageBeside.{PagePlace, exportsApplication, startOf, writePageBeside};
-import Cli.NativeToolchain.{ToolchainPaths, IrObjectCache, isWindowsHost, runBuildBatch, clangVersion, mimallocObject, placeLibraries, scheduleShims, shellWord, shimsOfText, auditedMemorySource};
+import Cli.NativeToolchain.{ToolchainPaths, IrObjectCache, findWriter, scheduleUnits, isWindowsHost, factsChecked, runBuildBatch, runParallelBuild, clangVersion, mimallocObject, placeLibraries, scheduleShims, shellWord, shimsOfText, shimsOfUnits, auditedMemorySource, KnownSources, knownSources, appleLink, macLinks, listMacLink, sourcesMark, runtimeGiven, runtimePrebuiltName, keepPrebuilt};
 include std.cli as cli;
 include std.fs as fs;
 include std.platform as platform;
@@ -60,8 +61,8 @@ fun memoryTypesOf(tc: ToolchainPaths): String? {
 /// The text of the runtime sources the library's runtime unit is built from, for its cache key.
 fun librarySources(tc: ToolchainPaths): String? {
     List<String> parts = [];
+    List<String> memory = [];
     tc.knownReserveLayout = false;
-    var audited = 0;
     try {
         for (folder in [tc.nativeRtDir, tc.llvmRtDir]) {
             List<String> names = [];
@@ -73,19 +74,31 @@ fun librarySources(tc: ToolchainPaths): String? {
             for (file in names) {
                 parts.add(file);
                 String text = fs.readText(combine(folder, file));
-                if (folder == tc.nativeRtDir && (auditedMemorySource(file, text) ||
-                        (file == "froglet-rt-lib.h" && text.utf8Length == 13951 && textTag(text) == "07fed6765a0633b9") ||
-                        (file == "froglet-rt-text.h" && text.utf8Length == 164712 && textTag(text) == "1c6780957364d3cd"))) {
-                    audited += 1;
-                }
+                if (folder == tc.nativeRtDir) { memory.add(file); memory.add(text); }
                 parts.add(text);
             }
         }
     } catch (e: Error) {
         return null;
     }
-    tc.knownReserveLayout = audited == 5;
-    return parts.join("\n");
+    String whole = parts.join("\n");
+    KnownSources known = knownSources(tc, "library", whole, fun(): Bool {
+        var audited = 0;
+        for (i in 0..memory.length / 2) {
+            String file = memory[2 * i];
+            String text = memory[2 * i + 1];
+            if (auditedMemorySource(file, text) ||
+                    (file == "froglet-rt-lib.h" && text.utf8Length == 13951 && textTag(text) == "07fed6765a0633b9") ||
+                    (file == "froglet-rt-text.h" && text.utf8Length == 165675 && textTag(text) == "069bb9603d051d5e")) {
+                audited += 1;
+            }
+        }
+        return audited == 5;
+    });
+    tc.knownReserveLayout = known.audited;
+    tc.sourcesTag = known.tag;
+    tc.sourcesLength = whole.length;
+    return whole;
 }
 
 fun printProblems(file: String, problems: List<LibProblem>, asErrors: Bool) {
@@ -169,11 +182,6 @@ fun archiverOf(tc: ToolchainPaths): String? {
     return null;
 }
 
-/// The functions of an LLVM module hidden from outside the library, whose wrappers alone call them.
-fun hiddenFunctions(ir: String): String {
-    return ir.replace("\ndefine ", "\ndefine hidden ").replace("\ndefine hidden internal ", "\ndefine internal ");
-}
-
 /// Whether the module can start a worker. Each thread then has a runtime state of its own (FROGLET_RT_WORKERS), and the
 /// library a thread that runs its code (fletllvm-lib.c), which every other library does without.
 fun startsWorkers(mod: Module): Bool {
@@ -192,11 +200,41 @@ fun holdsRust(mod: Module): Bool {
 
 // ───────────────────────────── the build ─────────────────────────────
 
+/// What a library is made of besides its file: the exports, and the text with what frog adds to it (`addsText`), the start of a
+/// page's application and the glue of the exported classes, one function per member (Cli/LibExports.flet).
+export class LibrarySource {
+    var source: SourceText;
+    var exports: LibExports;
+    var addsText: Bool;
+
+    init(source: SourceText, exports: LibExports, addsText: Bool) {
+        this.source = source;
+        this.exports = exports;
+        this.addsText = addsText;
+    }
+}
+
+/// `plain`, the text of a library's file, as what the library is made of.
+export fun librarySource(plain: SourceText): LibrarySource {
+    SourceText source = plain;
+    SyntaxTree tree = SyntaxTree.parse(source);
+    Bool application = exportsApplication(tree);
+    String start = startOf(tree);
+    if (start != "") {
+        source = source.append(start);
+        tree = SyntaxTree.parse(source);
+    }
+    LibExports exports = readExports(tree, false, application);
+    Bool glued = exports.glue.length > 0;
+    return LibrarySource(if (glued) source.append("\n" + exports.glue) else source, exports, start != "" || glued);
+}
+
 /// Builds `entryPath` as a C library in `outDir` (c-abi.md, "The command"). `givenName` is --name; `baseName` the
 /// project's or the file's name the library is named after without it. `forLanguages`: what --for names, "" for nothing but C;
 /// `version`: the packages'; `asked`: the options that one language has (BindingTarget.asked). `place`: the page of the
-/// entry's application, written beside the library; null when it has none.
-export fun buildCLibrary(tc: ToolchainPaths, entryPath: String, host: FletHost, givenName: String?, baseName: String, outDir: String, wantStatic: Bool, wantShared: Bool, forLanguages: String, version: String, asked: Map<String, String>, devMode: Bool, quiet: Bool, place: PagePlace? = null, graphMode: String = "auto"): Bool {
+/// entry's application, written beside the library; null when it has none. `made`: the library's source, and `program`, that
+/// source compiled; null when what frog adds to the file does not compile: it is compiled here again, to say why.
+export fun buildCLibrary(tc: ToolchainPaths, entryPath: String, made: LibrarySource, program: BytecodeModule?, host: FletHost, givenName: String?, baseName: String, outDir: String, wantStatic: Bool, wantShared: Bool, forLanguages: String, version: String, asked: Map<String, String>, devMode: Bool, quiet: Bool, place: PagePlace? = null, graphMode: String = "auto"): Bool {
     String file = getFileName(entryPath);
     List<BindingLanguage> languages = [];
     try {
@@ -216,39 +254,27 @@ export fun buildCLibrary(tc: ToolchainPaths, entryPath: String, host: FletHost, 
         return false;
     }
     String name = named ?? "";
-    FileText? read = readAllText(entryPath);
-    if (read == null) {
-        cli.eprint("error: cannot read '${entryPath}'.");
-        return false;
+    LibExports exports = made.exports;
+    if (program == null) {
+        CompiledSource compiled = compileSource(made.source, host);
+        Int errors = printDiagnostics(compiled.diagnostics, false);
+        if (compiled.module == null || errors > 0) {
+            cli.eprint("error: Compilation failed: ${if (errors > 0) errors else 1} error(s)");
+            return false;
+        }
+        program = compiled.module;
     }
-    FileText text = read as FileText;
-    SourceText source = SourceText.fromCodes(text.text, text.codes, entryPath);
-    SyntaxTree tree = SyntaxTree.parse(source);
-    Bool application = exportsApplication(tree);
-    String start = startOf(tree);
-    if (start != "") {
-        source = source.append(start);
-        tree = SyntaxTree.parse(source);
-    }
-    LibExports exports = readExports(tree, false, application);
-    // The module with its glue: one function per member of an exported class (Cli/LibExports.flet).
-    SourceText withGlue = if (exports.glue.length > 0) source.append("\n" + exports.glue) else source;
-    CompiledSource compiled = compileSource(withGlue, host);
-    Int errors = printDiagnostics(compiled.diagnostics, false);
-    if (compiled.module == null || errors > 0) {
-        cli.eprint("error: Compilation failed: ${if (errors > 0) errors else 1} error(s)");
-        return false;
-    }
-    for (other in (compiled.module as BytecodeModule).sources) {
+    BytecodeModule module = program as BytecodeModule;
+    for (other in module.sources) {
         if (other.filePath != entryPath && other.filePath.endsWith(".flet")) { readTypeComments(SyntaxTree.parse(other), exports); }
     }
-    BuiltLibrary? made = buildLibraryOf(tc, compiled.module as BytecodeModule, host, exports, null, entryPath, name, file, outDir, wantStatic, wantShared, devMode, quiet, graphMode);
-    if (made == null) {
+    BuiltLibrary? library = buildLibraryOf(tc, module, host, exports, null, entryPath, name, file, outDir, wantStatic, wantShared, devMode, quiet, graphMode);
+    if (library == null) {
         return false;
     }
-    BuiltLibrary built = made as BuiltLibrary;
+    BuiltLibrary built = library as BuiltLibrary;
     if (place != null) {
-        String? failure = writePageBeside(place, compiled.module as BytecodeModule, quiet);
+        String? failure = writePageBeside(place, module, quiet);
         if (failure != null) {
             cli.eprint("error: ${failure}");
             return false;
@@ -374,17 +400,23 @@ export fun buildLibraryOf(tc: ToolchainPaths, program: BytecodeModule, host: Fle
     if (flat) { profile = profile + "-flat"; }
     if (captures) { profile = profile + "-captures"; }
     if (nonempty) { profile = profile + "-nonempty"; }
-    String libRtObj = combine(tc.cacheDir, "fletllvm-lib${if (workers) "-workers" else ""}${if (needs.page) "-page" else ""}${if (tc.mimalloc == "") "" else "-mimalloc"}-${profile}.o");
+    var libRtObj = combine(tc.cacheDir, "fletllvm-lib${if (workers) "-workers" else ""}${if (needs.page) "-page" else ""}${if (tc.mimalloc == "") "" else "-mimalloc"}-${profile}.o");
     String modObj = combine(workDir, "${name}.o");
     String bridgeObj = combine(workDir, "${name}_lib.o");
     String allObj = combine(workDir, "${name}_all.o");
     List<String> cmds = [];
     IrObjectCache cache = IrObjectCache(tc);
-    String libRtCmd = "${shellWord(tc.clang)} -std=c11 ${optFlag}${pic} -fvisibility=hidden -DFROGLET_STANDALONE=1${if (workers) " -DFROGLET_RT_WORKERS=1" else ""}${if (needs.page) " -DFLETLLVM_PAGE=1" else ""}${tc.mimallocFlags()} -I${shellWord(tc.nativeRtDir)} -I${shellWord(tc.llvmRtDir)} -c ${shellWord(combine(tc.llvmRtDir, "fletllvm-lib.c"))}";
-    if (flat) { libRtCmd = libRtCmd + " -DFLETLLVM_FLAT_LISTS=1"; }
-    if (captures) { libRtCmd = libRtCmd + " -DFLETLLVM_CAPTURES=1"; }
-    if (nonempty) { libRtCmd = libRtCmd + " -DFLETLLVM_NONEMPTY=1"; }
-    if (!cache.scheduleRuntime(libRtObj, libRtCmd, sources, cmds)) {
+    String libRtFlags = "-std=c11 ${optFlag}${pic} -fvisibility=hidden -DFROGLET_STANDALONE=1${if (workers) " -DFROGLET_RT_WORKERS=1" else ""}${if (needs.page) " -DFLETLLVM_PAGE=1" else ""}${tc.mimallocFlags()}";
+    if (flat) { libRtFlags = libRtFlags + " -DFLETLLVM_FLAT_LISTS=1"; }
+    if (captures) { libRtFlags = libRtFlags + " -DFLETLLVM_CAPTURES=1"; }
+    if (nonempty) { libRtFlags = libRtFlags + " -DFLETLLVM_NONEMPTY=1"; }
+    String libRtCmd = "${shellWord(tc.clang)} ${libRtFlags} -I${shellWord(tc.nativeRtDir)} -I${shellWord(tc.llvmRtDir)} -c ${shellWord(combine(tc.llvmRtDir, "fletllvm-lib.c"))}";
+    // An install may ship it compiled.
+    String? rtTag = if (sources == null) null else tc.sourcesTag;
+    String? given = runtimeGiven(tc, "fletllvm-lib", rtTag, libRtFlags);
+    if (given != null) {
+        libRtObj = given;
+    } else if (!cache.scheduleRuntime(libRtObj, libRtCmd, if (sources == null) null else sourcesMark(tc), cmds)) {
         return null;
     }
     mod.graphMode = graphMode;
@@ -397,20 +429,45 @@ export fun buildLibraryOf(tc: ToolchainPaths, program: BytecodeModule, host: Fle
             if (fn.id >= 0 && fn.ownerName() == "") { entries.add(fn.id); }
         }
     }
-    String ir = emitFullModule(mod, null, true, false, 0, false, if (entries.length > 0) entries else null);
-    if (!writeAllText(bridgePath, renderSource(writer))) {
-        cli.eprint("error: failed writing the library's files in ${outDir}");
+    // A page's library built with --dev is cut into units, as a program is (FullUnits): a save compiles again what it changed. Any
+    // other is one unit, where clang knows all its functions.
+    Bool inUnits = devMode && needs.page && !compact;
+    // What its values can be, when its callers are known for what they do: smaller and faster code. (With --dev, the 60 ms that
+    // finding it out takes are more than it saves of a changed unit.)
+    List<Int>? outside = if (needs.page && !devMode) writer.onlyCalled() else null;
+    cache.dev = devMode;
+    List<String> objects = [];
+    Set<String> called = Set<String>();
+    // (On a Mac fletobj writes a build without --dev too, unless clang is asked for: wantsClang.)
+    if ((devMode || mac) && !compact) {
+        findWriter(tc, cache, mod, workDir);
+    }
+    if (inUnits) {
+        FullUnits units = FullUnits(mod, 16, null, true);
+        mod.librarySymbols = units.symbols;
+        List<String>? made = scheduleUnits(tc, cache, units, optFlag + pic, workDir, now(), false, cmds);
+        if (made == null) {
+            return null;
+        }
+        objects = made as List<String>;
+        called = shimsOfUnits(units);
+    } else {
+        String ir = emitFullModule(mod, null, true, factsChecked() && outside != null, 0, false, if (entries.length > 0) entries else null, false, outside);
+        if (!cache.schedule(tc, optFlag + pic, llPath, modObj, hiddenFunctions(ir), cmds)) {
+            return null;
+        }
+        objects.add(modObj);
+        if (mod.shims.length > 0) { called = shimsOfText(ir); }
+    }
+    if (!cache.scheduleC(bridgePath, bridgeObj, "${shellWord(tc.clang)} -std=c11 ${optFlag}${pic} -fvisibility=hidden ${includes} -c ${shellWord(bridgePath)} -o ${shellWord(bridgeObj)}",
+        renderSource(writer), if (rtTag == null) null else "${rtTag}\n${header}", cmds)) {
         return null;
     }
-    if (!cache.schedule(tc, optFlag + pic, llPath, modObj, hiddenFunctions(ir), cmds)) {
-        return null;
-    }
-    cmds.add("${shellWord(tc.clang)} -std=c11 ${optFlag}${pic} -fvisibility=hidden ${includes} -c ${shellWord(bridgePath)} -o ${shellWord(bridgeObj)}");
-    List<String> objects = [modObj, bridgeObj];
+    objects.add(bridgeObj);
     // The libraries of the machine that the module's files of other languages use: linked with the shared library, and by
     // whoever links the static one.
     List<String> machine = [];
-    if (!scheduleForeign(tc, cache, mod, shimsOfText(ir), workDir, pic, if (sources == null) null else textTag(sources as String), objects, machine, cmds, inPlace)) {
+    if (!scheduleForeign(tc, cache, mod, called, workDir, pic, rtTag, objects, machine, cmds, inPlace)) {
         return null;
     }
     objects.add(libRtObj);
@@ -426,8 +483,23 @@ export fun buildLibraryOf(tc: ToolchainPaths, program: BytecodeModule, host: Fle
     List<String> quotedMachine = [];
     for (library in machine) { quotedMachine.add(" " + shellWord(library)); }
     String others = quotedMachine.join("");
-    String linkInputs = if (windows) quotedObjects.join(" ") else shellWord(allObj);
-    if (!windows) {
+    // (What a Mac's linker gets is hidden already, but for what a Rust file brings: a shared library needs no object of all.)
+    Bool direct = windows || ((inUnits || cache.writer != "") && mac && !wantStatic && !holdsRust(mod));
+    String macLibrary = combine(outDir, "lib${name}.dylib");
+    Bool linksItself = direct && mac && wantShared && others == "" && macLinks(tc, cache) &&
+        listMacLink(cache, macLibrary, "@rpath/lib${name}.dylib", objects, workDir);
+    // The code writer's part, once all is scheduled, and the link when clang has nothing to compile; what it refuses is clang's.
+    if (!cache.writeUnits(workDir, false, cmds)) {
+        return null;
+    }
+    List<String> compiles = cmds;
+    cmds = List<String>();
+    if (inUnits && fileExists(llPath)) {
+        // The module in one unit, of a build without --dev before this one: not what this library is made from.
+        cmds.add("${if (windows) "del" else "rm -f"} ${shellWord(llPath)}");
+    }
+    String linkInputs = if (direct) quotedObjects.join(" ") else shellWord(allObj);
+    if (!direct) {
         // One object, every symbol but the header's made local: two Froglet libraries never share or clash.
         cmds.add("${shellWord(tc.clang)}${oldest} -r -nostdlib ${quotedObjects.join(" ")} -o ${shellWord(allObj)}");
         if (!keepSymbolsInside(tc, mod, writer.publicSymbols(), mac, combine(workDir, "${name}.symbols"), allObj, cmds)) {
@@ -443,7 +515,25 @@ export fun buildLibraryOf(tc: ToolchainPaths, program: BytecodeModule, host: Fle
         if (windows) {
             cmds.add("${shellWord(tc.clang)} ${optFlag} -shared ${linkInputs}${others} -o ${shellWord(combine(outDir, "${name}.dll"))}");
         } else if (mac) {
-            cmds.add("${shellWord(tc.clang)}${oldest} -shared ${linkInputs}${others} -Wl,-x${strip} -Wl,-headerpad_max_install_names -install_name @rpath/lib${name}.dylib -o ${shellWord(combine(outDir, "lib${name}.dylib"))}");
+            String library = macLibrary;
+            String options = "-Wl,-x${strip} -Wl,-headerpad_max_install_names -install_name @rpath/lib${name}.dylib";
+            Int? linked = null;
+            if (direct) {
+                // All there is to link is compiled first, then Apple's linker is started by itself.
+                if (compiles.length > 0 && runParallelBuild(tc, compiles, cache.sizes, [], workDir) != 0) {
+                    cli.eprint("error: library build failed: what a compiler says is above");
+                    return null;
+                }
+                compiles = List<String>();
+                if (linksItself && !cache.linked && cache.unlinked == "") { cache.link(workDir); }
+                linked = if (cache.linked) 0 else appleLink(tc, "${oldest} -shared${others} ${options}", objects, library, workDir);
+            }
+            if (linked == null) {
+                cmds.add("${shellWord(tc.clang)}${oldest} -shared ${linkInputs}${others} ${options} -o ${shellWord(library)}");
+            } else if (linked != 0) {
+                cli.eprint("error: library build failed: the link gave exit code ${linked}");
+                return null;
+            }
         } else {
             cmds.add("${shellWord(tc.clang)} -shared ${linkInputs}${others} -Wl,-soname,lib${name}.so -s${strip}${system} -o ${shellWord(combine(outDir, "lib${name}.so"))}");
         }
@@ -461,7 +551,8 @@ export fun buildLibraryOf(tc: ToolchainPaths, program: BytecodeModule, host: Fle
     }
     // build/src: what builds the library elsewhere, beside the module's IR and the wrappers. Every header of the runtime
     // goes, whichever its two C files include, but a page's to a library without one.
-    for (runtimeFile in ["fletllvm-lib.c", "fletllvm-full-rt.c"]) {
+    List<String> runtimeFiles = if (inUnits) List<String>() else ["fletllvm-lib.c", "fletllvm-full-rt.c"];
+    for (runtimeFile in runtimeFiles) {
         if ((flat || captures || nonempty) && runtimeFile == "fletllvm-lib.c") {
             FileText? adapter = readAllText(combine(tc.llvmRtDir, runtimeFile));
             String settings = if (flat) "#define FLETLLVM_FLAT_LISTS 1\n" else "";
@@ -475,19 +566,34 @@ export fun buildLibraryOf(tc: ToolchainPaths, program: BytecodeModule, host: Fle
         }
         cmds.add(if (windows) "copy /Y ${shellWord(combine(tc.llvmRtDir, runtimeFile))} ${shellWord(srcDir)} >nul" else "cp ${shellWord(combine(tc.llvmRtDir, runtimeFile))} ${shellWord(srcDir)}");
     }
-    cmds.add(if (windows) "copy /Y ${shellWord(combine(tc.llvmRtDir, "fletllvm-*.h"))} ${shellWord(srcDir)} >nul" else "cp ${shellWord(tc.llvmRtDir)}/fletllvm-*.h ${shellWord(srcDir)}");
-    if (!needs.page) {
-        for (header in ["fletllvm-dom.h", "fletllvm-dom-members.h"]) {
-            cmds.add("${if (windows) "del" else "rm -f"} ${shellWord(combine(srcDir, header))}");
+    if (!inUnits) {
+        cmds.add(if (windows) "copy /Y ${shellWord(combine(tc.llvmRtDir, "fletllvm-*.h"))} ${shellWord(srcDir)} >nul" else "cp ${shellWord(tc.llvmRtDir)}/fletllvm-*.h ${shellWord(srcDir)}");
+        if (!needs.page) {
+            for (header in ["fletllvm-dom.h", "fletllvm-dom-members.h"]) {
+                cmds.add("${if (windows) "del" else "rm -f"} ${shellWord(combine(srcDir, header))}");
+            }
         }
+        cmds.add(if (windows) "copy /Y ${shellWord(combine(tc.nativeRtDir, "froglet-rt*.*"))} ${shellWord(srcDir)} >nul" else "cp ${shellWord(tc.nativeRtDir)}/froglet-rt*.h ${shellWord(tc.nativeRtDir)}/froglet-rt.c ${shellWord(srcDir)}");
     }
-    cmds.add(if (windows) "copy /Y ${shellWord(combine(tc.nativeRtDir, "froglet-rt*.*"))} ${shellWord(srcDir)} >nul" else "cp ${shellWord(tc.nativeRtDir)}/froglet-rt*.h ${shellWord(tc.nativeRtDir)}/froglet-rt.c ${shellWord(srcDir)}");
-    Int rc = runBuildBatch(tc, cmds, workDir);
+    Int rc = 0;
+    if (windows) {
+        for (command in cmds) { compiles.add(command); }
+        rc = runBuildBatch(tc, compiles, workDir);
+    } else if (compiles.length > 0) {
+        rc = runParallelBuild(tc, compiles, cache.sizes, cmds, workDir);
+    } else if (cmds.length > 0) {
+        rc = runBuildBatch(tc, cmds, workDir);
+    }
     if (rc != 0) {
         cli.eprint("error: library build failed with exit code ${rc}");
         return null;
     }
     cache.publish();
+    if (rtTag != null && tc.mimalloc == "") {
+        Map<String, String> shipped = {};
+        shipped[runtimePrebuiltName("fletllvm-lib", rtTag as String, libRtFlags)] = libRtObj;
+        if (!keepPrebuilt(tc, shipped)) { return null; }
+    }
     if (!quiet) {
         List<String> symbols = [];
         for (function in writer.functions) { symbols.add(function.symbol); }
@@ -499,7 +605,7 @@ export fun buildLibraryOf(tc: ToolchainPaths, program: BytecodeModule, host: Fle
     built.flags = "${optFlag}${pic}";
     built.linkInputs = linkInputs;
     built.linkEnd = "${others}${strip}${if (windows || mac) "" else " -lm -lpthread -ldl"}";
-    built.tag = if (sources == null) null else textTag(sources as String);
+    built.tag = rtTag;
     return built;
 }
 

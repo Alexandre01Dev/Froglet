@@ -5,6 +5,20 @@ import Llvm.Bytecode.Module.{Module, EnumDef, RecordDef, RecordFieldDef};
 import Cli.LibTypes.{LibType};
 import Cli.LibEmitter.{LibWriter, CFunction, CParameter, Mapping, HandleType, TypeShape, abiVersion, abiRevision, cIdentifier, cString, forComment, hex8, uniqueName, scalarCType, scalarKindOf, boxingOf};
 
+include std.platform as platform;
+
+/// Whether the compiled function of `function` is in a unit of the library, under its own symbol (Module.librarySymbols).
+fun inUnits(lib: LibWriter, function: CFunction): Bool {
+    return function.id >= 0 && function.id < lib.mod.librarySymbols.length;
+}
+
+/// What the C calls the compiled function of `function`. In units it is named after the export and not by its index, which
+/// another function moves: the C stays the same, and its object.
+fun entryName(lib: LibWriter, function: CFunction): String {
+    if (inUnits(lib, function)) { return "flet_at_${function.symbol}"; }
+    return "${if (lib.mod.libraryEntries.contains(function.id)) "flet_abi_" else "flet_fn_"}${function.id}";
+}
+
 /// The cast that boxes a scalar of C type `cType`.
 fun castOf(cType: String): String {
     if (cType == "bool") { return ""; }
@@ -264,9 +278,9 @@ fun renderBody(lib: LibWriter, c: List<String>, function: CFunction, body: Strin
         renderArgument(lib, c, p, "flet_args[${index}]", "Parameter '${p.frogletName}' of ${described}", pointers);
     }
     if (lib.mod.libraryEntries.contains(function.id)) {
-        c.add("    flet_abi_${function.id}(flet_mod, NULL, flet_args, ${function.parameters.length}, &flet_r, &status);");
+        c.add("    ${entryName(lib, function)}(flet_mod, NULL, flet_args, ${function.parameters.length}, &flet_r, &status);");
     } else {
-        c.add("    ${function.call}");
+        c.add("    ${function.call.replace("flet_fn_${function.id}(", "${entryName(lib, function)}(")}");
     }
     c.add("    if (status.code != NULL) {");
     c.add("        outcome = fletllvm_lib_failed(view, &status);");
@@ -369,8 +383,9 @@ export fun renderSource(lib: LibWriter): String {
     c.add("#define FLET_LIB_MAGIC 0x${hex8(lib.magic)}u");
     c.add("");
     for (function in lib.functions) {
-        String prefix = if (lib.mod.libraryEntries.contains(function.id)) "flet_abi_" else "flet_fn_";
-        c.add("void ${prefix}${function.id}(FletLlvmModule *, FletLlvmClosure *, FrogletValue *, int32_t, FrogletValue *, FrogletStatus *);");
+        // A symbol of the units may have a dot, which a C name may not. Apple's linker has an underscore before a C name.
+        String symbol = if (inUnits(lib, function)) " __asm__(\"${if (platform.name() == "macos") "_" else ""}${lib.mod.librarySymbols[function.id]}\")" else "";
+        c.add("void ${entryName(lib, function)}(FletLlvmModule *, FletLlvmClosure *, FrogletValue *, int32_t, FrogletValue *, FrogletStatus *)${symbol};");
     }
     c.add("");
     c.add("${api} ${status} ${lib.name}_runtime_create(${runtime} **runtime) {");

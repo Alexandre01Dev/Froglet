@@ -44,7 +44,7 @@ import Cli.Diagnostics.{printDiagnostics, humanDiagnostics, explainDiagnostic, h
 import Cli.CompileFailure.{compilationFailureLines};
 import Cli.NativeNames.{missingFromRuntime};
 import Cli.Places.{placesOf, instructionPlace};
-import Cli.NativeToolchain.{ToolchainPaths, resolveToolchain, workFolder, buildNativeFromModule, isWindowsHost, hostIsWindowsX64, runtimeShipped, toolchainCacheDir, nativeCacheKey, usesWorkers, factsChecked};
+import Cli.NativeToolchain.{ToolchainPaths, resolveToolchain, workFolder, buildNativeFromModule, isWindowsHost, hostIsWindowsX64, runtimeShipped, writesPrograms, toolchainCacheDir, nativeCacheKey, usesWorkers, factsChecked};
 import Cli.NativeModule.{nativeModuleOf, entryRefusal};
 import Cli.RuntimeGrants.{wholeFolderWarnings};
 import Llvm.Bytecode.Module.{Module, readModule};
@@ -71,7 +71,7 @@ import Cli.Bindings.Bindings.{bindingNames};
 import Cli.Bindings.Files.{BindingTarget};
 import Cli.Bindings.Programs.{writeProgramPackages};
 import Cli.LibEmitter.{normalizeLibraryName};
-import Cli.LibBuild.{buildCLibrary};
+import Cli.LibBuild.{buildCLibrary, LibrarySource, librarySource};
 import Cli.AgentFiles.{agentsText, skillRelativePath, claudeSkillRelativePath, uiFletxText, uiMossText, writeIfAbsent, writeMcpEntry, writeClaudeEntry, writeClaudeSettings, writeAgentFiles, writeProjectSkills, writeUserSkill, noteCompileFailure, briefHintAfter};
 import Cli.Mcp.{runMcpServer};
 import Cli.Hook.{runHook};
@@ -98,7 +98,7 @@ import Cli.Ported.{runPorted};
 import Cli.Said.{Refused, counted, displayPath, frogRelease, refused, sayRefused, sayUsage};
 import Cli.PackageCodeMachine.{MachineOfPackageCode};
 import Extensions.PackageCode.{setPackageCodeRunner};
-import Diagnostics.Diagnostic.{Diagnostic};
+import Diagnostics.Diagnostic.{Diagnostic, FletDiagnosticSeverity};
 import Text.TextPosition.{TextPosition};
 import Diagnostics.ScreenChecks.{screenRepeatsKept};
 import Cli.Tools.{toolOutput, runTool};
@@ -366,6 +366,9 @@ fun loadHost(args: CliArguments): FletHost {
 
 class FrontendResult {
     var module: BytecodeModule? = null;
+    /// Of a library: what it is made of, which `module` is compiled from, or, when `isPlain`, the file alone, because that did not compile.
+    var library: LibrarySource? = null;
+    var isPlain: Bool = false;
     var host: FletHost;
     var errorCount: Int = 0;
 
@@ -606,7 +609,7 @@ fun holdsPage(dir: String): Bool {
     return false;
 }
 
-fun compileEntry(entryPath: String, args: CliArguments, reported: Map<String, Bool>? = null, omitDebugTables: Bool = false): FrontendResult {
+fun compileEntry(entryPath: String, args: CliArguments, reported: Map<String, Bool>? = null, omitDebugTables: Bool = false, asLibrary: Bool = false): FrontendResult {
     // `--bytecode` (build, check): compiled for FletVm, whose gaps are refused when compiling.
     setBytecodeBackend(args.hasFlag("bytecode"));
     FletHost host = loadHost(args);
@@ -616,6 +619,7 @@ fun compileEntry(entryPath: String, args: CliArguments, reported: Map<String, Bo
         return FrontendResult(null, host, 1);
     }
     SourceText source = SourceText.fromCodes(ft.text, ft.codes, entryPath);
+    LibrarySource? library = if (asLibrary) librarySource(source) else null;
     if (args.hasFlag("replay-check")) {
         // A check of the incremental front end (Compilation/BodyRecords.flet): recorded, replayed and cold compiles
         // of the entry give the same module and diagnostics.
@@ -633,8 +637,14 @@ fun compileEntry(entryPath: String, args: CliArguments, reported: Map<String, Bo
     setBodyCache(bodies);
     host.omitDebugTables = args.command == "check" || omitDebugTables;
     CompiledSource? made = null;
+    var isPlain = false;
     try {
-        made = compileSource(source, host);
+        if (library != null) { made = compileSource(library.source, host); }
+        // What is wrong with the file is said of the file as it is written.
+        if (made == null || (library != null && library.addsText && hasErrors(made as CompiledSource))) {
+            isPlain = library != null;
+            made = compileSource(source, host);
+        }
     } finally {
         host.omitDebugTables = false;
         setBodyCache(null);
@@ -707,7 +717,17 @@ fun compileEntry(entryPath: String, args: CliArguments, reported: Map<String, Bo
         for (line in compilationFailureLines(errors, human, args.command)) { cli.eprint(line); }
         if (format == "human") { noteCompileFailure(entryPath); }
     }
-    return FrontendResult(compiled.module, host, errors);
+    FrontendResult result = FrontendResult(compiled.module, host, errors);
+    result.library = library;
+    result.isPlain = isPlain;
+    return result;
+}
+
+fun hasErrors(compiled: CompiledSource): Bool {
+    for (diagnostic in compiled.diagnostics) {
+        if (diagnostic.severity == FletDiagnosticSeverity.Error) { return true; }
+    }
+    return compiled.module == null;
 }
 
 // Read the backend before choosing an emitter or opening the build cache. Logical choices remain in args.values.
@@ -1349,8 +1369,9 @@ fun cmdBuild(args: CliArguments): Int {
         args.flags["lib"] = true;
     }
     String entryName = getFileName(target.entryPath);
-    if (defaultHost().languageOf(entryName) != null && (args.hasFlag("lib") ||
-        (args.getValue("for") != null && !args.hasFlag("native") && !exportsNothing(target.entryPath)))) {
+    // (The host last: it takes time to read, and a program whose build is kept needs none.)
+    if ((args.hasFlag("lib") || (args.getValue("for") != null && !args.hasFlag("native") && !exportsNothing(target.entryPath))) &&
+        defaultHost().languageOf(entryName) != null) {
         // What a library offers is read from its Froglet, and the code that offers it is written there.
         cli.eprint("error: ${entryName} is not a .flet file: a library is built from one, which imports what it offers from ${entryName}.");
         return 1;
@@ -1375,6 +1396,7 @@ fun cmdBuild(args: CliArguments): Int {
     var started = now();
     // A build whose inputs are all unchanged gives what the last one wrote, compiling nothing (Cli/BuildCache.flet).
     BuildCache cache = BuildCache();
+    ToolchainPaths? toolchain = null;
     String cachedOut = "";
     // Windows starts a program only by a name with an extension: -o <path> without one writes <path>.exe.
     var exeAdded = "";
@@ -1393,6 +1415,7 @@ fun cmdBuild(args: CliArguments): Int {
             exeAdded = " (.exe added: Windows starts a program by its extension)";
         }
         ToolchainPaths early = toolchainFor(args, proj);
+        toolchain = early;
         if (!args.measuring && args.exportFormat == "" && !usesProfile(args) && early.error == null) {
             cache = openBuildCache(early.cacheDir, args, "native", getFullPath(target.entryPath), nativeCacheKey(early, args.hasFlag("dev")));
         }
@@ -1413,7 +1436,7 @@ fun cmdBuild(args: CliArguments): Int {
     Bool nativeProgram = wantNative && !wantWeb && !wantLib;
     Bool keepNativeCopy = nativeProgram && keepBytecodeAsked();
     Bool omitTables = !wantBytecode && nativeProgram && !keepNativeCopy && !checkNativeModuleAsked();
-    FrontendResult res = compileEntry(target.entryPath, args, null, omitTables);
+    FrontendResult res = compileEntry(target.entryPath, args, null, omitTables, wantLib);
     endBuildObservation();
     if (res.module == null || res.errorCount > 0) {
         return 1;
@@ -1507,7 +1530,7 @@ fun cmdBuild(args: CliArguments): Int {
         return lightenBuild(args, outDir, built, proj);
     }
 
-    ToolchainPaths tc = toolchainFor(args, proj);
+    ToolchainPaths tc = toolchain ?? toolchainFor(args, proj);
     tc.exportFormat = args.exportFormat;
     tc.measuring = args.measuring;
     applyProfile(args, tc);
@@ -1542,7 +1565,7 @@ fun cmdBuild(args: CliArguments): Int {
         for (option in ["java-package", "class", "python-package", "wheel-version"]) {
             if (args.getValue(option) != null) { asked[option] = args.getValue(option) ?? ""; }
         }
-        if (!buildCLibrary(tc, target.entryPath, res.host, args.getValue("name"), libraryName, outDir, wantStatic, wantShared, args.getValue("for") ?? "", version, asked, args.hasFlag("dev"), args.hasFlag("quiet"), place, args.getValue("gc") ?? "auto")) {
+        if (!buildCLibrary(tc, target.entryPath, res.library as LibrarySource, if (res.isPlain) null else mod, res.host, args.getValue("name"), libraryName, outDir, wantStatic, wantShared, args.getValue("for") ?? "", version, asked, args.hasFlag("dev"), args.hasFlag("quiet"), place, args.getValue("gc") ?? "auto")) {
             return 1;
         }
         String placed = placeLibraries(inputLogIndex(), combine(outDir, "library"));
@@ -2062,7 +2085,7 @@ fun cmdDiagnose(args: CliArguments): Int {
         return 1;
     }
     Bool shipped = runtimeShipped(tc);
-    print("  programs:  ${if (hostIsWindowsX64()) "written and linked by frog (${if (shipped) "its runtime is installed compiled" else "clang compiles its runtime, once"}); clang with --clang" else "compiled by clang"}");
+    print("  programs:  ${if (hostIsWindowsX64()) "written and linked by frog (${if (shipped) "its runtime is installed compiled" else "clang compiles its runtime, once"}); clang with --clang" else if (writesPrograms(tc)) "written and linked by frog; by clang with --release, --clang or frog export" else "compiled by clang"}");
     if (tc.clang == "") {
         print("  clang:     none: needed for --clang and build --lib only");
         print("  native-rt: ${tc.nativeRtDir}");

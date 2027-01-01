@@ -402,6 +402,27 @@ struct FrogletWorld {
 
 static FROGLET_RT_TLS FrogletWorld *froglet_world_now = NULL;
 
+/* A program built to wait for a million candidates or more before it collects its cycles (FROG_RUNTIME_GC_THRESHOLD: frog, which mostly
+ * runs for a second) is not to pay for a collection that never comes: while it holds less than 64 bytes for each of them,
+ * froglet_cycle_candidate remembers none, and no more than that can stay lost. Once it has asked for a collection itself, as one that
+ * stays open does, all are. One for all the threads, and no thread's own: it is looked at each time a count goes down. */
+#ifdef FROGLET_RT_WORKERS
+#include <stdatomic.h>
+typedef atomic_bool FrogletFlag;
+#define FROGLET_FLAG_IS(flag) atomic_load_explicit(&(flag), memory_order_relaxed)
+#define FROGLET_FLAG_SET(flag, value) atomic_store_explicit(&(flag), value, memory_order_relaxed)
+#else
+typedef bool FrogletFlag;
+#define FROGLET_FLAG_IS(flag) (flag)
+#define FROGLET_FLAG_SET(flag, value) ((flag) = (value))
+#endif
+static FrogletFlag froglet_unnoted;
+static FrogletFlag froglet_notes_settled; /* froglet_unnoted has been decided */
+static void froglet_note_cycles(void) {
+    FROGLET_FLAG_SET(froglet_notes_settled, true);
+    FROGLET_FLAG_SET(froglet_unnoted, false);
+}
+
 FROGLET_RT_API FROGLET_RT_TLS int32_t froglet_pool_capacity = FROGLET_POOL_CAPACITY;
 FROGLET_RT_API FROGLET_RT_TLS int64_t froglet_fuel_left = INT64_MAX;
 FROGLET_RT_API FROGLET_RT_TLS int64_t froglet_fuel_budget = 0;
@@ -542,6 +563,12 @@ static void froglet_world_apply(FrogletWorld *world, const FrogletSettings *sett
     world->gc_adaptive = settings->gc_threshold == 0 || settings->gc_threshold == FROGLET_SETTING_OFF;
     world->gc_threshold = world->gc_adaptive ? FROGLET_CYCLE_THRESHOLD : settings->gc_threshold;
     world->gc_threshold_live = world->gc_threshold;
+    /* (By the first world, the program's own: its threads start later.) */
+    if (!FROGLET_FLAG_IS(froglet_notes_settled) && !world->gc_adaptive && froglet_default_gc_threshold >= 1000000 &&
+            world->gc_threshold == (uint64_t)froglet_default_gc_threshold) {
+        FROGLET_FLAG_SET(froglet_unnoted, true);
+        FROGLET_FLAG_SET(froglet_notes_settled, true);
+    }
     uint64_t pool = settings->pool_capacity == FROGLET_SETTING_OFF ? 0 : settings->pool_capacity;
     world->pool_capacity = (int32_t)(pool > INT32_MAX ? INT32_MAX : pool);
     world->fail_at = settings->fail_at == FROGLET_SETTING_OFF ? 0 : settings->fail_at;
@@ -1112,6 +1139,8 @@ static bool froglet_mem_admit(FrogletWorld *world, size_t size) {
 
 static void froglet_mem_taken(FrogletWorld *world, size_t usable) {
     world->bytes += usable;
+    if (FROGLET_FLAG_IS(froglet_unnoted) && world->bytes >= world->gc_threshold * 64u)
+        froglet_note_cycles();
     if (world->bytes > world->peak_bytes)
         world->peak_bytes = world->bytes;
     if (world->pressure_armed && world->pressure_mark != 0 && world->bytes >= world->pressure_mark) {
@@ -2298,6 +2327,8 @@ static bool froglet_holds_cyclic(const void *cell, uint8_t type) {
 }
 
 FROGLET_RT_API void froglet_cycle_candidate(void *cell, uint8_t type) {
+    if (FROGLET_FLAG_IS(froglet_unnoted))
+        return;
     uint8_t *state = froglet_state_of(cell, type);
     if ((*state & FROGLET_COLOR_MASK) == FROGLET_PURPLE)
         return;
@@ -2567,6 +2598,7 @@ FROGLET_RT_API void froglet_collect_cycles(void) {
 }
 
 FROGLET_RT_API uint64_t froglet_gc_collect(void) {
+    froglet_note_cycles();
     return froglet_collect_some(froglet_world_now, SIZE_MAX);
 }
 
@@ -2635,6 +2667,7 @@ FROGLET_RT_API bool froglet_gc_has_grown(void) {
 
 FROGLET_RT_API int64_t froglet_memory_collect(void) {
     FrogletWorld *world = froglet_world_current();
+    froglet_note_cycles();
     uint64_t freed = froglet_collect_some(world, SIZE_MAX);
     return freed > INT64_MAX ? INT64_MAX : (int64_t)freed;
 }
@@ -2642,6 +2675,7 @@ FROGLET_RT_API int64_t froglet_memory_collect(void) {
 FROGLET_RT_API int64_t froglet_memory_collect_for(int64_t microseconds) {
     if (froglet_world_current() == NULL)
         return 0;
+    froglet_note_cycles();
     uint64_t budget = microseconds <= 0 ? 1u : (uint64_t)microseconds * 1000u;
     uint64_t left = froglet_gc_step(budget);
     return left > INT64_MAX ? INT64_MAX : (int64_t)left;
@@ -7567,6 +7601,89 @@ static bool froglet_env_grant_allows(const char *name) {
     return false;
 }
 
+#if !defined(_WIN32) && !defined(__wasi__) && !defined(__EMSCRIPTEN__)
+#include <fcntl.h>
+#include <sys/file.h>
+#if defined(__APPLE__)
+int csops(pid_t pid, unsigned int ops, void *useraddr, size_t usersize); /* <sys/codesign.h>, which no SDK has */
+#endif
+
+/* What frog asks of itself, where it started a shell for each: names that no variable has, answered to a program that nothing
+ * holds, to any other as an unset variable. None writes anything on the disk. Null: not known here.
+ *   FROGLET_PID              this process
+ *   FROGLET_IDENTITY         a Mac: the hash of the running program's signature, which covers every page of its file as it was
+ *                            when it started; a file put in its place since is not it
+ *   FROGLET_ALONE:<folder>   "yes" when no other running program holds this folder, which has to be there, and this one holds it
+ *                            until it ends, however it does, or leaves it; "no" when one does (Windows: a name, above)
+ *   FROGLET_LEAVE:<folder>   it no longer does */
+#define FROGLET_ENV_HELD 16
+static struct {
+    char *folder;
+    int file;
+} froglet_env_held[FROGLET_ENV_HELD];
+
+static const char *froglet_env_alone(const char *folder) {
+    int place = -1;
+    for (int k = 0; k < FROGLET_ENV_HELD; k++) {
+        if (froglet_env_held[k].folder == NULL)
+            place = place < 0 ? k : place;
+        else if (strcmp(froglet_env_held[k].folder, folder) == 0)
+            return "yes";
+    }
+    int file = place < 0 ? -1 : open(folder, O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+    if (file < 0)
+        return NULL;
+    if (flock(file, LOCK_EX | LOCK_NB) != 0) {
+        bool other = errno == EWOULDBLOCK;
+        close(file);
+        return other ? "no" : NULL;
+    }
+    froglet_env_held[place].folder = strdup(folder);
+    if (froglet_env_held[place].folder == NULL) {
+        close(file);
+        return NULL;
+    }
+    froglet_env_held[place].file = file;
+    return "yes";
+}
+static void froglet_env_leave(const char *folder) {
+    for (int k = 0; k < FROGLET_ENV_HELD; k++) {
+        if (froglet_env_held[k].folder == NULL || strcmp(froglet_env_held[k].folder, folder) != 0)
+            continue;
+        close(froglet_env_held[k].file);
+        free(froglet_env_held[k].folder);
+        froglet_env_held[k].folder = NULL;
+    }
+}
+/* True when `name` is one of these: `answer` is then what it says, or NULL. */
+static bool froglet_env_asked(const char *name, const char **answer, char said[64]) {
+    *answer = NULL;
+    if (strncmp(name, "FROGLET_", 8) != 0)
+        return false;
+    bool held = !froglet_runtime_grants.unrestricted;
+    if (strcmp(name, "FROGLET_PID") == 0) {
+        snprintf(said, 64, "%ld", (long)getpid());
+        *answer = held ? NULL : said;
+    } else if (strcmp(name, "FROGLET_IDENTITY") == 0) {
+#if defined(__APPLE__)
+        unsigned char hash[20];
+        if (!held && csops(getpid(), 5 /* CS_OPS_CDHASH */, hash, sizeof hash) == 0) {
+            for (int k = 0; k < 20; k++)
+                snprintf(said + 2 * k, 3, "%02x", hash[k]);
+            *answer = said;
+        }
+#endif
+    } else if (strncmp(name, "FROGLET_ALONE:/", 15) == 0) {
+        *answer = held ? NULL : froglet_env_alone(name + 14);
+    } else if (strncmp(name, "FROGLET_LEAVE:/", 15) == 0) {
+        if (!held)
+            froglet_env_leave(name + 14);
+    } else
+        return false;
+    return true;
+}
+#endif
+
 FROGLET_RT_API FrogletValue froglet_std_env_get(FrogletValue name, FrogletStatus *status) {
     if (name.kind != FROGLET_STRING || froglet_as_text(name)->length == 0 ||
             froglet_text_contains_nul(name) || froglet_text_contains_char(name, '=')) {
@@ -7658,6 +7775,14 @@ FROGLET_RT_API FrogletValue froglet_std_env_get(FrogletValue name, FrogletStatus
         ssize_t length = readlink("/proc/self/exe", self, sizeof self);
         free(utf8);
         return length > 0 ? froglet_text_from_utf8((const uint8_t *)self, (size_t)length, status) : froglet_null();
+    }
+#endif
+#if !defined(__wasi__) && !defined(__EMSCRIPTEN__)
+    char said[64];
+    const char *answer;
+    if (froglet_env_asked(utf8, &answer, said)) {
+        free(utf8);
+        return answer == NULL ? froglet_null() : froglet_text_from_utf8((const uint8_t *)answer, strlen(answer), status);
     }
 #endif
     const char *val = getenv(utf8);
@@ -8305,7 +8430,8 @@ static char *froglet_fs_resolve_and_check_posix(FrogletValue path_value, bool wr
 
 static bool froglet_posix_read_file_bytes(const char *path, uint8_t **out_buf, size_t *out_len, FrogletStatus *status) {
     struct stat st;
-    if (stat(path, &st) == 0 && (uint64_t)st.st_size > FROGLET_FS_MAX_READ_BYTES) {
+    bool known = stat(path, &st) == 0;
+    if (known && (uint64_t)st.st_size > FROGLET_FS_MAX_READ_BYTES) {
         froglet_fail(status, "FLET3005", "File is larger than 67108864 bytes.");
         return false;
     }
@@ -8314,7 +8440,8 @@ static bool froglet_posix_read_file_bytes(const char *path, uint8_t **out_buf, s
         froglet_fail(status, "FLET3005", "File cannot be read.");
         return false;
     }
-    size_t cap = 4096;
+    /* One byte more than the file says it has: the end is then seen in one read. */
+    size_t cap = known && S_ISREG(st.st_mode) && st.st_size >= 4096 ? (size_t)st.st_size + 1 : 4096;
     size_t len = 0;
     uint8_t *buf = (uint8_t *)malloc(cap);
     if (buf == NULL) {

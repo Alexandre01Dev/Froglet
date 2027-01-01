@@ -3322,7 +3322,7 @@ export class SourceModuleGraphBuilder {
 
     /// A module that ships as source is parsed once per graph, including for mixed imports and includes.
     fun loadGeneratedModule(requesting: SourceModule, name: String, span: TextSpan): SourceModule? {
-        String? source = this.host.generatedSources.get(name);
+        String? source = this.host.generatedSource(name);
         if (source == null) {
             this.reportGeneratedProviders(requesting, name, span);
             return null;

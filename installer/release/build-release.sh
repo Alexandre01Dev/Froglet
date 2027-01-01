@@ -42,7 +42,7 @@ case "$rid" in
 esac
 for lib in "${libs[@]}"; do cp "$(dirname "$FLETVM")/$lib" "$stage/"; done
 cp "$root"/LICENSE* "$stage/"
-sh "$root/installer/runtime/assemble.sh" "$root" "$stage/runtime" > "$out/runtime.txt"
+sh "$root/installer/runtime/assemble.sh" "$root" "$stage/runtime" "$FROG" > "$out/runtime.txt"
 sh "$root/installer/ai/assemble.sh" "$root" "$stage/ai" > "$out/ai.txt"
 export COPYFILE_DISABLE=1
 if [ -n "$exe" ]; then

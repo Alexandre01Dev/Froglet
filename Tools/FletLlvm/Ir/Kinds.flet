@@ -4777,9 +4777,14 @@ export class Facts {
 
 /// What a whole program does: `module`, whose functions' codes end at `ends`, entered by its top-level code, then
 /// one of the functions `entries`.
-/// `given`: the globals that have their value before anything can read them.
-export fun analysed(module: Module, ends: List<Int>, entries: List<Int>, given: List<Bool>): Kinds {
+/// `given`: the globals that have their value before anything can read them. `called`: the functions that code outside the
+/// module calls, whenever it likes and with any values (a library's exports).
+export fun analysed(module: Module, ends: List<Int>, entries: List<Int>, given: List<Bool>, called: List<Int>): Kinds {
     Kinds kinds = Kinds(module, ends, given);
+    for (id in called) {
+        kinds.openFunction(id);
+        kinds.valued[id] = true;
+    }
     kinds.follow(entries);
     return kinds;
 }

@@ -1,0 +1,76 @@
+// Values that live in the frame and are made again each time a loop runs: what is read of one is what was put in it this
+// time, neither what was there before the loop nor what the one before it held.
+struct Place { Int x = 0; Int y = 0
+    fun move(dx: Int, dy: Int): Void { this.x += dx; this.y += dy; } }
+record Step { at: Int, by: Int }
+class Held { var n: Int = 0; init(n: Int) { this.n = n; }; fun more(by: Int): Int { this.n += by; return this.n; } }
+
+fun moved(place: Place): Place { place.move(1, 2); return place; }
+fun apply(f: fun(Int): Int, n: Int): Int { return f(n); }
+
+fun copied(times: Int): Int {
+    Place place = Place();
+    Int sum = 0;
+    Int i = 0;
+    while (i < times) {
+        Place copy = place;
+        copy.move(i % 3, 1);
+        place = moved(copy);
+        if (place.x > 100) { place.x = 0; }
+        if (place.y > 100) { place.y = 0; }
+        sum += place.x + place.y;
+        i += 1;
+    }
+    return sum;
+}
+fun holding(times: Int): Int {
+    Int total = 0;
+    var gather = fun(n: Int): Int { total += n; return total; };
+    var triple = fun(n: Int): Int => n * 3;
+    Int i = 0;
+    while (i < times) {
+        Int by = i % 5;
+        var shift = fun(n: Int): Int => n + by;
+        gather(apply(shift, apply(triple, i % 97)));
+        i += 1;
+    }
+    return total;
+}
+fun stepped(times: Int): Int {
+    Int sum = 0;
+    for (i in 0..times) {
+        for (j in 0..3) {
+            var step = Step(at: i * 2, by: j);
+            if (j == 1) { step = step with { by: step.by + 10 }; }
+            sum += step.at + step.by;
+        }
+    }
+    return sum;
+}
+fun objects(times: Int): Int {
+    Int sum = 0;
+    Int i = 0;
+    while (i < times) {
+        Held held = Held(i);
+        if (i % 2 == 0) { held.n = 1; }
+        sum += held.more(2) + held.n;
+        i += 1;
+    }
+    return sum;
+}
+
+// A variable given by reference in code that never runs, and in code that does.
+fun bump(ref n: Int, by: Int): Void { n += by; }
+fun never(a: Int, b: Int): Int {
+    Int total = a * 31 + b;
+    Place place = Place();
+    if (false) { bump(ref total, place.x + place.y); }
+    bump(ref total, total - (b / 8));
+    return total;
+}
+
+print(copied(0), copied(1), copied(1000));
+print(holding(0), holding(1), holding(1000));
+print(stepped(0), stepped(1), stepped(100));
+print(objects(0), objects(1), objects(100));
+print(never(1, 2), never(7, 80));

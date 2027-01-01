@@ -583,7 +583,7 @@ export class LspWorkspace {
     /// An embedded module, parsed on its first use, whether included explicitly or by the compiler.
     fun embeddedModule(name: String): ParsedFile? {
         FletHost? host = this.host;
-        String? source = if (host == null) null else host.generatedSources.get(name);
+        String? source = if (host == null) null else host.generatedSource(name);
         return if (source == null) null else this.parseText("<${name}>", source);
     }
 

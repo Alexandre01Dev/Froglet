@@ -60,6 +60,33 @@ class UnitSuffix {
     }
 }
 
+/// A text read whole (Lexer.read).
+export class LexedSource {
+    var source: SourceText;
+    var tokens: List<SyntaxToken>;
+    var diagnostics: List<Diagnostic>;
+    var madeNoBadToken: Bool;
+    var templates: Map<String, String>;
+
+    init(source: SourceText, tokens: List<SyntaxToken>, diagnostics: List<Diagnostic>, madeNoBadToken: Bool, templates: Map<String, String>) {
+        this.source = source;
+        this.tokens = tokens;
+        this.diagnostics = diagnostics;
+        this.madeNoBadToken = madeNoBadToken;
+        this.templates = templates;
+    }
+}
+
+class KeptTemplates {
+    var source: SourceText;
+    var templates: Map<String, String>;
+
+    init(source: SourceText, templates: Map<String, String>) {
+        this.source = source;
+        this.templates = templates;
+    }
+}
+
 export class Lexer {
     private var source: SourceText;
     /// The source's code units, read directly by current() and peek() and by the loops over identifiers, spaces and
@@ -90,13 +117,33 @@ export class Lexer {
 
     /// FletMarkupInfo.TemplatesOf: the templates of a .fletx file's markup, by id; none for another file.
     static fun templatesOf(source: SourceText): Map<String, String> {
+        Map<String, String> none = {};
+        if (!source.filePath.toLower().endsWith(".fletx")) { return none; }
+        KeptTemplates? kept = Lexer.keptTemplates.get(source.filePath);
+        if (kept != null && kept.source == source) { return kept.templates; }
+        return Lexer.read(source).templates;
+    }
+
+    /// The last text read whole, and the templates of each .fletx file read so: what looks for a file's directives, the
+    /// parser after it and what writes the page ask for the same text, the very same object, one after the other.
+    static var lastRead: LexedSource? = null;
+    static var keptTemplates: Map<String, KeptTemplates> = {};
+
+    /// The tokens of `source`, which nobody changes, with what the lexer said of them.
+    static fun read(source: SourceText): LexedSource {
+        LexedSource? last = Lexer.lastRead;
+        // (A diagnostic is its reader's own, who may move it.)
+        if (last != null && last.source == source && last.diagnostics.length == 0) { return last; }
+        Map<String, String> before = Lexer.markupTemplates;
         Map<String, String> found = {};
-        if (!source.filePath.toLower().endsWith(".fletx")) { return found; }
         Lexer.markupTemplates = found;
-        Lexer(source).lexAll();
-        Map<String, String> empty = {};
-        Lexer.markupTemplates = empty;
-        return found;
+        Lexer lexer = Lexer(source);
+        LexedSource made = LexedSource(source, lexer.lexAll(), lexer.diagnostics.items, lexer.madeNoBadToken(), found);
+        Lexer.markupTemplates = before;
+        for (id in found) { before[id] = found[id]; }
+        Lexer.lastRead = made;
+        if (lexer.markup) { Lexer.keptTemplates[source.filePath] = KeptTemplates(source, found); }
+        return made;
     }
 
     /// Lexer.MaxInterpolationDepth: how many string interpolations may nest inside each other; deeper is FLET1007.

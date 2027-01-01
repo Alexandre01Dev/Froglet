@@ -450,6 +450,9 @@ export class Module {
     var libraryRoots: List<Int>? = null;
     /// By function id, those the emitter left out of the library. Empty: none. Never serialized.
     var unreached: List<Bool> = [];
+    /// The symbol of each function of a library cut into units (FullUnits), which its C wrappers call; empty for one in one unit,
+    /// whose functions are flet_fn_<index>. Never serialized.
+    var librarySymbols: List<String> = [];
     /// Native build policy only. The bytecode never grants a lifetime proof.
     var graphMode: String = "auto";
     var graphProblem: String = "";

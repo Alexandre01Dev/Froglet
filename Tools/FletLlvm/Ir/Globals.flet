@@ -280,20 +280,22 @@ class Globals {
 }
 
 /// Rewrites the code of `module`, a whole program whose functions' codes end at `ends`, for what is known of its globals;
-/// gives whether each has its value before anything can read it.
-export fun settleGlobals(module: Module, ends: List<Int>): List<Bool> {
+/// gives whether each has its value before anything can read it. `outlives`: other functions can run once the top-level code has
+/// failed (a library's).
+export fun settleGlobals(module: Module, ends: List<Int>, outlives: Bool): List<Bool> {
     Globals globals = Globals(module, ends);
     globals.findUses();
     globals.findGiven();
     globals.placeConstants();
     globals.placeLocals();
+    // A worker starts with what the globals hold then, and has null for what cannot go to another thread.
+    var early = outlives;
     for (name in module.nativeNames) {
-        if (name.contains("Worker")) {
-            // A worker starts with what the globals hold then, and has null for what cannot go to another thread.
-            for (g in 0..globals.given.length) {
-                globals.given[g] = false;
-            }
-            break;
+        early = early || name.contains("Worker");
+    }
+    if (early) {
+        for (g in 0..globals.given.length) {
+            globals.given[g] = false;
         }
     }
     return globals.given;

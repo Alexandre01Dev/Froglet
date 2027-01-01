@@ -8,12 +8,13 @@
  *   shape      blocks joined, tests of one or two values copied into the blocks that jump to them (so a loop tests at its
  *              end), dominators, loops, a block before each loop;
  *   walk       variables become values; what is constant, already computed, already loaded or already tested is not done
- *              again; what a loop does not change is done before it;
+ *              again; what a loop does not change is done before it. The fields of an object that turned out to live in
+ *              the frame alone are then variables too, and this is done again (promote);
  *   choose     which nodes an instruction does together: an address, a load, a test and its branch;
  *   scan       registers, by a linear scan that splits lives, the cold blocks last;
- *   write      the code, of x86-64 or of ARM64, in an object for Windows (COFF) or for Linux (ELF).
+ *   write      the code, of x86-64 or of ARM64, in an object for Windows (COFF), for Linux (ELF) or for macOS (Mach-O).
  *
- *   fletobj -j <threads> -list <file> -report <file> [-link <file>]
+ *   fletobj -j <at once> -list <file> -report <file> [-link <file>]
  *       the list: one "<unit.ll><tab><object.o>" a line; the report: one line a unit, in the list's order,
  *       "ok <SHA-256 of the object>", "refused <why>" (a shape it does not read) or "failed <why>" (a file).
  *       Exit code 0 when the report is written, whatever it says. With -link, whose file names the program and then its
@@ -25,7 +26,7 @@
  *       "ok <SHA-256>" or "failed", one line for each file named in the list.
  *   fletobj unit.ll object.o
  *       one unit, for trying it by hand; exit code 0, 3 when refused, 1 when failed.
- *   -target <windows-x64 | linux-x64 | linux-arm64>, first
+ *   -target <windows-x64 | linux-x64 | linux-arm64 | macos-arm64>, first
  *       objects for that machine instead of this one.
  */
 #if defined(_WIN32)
@@ -33,7 +34,12 @@
 #include <windows.h>
 #else
 #include <pthread.h>
+#include <sys/mman.h>
+#include <sys/stat.h>
+#include <sys/wait.h>
+#include <unistd.h>
 #endif
+#include <errno.h>
 #include <setjmp.h>
 #include <stdatomic.h>
 #include <stdbool.h>
@@ -41,8 +47,17 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#if defined(__ARM_FEATURE_SHA2)
+#include <arm_neon.h>
+#endif
 
+/* What belongs to the unit being written. Windows writes several at once in as many threads; the other systems in as many processes,
+ * where it is plain memory: on a Mac each look at a thread's own variable is a call, a fifth of the whole time. */
+#if defined(_WIN32)
 #define TLS static _Thread_local
+#else
+#define TLS static
+#endif
 typedef uint8_t u8;
 typedef uint16_t u16;
 typedef uint32_t u32;
@@ -51,6 +66,11 @@ typedef int16_t i16;
 typedef uint64_t u64;
 typedef int64_t i64;
 
+/* -DFRAMES=1, for a profiler (ARM64): each function that calls keeps x29 and x30 side by side and x29 on them, as the
+ * sampling tools of macOS and Linux follow the calls. */
+#ifndef FRAMES
+#define FRAMES 0
+#endif
 #ifdef DUMP
 static int offBits;
 #define OFF(b) (offBits & (b))
@@ -207,6 +227,7 @@ typedef struct {
     i32 into; /* the block it was joined to, or itself */
     i32 more; /* copyTests(): the ways to it added since the predecessors were listed */
     u8 placed, cold, reach, head;
+    u8 turns; /* freeTests(): the test of a loop, to be copied to its end */
 } Blk;
 TLS Blk *B;
 TLS int nB, cB;
@@ -223,6 +244,8 @@ TLS struct Frame {
     i32 size, off, var;
     u8 t;
     bool escapes, used;
+    bool loose; /* its address goes where the walk does not follow it: what is read from any address may be there */
+    u32 kinds; /* those its own loads and stores say */
 } *F;
 TLS int nF, cF;
 /* The phis of the text: at the end of block `pred`, variable `var` is `val`. */
@@ -290,7 +313,7 @@ static int newVar(int t) {
 
 /* The values written again wherever they are needed: one node for each. */
 TLS i32 *pool;
-TLS u32 *poolGen, genNow;
+TLS u32 *poolGen, genNow, walkNow; /* the function, the walk */
 TLS int cPool, nPool;
 static u32 mix(u64 h) {
     h ^= h >> 33;
@@ -355,7 +378,28 @@ static u32 hash(const char *s, int n, u32 h) {
     for (int i = 0; i < n; i++) h = (h ^ (u8)s[i]) * 16777619u;
     return h ^ (h >> 15);
 }
+TLS Name *temps; /* %t12 of the function itself, by its number: nearly all its names */
+TLS int cTemps;
 static Name *nameOf(const char *s, int len, int scope, bool label) {
+    if (!label && !scope && *s == 't' && len > 1 && len < 8 && s[1] != '0') {
+        int k = 0, i = 1;
+        for (; i < len && s[i] >= '0' && s[i] <= '9'; i++) k = k * 10 + s[i] - '0';
+        if (i == len) {
+            if (k >= cTemps) {
+                int had = cTemps;
+                cTemps = k * 2 + 1024;
+                temps = mem(temps, (size_t)cTemps * sizeof *temps);
+                memset(temps + had, 0, (size_t)(cTemps - had) * sizeof *temps);
+            }
+            Name *n = &temps[k];
+            if (n->gen != gen) {
+                n->gen = gen;
+                n->blk = -1;
+                n->val = (Val){255, 0, 0};
+            }
+            return n;
+        }
+    }
     if (usedN * 2 >= capN) {
         int old = capN;
         Name *o = names;
@@ -393,7 +437,10 @@ static Name *nameOf(const char *s, int len, int scope, bool label) {
 /* What memory a load reads or a store writes, by the number of its !tbaa less 10; the emitter's (memoryNote), which gives
  * two places the same number whenever they can be the same place. M_ANY: any but the frame's; M_FRAME: this function's
  * own; M_FIXED: never written once a program can read it (!invariant.load), like M_CELL, which a cell's end takes away.
- * M_FREED is no place: what may give memory back writes it. The fields of objects come from M_FIELD on, by number. */
+ * M_FREED is no place: what may give memory back writes it. The fields of objects come from M_FIELD on, by number.
+ *   An object may be in the frame: a place there has the number it would have elsewhere, M_FRAME when its loads and stores
+ * say none, and the one place may be read both ways (writesOf). What an object there never changes is written again when the
+ * next one takes its place, so M_CELL is written like the others when it is the frame's (unchanging). */
 enum {
     M_ANY, M_FRAME, M_FIXED, M_FIRST, M_COUNT = M_FIRST, M_VERSION, M_LENGTH, M_SHAPE, M_ELEMENT, M_GLOBAL, M_CAPTURE,
     M_STATUS, M_CELL, M_FREED, M_FIELD, NM = 32
@@ -411,6 +458,7 @@ typedef struct {
     u32 off;
     u32 writes; /* a function: the kinds of memory a call of it can change */
     bool ext, cold;
+    bool hidden; /* seen by the other objects of its program or library, not outside it */
 } Sym; /* sec: 0 undefined, else 1.. */
 TLS Sym *S;
 TLS int nS, cS, *symTab, capS;
@@ -567,9 +615,10 @@ static void rel(Sec *s, u32 at, int sym, int type) {
 }
 
 /* ── Reading ────────────────────────────────────────────────────────────────────────────────────────────── */
-static bool eat(const char **p, const char *w) {
+/* (Written in place, so that a word known here is compared as a number. A text has room after its end for the longest: bytesOf.) */
+static inline __attribute__((always_inline)) bool eat(const char **p, const char *w) {
     size_t n = strlen(w);
-    if (strncmp(*p, w, n)) return false;
+    if (memcmp(*p, w, n)) return false;
     *p += n;
     return true;
 }
@@ -862,6 +911,11 @@ static int store(int t, int a, int c) {
     } else N[n].c = c;
     return n;
 }
+/* What memory is at the address a, for a load or a store that says so. */
+static int kindAt(int a, int said) {
+    if (said < 0 || said >= NM) said = M_ANY;
+    return N[a].op == N_FRAME && (said == M_ANY || said == M_FIXED) ? M_FRAME : said;
+}
 static void jump(int t) { made1(N_JMP, T_VOID, -1, -1)->x = t; }
 
 /* Where the `ret`s of an inlined body go: on (-1: the only one is followed by what follows the call) with what it gives in
@@ -938,6 +992,8 @@ static Val inlined(Inline *f, int t, Val *args, int n, int failed) {
         }
     return r;
 }
+struct Args;
+static void checkArguments(const Val *args, int n);
 static Val call(const char **p, int scope) {
     int t = type(p);
     need(p, " ");
@@ -962,12 +1018,13 @@ static Val call(const char **p, int scope) {
                 need(p, "ptr ");
                 int a = frameOf(p, scope);
                 need(p, ", i8 0, i64 ");
-                i64 len = number(p);
+                bool known = **p != '%'; /* else a length the program finds as it runs */
+                i64 len = known ? number(p) : 0;
+                int length = known ? -1 : operand(T_I64, p, scope).lo;
                 need(p, ", i1 false)");
                 address(a);
-                if (len > 256 || len % 8) {
-                    int a0 = nA;
-                    int as[3] = {a, cst(0), cst(len)};
+                if (!known || len > 256 || len % 8) {
+                    int as[3] = {a, cst(0), known ? cst(len) : length}, a0 = nA;
                     for (int k = 0; k < 3; k++) {
                         GROW(A, nA, cA);
                         A[nA++] = as[k];
@@ -976,6 +1033,26 @@ static Val call(const char **p, int scope) {
                     N[c].x = symOf("memset", 6);
                     N[c].k = 3;
                 } else made1(N_ZERO, T_VOID, a, -1)->x = (i32)len;
+                return r;
+            }
+            if (!memcmp(s, "llvm.memcpy", 11)) {
+                int as[3];
+                need(p, "ptr ");
+                as[0] = operand(T_PTR, p, scope).lo;
+                need(p, ", ptr ");
+                as[1] = operand(T_PTR, p, scope).lo;
+                need(p, ", i64 ");
+                as[2] = operand(T_I64, p, scope).lo;
+                need(p, ", i1 false)");
+                int a0 = nA;
+                for (int k = 0; k < 3; k++) {
+                    address(as[k]);
+                    GROW(A, nA, cA);
+                    A[nA++] = as[k];
+                }
+                int c = mk(N_CALL, T_VOID, -1, a0);
+                N[c].x = symOf("memcpy", 6);
+                N[c].k = 3;
                 return r;
             }
             if (!memcmp(s, "llvm.sqrt", 9) || !memcmp(s, "llvm.fabs", 9)) {
@@ -1035,6 +1112,7 @@ static Val call(const char **p, int scope) {
         asked.ok = ok;
         return r;
     }
+    checkArguments(args, n);
     int a0 = nA;
     for (int i = 0; i < n; i++) {
         if (args[i].t == T_FV || args[i].t == T_II || args[i].t == T_IO) die("a value passed whole", *p);
@@ -1068,11 +1146,18 @@ static Val value(const char **p, int scope) {
     if (IS("load")) {
         if (!eat(p, "atomic ")) eat(p, "volatile ");
         int t = type(p);
-        if (t < T_I8 || t > T_DBL) die("a load", q);
+        if (t < T_I1 || t > T_DBL) die("a load", q);
         need(p, ", ptr ");
         int a = frameOf(p, scope);
         if (!eat(p, " monotonic")) eat(p, " acquire"); /* both a plain load on x86-64 */
-        return word(t, load(t, a));
+        if (t != T_I1) return word(t, load(t, a));
+        int byte = load(T_I8, a); /* an i1 in memory is a byte that is 0 or 1 */
+        if (N[byte].op == N_LD) N[byte].x = kindAt(a, M_ANY);
+        r.t = T_I1;
+        r.lo = mk(N_SET, T_I1, byte, cst(0));
+        N[r.lo].cc = 5;
+        N[r.lo].y = T_I8;
+        return r;
     }
     if (IS("getelementptr")) {
         eat(p, "inbounds ");
@@ -1087,7 +1172,8 @@ static Val value(const char **p, int scope) {
         int i = operand(it, p, scope).lo;
         if (isC(i)) a = further(a, N[i].k * size);
         else {
-            if (it != T_I64) die("a narrow index", q);
+            if (it == T_I32) i = mk(N_SX, T_I64, i, -1); /* with its sign */
+            else if (it != T_I64) die("a narrow index", q);
             address(a);
             i64 k = 0;
             if (N[a].op == N_ADDR && N[a].b < 0) {
@@ -1290,7 +1376,7 @@ static Val value(const char **p, int scope) {
         GROW(F, nF, cF);
         F[nF].used = false;
         F[nF].size = size;
-        F[nF].t = (u8)(t == T_PTR ? T_I64 : t);
+        F[nF].t = (u8)(t == T_PTR ? T_I64 : t == T_I1 ? T_I8 : t);
         F[nF].var = -1;
         F[nF].escapes = t == T_FV || t == T_ARR;
         return word(T_PTR, same(N_FRAME, nF++, 0));
@@ -1387,7 +1473,7 @@ static void body(const char *p, int scope, Way *way) {
             } else {
                 v = value(&p, scope);
                 int said = tail(p);
-                if (v.lo >= 0 && N[v.lo].op == N_LD) N[v.lo].x = N[N[v.lo].a].op == N_FRAME ? M_FRAME : said < NM ? said : 0;
+                if (v.lo >= 0 && N[v.lo].op == N_LD) N[v.lo].x = kindAt(N[v.lo].a, said);
             }
             nameOf(s, n, scope, false)->val = v;
             if (asked.end) goto ended;
@@ -1399,9 +1485,13 @@ static void body(const char *p, int scope, Way *way) {
             need(&p, ", ptr ");
             int a = frameOf(&p, scope);
             if (!eat(&p, " monotonic")) eat(&p, " release"); /* both a plain store on x86-64 */
-            if (t < T_I8 || t > T_DBL) die("a store", line);
+            if (t < T_I1 || t > T_DBL) die("a store", line);
+            if (t == T_I1) {
+                v = isC(v) ? cst(N[v].k & 1) : widen(v, T_I1);
+                t = T_I8;
+            }
             int s = store(t, a, v), said = tail(p);
-            if (N[s].op == N_ST) N[s].x = N[a].op == N_FRAME ? M_FRAME : said < NM ? said : 0;
+            if (N[s].op == N_ST) N[s].x = kindAt(a, said);
         } else if (eat(&p, "call ")) {
             call(&p, scope);
             tail(p);
@@ -1667,6 +1757,7 @@ typedef struct {
     i32 head, parent, depth, pre;
     u32 writes; /* the kinds of memory it changes */
     i32 sets; /* the variables it sets: words of bits in setBits, from here */
+    i32 held; /* choose(): the constants put in registers before it; -1: it calls functions */
 } Loop;
 TLS Loop *L;
 TLS int nL, cL;
@@ -1763,6 +1854,107 @@ static bool inLoop(int b, int l) {
     while (x >= 0 && x != l) x = L[x].parent;
     return x == l;
 }
+/* Whether block l only tests something, and that little enough to be copied; `crossed`: what it makes is of no use in another. */
+static bool tests(int l, bool head, bool crossed) {
+    Blk *b = &B[l];
+    int cost = 0, most = head ? 14 : 5;
+    for (int n = b->first; n != b->last && cost <= most; n = N[n].next) {
+        Node *i = &N[n];
+        if (crossed && i->fl & CROSS) return false;
+        if (i->op == N_LDV || i->op == N_STV) continue;
+        if ((!simpleValue(i->op) && i->op != N_LD) || (!crossed && i->op >= N_OADD && i->op <= N_OFLAG)) return false;
+        cost++;
+    }
+    return cost <= most;
+}
+/* Block l tests whether its loop goes on. */
+static bool leaves(int l) {
+    Blk *b = &B[l];
+    return b->head == 1 && b->reach && !b->cold && b->np > 1 && N[b->last].op == N_BR &&
+           inLoop(N[b->last].x, b->loop) != inLoop(N[b->last].y, b->loop);
+}
+/* Whether variable v, read in the test l of a loop, is still the same where node n of block b reads it again: in that loop but in
+ * none inside it, and before whatever the loop writes in v. */
+static bool stillThere(int v, int l, int n, int b) {
+    if (B[b].loop != B[l].loop) return false;
+    for (int s = V[v].sets; s >= 0; s = (int)N[s].k) {
+        int w = N[s].blk;
+        if (w != b) {
+            if (inLoop(w, B[l].loop) && !dominates(b, w)) return false;
+            continue;
+        }
+        for (int m = N[s].next; m >= 0; m = N[m].next)
+            if (m == n) return false;
+    }
+    return true;
+}
+TLS struct Via {
+    i32 var, blk, node; /* the variable a node of a test goes through; where it was read last, and by which node */
+} *via;
+TLS int cVia;
+/* The operand x of node n in block b, when a loop's test makes it: read there from a variable, so that the test can be copied. */
+static int viaVar(int x, int n, int b, int count) {
+    if (x < 0 || x >= count || N[x].blk < 0 || N[x].blk == b || !B[N[x].blk].turns) return x;
+    struct Via *y = &via[x];
+    if (y->blk == b) return y->node;
+    int v = N[x].op == N_LDV && stillThere(N[x].x, N[x].blk, n, b) ? N[x].x : -1;
+    if (v < 0) {
+        if (y->var < 0) {
+            y->var = newVar(N[x].t);
+            int s = newN(N_STV, N[x].t);
+            N[s].a = x;
+            N[s].x = y->var;
+            N[s].y = -1;
+            insert(s, N[x].blk, N[x].next);
+        }
+        v = y->var;
+    }
+    int r = newN(N_LDV, N[x].t);
+    N[r].x = v;
+    N[r].y = -1;
+    insert(r, b, n);
+    y->blk = b;
+    return y->node = r;
+}
+/* The tests of loops whose values their bodies use again, as a while does its index. */
+static void freeTests(void) {
+    bool any = false;
+    for (int b = 0; b < nB; b++) B[b].turns = false;
+    for (int o = 0; o < nO; o++) {
+        int b = order[o];
+        any |= B[b].turns = o && leaves(b) && tests(b, true, false);
+    }
+    if (!any) return;
+    int count = nN;
+    ROOM(via, count, cVia);
+    for (int k = 0; k < count; k++) via[k].var = via[k].blk = -1;
+    for (int v = 0; v < nVar; v++) V[v].sets = -1;
+    for (int o = 0; o < nO; o++)
+        for (int n = B[order[o]].first; n >= 0; n = N[n].next)
+            if (N[n].op == N_STV) {
+                N[n].k = V[N[n].x].sets;
+                V[N[n].x].sets = n;
+            }
+    for (int o = 0; o < nO; o++) {
+        int b = order[o];
+        for (int n = B[b].first; n >= 0; n = N[n].next) {
+            int a = viaVar(N[n].a, n, b, count);
+            N[n].a = a;
+            if (N[n].op == N_CALL)
+                for (int k = 0; k < N[n].k; k++) {
+                    int x = viaVar(A[N[n].b + k], n, b, count);
+                    A[N[n].b + k] = x;
+                }
+            else if (N[n].op != N_ASSUME) {
+                int x = viaVar(N[n].b, n, b, count);
+                N[n].b = x;
+            }
+            int c = viaVar(N[n].c, n, b, count);
+            N[n].c = c;
+        }
+    }
+    for (int v = 0; v < nVar; v++) V[v].sets = -1;
+}
 /* Copies a block that only tests something into the blocks that jump to it: they go straight where it leads, which a
  * value they have just set can say (a && b), and a loop whose test it is tests at its end. */
 static bool copyTests(void) {
@@ -1774,6 +1966,7 @@ static bool copyTests(void) {
     if (cycles) {
         dominators();
         loops();
+        if (!OFF(16)) freeTests();
     }
     int count = nN;
     ROOM(copyOf, count * 2 + 64, cCopy);
@@ -1808,15 +2001,7 @@ static bool copyTests(void) {
         if (b->head == 3) continue; /* the start of a loop turned in this pass */
         if (head && (b->head != 1 || inLoop(N[b->last].x, b->loop) == inLoop(N[b->last].y, b->loop))) continue;
         if (!jumps || (!head && jumps > 4)) continue;
-        int cost = 0, most = head ? 14 : 5;
-        for (int n = b->first; n != b->last && cost <= most; n = N[n].next) {
-            Node *i = &N[n];
-            if (i->fl & CROSS) cost = 99;
-            else if (i->op == N_LDV || i->op == N_STV) continue;
-            else if (simpleValue(i->op) || i->op == N_LD) cost++;
-            else cost = 99;
-        }
-        if (cost > most) continue;
+        if (!tests(l, head, true)) continue;
         /* Where the loop's body starts, the test held: said there, since the test itself will be elsewhere. */
         if (head) {
             for (int way = 0; way < 2; way++) {
@@ -1912,11 +2097,11 @@ static void coldBlocks(void) {
         b->cold = cold;
     }
 }
-static void shape(void) {
+static void shape(bool first) {
     cfg();
     if (skipBlocks()) cfg();
     if (joinBlocks()) cfg();
-    for (int k = 0; k < 3; k++) {
+    for (int k = 0; k < 3 && first; k++) {
         if (!copyTests()) break;
         cfg();
         if (skipBlocks()) cfg();
@@ -1958,7 +2143,7 @@ TLS struct Def {
 TLS int cDefs, nDefs;
 static struct Def *defAt(int b, int v) {
     u32 j = mix((u64)(u32)b << 32 | (u32)v) & (u32)(cDefs - 1);
-    while (defs[j].gen == genNow && (defs[j].blk != b || defs[j].var != v)) j = (j + 1) & (u32)(cDefs - 1);
+    while (defs[j].gen == walkNow && (defs[j].blk != b || defs[j].var != v)) j = (j + 1) & (u32)(cDefs - 1);
     return &defs[j];
 }
 static void define(int b, int v, int n) {
@@ -1969,15 +2154,15 @@ static void define(int b, int v, int n) {
         defs = mem(0, (size_t)cDefs * sizeof *defs);
         memset(defs, 0, (size_t)cDefs * sizeof *defs);
         for (int i = 0; i < old; i++)
-            if (o[i].gen == genNow) *defAt(o[i].blk, o[i].var) = o[i];
+            if (o[i].gen == walkNow) *defAt(o[i].blk, o[i].var) = o[i];
         free(o);
     }
     struct Def *d = defAt(b, v);
-    if (d->gen != genNow) nDefs++;
+    if (d->gen != walkNow) nDefs++;
     d->blk = b;
     d->var = v;
     d->val = n;
-    d->gen = genNow;
+    d->gen = walkNow;
 }
 TLS u8 *done; /* the blocks walked; 2: not reached after all */
 TLS int cDone;
@@ -2146,7 +2331,7 @@ static int readVar(int b, int v) {
     int at = b;
     for (;;) {
         struct Def *d = cDefs ? defAt(at, v) : 0;
-        if (d && d->gen == genNow) {
+        if (d && d->gen == walkNow) {
             int r = d->val;
             if (at != b) define(b, v, r);
             return r;
@@ -2369,15 +2554,15 @@ static void remember(int key, int val) {
     m->h = h;
     m->key = key;
     m->val = val;
-    m->next = madeOf[j].gen == genNow ? madeOf[j].first : -1;
-    madeOf[j].gen = genNow;
+    m->next = madeOf[j].gen == walkNow ? madeOf[j].first : -1;
+    madeOf[j].gen = walkNow;
     madeOf[j].first = nMade++;
 }
 static int recall(int n, int b) {
     if (OFF(4)) return -1;
     u32 h = keyOf(&N[n]), j = h & (LEN(madeOf) - 1);
     int tries = 0;
-    for (int m = madeOf[j].gen == genNow ? madeOf[j].first : -1; m >= 0 && tries < 32; m = made[m].next)
+    for (int m = madeOf[j].gen == walkNow ? madeOf[j].first : -1; m >= 0 && tries < 32; m = made[m].next)
         if (made[m].h == h) {
             if (alike(&N[made[m].key], &N[n]) && dominates(N[made[m].key].blk, b)) return find(made[m].val);
             tries++;
@@ -2388,10 +2573,12 @@ static int recall(int n, int b) {
 TLS u32 *memNow; /* of each block, NM numbers: which writes of each kind of memory its loads see */
 TLS int cMemNow;
 TLS u32 memN;
-TLS bool loose; /* an address in the frame goes where the walk does not follow it: any memory can be it */
+TLS bool loose; /* an address in the frame goes where the walk does not follow it (Frame.loose) */
+/* With what else a write of these kinds writes: what a load that says none reads. */
+static u32 withUnsaid(u32 kinds) { return OUTSIDE(kinds) ? kinds | BIT(M_ANY) | (loose ? BIT(M_FRAME) : 0) : kinds; }
 static void wrote(int b, u32 kinds) {
     u32 *m = &memNow[b * NM];
-    if (OUTSIDE(kinds)) kinds |= BIT(M_ANY);
+    kinds = withUnsaid(kinds);
     for (int k = 0; kinds; k++, kinds >>= 1)
         if (kinds & 1) m[k] = ++memN;
 }
@@ -2418,10 +2605,25 @@ static void wroteBy(int b, u32 kinds, int store) {
         }
 }
 static u32 writesOf(Node *i) {
-    if (i->op == N_ST) return i->x == M_ANY ? ALL_MEM & ~BIT(M_FREED) : BIT(i->x) | (loose && i->x == M_FRAME ? BIT(M_ANY) : 0);
-    if (i->op == N_ZERO) return N[i->a].op != N_FRAME ? ALL_MEM & ~BIT(M_FREED) : BIT(M_FRAME) | (loose ? BIT(M_ANY) : 0);
-    if (i->op == N_CALL) return i->x >= 0 ? S[i->x].writes : ALL_MEM;
-    return 0;
+    if (i->op == N_CALL) {
+        u32 w = i->x >= 0 ? S[i->x].writes : ALL_MEM;
+        u32 given = 0; /* what it can write of the places of the frame it is given */
+        if (w & BIT(M_FRAME))
+            for (int j = 0; j < i->k; j++)
+                if (N[A[i->b + j]].op == N_FRAME) given |= F[N[A[i->b + j]].x].kinds | (w == ALL_MEM ? BIT(M_CELL) : 0);
+        return w | given;
+    }
+    if (i->op != N_ST && i->op != N_ZERO) return 0;
+    u32 all = (ALL_MEM & ~BIT(M_FREED)) | BIT(M_CELL);
+    int kind = i->op == N_ST ? i->x : N[i->a].op == N_FRAME ? M_FRAME : M_ANY;
+    if (kind == M_ANY) return all;
+    if (N[i->a].op != N_FRAME) return BIT(kind) | (loose ? BIT(M_FRAME) | BIT(M_ANY) : 0);
+    struct Frame *f = &F[N[i->a].x];
+    u32 w = BIT(M_FRAME) | BIT(kind) | (f->loose ? BIT(M_ANY) : 0);
+    if (kind != M_FRAME) return w;
+    /* It says none: whatever is read there, which is a count or a version at the start of an object. */
+    if (!f->loose) return w | f->kinds;
+    return i->op == N_ST && N[i->a].k + i->k + sizeOf(i->t) <= 8 ? w | f->kinds | BIT(M_COUNT) | BIT(M_VERSION) : all;
 }
 
 static i64 fold(int op, i64 a, i64 b) {
@@ -2931,7 +3133,9 @@ static bool readable(int base, int kind, i64 k, int blk) {
     }
     return false;
 }
-static bool fixed(int kind) { return NEVER >> kind & 1; }
+/* Whether the load n gives the same whenever it is done: of a cell's own memory, not of a place in the frame, where the
+ * next object is made over the former one. */
+static bool unchanging(Node *i) { return NEVER >> i->x & 1 && N[i->a].op != N_FRAME; }
 TLS bool doubles; /* the function has doubles */
 /* The load n, by what was known before the last writes, when they were elsewhere in the same cell. */
 static int earlier(int n) {
@@ -2941,8 +3145,10 @@ static int earlier(int n) {
         if (N[n].c >= cBack || !back[N[n].c].store) break;
         struct Back *w = &back[N[n].c];
         Node *s = &N[w->store];
-        bool apart = s->a == N[n].a ? s->k + sizeOf(s->t) <= N[n].k || N[n].k + sizeOf(N[n].t) <= s->k
-                                    : N[s->a].op == N_FRAME && N[N[n].a].op == N_FRAME && N[s->a].x != N[N[n].a].x;
+        bool frames = N[s->a].op == N_FRAME && N[N[n].a].op == N_FRAME;
+        i64 at = s->k + (frames ? N[s->a].k : 0), from = N[n].k + (frames ? N[N[n].a].k : 0);
+        bool apart = frames && N[s->a].x != N[N[n].a].x;
+        if (s->a == N[n].a || frames) apart |= at + sizeOf(s->t) <= from || from + sizeOf(N[n].t) <= at;
         if (!apart) break;
         N[n].c = w->was;
         r = recall(n, here);
@@ -2957,10 +3163,12 @@ static int loaded(int n) {
         insert(n, here, before);
         return n;
     }
+    i->x = kindAt(i->a, i->x);
     int kind = i->x, t = i->t, a = i->a;
-    i->c = fixed(kind) ? 0 : (i32)memNow[here * NM + kind];
+    bool still = unchanging(i);
+    i->c = still ? 0 : (i32)memNow[here * NM + kind];
     int r = recall(n, here);
-    if (r < 0 && !fixed(kind)) r = earlier(n);
+    if (r < 0 && !still) r = earlier(n);
     if (r >= 0) return r;
     if (doubles && (t == T_I64 || t == T_DBL)) { /* there as the other sort of register? */
         i->t = t == T_I64 ? T_DBL : T_I64;
@@ -2970,11 +3178,11 @@ static int loaded(int n) {
     }
     int b = here;
     for (int l = B[here].loop; l >= 0; l = L[l].parent) {
-        if (L[l].writes >> kind & 1 || !outside(a, l)) break;
+        if ((!still && L[l].writes >> kind & 1) || !outside(a, l)) break;
         /* Before the loop it must be readable: the loop's first block runs whatever happens, or the same cell was read
          * on the way there. */
         if (b != L[l].head && N[a].op != N_SYM && N[a].op != N_FRAME && !readable(a, kind, N[n].k, L[l].pre)) break;
-        if (!fixed(kind) && memNow[L[l].pre * NM + kind] != (u32)N[n].c) break;
+        if (!still && memNow[L[l].pre * NM + kind] != (u32)N[n].c) break;
         b = L[l].pre;
     }
     insert(n, b, b == here ? before : termOf(b));
@@ -3078,11 +3286,11 @@ static void walkBlock(int b) {
             int x = i->x, t = i->t, c = i->c, a = i->a;
             i64 at = i->k;
             wroteBy(b, writesOf(i), n);
-            if (!fixed(x) && (t == T_DBL || t == T_I64 || clean(c, t))) { /* read there, it is c */
+            if (!unchanging(&N[n]) && (t == T_DBL || t == T_I64 || clean(c, t))) { /* read there, it is c */
                 int l = newN(N_LD, t);
                 N[l].a = a;
                 N[l].k = at;
-                N[l].x = x;
+                N[l].x = x = kindAt(a, x);
                 N[l].c = (i32)memNow[b * NM + x];
                 N[l].blk = b;
                 remember(l, c);
@@ -3141,7 +3349,12 @@ static void unreached(void) {
             if (N[n].y > 0) N[n].y = many;
         }
 }
+/* The address n, if it is one in the frame, goes where the walk does not follow it. */
+static void away(int n) {
+    if (n >= 0 && N[n].op == N_FRAME) loose = F[N[n].x].loose = true;
+}
 static void walk(void) {
+    walkNow++;
     ROOM(done, nB, cDone);
     memset(done, 0, (size_t)nB);
     kept = false;
@@ -3156,16 +3369,30 @@ static void walk(void) {
         for (int l = 0; l < nL; l++) L[l].sets = l * words;
     }
     doubles = loose = false;
+    for (int f = 0; f < nF; f++) {
+        F[f].loose = false;
+        F[f].kinds = 0;
+    }
     if (nF)
         for (int o = 0; o < nO; o++)
             for (int n = B[order[o]].first; n >= 0; n = N[n].next) {
                 Node *i = &N[n];
-                if (i->op == N_CALL || i->op == N_SET || i->op == N_RET) continue;
+                if (i->op == N_SET || i->op == N_RET) continue;
+                if (i->op == N_CALL) {
+                    /* The runtime's functions write the slots they are given as known() says; one of the program's, whatever
+                     * sort of memory it says. */
+                    Sym *y = i->x >= 0 ? &S[i->x] : NULL;
+                    if (y && y->len > 7 && !memcmp(y->s, "flcall_", 7))
+                        for (int j = 0; j < i->k; j++) away(A[i->b + j]);
+                    continue;
+                }
                 bool of = i->op == N_LD || i->op == N_ST || i->op == N_ZERO;
-                if ((!of && i->a >= 0 && N[i->a].op == N_FRAME) || (i->b >= 0 && N[i->b].op == N_FRAME) ||
-                    (i->c >= 0 && N[i->c].op == N_FRAME))
-                    loose = true;
+                if (!of) away(i->a);
+                else if (N[i->a].op == N_FRAME && i->op != N_ZERO) F[N[i->a].x].kinds |= BIT(i->x);
+                away(i->b);
+                away(i->c);
             }
+    for (int v = 0; v < nVar; v++) V[v].sets = -1;
     for (int o = 0; o < nO; o++) {
         int l = B[order[o]].loop;
         for (int n = B[order[o]].first; n >= 0; n = N[n].next) {
@@ -3178,7 +3405,7 @@ static void walk(void) {
         }
     }
     for (int l = 0; l < nL; l++) { /* the inner loops come first */
-        if (OUTSIDE(L[l].writes)) L[l].writes |= BIT(M_ANY);
+        L[l].writes = withUnsaid(L[l].writes);
         int p = L[l].parent;
         if (p < 0) continue;
         L[p].writes |= L[l].writes;
@@ -3191,8 +3418,8 @@ static void walk(void) {
         u32 w = 0;
         for (int o = 0; o < nO; o++)
             for (int n = B[order[o]].first; n >= 0; n = N[n].next)
-                if (N[n].op != N_CALL || N[n].x != self) {
-                    u32 k = writesOf(&N[n]);
+                if (N[n].op == N_CALL ? N[n].x != self : (N[n].op == N_ST || N[n].op == N_ZERO) && N[N[n].a].op != N_FRAME) {
+                    u32 k = writesOf(&N[n]) & ~BIT(M_CELL);
                     w |= k == ALL_MEM ? k : k & ~BIT(M_FRAME);
                 }
         S[self].writes = w;
@@ -3363,6 +3590,111 @@ static void tidy(void) {
     }
     coldBlocks();
 }
+/* A place of the frame that only its own loads and stores use, now that the walk knows their addresses: a field of an object that
+ * lives in the frame, once its constructor and its methods were written in place. */
+TLS struct Cell {
+    i32 f, k, var, next;
+    u8 t;
+} *cells;
+TLS int nCells, cCells;
+TLS i32 *cellOf; /* the first cell of each frame; -2: its address goes elsewhere */
+TLS int cCellOf;
+static void goesOut(int n) {
+    if (n >= 0 && N[n].op == N_FRAME) cellOf[N[n].x] = -2;
+}
+/* The cell that the load or the store i is of: -1 when the frame has none there that is the same. */
+static int cellAt(Node *i, bool make) {
+    int f = N[i->a].x, size = sizeOf(i->t);
+    i64 k = N[i->a].k + i->k;
+    for (int c = cellOf[f]; c >= 0; c = cells[c].next) {
+        if (cells[c].k == k && sizeOf(cells[c].t) == size && (cells[c].t == T_DBL) == (i->t == T_DBL)) return c;
+        if (k < cells[c].k + sizeOf(cells[c].t) && cells[c].k < k + size) return -1;
+    }
+    if (!make || k < 0 || k + size > F[f].size || nCells >= 4096) return -1;
+    GROW(cells, nCells, cCells);
+    cells[nCells] = (struct Cell){f, (i32)k, -1, cellOf[f], i->t};
+    cellOf[f] = nCells;
+    return nCells++;
+}
+/* Makes variables of such places, and of the phis with them, for another walk. False when there is none. */
+static bool promote(void) {
+    if (OFF(2048) || !nF) return false;
+    ROOM(cellOf, nF, cCellOf);
+    for (int f = 0; f < nF; f++) cellOf[f] = -1;
+    nCells = 0;
+    for (int o = 0; o < nO; o++) {
+        int b = order[o];
+        for (int n = B[b].phis; n >= 0; n = N[n].next)
+            for (int k = 0; k < N[n].y; k++) goesOut(PA[N[n].x + k].val);
+        for (int n = B[b].first; n >= 0; n = N[n].next) {
+            Node *i = &N[n];
+            bool of = (i->op == N_LD || i->op == N_ST) && i->b < 0 && N[i->a].op == N_FRAME;
+            if (!of) goesOut(i->a);
+            else if (cellOf[N[i->a].x] != -2 && cellAt(i, true) < 0) goesOut(i->a);
+            if (i->op == N_CALL)
+                for (int k = 0; k < i->k; k++) goesOut(A[i->b + k]);
+            else if (i->op != N_ASSUME) goesOut(i->b);
+            goesOut(i->c);
+        }
+    }
+    bool any = false;
+    for (int c = 0; c < nCells; c++) any |= cellOf[cells[c].f] != -2;
+    if (!any) return false;
+    for (int c = 0; c < nCells; c++) cells[c].var = newVar(cells[c].t == T_DBL ? T_DBL : T_I64);
+    for (int o = 0; o < nO; o++) {
+        int b = order[o];
+        for (int n = B[b].first, next; n >= 0; n = next) {
+            next = N[n].next;
+            Node *i = &N[n];
+            if ((i->op != N_LD && i->op != N_ST) || N[i->a].op != N_FRAME || cellOf[N[i->a].x] == -2) continue;
+            int c = cellAt(i, false), type = i->t, v = i->c;
+            if (i->op == N_ST && type < T_I64 && !clean(v, type)) { /* a load gives the rest as 0 */
+                int z = newN(N_ZX, T_I64);
+                N[z].a = v;
+                N[z].y = type;
+                insert(z, b, n);
+                v = z;
+            }
+            i = &N[n];
+            bool stores = i->op == N_ST;
+            i->op = stores ? N_STV : N_LDV;
+            i->t = V[cells[c].var].t;
+            i->a = stores ? v : -1;
+            i->b = i->c = i->y = -1;
+            i->x = cells[c].var;
+            i->k = 0;
+            i->cc = 0;
+        }
+    }
+    for (int o = 0; o < nO; o++) {
+        int b = order[o];
+        for (int n = B[b].phis, next; n >= 0; n = next) {
+            next = N[n].next;
+            int v = newVar(N[n].t), at = N[n].x, many = N[n].y;
+            for (int k = 0; k < many; k++) {
+                int s = newN(N_STV, N[n].t), p = PA[at + k].blk;
+                N[s].a = PA[at + k].val;
+                N[s].x = v;
+                N[s].y = -1;
+                insert(s, p, termOf(p));
+            }
+            Node *i = &N[n];
+            i->op = N_LDV;
+            i->x = v;
+            i->y = i->a = i->b = i->c = -1;
+            i->k = 0;
+            i->cc = 0;
+            insert(n, b, B[b].first);
+        }
+        B[b].phis = -1;
+    }
+    for (int n = 0; n < nN; n++) {
+        N[n].fact = N[n].seen = -1;
+        N[n].to = n;
+        N[n].fl &= LIKELY | UNLIKELY;
+    }
+    return true;
+}
 /* The order of the blocks in the code: a loop's blocks together, the cold ones last. */
 TLS i32 *lay, *itemNext, *listFirst, *listLast;
 TLS int nLay, cLay, cItem, cListF, cListL, coldFrom;
@@ -3399,6 +3731,7 @@ static const u8 argWin[] = {RCX, RDX, R8, R9}, argSys[] = {RDI, RSI, RDX, RCX, R
 static struct Abi {
     bool sysv, elf; /* System V's convention (Linux), else Windows' x64 one; objects in ELF, else in COFF */
     bool arm; /* ARM64's instructions and its convention, close to System V's */
+    bool mac; /* with arm and elf: Apple's convention, and objects in Mach-O */
     const u8 *argG;
     int nArgG;
     u32 callerG, calleeG, callerX, calleeX;
@@ -3406,10 +3739,10 @@ static struct Abi {
     const u8 *orderG, *orderX;
     int nOrderG, nOrderX;
     int regs; /* how many numbers they take, of both classes */
-} abi = {false, false, false, argWin, 4, R(RAX) | R(RCX) | R(RDX) | R(R8) | R(R9) | R(R10),
+} abi = {false, false, false, false, argWin, 4, R(RAX) | R(RCX) | R(RDX) | R(R8) | R(R9) | R(R10),
          R(RBX) | R(RSI) | R(RDI) | R(RBP) | R(R12) | R(R13) | R(R14) | R(R15), 0x1F, 0xFFC0, X0 + 5, orderWin, orderXW, sizeof orderWin, sizeof orderXW, 32};
 static void systemV(bool elf) {
-    abi = (struct Abi){true, elf, false, argSys, 6, R(RAX) | R(RCX) | R(RDX) | R(RSI) | R(RDI) | R(R8) | R(R9) | R(R10),
+    abi = (struct Abi){true, elf, false, false, argSys, 6, R(RAX) | R(RCX) | R(RDX) | R(RSI) | R(RDI) | R(R8) | R(R9) | R(R10),
                        R(RBX) | R(RBP) | R(R12) | R(R13) | R(R14) | R(R15), 0x7FFF, 0, X0 + 15, orderSys, orderXS, sizeof orderSys, sizeof orderXS, 32};
 }
 static void arm64(void) { /* the same registers by number, but for the doubles' and those of the arguments */
@@ -3426,6 +3759,10 @@ static void arm64(void) { /* the same registers by number, but for the doubles' 
     abi.nOrderG = sizeof orderArm;
     abi.nOrderX = sizeof orderXA;
     abi.regs = 64;
+}
+static void appleArm64(void) { /* x18, which Apple keeps for itself, is none of armOf's */
+    arm64();
+    abi.mac = true;
 }
 #undef R
 #define CALLER_G abi.callerG
@@ -3447,6 +3784,17 @@ static int nextArg(struct Args *a, bool real) {
     if (real && a->x < 8) return X0 + a->x++;
     if (!real && a->g < abi.nArgG) return abi.argG[a->g++];
     return HOME + a->words++;
+}
+/* Where the next argument of type t goes. Apple's ARM64 packs those of the stack, each in its own size, where a word is
+ * taken here for each; and has the caller extend a byte or a half, which only an i1, 0 or 1 in its whole register, is. */
+static int nextTyped(struct Args *a, int t) {
+    int to = nextArg(a, t == T_DBL);
+    if (abi.mac && (t == T_I8 || t == T_I16 || (t < T_I64 && to >= HOME))) die("a narrow argument", 0);
+    return to;
+}
+static void checkArguments(const Val *args, int n) {
+    struct Args at = {0};
+    for (int k = 0; k < n; k++) nextTyped(&at, args[k].t);
 }
 TLS int nFront; /* the blocks written before the prologue, 0 when it comes first */
 /* Whether a block can be written before the prologue: it calls nothing and has nothing in the frame. */
@@ -3577,6 +3925,32 @@ static void use(i32 *slot, int n) { /* the operand *slot of a node becomes n */
     inc(n);
     dec(old);
 }
+/* ARM64: the operand *slot of node n in block b, a constant that no instruction holds, is made before the loops around it which
+ * call nothing, where it can stay in a register: a divisor's four pieces, a bound. No more than nine a loop. */
+static void beforeLoops(int n, int b, bool second) {
+    int c = second ? N[n].b : N[n].a;
+    if (!abi.arm || OFF(4096) || !isC(c) || B[b].cold) return;
+    int l = B[b].loop, out = -1;
+    for (; l >= 0 && L[l].pre >= 0 && L[l].held >= 0 && L[l].held < 9; l = L[l].parent) out = l;
+    if (out < 0) return;
+    int to = L[out].pre, r = -1;
+    for (int k = nImm - 1; k >= 0 && k > nImm - 64 && r < 0; k--)
+        if (imms[k].c == c && dominates(imms[k].blk, to)) r = imms[k].node;
+    if (r < 0) {
+        r = newN(N_IMM, T_I64);
+        N[r].a = c;
+        N[r].fl |= LIVE;
+        insert(r, to, termOf(to));
+        roomFor(r);
+        inc(c);
+        GROW(imms, nImm, cImm);
+        imms[nImm].c = c;
+        imms[nImm].node = r;
+        imms[nImm++].blk = to;
+        L[out].held++;
+    }
+    use(second ? &N[n].b : &N[n].a, r);
+}
 static void address1(int n) { /* the address of a load or a store: base + index * scale + k */
     for (;;) {
         Node *i = &N[n];
@@ -3652,7 +4026,15 @@ static void choose1(int b, int n) {
                 r = inRegister(N[n].a, b, n);
                 use(&N[n].a, r);
             }
-        }
+        } else if (i->op == N_MUL && i->t == T_I64 && isC(i->b)) {
+            u64 k = (u64)N[i->b].k;
+            if (k > 2 && k & (k - 1) && (k - 1) & (k - 2) && (k + 1) & k) beforeLoops(n, b, true);
+        } else if ((i->op == N_ADD || i->op == N_OADD) && i->t == T_I64 && isC(i->b) && (N[i->b].k > 4095 || N[i->b].k < -4095) &&
+                   N[i->b].k & 4095)
+            beforeLoops(n, b, true);
+        break;
+    case N_MULH:
+        if (i->t == T_I64) beforeLoops(n, b, true);
         break;
     case N_SET: {
         if ((i->cc == 12 || i->cc == 13) && isK(i->b, 1)) { /* below 1, from 1: of 0 */
@@ -3668,6 +4050,10 @@ static void choose1(int b, int n) {
             int r = inRegister(i->b, b, n);
             use(&N[n].b, r);
             break;
+        }
+        if (i->y == T_I64 && isC(i->b) && (N[i->b].k > 4095 || N[i->b].k < -4095) && N[i->b].k & 4095) {
+            beforeLoops(n, b, true);
+            i = &N[n];
         }
         /* A number known to be short is compared as one. */
         int a = i->a;
@@ -3715,9 +4101,7 @@ static bool clobbers(int m, int l) {
         if (d >= sizeOf(j->t) || -d >= sizeOf(i->t)) return false;
         return true;
     }
-    u32 w = writesOf(i);
-    if (OUTSIDE(w)) w |= BIT(M_ANY);
-    return w >> j->x & 1;
+    return withUnsaid(writesOf(i)) >> j->x & 1;
 }
 /* Whether the load o can be done by the instruction `at`, later in its block, that uses it. */
 static bool sinks(int o, int at) {
@@ -3904,8 +4288,12 @@ static void choose(void) {
     ROOM(cnt, nN, cCnt);
     memset(cnt, 0, (size_t)nN * 4);
     nImm = 0;
+    for (int l = 0; l < nL; l++) L[l].held = 0;
     for (int o = 0; o < nO; o++) {
         int b = order[o];
+        bool calls = false;
+        for (int n = B[b].first; n >= 0 && !calls; n = N[n].next) calls = N[n].op == N_CALL;
+        for (int l = calls && !B[b].cold ? B[b].loop : -1; l >= 0; l = L[l].parent) L[l].held = -1;
         for (int n = B[b].phis; n >= 0; n = N[n].next)
             for (int k = 0; k < N[n].y; k++) inc(PA[N[n].x + k].val);
         for (int n = B[b].first; n >= 0; n = N[n].next) {
@@ -4179,11 +4567,12 @@ static int newWeb(int n) {
     N[n].to = n;
     return nW++;
 }
-static int byPlace(const void *a, const void *b) { return B[*(const i32 *)a].rpo - B[*(const i32 *)b].rpo; }
 TLS i32 *inS, *outS, *markS, *endS;
 TLS int cInS, cOutS, cMarkS, cEndS;
 TLS i32 *where; /* the blocks a value lives in */
 TLS int nWhere, cWhere;
+TLS u64 *placesOf; /* zeros between two uses */
+TLS int cPlacesOf;
 static void liveOut(int b, int w, int db) {
     if (outS[b] == w) return;
     outS[b] = w;
@@ -4206,6 +4595,8 @@ static void lives(void) {
     ROOM(idxOf, nN, cIdx);
     ROOM(bFrom, nB, cBF);
     ROOM(bTo, nB, cBT);
+    ROOM(placesOf, nLay / 64 + 1, cPlacesOf);
+    memset(placesOf, 0, (size_t)(nLay / 64 + 1) * 8);
     nRaw = nH = nW = nR = nU = nP = 0;
     int k = 1, phis = 0;
     for (int o = 0; o < nLay; o++) {
@@ -4315,7 +4706,19 @@ static void lives(void) {
                         where[y] = where[y - 1];
                         where[y - 1] = t;
                     }
-            } else qsort(where, (size_t)nWhere, 4, byPlace);
+            } else { /* as bits, by their places */
+                int lowest = nLay >> 6, highest = 0, at = 0;
+                for (int x = 0; x < nWhere; x++) {
+                    int o = B[where[x]].rpo;
+                    placesOf[o >> 6] |= 1ull << (o & 63);
+                    if (o >> 6 < lowest) lowest = o >> 6;
+                    if (o >> 6 > highest) highest = o >> 6;
+                }
+                for (int x = lowest; x <= highest; x++) {
+                    for (u64 m = placesOf[x]; m; m &= m - 1) where[at++] = lay[x << 6 | __builtin_ctzll(m)];
+                    placesOf[x] = 0;
+                }
+            }
         }
         for (int j = 0; j < nWhere; j++) {
             int b = where[j], from = b == db ? d : bFrom[b], to = outS[b] == w ? bTo[b] : endS[b];
@@ -4980,13 +5383,18 @@ static void moveAll(bool count) {
         }
         for (int r = W[w].r0; r < W[w].r0 + W[w].nr; r++) {
             int b = blkOf(R[r].from);
+            struct Piece *q = 0;
             for (int o = bFrom[b] == R[r].from ? B[b].rpo : B[b].rpo + 1; o < nLay && bFrom[lay[o]] < R[r].to; o++) {
                 b = lay[o];
-                if (!o || defAt1(w, bFrom[b])) continue;
-                struct Piece *q = pieceAt(w, bFrom[b]);
+                if (!o) continue;
+                if (!q || bFrom[b] >= q->to) q = pieceAt(w, bFrom[b]);
+                bool written = false, looked = false;
                 for (int j = 0; j < B[b].np; j++) {
-                    int a = Pr[B[b].p0 + j];
-                    struct Piece *p = pieceAt(w, bTo[a] - 1);
+                    int a = Pr[B[b].p0 + j], x = bTo[a] - 1;
+                    if (q && q->from <= x && x < q->to) continue; /* the same piece on both sides */
+                    if (!looked) written = defAt1(w, bFrom[b]), looked = true;
+                    if (written) break;
+                    struct Piece *p = pieceAt(w, x);
                     if (!p || !q) die("a value lost between two blocks", 0);
                     if (p == q) continue;
                     int k = W[w].p0;
@@ -6897,6 +7305,8 @@ static void armSaved(bool load) {
     int r[24], n = 0, k = 0;
     i64 to = savedAt;
     for (int j = 0; j < savedG; j++) r[n++] = armOf[saved[j]];
+    i64 record = to + 8 * n;
+    if (keepsLink && FRAMES) r[n++] = 29;
     if (keepsLink) r[n++] = LINK;
     int doubles = n;
     for (int j = savedG; j < nSaved; j++) r[n++] = armOf[saved[j]];
@@ -6918,6 +7328,7 @@ static void armSaved(bool load) {
         k += two ? 2 : 1;
         to += two ? 16 : 8;
     }
+    if (!load && keepsLink && FRAMES) addNumber(29, STACK_AT, record);
     if (load) {
         if (first) a64(one);
         else addNumber(STACK_AT, STACK_AT, frame);
@@ -7198,7 +7609,7 @@ static void writeFunction(int symbol) {
     if (abi.arm) {
         keepsLink = calls;
         savedAt = off = (off + 7) & ~7;
-        off += 8 * (nSaved + calls);
+        off += 8 * (nSaved + calls + (calls && FRAMES));
     } else if (nSaved > savedG) {
         off = (off + 15) & ~15;
         savedAt = off;
@@ -7328,7 +7739,7 @@ static void function(const char *p, int symbol, const char *params) {
         const char *s = ident(&q, &n);
         if (t < T_I1 || t > T_DBL) die("a parameter", params);
         int v = mk(N_PARAM, t, -1, -1);
-        N[v].x = nextArg(&args, t == T_DBL);
+        N[v].x = nextTyped(&args, t);
         if (t == T_I1) { /* the caller answers for the low bit only */
             N[v].t = T_I32;
             v = mk(N_AND, T_I32, v, cst(1));
@@ -7342,11 +7753,19 @@ static void function(const char *p, int symbol, const char *params) {
     body(p, 0, 0);
     settle();
     dump("read");
-    shape();
+    shape(true);
     dump("shape");
     walk();
-    if (kept && abi.arm) die("a loop entered from its own end only", 0); /* not tried on ARM64: clang compiles the unit */
+    bool everKept = kept;
     tidy();
+    for (int k = 0; k < 3 && promote(); k++) {
+        dump("promoted");
+        shape(false);
+        walk();
+        everKept |= kept;
+        tidy();
+    }
+    if (everKept && abi.arm) die("a loop entered from its own end only", 0); /* not tried on ARM64: clang compiles the unit */
     dump("walk");
     layout();
     choose();
@@ -7370,10 +7789,11 @@ static void global(const char *p) {
     const char *s = ident(&p, &n);
     int y = symOf(s, n);
     need(&p, " = ");
-    bool local = false, ext = false, ro = false;
+    bool local = false, ext = false, ro = false, hidden = false;
     for (;;) {
         if (eat(&p, "private ") || eat(&p, "internal ")) local = true;
         else if (eat(&p, "external ")) ext = true;
+        else if (eat(&p, "hidden ")) hidden = true;
         else if (eat(&p, "unnamed_addr "))
             ;
         else if (eat(&p, "constant ")) {
@@ -7391,6 +7811,7 @@ static void global(const char *p) {
     if (t != T_ARR || *p != 'c') alignSec(d, t == T_ARR && !addresses ? 4 : 8, 0);
     S[y].sec = ro ? RDATA : DATA;
     S[y].ext = !local;
+    S[y].hidden = hidden;
     S[y].off = d->n;
     if (*p == 'c') {
         p += 2;
@@ -7729,7 +8150,7 @@ static void writeElf(void) {
         if (y->coff < 0) continue;
         w4(str);
         w1(1 << 4 | (y->sec == TEXT ? 2 : y->sec ? 1 : 0));
-        w1(0);
+        w1(y->hidden ? 2 : 0);
         w2(y->sec);
         w8(y->sec ? y->off : 0);
         w8(0);
@@ -7757,6 +8178,165 @@ static void writeElf(void) {
         w8(rela || k == E_SYM ? 24 : 0);
     }
 }
+/* The object for macOS on ARM64: header, one segment of three sections, their relocations, symbols and strings. A call of
+ * a function that the unit keeps to itself is written here, for good: without MH_SUBSECTIONS_VIA_SYMBOLS the linker takes
+ * each section as one piece. Everything else names a symbol, as Apple's linker wants it: one at the start of each section
+ * (ltmp1 to ltmp3) stands for what has no name outside. Relocations go from the end to the start, each addend before its own. */
+static void machRelocations(int k, Sec *to, int *count) {
+    *count = 0;
+    for (int r = sec[k].nr; r-- > 0;) {
+        struct Rel *e = &sec[k].r[r];
+        int section = e->sym < 0 ? -e->sym : S[e->sym].coff < 0 ? S[e->sym].sec : 0;
+        i64 add = section && e->sym >= 0 ? S[e->sym].off : 0;
+        u32 sym = (u32)(section ? section - 1 : S[e->sym].coff), how;
+        u32 *word = (u32 *)(void *)(sec[k].b + e->at);
+        if (e->type == 1) { /* the address, in 8 bytes, with what is to be added there */
+            i64 v;
+            memcpy(&v, word, 8);
+            v += add;
+            memcpy(word, &v, 8);
+            put4(to, e->at);
+            put4(to, 0x0E000000 | sym);
+            ++*count;
+            continue;
+        }
+        add += e->add;
+        if (e->type == R_CALL) {
+            if (section) {
+                *word = 0x94000000 | ((u32)((add - (i64)e->at) / 4) & 0x3FFFFFF);
+                continue;
+            }
+            if (add) die("a call into a function", 0);
+            how = 0x2D000000;
+        } else how = e->type == R_PAGE ? 0x3D000000 : 0x4C000000;
+        if (add < -(1 << 23) || add >= 1 << 23) die("an address too far from its symbol", 0);
+        if (add) {
+            put4(to, e->at);
+            put4(to, 0xA4000000 | ((u32)add & 0xFFFFFF));
+            ++*count;
+        }
+        put4(to, e->at);
+        put4(to, how | sym);
+        ++*count;
+    }
+}
+static void writeMach(void) {
+    static const char names[4][2][16] = {{"", ""}, {"__text", "__TEXT"}, {"__const", "__TEXT"}, {"__data", "__DATA"}};
+    static _Thread_local Sec rels;
+    enum { HEAD = 32 + 72 + 3 * 80 + 24 + 24 + 80 };
+    int nr[4] = {0}, ns = 3, defined = 0;
+    numbered(3);
+    /* The defined ones first, then those asked for. */
+    for (int want = 1; want >= 0; want--)
+        for (int k = 0; k < nS; k++)
+            if (S[k].coff >= 0 && (S[k].sec != 0) == want) {
+                S[k].coff = ns++;
+                defined += want;
+            }
+    u32 at[5] = {0}, pos = 0, from[4] = {0}, str = 1;
+    for (int k = 1; k < 4; k++) {
+        at[k] = pos;
+        pos = (pos + sec[k].n + 15) & ~15u;
+    }
+    rels.n = 0;
+    for (int k = 1; k < 4; k++) {
+        from[k] = rels.n;
+        machRelocations(k, &rels, &nr[k]);
+    }
+    u32 fixups = HEAD + pos, syms = fixups + rels.n, strings = syms + 16 * (u32)ns;
+    w4(0xFEEDFACF);
+    w4(0x0100000C);
+    w4(0);
+    w4(1);
+    w4(4);
+    w4(HEAD - 32);
+    w4(0);
+    w4(0);
+    w4(25); /* LC_SEGMENT_64 */
+    w4(72 + 3 * 80);
+    put(&obj, names[0][0], 16);
+    w8(0);
+    w8(pos);
+    w8(HEAD);
+    w8(pos);
+    w4(7);
+    w4(7);
+    w4(3);
+    w4(0);
+    for (int k = 1; k < 4; k++) {
+        put(&obj, names[k][0], 16);
+        put(&obj, names[k][1], 16);
+        w8(at[k]);
+        w8(sec[k].n);
+        w4(HEAD + at[k]);
+        w4(4);
+        w4(nr[k] ? fixups + from[k] : 0);
+        w4((u32)nr[k]);
+        w4(k == TEXT ? 0x80000400 : 0);
+        w4(0);
+        w4(0);
+        w4(0);
+    }
+    w4(50); /* LC_BUILD_VERSION: macOS 11, the first one on ARM64 */
+    w4(24);
+    w4(1);
+    w4(11 << 16);
+    w4(0);
+    w4(0);
+    w4(2); /* LC_SYMTAB */
+    w4(24);
+    w4(syms);
+    w4((u32)ns);
+    w4(strings);
+    u32 sizeAt = obj.n;
+    w4(0);
+    w4(11); /* LC_DYSYMTAB */
+    w4(80);
+    w4(0);
+    w4(3);
+    w4(3);
+    w4((u32)defined);
+    w4(3 + (u32)defined);
+    w4((u32)(ns - 3 - defined));
+    for (int k = 0; k < 12; k++) w4(0);
+    for (int k = 1; k < 4; k++) {
+        if (sec[k].n) put(&obj, sec[k].b, sec[k].n);
+        padTo(HEAD + (k < 3 ? at[k + 1] : pos));
+    }
+    if (rels.n) put(&obj, rels.b, rels.n);
+    for (int k = 1; k < 4; k++) {
+        w4(str);
+        w1(0x0E);
+        w1(k);
+        w2(0);
+        w8(at[k]);
+        str += 6;
+    }
+    for (int want = 1; want >= 0; want--)
+        for (int k = 0; k < nS; k++) {
+            Sym *y = &S[k];
+            if (y->coff < 0 || (y->sec != 0) != want) continue;
+            w4(str);
+            w1(want ? y->hidden ? 0x1F : 0x0F : 0x01);
+            w1(y->sec);
+            w2(0);
+            w8(want ? at[y->sec] + y->off : 0);
+            str += (u32)y->len + 2;
+        }
+    u32 start = obj.n;
+    w1(0);
+    put(&obj, "ltmp1\0ltmp2\0ltmp3", 18);
+    for (int want = 1; want >= 0; want--)
+        for (int k = 0; k < nS; k++)
+            if (S[k].coff >= 0 && (S[k].sec != 0) == want) {
+                w1('_');
+                put(&obj, S[k].s, (u32)S[k].len);
+                w1(0);
+            }
+    padTo((obj.n + 7) & ~7u);
+    u32 size = obj.n - start;
+    memcpy(obj.b + sizeAt, &size, 4);
+}
 /* Reads the unit `text` (ending with a line end and a 0) and leaves its object in obj; false, with `why`, when refused.
  */
 static bool translate(char *text) {
@@ -7777,7 +8357,7 @@ static bool translate(char *text) {
             p++;
             continue;
         }
-        eat(&q, "internal ");
+        if (!eat(&q, "internal ")) eat(&q, "hidden ");
         type(&q);
         need(&q, " @");
         int n;
@@ -7796,7 +8376,7 @@ static bool translate(char *text) {
         if (*p == '@') global(p);
         else if (*p == 'd' && eat(&p, "define ")) {
             const char *q = p;
-            bool in_ = eat(&q, "internal ");
+            bool in_ = eat(&q, "internal "), hidden = !in_ && eat(&q, "hidden ");
             type(&q);
             need(&q, " @");
             int n;
@@ -7814,6 +8394,7 @@ static bool translate(char *text) {
                 S[y].inl = k;
             } else {
                 S[y].ext = !in_;
+                S[y].hidden = hidden;
                 function(b, y, q);
             }
             p = close + 2;
@@ -7824,7 +8405,8 @@ static bool translate(char *text) {
             die("a line outside functions", p);
         p = end + 1;
     }
-    if (abi.elf) writeElf();
+    if (abi.mac) writeMach();
+    else if (abi.elf) writeElf();
     else writeCoff();
     return true;
 }
@@ -7839,6 +8421,7 @@ static const u32 shaK[64] = {
     0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,
     0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
     0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2};
+#if !defined(__ARM_FEATURE_SHA2)
 static u32 ror(u32 x, int n) { return x >> n | x << (32 - n); }
 static void shaBlock(u32 *h, const u8 *p) {
     u32 w[64];
@@ -7869,18 +8452,48 @@ static void shaBlock(u32 *h, const u8 *p) {
     h[6] += g;
     h[7] += q;
 }
-static void sha256(const u8 *p, size_t n, char *hexOut) {
+#endif
+/* So many blocks, by the processor's own instructions where every one has them: a Mac's. */
+static void shaBlocks(u32 *h, const u8 *p, size_t many) {
+#if defined(__ARM_FEATURE_SHA2)
+    uint32x4_t a = vld1q_u32(h), e = vld1q_u32(h + 4);
+    for (; many; many--, p += 64) {
+        uint32x4_t w[4], a0 = a, e0 = e;
+        for (int i = 0; i < 4; i++) w[i] = vreinterpretq_u32_u8(vrev32q_u8(vld1q_u8(p + 16 * i)));
+        for (int i = 0; i < 16; i++) {
+            uint32x4_t t = vaddq_u32(w[i & 3], vld1q_u32(shaK + 4 * i)), was = a;
+            if (i < 12) w[i & 3] = vsha256su1q_u32(vsha256su0q_u32(w[i & 3], w[(i + 1) & 3]), w[(i + 2) & 3], w[(i + 3) & 3]);
+            a = vsha256hq_u32(a, e, t);
+            e = vsha256h2q_u32(e, was, t);
+        }
+        a = vaddq_u32(a, a0);
+        e = vaddq_u32(e, e0);
+    }
+    vst1q_u32(h, a);
+    vst1q_u32(h + 4, e);
+#else
+    for (; many; many--, p += 64) shaBlock(h, p);
+#endif
+}
+static void sha256Raw(const u8 *p, size_t n, u8 out[32]) {
     u32 h[8] = {0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19};
-    size_t k = 0;
-    for (; k + 64 <= n; k += 64) shaBlock(h, p + k);
     u8 last[128] = {0};
-    size_t r = n - k, z = r < 56 ? 64 : 128;
-    memcpy(last, p + k, r);
+    size_t whole = n & ~(size_t)63, r = n - whole, z = r < 56 ? 64 : 128;
+    shaBlocks(h, p, whole / 64);
+    memcpy(last, p + whole, r);
     last[r] = 0x80;
     for (int i = 0; i < 8; i++) last[z - 1 - (size_t)i] = (u8)((u64)n * 8 >> 8 * i);
-    shaBlock(h, last);
-    if (z == 128) shaBlock(h, last + 64);
-    for (int i = 0; i < 8; i++) snprintf(hexOut + 8 * i, 9, "%08x", h[i]);
+    shaBlocks(h, last, z / 64);
+    for (int i = 0; i < 32; i++) out[i] = (u8)(h[i / 4] >> (24 - 8 * (i % 4)));
+}
+static void sha256(const u8 *p, size_t n, char *hexOut) {
+    u8 out[32];
+    sha256Raw(p, n, out);
+    for (int i = 0; i < 32; i++) {
+        hexOut[2 * i] = "0123456789abcdef"[out[i] >> 4];
+        hexOut[2 * i + 1] = "0123456789abcdef"[out[i] & 15];
+    }
+    hexOut[64] = 0;
 }
 #if defined(_WIN32)
 static wchar_t *wide(const char *s) {
@@ -7903,17 +8516,19 @@ static FILE *opened(const char *path, bool write) {
     return fopen(path, write ? "wb" : "rb");
 #endif
 }
-/* The bytes of a file, with room for two more; null when it cannot be read. */
+enum { BEYOND = 64 }; /* zeros after a file's bytes */
+/* The bytes of a file, with room for two more and for eat; null when it cannot be read. */
 static char *bytesOf(const char *path, size_t *n) {
     FILE *f = opened(path, false);
     if (!f) return 0;
     char *b = 0;
     long size = -1;
-    if (!fseek(f, 0, SEEK_END) && (size = ftell(f)) >= 0 && !fseek(f, 0, SEEK_SET) && (b = malloc((size_t)size + 2)) &&
+    if (!fseek(f, 0, SEEK_END) && (size = ftell(f)) >= 0 && !fseek(f, 0, SEEK_SET) && (b = malloc((size_t)size + BEYOND)) &&
         fread(b, 1, (size_t)size, f) != (size_t)size) {
         free(b);
         b = 0;
     }
+    if (b) memset(b + size, 0, BEYOND);
     fclose(f);
     *n = (size_t)size;
     return b;
@@ -8696,16 +9311,861 @@ static bool link(const char *path, int threads) {
 #endif
 
 /* ── The command ────────────────────────────────────────────────────────────────────────────────────────── */
+#if defined(__APPLE__)
+#include <dlfcn.h>
+#include <sys/stat.h>
+#include <unistd.h>
+/* ── The program, on a Mac ──────────────────────────────────────────────────────────────────────────────── */
+/* What Apple's linker does for a --dev build of frog, for ARM64: the objects of a list into a program or a shared library,
+ * signed for this machine as Apple's linker signs (ad hoc). They are those of this file and clang's of C and C++ without static
+ * constructors. No library is read: what the objects do not define comes from libSystem, which this process has too, so that it can
+ * say whether a name is there. What nothing reaches is left out, by pieces: from a symbol to the next one in clang's objects, a whole
+ * section in the others. Anything it does not know refuses the link, and Apple's linker does it. The same objects give the same bytes. */
+enum { MP_TEXT, MP_STUBS, MP_CONST, MP_GOT, MP_RELRO, MP_DATA, MP_TVARS, MP_TDATA, MP_TBSS, MP_BSS, MP_ALL, MP_DROP };
+static const struct {
+    const char *name, *segment;
+    u32 flags;
+} mpOut[MP_ALL] = {{"__text", "__TEXT", 0x80000400}, {"__stubs", "__TEXT", 0x80000400}, {"__const", "__TEXT", 0}, {"__got", "__DATA", 0},
+                   {"__const", "__DATA", 0}, {"__data", "__DATA", 0}, {"__thread_vars", "__DATA", 0x13}, {"__thread_data", "__DATA", 0x11},
+                   {"__thread_bss", "__DATA", 0x12}, {"__bss", "__DATA", 1}};
+typedef struct {
+    u32 obj, sec, at, size; /* in its section */
+    u32 rel, nrel; /* in relOf: its relocations */
+    u64 to; /* its address */
+    bool live;
+} MPiece;
+typedef struct {
+    const u8 *data, *rel; /* null: zeros */
+    u64 addr, size;
+    u32 nrel, align, first, count; /* its pieces */
+    int out;
+} MSec;
+typedef struct {
+    const char *path;
+    const u8 *b, *sym;
+    size_t n;
+    const char *str;
+    u32 nsec, nsym, strSize;
+    bool split; /* may be cut at its symbols */
+    MSec *sec; /* from 1 */
+    i32 *to; /* of each symbol: its piece, or -2 - its name, or -1 */
+    u32 *off;
+} MObj;
+typedef struct {
+    const char *s;
+    u32 len, hash, off;
+    i32 next, piece; /* piece -1: not defined by the objects */
+    i32 import, got, stub;
+    u32 shared, align; /* the size of a variable that several objects may declare and none defines */
+} MName;
+typedef struct {
+    u64 at; /* an address in the data, and what it holds */
+    i32 import; /* -1: an address of this file */
+    i64 add;
+} MFix;
+static MObj *MO;
+static int nMO;
+static MPiece *MPc;
+static int nPc, cPc;
+static MName *MN;
+static int nMN, cMN, nImp, nGot, nStub;
+static i32 *mBucket;
+static u32 mMask;
+static u32 *relOf;
+static MFix *MF;
+static int nMF, cMF;
+static char linkWhy[400];
+static jmp_buf unlinked;
+static u8 *mImage;
+static size_t mSize, mCap;
+static _Noreturn void noLink(const char *what, const char *name, u32 len) {
+    snprintf(linkWhy, sizeof linkWhy, "%s %.*s", what, (int)(len > 200 ? 200 : len), name ? name : "");
+    longjmp(unlinked, 1);
+}
+static _Noreturn void noObject(const MObj *o, const char *what) {
+    const char *slash = strrchr(o->path, '/');
+    slash = slash ? slash + 1 : o->path;
+    noLink(what, slash, (u32)strlen(slash));
+}
+static u32 get4(const u8 *p) {
+    u32 v;
+    memcpy(&v, p, 4);
+    return v;
+}
+static u64 get8(const u8 *p) {
+    u64 v;
+    memcpy(&v, p, 8);
+    return v;
+}
+static void set4(u8 *p, u32 v) { memcpy(p, &v, 4); }
+static void set8(u8 *p, u64 v) { memcpy(p, &v, 8); }
+static u32 hashOf(const char *s, u32 n) {
+    u64 h = n * 0x9E3779B97F4A7C15ull;
+    for (; n >= 8; s += 8, n -= 8) {
+        h = (h ^ get8((const u8 *)s)) * 0xFF51AFD7ED558CCDull;
+        h ^= h >> 32;
+    }
+    u64 v = 0;
+    memcpy(&v, s, n);
+    h = (h ^ v) * 0xC4CEB9FE1A85EC53ull;
+    return (u32)(h ^ h >> 32);
+}
+static int nameOfMac(const char *s, u32 len) {
+    u32 h = hashOf(s, len);
+    for (int k = mBucket[h & mMask]; k >= 0; k = MN[k].next)
+        if (MN[k].hash == h && MN[k].len == len && !memcmp(MN[k].s, s, len)) return k;
+    GROW(MN, nMN, cMN);
+    MN[nMN] = (MName){s, len, h, 0, mBucket[h & mMask], -1, -1, -1, -1, 0, 0};
+    mBucket[h & mMask] = nMN;
+    return nMN++;
+}
+static int byAddress(const void *a, const void *b) {
+    u32 x = *(const u32 *)a, y = *(const u32 *)b;
+    return x < y ? -1 : x > y;
+}
+/* The piece of section `s` that holds its byte `at`. */
+static int cutAt(const MSec *s, u64 at) {
+    u32 low = s->first, high = s->first + s->count;
+    while (high - low > 1) {
+        u32 mid = (low + high) / 2;
+        if (MPc[mid].at <= at) low = mid;
+        else high = mid;
+    }
+    return (int)low;
+}
+static int sectionKind(const MObj *o, const u8 *h) {
+    u32 flags = get4(h + 64), type = flags & 0xff;
+    bool text = !strncmp((const char *)h + 16, "__TEXT", 16), data = !strncmp((const char *)h + 16, "__DATA", 16);
+    const char *name = (const char *)h;
+    if (flags & 0x02000000 || !strncmp((const char *)h + 16, "__DWARF", 16) || !strncmp((const char *)h + 16, "__LD", 16) ||
+        !strncmp(name, "__eh_frame", 16))
+        return MP_DROP;
+    if (text && !strncmp(name, "__text", 16)) return MP_TEXT;
+    if (text && (!strncmp(name, "__const", 16) || type == 2 || type == 3 || type == 4 || type == 14)) return MP_CONST;
+    if (data && type == 0 && !strncmp(name, "__const", 16)) return MP_RELRO;
+    if (data && type == 0 && !strncmp(name, "__data", 16)) return MP_DATA;
+    if (data && type == 1) return MP_BSS;
+    if (data && type == 0x11) return MP_TDATA;
+    if (data && type == 0x12) return MP_TBSS;
+    if (data && type == 0x13) return MP_TVARS;
+    if (!get8(h + 40)) return MP_DROP;
+    noObject(o, "a section it does not know in");
+}
+static void readMac(int k) {
+    MObj *o = &MO[k];
+    if (!o->b) {
+        o->b = (const u8 *)bytesOf(o->path, &o->n);
+        if (!o->b) noObject(o, "cannot read");
+    }
+    const u8 *b = o->b, *c = b + 32;
+    if (o->n < 32 || get4(b) != 0xFEEDFACF || get4(b + 4) != 0x0100000C || get4(b + 12) != 1) noObject(o, "not an object for ARM64:");
+    o->split = get4(b + 24) & 0x2000;
+    u64 end = 32ull + get4(b + 20);
+    if (end > o->n) noObject(o, "cut short:");
+    const u8 *segment = 0, *table = 0;
+    for (u32 i = 0; i < get4(b + 16); i++) {
+        if ((u64)(c - b) + 8 > end || get4(c + 4) < 8 || (u64)(c - b) + get4(c + 4) > end) noObject(o, "cut short:");
+        if (get4(c) == 25) segment = c;
+        if (get4(c) == 2) table = c;
+        c += get4(c + 4);
+    }
+    if (!segment || !table || get4(segment + 4) < 72 + 80ull * get4(segment + 64)) noObject(o, "no sections or no symbols in");
+    o->nsec = get4(segment + 64);
+    o->nsym = get4(table + 12);
+    o->strSize = get4(table + 20);
+    u64 syms = get4(table + 8), strs = get4(table + 16);
+    if (syms + 16ull * o->nsym > o->n || strs + o->strSize > o->n || (o->strSize && b[strs + o->strSize - 1])) noObject(o, "cut short:");
+    o->sym = b + syms;
+    o->str = (const char *)b + strs;
+    o->sec = calloc(o->nsec + 1, sizeof *o->sec);
+    o->to = malloc((o->nsym + 1) * sizeof *o->to);
+    o->off = calloc(o->nsym + 1, sizeof *o->off);
+    u32 *cut = malloc((o->nsym + 1) * sizeof *cut);
+    if (!o->sec || !o->to || !o->off || !cut) noObject(o, "no memory for");
+    for (u32 i = 1; i <= o->nsec; i++) {
+        const u8 *h = segment + 72 + 80 * (i - 1);
+        MSec *s = &o->sec[i];
+        s->out = sectionKind(o, h);
+        s->addr = get8(h + 32);
+        s->size = get8(h + 40);
+        u32 at = get4(h + 48), rel = get4(h + 56);
+        s->align = get4(h + 52);
+        s->nrel = get4(h + 60);
+        bool zeros = s->out == MP_BSS || s->out == MP_TBSS;
+        if (s->align > 14 || s->size > 1u << 30 || (!zeros && (u64)at + s->size > o->n) || (u64)rel + 8ull * s->nrel > o->n || (zeros && s->nrel))
+            noObject(o, "a section out of bounds in");
+        s->data = zeros ? 0 : b + at;
+        s->rel = b + rel;
+    }
+    /* The pieces: cut at each symbol of the section. */
+    for (u32 i = 1; i <= o->nsec; i++) {
+        MSec *s = &o->sec[i];
+        s->first = (u32)nPc;
+        if (s->out == MP_DROP || !s->size) continue;
+        int n = 0;
+        cut[n++] = 0;
+        for (u32 y = 0; o->split && y < o->nsym; y++) {
+            const u8 *e = o->sym + 16 * y;
+            if ((e[4] & 0xe0) || (e[4] & 0x0e) != 0x0e || e[5] != i || (get4(e + 4) >> 16 & 0x200)) continue;
+            u64 v = get8(e + 8) - s->addr;
+            if (v < s->size) cut[n++] = (u32)v;
+        }
+        qsort(cut, (size_t)n, sizeof *cut, byAddress);
+        for (int j = 0; j < n; j++) {
+            if (j && cut[j] == cut[j - 1]) continue;
+            GROW(MPc, nPc, cPc);
+            MPc[nPc++] = (MPiece){(u32)k, i, cut[j], 0, 0, 0, 0, false};
+            s->count++;
+        }
+        for (u32 j = 0; j < s->count; j++)
+            MPc[s->first + j].size = (j + 1 < s->count ? MPc[s->first + j + 1].at : (u32)s->size) - MPc[s->first + j].at;
+    }
+    free(cut);
+    for (u32 y = 0; y < o->nsym; y++) {
+        const u8 *e = o->sym + 16 * y;
+        u32 at = get4(e), desc = get4(e + 4) >> 16;
+        o->to[y] = -1;
+        if (e[4] & 0xe0) continue; /* of a debugger */
+        if (at >= o->strSize) noObject(o, "a name out of bounds in");
+        u32 len = (u32)strlen(o->str + at);
+        int type = e[4] & 0x0e, piece = -1;
+        if (type == 0x0e) {
+            if (!e[5] || e[5] > o->nsec) noObject(o, "a name without a section in");
+            const MSec *s = &o->sec[e[5]];
+            if (!s->count) continue;
+            u64 v = get8(e + 8) - s->addr;
+            if (v > s->size) noObject(o, "a name out of its section in");
+            piece = cutAt(s, v);
+            o->off[y] = (u32)v - MPc[piece].at;
+        } else if (type || (get8(e + 8) && (!(e[4] & 1) || get8(e + 8) > 1u << 30))) noObject(o, "a name of a kind it does not know in");
+        if (!(e[4] & 1)) {
+            o->to[y] = piece;
+            continue;
+        }
+        if (desc & 0xC0) noObject(o, "a weak name in"); /* defined or asked for weakly */
+        int g = nameOfMac(o->str + at, len);
+        if (piece < 0 && get8(e + 8)) {
+            if (MN[g].shared < get8(e + 8)) MN[g].shared = (u32)get8(e + 8);
+            if (MN[g].align < (desc >> 8 & 15)) MN[g].align = desc >> 8 & 15;
+        }
+        if (piece >= 0) {
+            if (MN[g].piece >= 0) noLink("defined twice:", o->str + at, len);
+            MN[g].piece = piece;
+            MN[g].off = o->off[y];
+        }
+        o->to[y] = -2 - g;
+    }
+}
+/* The variables that are only declared: zeros, a section each, of an object that is none of the files. */
+static void shareMac(void) {
+    u32 n = 0;
+    for (int g = 0; g < nMN; g++) n += MN[g].piece < 0 && MN[g].shared;
+    if (!n) return;
+    MObj *o = &MO[nMO];
+    o->path = "shared variables";
+    o->sec = calloc(n + 1, sizeof *o->sec);
+    if (!o->sec) noObject(o, "no memory for");
+    for (int g = 0; g < nMN; g++) {
+        if (MN[g].piece >= 0 || !MN[g].shared) continue;
+        MSec *s = &o->sec[++o->nsec];
+        *s = (MSec){.size = MN[g].shared, .align = MN[g].align, .first = (u32)nPc, .count = 1, .out = MP_BSS};
+        GROW(MPc, nPc, cPc);
+        MPc[nPc] = (MPiece){(u32)nMO, o->nsec, 0, MN[g].shared, 0, 0, 0, false};
+        MN[g].piece = nPc++;
+    }
+    nMO++;
+}
+/* Each piece's relocations, in the order its object has them: an addend stays before the one it is for. */
+static void sortRelocations(void) {
+    u64 all = 0;
+    for (int k = 0; k < nMO; k++)
+        for (u32 i = 1; i <= MO[k].nsec; i++) all += MO[k].sec[i].count ? MO[k].sec[i].nrel : 0;
+    relOf = malloc((size_t)(all + 1) * sizeof *relOf);
+    if (!relOf) noLink("no memory", 0, 0);
+    u32 at = 0;
+    for (int k = 0; k < nMO; k++)
+        for (u32 i = 1; i <= MO[k].nsec; i++) {
+            MSec *s = &MO[k].sec[i];
+            if (!s->count) continue;
+            for (u32 r = 0; r < s->nrel; r++) {
+                u32 place = get4(s->rel + 8 * r);
+                if (place & 0x80000000 || place + 4ull > s->size) noObject(&MO[k], "a relocation out of bounds in");
+                MPc[cutAt(s, place)].nrel++;
+            }
+            for (u32 j = 0; j < s->count; j++) {
+                MPc[s->first + j].rel = at;
+                at += MPc[s->first + j].nrel;
+                MPc[s->first + j].nrel = 0;
+            }
+            for (u32 r = 0; r < s->nrel; r++) {
+                MPiece *p = &MPc[cutAt(s, get4(s->rel + 8 * r))];
+                relOf[p->rel + p->nrel++] = r;
+            }
+        }
+}
+enum { MR_ABS, MR_LESS, MR_CALL, MR_PAGE, MR_LOW, MR_GOT_PAGE, MR_GOT_LOW, MR_TO_GOT, MR_TLV_PAGE, MR_TLV_LOW, MR_ADDEND };
+static i32 *toVisit;
+static int nToVisit, cToVisit;
+static void reach(int piece) {
+    if (MPc[piece].live) return;
+    MPc[piece].live = true;
+    GROW(toVisit, nToVisit, cToVisit);
+    toVisit[nToVisit++] = piece;
+}
+static int importOf(int g) {
+    MName *n = &MN[g];
+    if (n->import >= 0) return n->import;
+    /* One of ours that no object has is a fault, not a name of the system. */
+    static const char *const ours[] = {"_fletllvm_", "_froglet_", "_flet_", "_flcall_", "_fl_"};
+    for (u32 k = 0; k < LEN(ours); k++)
+        if (n->len >= strlen(ours[k]) && !memcmp(n->s, ours[k], strlen(ours[k]))) noLink("nothing defines", n->s, n->len);
+    if (n->len < 2 || n->s[0] != '_' || !dlsym(RTLD_DEFAULT, n->s + 1)) noLink("libSystem has no", n->s, n->len);
+    return n->import = nImp++;
+}
+/* Follows what the roots reach; gives a place in the table of addresses, or a stub, to each name of the system that wants one. */
+static void follow(void) {
+    while (nToVisit) {
+        MPiece p = MPc[toVisit[--nToVisit]];
+        const MObj *o = &MO[p.obj];
+        const MSec *s = &o->sec[p.sec];
+        for (u32 r = 0; r < p.nrel; r++) {
+            u32 how = get4(s->rel + 8 * relOf[p.rel + r] + 4);
+            int kind = (int)(how >> 28);
+            if (kind == MR_ADDEND) continue;
+            if (!(how & 0x08000000) || (how & 0xFFFFFF) >= o->nsym) noObject(o, "a relocation without a name in");
+            i32 to = o->to[how & 0xFFFFFF];
+            if (to == -1) noObject(o, "a relocation to a section left out of");
+            if (to <= -2) {
+                MName *n = &MN[-2 - to];
+                if (n->piece < 0) {
+                    importOf(-2 - to);
+                    if (kind == MR_CALL && n->stub < 0) n->stub = nStub++;
+                    if ((kind == MR_CALL || kind == MR_GOT_PAGE || kind == MR_GOT_LOW) && n->got < 0) n->got = nGot++;
+                    if (kind == MR_PAGE || kind == MR_LOW || kind == MR_TLV_PAGE || kind == MR_TLV_LOW) noLink("the address of a name of the system:", n->s, n->len);
+                    continue;
+                }
+                to = n->piece;
+            }
+            reach(to);
+        }
+    }
+}
+static u8 *mBytes(size_t n) { /* n more bytes at the end of the file, zeros */
+    if (mSize + n > mCap) {
+        size_t cap = (mSize + n) * 2;
+        mImage = mem(mImage, cap);
+        memset(mImage + mCap, 0, cap - mCap);
+        mCap = cap;
+    }
+    mSize += n;
+    return mImage + mSize - n;
+}
+static void mPut(const void *p, size_t n) { memcpy(mBytes(n), p, n); }
+static void mByte(int v) { *mBytes(1) = (u8)v; }
+static void m4(u32 v) { mPut(&v, 4); }
+static void m8(u64 v) { mPut(&v, 8); }
+static void mName16(const char *s) { memcpy(mBytes(16), s, strlen(s)); }
+static void mPad(size_t to) {
+    if (mSize % to) mBytes(to - mSize % to);
+}
+static void mUleb(u64 v) {
+    do {
+        mByte((int)(v & 127) | (v > 127 ? 128 : 0));
+        v >>= 7;
+    } while (v);
+}
+static int ulebSize(u64 v) {
+    int n = 1;
+    while (v >>= 7) n++;
+    return n;
+}
+static int fixOrder(const void *a, const void *b) {
+    const MFix *x = a, *y = b;
+    return x->at < y->at ? -1 : x->at > y->at;
+}
+static void fixAt(u64 at, i32 import, i64 add) {
+    GROW(MF, nMF, cMF);
+    MF[nMF++] = (MFix){at, import, add};
+}
+/* The names a library gives, as the loader looks them up: a tree of their common beginnings. */
+typedef struct {
+    u32 from, to, depth, at; /* the names from..to share their first `depth` bytes; where the node is written */
+} MNode;
+static int *given;
+static int nGiven;
+static MNode *MT;
+static int nMT, cMT;
+static int givenOrder(const void *a, const void *b) {
+    const MName *x = &MN[*(const int *)a], *y = &MN[*(const int *)b];
+    int c = memcmp(x->s, y->s, x->len < y->len ? x->len : y->len);
+    return c ? c : x->len < y->len ? -1 : x->len > y->len;
+}
+static u32 nextOf(const MNode *t, u32 k, u32 *depth) { /* the names from k that go the same way after t, and how far */
+    const MName *first = &MN[given[k]];
+    u32 end = k + 1;
+    while (end < t->to && MN[given[end]].s[t->depth] == first->s[t->depth]) end++;
+    const MName *last = &MN[given[end - 1]];
+    *depth = t->depth;
+    while (*depth < first->len && *depth < last->len && first->s[*depth] == last->s[*depth]) ++*depth;
+    return end;
+}
+static u64 mBase; /* where the file is loaded */
+static u32 exportTree(bool write, u32 start) { /* its size; the nodes' places come from the pass before */
+    u32 pos = 0;
+    int next = 1;
+    for (int k = 0; k < nMT; k++) {
+        MNode t = MT[k];
+        u32 from = t.from, kids = 0, depth;
+        bool ends = MN[given[from]].len == t.depth;
+        u64 address = ends ? MPc[MN[given[from]].piece].to + MN[given[from]].off - mBase : 0;
+        MT[k].at = pos;
+        if (write && mSize != start + pos) noLink("the tree of exported names", 0, 0);
+        u32 info = ends ? 1 + (u32)ulebSize(address) : 0;
+        if (write) {
+            mUleb(info);
+            if (ends) mUleb(0), mUleb(address);
+        }
+        pos += (u32)ulebSize(info) + info;
+        if (ends) from++;
+        for (u32 j = from; j < t.to; j = nextOf(&t, j, &depth)) kids++;
+        if (write) mByte((int)kids);
+        pos++;
+        for (u32 j = from; j < t.to;) {
+            u32 end = nextOf(&t, j, &depth);
+            if (next == nMT) {
+                GROW(MT, nMT, cMT);
+                MT[nMT++] = (MNode){j, end, depth, 0};
+            }
+            if (write) {
+                mPut(MN[given[j]].s + t.depth, depth - t.depth);
+                mByte(0);
+                mUleb(MT[next].at);
+            }
+            pos += depth - t.depth + 1 + (u32)ulebSize(MT[next].at);
+            next++;
+            j = end;
+        }
+    }
+    return pos;
+}
+static u32 mLow(u32 *word, const MObj *o) { /* how far an access shifts its place in the page */
+    u32 v = *word;
+    if ((v & 0x7FC00000) == 0x11000000) return 0; /* add */
+    if ((v & 0x3B000000) != 0x39000000) noObject(o, "an instruction it does not know in");
+    return v >> 30 ? v >> 30 : (v & 0x04800000) == 0x04800000 ? 4 : 0;
+}
+static u64 outAt[MP_ALL + 1], outBytes[MP_ALL], outFile[MP_ALL];
+static void mSection(int k) {
+    mName16(mpOut[k].name);
+    mName16(mpOut[k].segment);
+    m8(outAt[k]);
+    m8(outBytes[k]);
+    m4(k >= MP_TBSS ? 0 : (u32)outFile[k]);
+    m4(k == MP_BSS ? 14 : 4);
+    m4(0);
+    m4(0);
+    m4(mpOut[k].flags);
+    m4(0);
+    m4(0);
+    m4(0);
+}
+static void mSegment(const char *name, u64 at, u64 size, u64 file, u64 inFile, int prot, int first, int past) {
+    int n = 0;
+    for (int k = first; k < past; k++) n += outBytes[k] != 0;
+    m4(25);
+    m4(72 + 80 * (u32)n);
+    mName16(name);
+    m8(at);
+    m8(size);
+    m8(file);
+    m8(inFile);
+    m4((u32)prot);
+    m4((u32)prot);
+    m4((u32)n);
+    m4(0);
+    for (int k = first; k < past; k++)
+        if (outBytes[k]) mSection(k);
+}
+static u32 version(const char *s) { /* 27.0.1 */
+    u32 v[3] = {0};
+    for (int k = 0; k < 3 && *s; k++) {
+        while (*s >= '0' && *s <= '9') v[k] = v[k] * 10 + (u32)(*s++ - '0');
+        if (*s == '.') s++;
+    }
+    return v[0] << 16 | (v[1] & 255) << 8 | (v[2] & 255);
+}
+static const char *installName, *platformVersion = "11.0";
+enum { PAGE = 16384 };
+#define UP(v, a) (((v) + (a)-1) & ~(u64)((a)-1))
+static bool linkMac(const char *program) {
+    if (setjmp(unlinked)) return false;
+    bool library = installName != 0;
+    mMask = (1u << 17) - 1;
+    mBucket = malloc(((size_t)mMask + 1) * sizeof *mBucket);
+    if (!mBucket) noLink("no memory", 0, 0);
+    memset(mBucket, 255, ((size_t)mMask + 1) * sizeof *mBucket);
+    for (int k = 0; k < nMO; k++) readMac(k);
+    shareMac();
+    sortRelocations();
+    int entry = -1;
+    if (!library) {
+        entry = nameOfMac("_main", 5);
+        if (MN[entry].piece < 0) noLink("no main", 0, 0);
+        reach(MN[entry].piece);
+    } else {
+        given = malloc(((size_t)nMN + 1) * sizeof *given);
+        for (int k = 0; k < nMO; k++)
+            for (u32 y = 0; y < MO[k].nsym; y++) {
+                const u8 *e = MO[k].sym + 16 * y;
+                if ((e[4] & 0xff) != 0x0f || MO[k].to[y] > -2) continue; /* defined, seen from outside */
+                int g = -2 - MO[k].to[y];
+                given[nGiven++] = g;
+                reach(MN[g].piece);
+            }
+        if (!nGiven) noLink("no name to give", 0, 0);
+    }
+    follow();
+    /* Where each piece goes: in the order of the objects, as far into its alignment as it was. */
+    mBase = library ? 0 : 0x100000000ull;
+    u64 size[MP_ALL] = {0};
+    for (int k = 0; k < nPc; k++) {
+        MPiece *p = &MPc[k];
+        const MSec *s = &MO[p->obj].sec[p->sec];
+        if (!p->live) continue;
+        u64 a = 1ull << s->align, want = (s->addr + p->at) & (a - 1), at = size[s->out];
+        at += (want - at) & (a - 1);
+        if (s->align > 4 && s->out < MP_BSS) noObject(&MO[p->obj], "an alignment of more than 16 in");
+        p->to = at;
+        size[s->out] = at + p->size;
+    }
+    size[MP_STUBS] = 12u * (u32)nStub;
+    size[MP_GOT] = 8u * (u32)nGot;
+    size[MP_TDATA] = UP(size[MP_TDATA], 16); /* what is zero in a thread's copy follows at once */
+    u32 sections = 0, commands = 0, dylibName = library ? (u32)UP(24 + strlen(installName) + 1, 8) : 0;
+    for (int k = 0; k < MP_ALL; k++) sections += size[k] != 0;
+    u32 head = 3 * 72 + 80 * sections + 48 + 24 + 80 + 24 + 24 + 56 + 16;
+    commands = 3 + 7;
+    if (library) head += dylibName, commands++;
+    else head += 72 + 32 + 24, commands += 3;
+    u64 at = mBase + 32 + head + (library ? 1024 : 32); /* room for a longer name */
+    for (int k = 0; k < MP_ALL; k++) {
+        if (k == MP_GOT) at = UP(at, PAGE);
+        at = UP(at, 16);
+        if (k == MP_BSS) at = UP(at, PAGE);
+        outAt[k] = at;
+        outBytes[k] = size[k];
+        at += size[k];
+    }
+    u64 dataAt = outAt[MP_GOT], textEnd = dataAt - mBase, held = outAt[MP_TDATA] + size[MP_TDATA] - dataAt, dataFile = UP(held, PAGE), end = UP(at, PAGE);
+    if (size[MP_BSS] == 0) end = UP(outAt[MP_TBSS] + size[MP_TBSS], PAGE);
+    bool hasData = end > dataAt;
+    for (int k = 0; k < MP_ALL; k++) outFile[k] = k < MP_GOT ? outAt[k] - mBase : textEnd + outAt[k] - dataAt;
+    for (int k = 0; k < nPc; k++)
+        if (MPc[k].live) MPc[k].to += outAt[MO[MPc[k].obj].sec[MPc[k].sec].out];
+    /* The header comes last, once the sizes at the end are known. */
+    mBytes((size_t)(textEnd + dataFile));
+    for (int k = 0; k < nPc; k++) {
+        const MPiece *p = &MPc[k];
+        if (!p->live) continue;
+        const MObj *o = &MO[p->obj];
+        const MSec *s = &o->sec[p->sec];
+        if (!s->data) continue;
+        u8 *to = mImage + outFile[s->out] + (p->to - outAt[s->out]);
+        memcpy(to, s->data + p->at, p->size);
+        i64 add = 0;
+        for (u32 r = 0; r < p->nrel; r++) {
+            const u8 *e = s->rel + 8 * relOf[p->rel + r];
+            u32 how = get4(e + 4), y = how & 0xFFFFFF, place = get4(e) - p->at;
+            int kind = (int)(how >> 28), lg = (int)(how >> 25 & 3);
+            if (kind == MR_ADDEND) {
+                add = (i32)(y << 8) >> 8;
+                continue;
+            }
+            u8 *word = to + place;
+            u64 from = p->to + place, target = 0;
+            i32 piece = o->to[y];
+            const MName *n = 0;
+            if (piece <= -2) {
+                n = &MN[-2 - piece];
+                piece = n->piece;
+                if (piece >= 0) target = MPc[piece].to + n->off;
+            } else target = MPc[piece].to + o->off[y];
+            if (kind == MR_ABS) {
+                if (lg != 3 || place + 8ull > p->size || s->out < MP_GOT) noObject(o, "an address of a size it does not write in");
+                i64 more = (i64)get8(word) + add;
+                if (piece < 0) {
+                    fixAt(from, n->import, more);
+                    set8(word, 0);
+                } else {
+                    int out = MO[MPc[piece].obj].sec[MPc[piece].sec].out;
+                    if (s->out == MP_TVARS && (out == MP_TDATA || out == MP_TBSS)) set8(word, target + (u64)more - outAt[MP_TDATA]);
+                    else {
+                        set8(word, target + (u64)more);
+                        fixAt(from, -1, 0);
+                    }
+                }
+                add = 0;
+                continue;
+            }
+            u32 v = get4(word);
+            if (kind == MR_CALL) {
+                if (piece < 0) target = outAt[MP_STUBS] + 12u * (u32)n->stub;
+                i64 d = (i64)(target + (u64)add - from);
+                if ((v & 0x7C000000) != 0x14000000 || d % 4 || d < -(1 << 27) || d >= 1 << 27) noObject(o, "a call out of reach in");
+                v = (v & 0xFC000000) | ((u32)(d >> 2) & 0x3FFFFFF);
+            } else if (kind == MR_PAGE || kind == MR_GOT_PAGE || kind == MR_TLV_PAGE) {
+                if (piece < 0) target = outAt[MP_GOT] + 8u * (u32)n->got;
+                i64 d = (i64)((target + (u64)add) >> 12) - (i64)(from >> 12);
+                if ((v & 0x9F000000) != 0x90000000 || d < -(1 << 20) || d >= 1 << 20) noObject(o, "a page out of reach in");
+                v = (v & 0x9F00001F) | ((u32)d & 3) << 29 | ((u32)(d >> 2) & 0x7FFFF) << 5;
+            } else if (kind == MR_LOW || kind == MR_GOT_LOW || kind == MR_TLV_LOW) {
+                if (piece < 0) target = outAt[MP_GOT] + 8u * (u32)n->got;
+                else if (kind != MR_LOW) { /* its address is known: added, and no longer loaded from a table */
+                    if ((v & 0xFFC00000) != 0xF9400000) noObject(o, "a load it does not know in");
+                    v = 0x91000000 | (v & 0x3FF);
+                }
+                u32 low = (u32)(target + (u64)add) & 4095, lgOf_ = mLow(&v, o);
+                if (low & ((1u << lgOf_) - 1)) noObject(o, "an access out of alignment in");
+                v = (v & ~(4095u << 10)) | (low >> lgOf_) << 10;
+            } else noObject(o, "a relocation it does not know in");
+            set4(word, v);
+            add = 0;
+        }
+    }
+    for (int g = 0; g < nMN; g++) {
+        if (MN[g].got < 0) continue;
+        u64 slot = outAt[MP_GOT] + 8u * (u32)MN[g].got;
+        fixAt(slot, MN[g].import, 0);
+        if (MN[g].stub < 0) continue;
+        u64 stub = outAt[MP_STUBS] + 12u * (u32)MN[g].stub;
+        i64 d = (i64)(slot >> 12) - (i64)(stub >> 12);
+        u8 *w = mImage + (stub - mBase);
+        set4(w, 0x90000010 | ((u32)d & 3) << 29 | ((u32)(d >> 2) & 0x7FFFF) << 5); /* x16 */
+        set4(w + 4, 0xF9400210 | (u32)(slot & 4095) >> 3 << 10);
+        set4(w + 8, 0xD61F0200);
+    }
+    qsort(MF, (size_t)nMF, sizeof *MF, fixOrder);
+    int dataSegment = library ? 1 : 2;
+    u32 link = (u32)mSize, rebase = link;
+    mByte(0x11);
+    for (int k = 0; k < nMF;) {
+        int n = 1;
+        if (MF[k].import >= 0) {
+            k++;
+            continue;
+        }
+        while (k + n < nMF && MF[k + n].import < 0 && MF[k + n].at == MF[k].at + 8u * (u32)n) n++;
+        mByte(0x20 | dataSegment);
+        mUleb(MF[k].at - dataAt);
+        mByte(0x60);
+        mUleb((u64)n);
+        k += n;
+    }
+    mByte(0);
+    mPad(8);
+    u32 binds = (u32)mSize;
+    const MName **imported = calloc((size_t)nImp + 1, sizeof *imported);
+    for (int g = 0; g < nMN; g++)
+        if (MN[g].import >= 0) imported[MN[g].import] = &MN[g];
+    mByte(0x11); /* the first library: libSystem */
+    mByte(0x51);
+    for (int i = 0; i < nImp; i++) {
+        bool named = false;
+        for (int k = 0; k < nMF; k++) {
+            if (MF[k].import != i) continue;
+            if (!named) {
+                mByte(0x40);
+                mPut(imported[i]->s, imported[i]->len);
+                mByte(0);
+                named = true;
+            }
+            if (MF[k].add) noLink("an address after a name of the system:", imported[i]->s, imported[i]->len);
+            mByte(0x70 | dataSegment);
+            mUleb(MF[k].at - dataAt);
+            mByte(0x90);
+        }
+    }
+    mByte(0);
+    mPad(8);
+    u32 exports = (u32)mSize, exportSize = 0;
+    if (library) {
+        qsort(given, (size_t)nGiven, sizeof *given, givenOrder);
+        GROW(MT, nMT, cMT);
+        MT[nMT++] = (MNode){0, (u32)nGiven, 0, 0};
+        for (u32 was = ~0u; was != exportSize;) {
+            was = exportSize;
+            exportSize = exportTree(false, 0);
+        }
+        exportTree(false, 0);
+        exportTree(true, exports);
+        mPad(8);
+        exportSize = (u32)mSize - exports;
+    }
+    /* The names, for a debugger and a profiler, and for who reads what the file asks for: its own, those it gives, the system's. */
+    u32 symbols = (u32)mSize, own = 0, out_ = 0, strings = 1;
+    for (int pass = 0; pass < 2; pass++)
+        for (int k = 0; k < nMO; k++) {
+            const MObj *o = &MO[k];
+            for (u32 y = 0; y < o->nsym; y++) {
+                const u8 *e = o->sym + 16 * y;
+                const char *s = o->str + get4(e);
+                i32 piece = o->to[y];
+                u32 off = o->off[y], len;
+                bool shown = library && (e[4] & 0xff) == 0x0f;
+                if ((e[4] & 0xe0) || (e[4] & 0x0e) != 0x0e || shown != (pass == 1) || *s != '_') continue; /* l… and ltmp… are the compiler's */
+                if (piece <= -2) piece = MN[-2 - piece].piece;
+                if (piece < 0 || !MPc[piece].live) continue;
+                len = (u32)strlen(s);
+                int kind = MO[MPc[piece].obj].sec[MPc[piece].sec].out, section = 0;
+                for (int j = 0; j <= kind; j++) section += outBytes[j] != 0;
+                m4(strings);
+                mByte(shown ? 0x0f : 0x0e);
+                mByte(section);
+                mBytes(2);
+                m8(MPc[piece].to + off);
+                strings += len + 1;
+                *(pass ? &out_ : &own) += 1;
+            }
+        }
+    for (int i = 0; i < nImp; i++) {
+        m4(strings);
+        mByte(1);
+        mByte(0);
+        mByte(0);
+        mByte(1);
+        m8(0);
+        strings += imported[i]->len + 1;
+    }
+    u32 texts = (u32)mSize;
+    mByte(0);
+    for (int pass = 0; pass < 2; pass++)
+        for (int k = 0; k < nMO; k++) {
+            const MObj *o = &MO[k];
+            for (u32 y = 0; y < o->nsym; y++) {
+                const u8 *e = o->sym + 16 * y;
+                const char *s = o->str + get4(e);
+                i32 piece = o->to[y];
+                bool shown = library && (e[4] & 0xff) == 0x0f;
+                if ((e[4] & 0xe0) || (e[4] & 0x0e) != 0x0e || shown != (pass == 1) || *s != '_') continue;
+                if (piece <= -2) piece = MN[-2 - piece].piece;
+                if (piece < 0 || !MPc[piece].live) continue;
+                mPut(s, strlen(s) + 1);
+            }
+        }
+    for (int i = 0; i < nImp; i++) {
+        mPut(imported[i]->s, imported[i]->len);
+        mByte(0);
+    }
+    u32 textSize = (u32)mSize - texts;
+    mPad(16);
+    u32 sign = (u32)mSize;
+    const char *base = strrchr(program, '/');
+    base = base ? base + 1 : program;
+    u32 idLen = (u32)strlen(base) + 1, pages = (sign + 4095) / 4096, hashes = 88 + idLen, directory = hashes + 32 * pages,
+        signSize = (u32)UP(20 + directory, 16);
+    /* The header. */
+    size_t all = mSize;
+    mSize = 0;
+    m4(0xFEEDFACF);
+    m4(0x0100000C);
+    m4(0);
+    m4(library ? 6 : 2);
+    m4(commands + (hasData ? 0 : -1));
+    m4(head - (hasData ? 0 : 72));
+    m4(0x85 | (library ? 0x100000 : 0x200000) | (size[MP_TVARS] ? 0x800000 : 0));
+    m4(0);
+    if (!library) mSegment("__PAGEZERO", 0, mBase, 0, 0, 0, 0, 0);
+    mSegment("__TEXT", mBase, textEnd, 0, textEnd, 5, MP_TEXT, MP_GOT);
+    if (hasData) mSegment("__DATA", dataAt, end - dataAt, textEnd, dataFile, 3, MP_GOT, MP_ALL);
+    mSegment("__LINKEDIT", end, UP(sign + signSize - link, PAGE), link, sign + signSize - link, 1, 0, 0);
+    u32 dyld[12] = {0x80000022, 48, rebase, binds - rebase, binds, exports - binds, 0, 0, 0, 0, exportSize ? exports : 0, exportSize};
+    mPut(dyld, sizeof dyld);
+    u32 table[6] = {2, 24, symbols, own + out_ + (u32)nImp, texts, textSize};
+    mPut(table, sizeof table);
+    u32 dynamic[20] = {11, 80, 0, own, own, out_, own + out_, (u32)nImp};
+    mPut(dynamic, sizeof dynamic);
+    if (library) {
+        m4(13);
+        m4(dylibName);
+        m4(24);
+        m4(1);
+        m4(0);
+        m4(0);
+        memcpy(mBytes(dylibName - 24), installName, strlen(installName));
+    } else {
+        m4(14);
+        m4(32);
+        m4(12);
+        memcpy(mBytes(20), "/usr/lib/dyld", 13);
+    }
+    m4(27);
+    m4(24);
+    size_t uuid = mSize;
+    mBytes(16);
+    m4(50);
+    m4(24);
+    m4(1);
+    m4(version(platformVersion));
+    m4(version(platformVersion) & 0xFFFFFF00);
+    m4(0);
+    if (!library) {
+        m4(0x80000028);
+        m4(24);
+        m8(MPc[MN[entry].piece].to + MN[entry].off - mBase);
+        m8(0);
+    }
+    m4(12);
+    m4(56);
+    m4(24);
+    m4(2);
+    m4(1359 << 16);
+    m4(1 << 16);
+    memcpy(mBytes(32), "/usr/lib/libSystem.B.dylib", 26);
+    m4(29);
+    m4(16);
+    m4(sign);
+    m4(signSize);
+    if (mSize > outAt[MP_TEXT] - mBase) noLink("a header longer than its place", 0, 0);
+    mSize = all;
+    u8 id[32];
+    sha256Raw(mImage, sign, id);
+    id[6] = (id[6] & 15) | 0x30;
+    id[8] = (id[8] & 63) | 0x80;
+    memcpy(mImage + uuid, id, 16);
+    /* The signature: a list of one part, the directory, which has the hash of each 4,096 bytes before it. Its numbers start with their high byte. */
+    u8 *d = mBytes(signSize) + 20;
+    u32 numbers[] = {0xFADE0CC0, 20 + directory, 1, 0, 20, 0xFADE0C02, directory, 0x20400, 0x20002, hashes, 88, 0, pages, sign, 0x20020000 | 12};
+    for (u32 k = 0; k < LEN(numbers); k++) set4(d - 20 + 4 * k, __builtin_bswap32(numbers[k]));
+    set4(d + 68, 0);
+    set8(d + 64, 0);
+    set8(d + 72, __builtin_bswap64(textEnd));
+    set8(d + 80, __builtin_bswap64(library ? 0 : 1));
+    memcpy(d + 88, base, idLen);
+    for (u32 k = 0; k < pages; k++) sha256Raw(mImage + 4096u * k, k + 1 < pages ? 4096 : sign - 4096u * k, d + hashes + 32 * k);
+    /* Under another name, then in its place: the system keeps what it knows of a file that ran, by the file and not by its name. */
+    char *made = malloc(strlen(program) + 32);
+    if (!made) noLink("no memory", 0, 0);
+    sprintf(made, "%s.%d.new", program, (int)getpid());
+    bool written = writeFile(made, mImage, mSize) && !chmod(made, 0755) && !rename(made, program);
+    if (!written) {
+        unlink(made);
+        snprintf(linkWhy, sizeof linkWhy, "cannot write %s", program);
+    }
+    return written;
+}
+#endif
+
 typedef struct {
     const char *in, *to;
     u8 *made; /* the object, for the link */
     size_t size;
     char said[600];
 } Job;
-static Job *jobs;
+static Job *jobs; /* in memory that the processes share */
 static int nJob;
-static atomic_int nextJob;
+static atomic_int *nextJob;
 static bool linking, digesting;
+static bool child; /* a process of its own, whose memory goes with it */
 static void unit(Job *j) {
     char digest[65];
     if (digesting) {
@@ -8726,7 +10186,7 @@ static void unit(Job *j) {
     else {
         sha256(obj.b, obj.n, digest);
         snprintf(j->said, sizeof j->said, "ok %s", digest);
-        if (linking && (j->made = malloc(obj.n))) {
+        if (linking && !child && (j->made = malloc(obj.n))) {
             memcpy(j->made, obj.b, obj.n);
             j->size = obj.n;
         }
@@ -8734,9 +10194,9 @@ static void unit(Job *j) {
     free(text);
 }
 static void work(void) {
-    for (int k; (k = atomic_fetch_add(&nextJob, 1)) < nJob;) unit(&jobs[k]);
+    for (int k; (k = atomic_fetch_add(nextJob, 1)) < nJob;) unit(&jobs[k]);
 }
-/* The jobs, by so many threads; one that cannot be started leaves its units to the others. */
+/* The jobs, by so many threads or processes; one that cannot be started leaves its units to the others. */
 enum { STACK = 16 << 20 }; /* of a thread, in bytes: what follows a value from use to use calls itself */
 #if defined(_WIN32)
 static DWORD WINAPI worker(LPVOID x) {
@@ -8744,6 +10204,7 @@ static DWORD WINAPI worker(LPVOID x) {
     work();
     return 0;
 }
+static void *sharedRoom(size_t n) { return calloc(1, n); }
 static void workers(int threads) {
     HANDLE h[64];
     int started = 0;
@@ -8762,25 +10223,88 @@ static void *worker(void *x) {
     work();
     return x;
 }
-static void workers(int threads) {
-    pthread_t h[64];
+static void *sharedRoom(size_t n) {
+    void *room_ = mmap(0, n, PROT_READ | PROT_WRITE, MAP_SHARED | MAP_ANON, -1, 0);
+    return room_ == MAP_FAILED ? 0 : room_;
+}
+/* The units that are left, in a thread for its deep stack. */
+static void deep(void) {
+    pthread_t h;
     pthread_attr_t a;
-    int started = 0;
     pthread_attr_init(&a);
     pthread_attr_setstacksize(&a, STACK);
-    for (int k = 0; k < threads; k++) started += !pthread_create(&h[started], &a, worker, 0);
+    bool started = !pthread_create(&h, &a, worker, 0);
     pthread_attr_destroy(&a);
-    if (!started) work();
-    for (int k = 0; k < started; k++) pthread_join(h[k], 0);
+    if (started) pthread_join(h, 0);
+    else work();
+}
+static void workers(int threads) {
+    /* A process for each quarter of a megabyte of text, or four megabytes of objects: starting one takes a millisecond. */
+    i64 bytes = 0;
+    for (int k = 0; k < nJob; k++) {
+        struct stat s;
+        if (!stat(jobs[k].in, &s)) bytes += s.st_size;
+    }
+    i64 enough = bytes / (digesting ? 4 << 20 : 256 << 10) + 1;
+    if (threads > enough) threads = (int)enough;
+    pid_t started[64];
+    int many = 0;
+    for (int k = 1; k < threads; k++) {
+        pid_t one = fork();
+        if (!one) {
+            child = true;
+            deep();
+            _exit(0);
+        }
+        if (one > 0) started[many++] = one;
+    }
+    deep();
+    for (int k = 0; k < many; k++)
+        while (waitpid(started[k], 0, 0) < 0 && errno == EINTR) {}
+    for (int k = 0; k < nJob; k++)
+        if (!jobs[k].said[0]) snprintf(jobs[k].said, sizeof jobs[k].said, digesting ? "failed" : "refused by a process that stopped on it");
 }
 #endif
 
 /* The link of a file's lines, the program and then its objects: "linked", or why not. */
-#if !defined(_WIN32)
+#if defined(__APPLE__)
+/* On a Mac, lines that start with a tab say more: "library <its name for who loads it>", "platform <system's version>". */
+static const char *linkFile(const char *path, int threads) {
+    (void)threads;
+    if (!abi.mac) return "unlinked fletobj links for this machine only";
+    char *text = readFile(path), *program = 0;
+    if (!text) return "unlinked cannot read the link's list";
+    int lines = 0;
+    for (char *p = text; *p; p++) lines += *p == '\n';
+    MO = calloc((size_t)lines + 2, sizeof *MO);
+    if (!MO) return "unlinked no memory";
+    for (char *p = text; *p;) {
+        char *end = strchr(p, '\n');
+        *end = 0;
+        if (!strncmp(p, "\tlibrary ", 9)) installName = p + 9;
+        else if (!strncmp(p, "\tplatform ", 10)) platformVersion = p + 10;
+        else if (*p && !program) program = p;
+        else if (*p) {
+            for (int k = 0; k < nJob; k++)
+                if (jobs[k].made && !strcmp(jobs[k].to, p)) {
+                    MO[nMO].b = jobs[k].made;
+                    MO[nMO].n = jobs[k].size;
+                }
+            MO[nMO++].path = p;
+        }
+        p = end + 1;
+    }
+    static char said[sizeof linkWhy + 16];
+    if (!nMO) return "unlinked no object";
+    if (linkMac(program)) return "linked";
+    snprintf(said, sizeof said, "unlinked %s", linkWhy);
+    return said;
+}
+#elif !defined(_WIN32)
 static const char *linkFile(const char *path, int threads) {
     (void)path;
     (void)threads;
-    return "unlinked fletobj links programs on Windows only";
+    return "unlinked fletobj links programs on Windows and on a Mac only";
 }
 #else
 static const char *linkFile(const char *path, int threads) {
@@ -8813,7 +10337,9 @@ static const char *linkFile(const char *path, int threads) {
 #endif
 
 static int command(int argc, char **argv) {
-#if defined(__aarch64__)
+#if defined(__aarch64__) && defined(__APPLE__)
+    appleArm64();
+#elif defined(__aarch64__)
     arm64();
 #elif !defined(_WIN32)
     systemV(true);
@@ -8828,6 +10354,7 @@ static int command(int argc, char **argv) {
     if (argc > 3 && !strcmp(argv[1], "-target")) { /* the machine of the objects, else this one */
         if (!strcmp(argv[2], "linux-x64")) systemV(true);
         else if (!strcmp(argv[2], "linux-arm64")) arm64();
+        else if (!strcmp(argv[2], "macos-arm64")) appleArm64();
         else if (strcmp(argv[2], "windows-x64") || abi.sysv) {
             fprintf(stderr, "fletobj: no objects for %s here\n", argv[2]);
             return 2;
@@ -8865,7 +10392,7 @@ static int command(int argc, char **argv) {
                         "       fletobj -j <threads> -digest <file> -report <file>\n"
                         "       fletobj -j <threads> -link <file> [-report <file>]\n"
                         "       fletobj unit.ll object.o\n"
-                        "first, for the objects of another machine: -target windows-x64, linux-x64 or linux-arm64\n");
+                        "first, for the objects of another machine: -target windows-x64, linux-x64, linux-arm64 or macos-arm64\n");
         return 2;
     }
     linking = toLink != 0;
@@ -8876,8 +10403,9 @@ static int command(int argc, char **argv) {
     }
     int lines = 0;
     for (char *p = text; *p; p++) lines += *p == '\n';
-    jobs = calloc((size_t)lines + 1, sizeof *jobs);
-    if (!jobs) return 1;
+    jobs = sharedRoom(((size_t)lines + 1) * sizeof *jobs);
+    nextJob = sharedRoom(sizeof *nextJob);
+    if (!jobs || !nextJob) return 1;
     for (char *p = text; *p;) {
         char *end = strchr(p, '\n'), *tab = memchr(p, '\t', (size_t)(end - p));
         *end = 0;

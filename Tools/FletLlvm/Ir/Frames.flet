@@ -14,8 +14,10 @@ import Ir.StackEffects.{opPops, opPushes};
 
 /// The facts of a whole program: `module`, whose functions' codes end at `ends`, entered by its top-level code, then
 /// one of the functions `entries`. The code of `module` is rewritten for what is known of its globals (Globals.flet).
-export fun factsOf(module: Module, ends: List<Int>, entries: List<Int>): Facts {
-    Kinds kinds = analysed(module, ends, entries, settleGlobals(module, ends));
+/// `called`, of a library: the functions its callers call (analysed).
+export fun factsOf(module: Module, ends: List<Int>, entries: List<Int>, called: List<Int>? = null): Facts {
+    List<Int> none = [];
+    Kinds kinds = analysed(module, ends, entries, settleGlobals(module, ends, called != null), called ?? none);
     kinds.settle();
     Frames frames = Frames(module, kinds, ends);
     frames.find();

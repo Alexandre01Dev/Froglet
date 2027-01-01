@@ -449,6 +449,19 @@ export class LibWriter {
         this.diagnostics.add(LibProblem("FLETC1515", message));
     }
 
+    /// The compiled functions that the library's callers call, when that is all they do with what it makes: an application's
+    /// page, say. Null when they are given what they can change, or read piece by piece: a list, a record, an object, a function.
+    fun onlyCalled(): List<Int>? {
+        if (this.handles.length + this.records.length + this.enums.length + this.elements.length + this.shapes.length > 0) {
+            return null;
+        }
+        List<Int> ids = [];
+        for (f in this.functions) {
+            if (f.id >= 0) { ids.add(f.id); }
+        }
+        return ids;
+    }
+
     fun whereOf(entry: LibExport, functionName: String): String {
         String? description = entry.description;
         if (description != null) {

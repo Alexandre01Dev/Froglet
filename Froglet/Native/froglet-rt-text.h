@@ -3570,6 +3570,19 @@ static inline int32_t froglet_lib_text_from_utf8(const char *utf8, size_t length
     return FROGLET_LIB_OK;
 }
 
+/* How many of the bytes of UTF-8 from `at` are ASCII, up to the first that is not, by eights: most of what a program reads. */
+static inline size_t froglet_utf8_plain(const uint8_t *bytes, size_t length, size_t at) {
+    size_t from = at;
+    uint64_t eight;
+    while (length - at >= 8) {
+        memcpy(&eight, bytes + at, 8);
+        if ((eight & 0x8080808080808080ull) != 0)
+            break;
+        at += 8;
+    }
+    return at - from;
+}
+
 /*
  * A String as `malloc`ed UTF-8 with a NUL after its `*length` bytes, encoded as .NET encodes one and as `print`
  * writes it: a lone surrogate becomes U+FFFD. Returns NULL when out of memory.
@@ -3586,6 +3599,17 @@ static inline char *froglet_lib_text_to_utf8(FrogletValue value, size_t *length)
         }
         size_t at = 0;
         for (int64_t index = 0; index < text->length; index++) {
+            if (!text->wide) {
+                /* A byte a unit: those that are ASCII go as they are. */
+                size_t plain = froglet_utf8_plain(froglet_text_bytes(text), (size_t)text->length, (size_t)index);
+                if (plain > 0) {
+                    if (pass == 1)
+                        memcpy(out + at, froglet_text_bytes(text) + index, plain);
+                    at += plain;
+                    index += (int64_t)plain - 1;
+                    continue;
+                }
+            }
             uint32_t point = froglet_text_unit(text, index);
             if (point >= 0xD800u && point <= 0xDBFFu && index + 1 < text->length) {
                 uint32_t low = froglet_text_unit(text, index + 1);

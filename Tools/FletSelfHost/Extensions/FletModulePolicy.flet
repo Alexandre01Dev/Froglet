@@ -19,7 +19,7 @@ import Diagnostics.DiagnosticBag.{DiagnosticBag};
 import Extensions.FletPackageLimits.{FletCoreKeywords};
 import Extensions.FletFreshNames.{FletFreshNames};
 import Extensions.FletSyntaxPolicy.{FletSyntaxPolicy};
-import Lexing.Lexer.{Lexer};
+import Lexing.Lexer.{Lexer, LexedSource};
 import Parsing.CoreSyntax.{coreSyntax};
 import Host.Files.{environmentVariable};
 import ProjectSystem.FletModularity.{FletModularity, isModulePath, isTestFile, extensionOf};
@@ -182,7 +182,7 @@ export class FletModulePolicy {
         if (!this.concerns(source)) { return source; }
         if (source.filePath == this.entryPath) { this.testReplacements.clear(); }
         List<SyntaxToken> tokens = [];
-        for (token in Lexer(source).lexAll()) {
+        for (token in Lexer.read(source).tokens) {
             if (token.kind != SyntaxKind.NewLineToken) { tokens.add(token); }
         }
         Int before = errors.count();
