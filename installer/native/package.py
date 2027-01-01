@@ -41,7 +41,8 @@ def pack(src, exe, revision, dest, machine):
         runner = machine_of(machine, revision, rid)
         shutil.copyfile(runner, stage/'fletvm'/runner.name)
         for part in ('runtime','ai'):
-            sp.run(['sh', src/f'installer/{part}/assemble.sh', src, stage/part], check=True, stdout=sp.DEVNULL)
+            # (Given the frog, the runtime's has it compile what programs are linked with, on a Mac: else the first build in a new home does.)
+            sp.run(['sh', src/f'installer/{part}/assemble.sh', src, stage/part] + ([exe] if part == 'runtime' else []), check=True, stdout=sp.DEVNULL)
         for file in ('LICENSE','LICENSE-MIT','LICENSE-APACHE','LICENSE-MPL'):
             shutil.copyfile(src/file, stage/file)
         for path in ('FrogCliSelfHost','FletSelfHost','FletLlvm','FletLlvm/runtime'):
@@ -59,7 +60,7 @@ def pack(src, exe, revision, dest, machine):
                 if re.search(rb'/Users/alexandre|192\.168\.\d+\.|-----BEGIN (?:OPENSSH |RSA |EC )?PRIVATE KEY-----',path.read_bytes()):
                     raise ValueError('Private data in '+key)
                 info = tarfile.TarInfo(key)
-                info.mode = 0o755 if key=='bin/frog' else 0o644
+                info.mode = 0o755 if key == 'bin/frog' or key.startswith('runtime/prebuilt/fletobj-') else 0o644
                 info.size = path.stat().st_size
                 with path.open('rb') as data:
                     archive.addfile(info, data)
