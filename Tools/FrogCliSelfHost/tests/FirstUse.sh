@@ -78,7 +78,7 @@ EOF
 
 # ── the calls: each gives "=== <name>", what it says, then "exit <code>" ──
 calls=(
-    "new|\"new\", \"$p/hello\", \"--agent-files\""
+    "new|\"new\", \"$p/hello\""
     "build|\"build\""
     "check-plain|\"check\", \"$p/screen/plain.fletx\""
     "check-moss|\"check\", \"$p/screen/site/app.fletx\""
@@ -88,7 +88,7 @@ calls=(
     "ai-skills|\"ai\", \"skills\""
     "new-ui|\"new\", \"$p/windowed\", \"--ui\""
     "doctor|\"doctor\""
-    "new-kept|\"new\", \"$p/kept\", \"--agent-files\""
+    "new-kept|\"new\", \"$p/kept\""
     "ai-skills-kept|\"ai\", \"skills\", \"$p/kept2\""
     "check-told|\"check\", \"$p/told/bad.flet\""
     "check-loose|\"check\", \"$p/loose/bad.flet\""
