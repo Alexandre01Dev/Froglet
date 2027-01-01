@@ -11,7 +11,7 @@
  *              again; what a loop does not change is done before it;
  *   choose     which nodes an instruction does together: an address, a load, a test and its branch;
  *   scan       registers, by a linear scan that splits lives, the cold blocks last;
- *   write      the code, of x86-64 or of ARM64, in an object for Windows (COFF) or for Linux (ELF).
+ *   write      the code, of x86-64 or of ARM64, in an object for Windows (COFF), for Linux (ELF) or for macOS (Mach-O).
  *
  *   fletobj -j <threads> -list <file> -report <file> [-link <file>]
  *       the list: one "<unit.ll><tab><object.o>" a line; the report: one line a unit, in the list's order,
@@ -25,7 +25,7 @@
  *       "ok <SHA-256>" or "failed", one line for each file named in the list.
  *   fletobj unit.ll object.o
  *       one unit, for trying it by hand; exit code 0, 3 when refused, 1 when failed.
- *   -target <windows-x64 | linux-x64 | linux-arm64>, first
+ *   -target <windows-x64 | linux-x64 | linux-arm64 | macos-arm64>, first
  *       objects for that machine instead of this one.
  */
 #if defined(_WIN32)
@@ -51,6 +51,11 @@ typedef int16_t i16;
 typedef uint64_t u64;
 typedef int64_t i64;
 
+/* -DFRAMES=1, for a profiler (ARM64): each function that calls keeps x29 and x30 side by side and x29 on them, as the
+ * sampling tools of macOS and Linux follow the calls. */
+#ifndef FRAMES
+#define FRAMES 0
+#endif
 #ifdef DUMP
 static int offBits;
 #define OFF(b) (offBits & (b))
@@ -411,6 +416,7 @@ typedef struct {
     u32 off;
     u32 writes; /* a function: the kinds of memory a call of it can change */
     bool ext, cold;
+    bool hidden; /* seen by the other objects of its program or library, not outside it */
 } Sym; /* sec: 0 undefined, else 1.. */
 TLS Sym *S;
 TLS int nS, cS, *symTab, capS;
@@ -938,6 +944,8 @@ static Val inlined(Inline *f, int t, Val *args, int n, int failed) {
         }
     return r;
 }
+struct Args;
+static void checkArguments(const Val *args, int n);
 static Val call(const char **p, int scope) {
     int t = type(p);
     need(p, " ");
@@ -962,12 +970,13 @@ static Val call(const char **p, int scope) {
                 need(p, "ptr ");
                 int a = frameOf(p, scope);
                 need(p, ", i8 0, i64 ");
-                i64 len = number(p);
+                bool known = **p != '%'; /* else a length the program finds as it runs */
+                i64 len = known ? number(p) : 0;
+                int length = known ? -1 : operand(T_I64, p, scope).lo;
                 need(p, ", i1 false)");
                 address(a);
-                if (len > 256 || len % 8) {
-                    int a0 = nA;
-                    int as[3] = {a, cst(0), cst(len)};
+                if (!known || len > 256 || len % 8) {
+                    int as[3] = {a, cst(0), known ? cst(len) : length}, a0 = nA;
                     for (int k = 0; k < 3; k++) {
                         GROW(A, nA, cA);
                         A[nA++] = as[k];
@@ -1035,6 +1044,7 @@ static Val call(const char **p, int scope) {
         asked.ok = ok;
         return r;
     }
+    checkArguments(args, n);
     int a0 = nA;
     for (int i = 0; i < n; i++) {
         if (args[i].t == T_FV || args[i].t == T_II || args[i].t == T_IO) die("a value passed whole", *p);
@@ -3399,6 +3409,7 @@ static const u8 argWin[] = {RCX, RDX, R8, R9}, argSys[] = {RDI, RSI, RDX, RCX, R
 static struct Abi {
     bool sysv, elf; /* System V's convention (Linux), else Windows' x64 one; objects in ELF, else in COFF */
     bool arm; /* ARM64's instructions and its convention, close to System V's */
+    bool mac; /* with arm and elf: Apple's convention, and objects in Mach-O */
     const u8 *argG;
     int nArgG;
     u32 callerG, calleeG, callerX, calleeX;
@@ -3406,10 +3417,10 @@ static struct Abi {
     const u8 *orderG, *orderX;
     int nOrderG, nOrderX;
     int regs; /* how many numbers they take, of both classes */
-} abi = {false, false, false, argWin, 4, R(RAX) | R(RCX) | R(RDX) | R(R8) | R(R9) | R(R10),
+} abi = {false, false, false, false, argWin, 4, R(RAX) | R(RCX) | R(RDX) | R(R8) | R(R9) | R(R10),
          R(RBX) | R(RSI) | R(RDI) | R(RBP) | R(R12) | R(R13) | R(R14) | R(R15), 0x1F, 0xFFC0, X0 + 5, orderWin, orderXW, sizeof orderWin, sizeof orderXW, 32};
 static void systemV(bool elf) {
-    abi = (struct Abi){true, elf, false, argSys, 6, R(RAX) | R(RCX) | R(RDX) | R(RSI) | R(RDI) | R(R8) | R(R9) | R(R10),
+    abi = (struct Abi){true, elf, false, false, argSys, 6, R(RAX) | R(RCX) | R(RDX) | R(RSI) | R(RDI) | R(R8) | R(R9) | R(R10),
                        R(RBX) | R(RBP) | R(R12) | R(R13) | R(R14) | R(R15), 0x7FFF, 0, X0 + 15, orderSys, orderXS, sizeof orderSys, sizeof orderXS, 32};
 }
 static void arm64(void) { /* the same registers by number, but for the doubles' and those of the arguments */
@@ -3426,6 +3437,10 @@ static void arm64(void) { /* the same registers by number, but for the doubles' 
     abi.nOrderG = sizeof orderArm;
     abi.nOrderX = sizeof orderXA;
     abi.regs = 64;
+}
+static void appleArm64(void) { /* x18, which Apple keeps for itself, is none of armOf's */
+    arm64();
+    abi.mac = true;
 }
 #undef R
 #define CALLER_G abi.callerG
@@ -3447,6 +3462,17 @@ static int nextArg(struct Args *a, bool real) {
     if (real && a->x < 8) return X0 + a->x++;
     if (!real && a->g < abi.nArgG) return abi.argG[a->g++];
     return HOME + a->words++;
+}
+/* Where the next argument of type t goes. Apple's ARM64 packs those of the stack, each in its own size, where a word is
+ * taken here for each; and has the caller extend a byte or a half, which only an i1, 0 or 1 in its whole register, is. */
+static int nextTyped(struct Args *a, int t) {
+    int to = nextArg(a, t == T_DBL);
+    if (abi.mac && (t == T_I8 || t == T_I16 || (t < T_I64 && to >= HOME))) die("a narrow argument", 0);
+    return to;
+}
+static void checkArguments(const Val *args, int n) {
+    struct Args at = {0};
+    for (int k = 0; k < n; k++) nextTyped(&at, args[k].t);
 }
 TLS int nFront; /* the blocks written before the prologue, 0 when it comes first */
 /* Whether a block can be written before the prologue: it calls nothing and has nothing in the frame. */
@@ -6897,6 +6923,8 @@ static void armSaved(bool load) {
     int r[24], n = 0, k = 0;
     i64 to = savedAt;
     for (int j = 0; j < savedG; j++) r[n++] = armOf[saved[j]];
+    i64 record = to + 8 * n;
+    if (keepsLink && FRAMES) r[n++] = 29;
     if (keepsLink) r[n++] = LINK;
     int doubles = n;
     for (int j = savedG; j < nSaved; j++) r[n++] = armOf[saved[j]];
@@ -6918,6 +6946,7 @@ static void armSaved(bool load) {
         k += two ? 2 : 1;
         to += two ? 16 : 8;
     }
+    if (!load && keepsLink && FRAMES) addNumber(29, STACK_AT, record);
     if (load) {
         if (first) a64(one);
         else addNumber(STACK_AT, STACK_AT, frame);
@@ -7198,7 +7227,7 @@ static void writeFunction(int symbol) {
     if (abi.arm) {
         keepsLink = calls;
         savedAt = off = (off + 7) & ~7;
-        off += 8 * (nSaved + calls);
+        off += 8 * (nSaved + calls + (calls && FRAMES));
     } else if (nSaved > savedG) {
         off = (off + 15) & ~15;
         savedAt = off;
@@ -7328,7 +7357,7 @@ static void function(const char *p, int symbol, const char *params) {
         const char *s = ident(&q, &n);
         if (t < T_I1 || t > T_DBL) die("a parameter", params);
         int v = mk(N_PARAM, t, -1, -1);
-        N[v].x = nextArg(&args, t == T_DBL);
+        N[v].x = nextTyped(&args, t);
         if (t == T_I1) { /* the caller answers for the low bit only */
             N[v].t = T_I32;
             v = mk(N_AND, T_I32, v, cst(1));
@@ -7370,10 +7399,11 @@ static void global(const char *p) {
     const char *s = ident(&p, &n);
     int y = symOf(s, n);
     need(&p, " = ");
-    bool local = false, ext = false, ro = false;
+    bool local = false, ext = false, ro = false, hidden = false;
     for (;;) {
         if (eat(&p, "private ") || eat(&p, "internal ")) local = true;
         else if (eat(&p, "external ")) ext = true;
+        else if (eat(&p, "hidden ")) hidden = true;
         else if (eat(&p, "unnamed_addr "))
             ;
         else if (eat(&p, "constant ")) {
@@ -7391,6 +7421,7 @@ static void global(const char *p) {
     if (t != T_ARR || *p != 'c') alignSec(d, t == T_ARR && !addresses ? 4 : 8, 0);
     S[y].sec = ro ? RDATA : DATA;
     S[y].ext = !local;
+    S[y].hidden = hidden;
     S[y].off = d->n;
     if (*p == 'c') {
         p += 2;
@@ -7729,7 +7760,7 @@ static void writeElf(void) {
         if (y->coff < 0) continue;
         w4(str);
         w1(1 << 4 | (y->sec == TEXT ? 2 : y->sec ? 1 : 0));
-        w1(0);
+        w1(y->hidden ? 2 : 0);
         w2(y->sec);
         w8(y->sec ? y->off : 0);
         w8(0);
@@ -7757,6 +7788,165 @@ static void writeElf(void) {
         w8(rela || k == E_SYM ? 24 : 0);
     }
 }
+/* The object for macOS on ARM64: header, one segment of three sections, their relocations, symbols and strings. A call of
+ * a function that the unit keeps to itself is written here, for good: without MH_SUBSECTIONS_VIA_SYMBOLS the linker takes
+ * each section as one piece. Everything else names a symbol, as Apple's linker wants it: one at the start of each section
+ * (ltmp1 to ltmp3) stands for what has no name outside. Relocations go from the end to the start, each addend before its own. */
+static void machRelocations(int k, Sec *to, int *count) {
+    *count = 0;
+    for (int r = sec[k].nr; r-- > 0;) {
+        struct Rel *e = &sec[k].r[r];
+        int section = e->sym < 0 ? -e->sym : S[e->sym].coff < 0 ? S[e->sym].sec : 0;
+        i64 add = section && e->sym >= 0 ? S[e->sym].off : 0;
+        u32 sym = (u32)(section ? section - 1 : S[e->sym].coff), how;
+        u32 *word = (u32 *)(void *)(sec[k].b + e->at);
+        if (e->type == 1) { /* the address, in 8 bytes, with what is to be added there */
+            i64 v;
+            memcpy(&v, word, 8);
+            v += add;
+            memcpy(word, &v, 8);
+            put4(to, e->at);
+            put4(to, 0x0E000000 | sym);
+            ++*count;
+            continue;
+        }
+        add += e->add;
+        if (e->type == R_CALL) {
+            if (section) {
+                *word = 0x94000000 | ((u32)((add - (i64)e->at) / 4) & 0x3FFFFFF);
+                continue;
+            }
+            if (add) die("a call into a function", 0);
+            how = 0x2D000000;
+        } else how = e->type == R_PAGE ? 0x3D000000 : 0x4C000000;
+        if (add < -(1 << 23) || add >= 1 << 23) die("an address too far from its symbol", 0);
+        if (add) {
+            put4(to, e->at);
+            put4(to, 0xA4000000 | ((u32)add & 0xFFFFFF));
+            ++*count;
+        }
+        put4(to, e->at);
+        put4(to, how | sym);
+        ++*count;
+    }
+}
+static void writeMach(void) {
+    static const char names[4][2][16] = {{"", ""}, {"__text", "__TEXT"}, {"__const", "__TEXT"}, {"__data", "__DATA"}};
+    static _Thread_local Sec rels;
+    enum { HEAD = 32 + 72 + 3 * 80 + 24 + 24 + 80 };
+    int nr[4] = {0}, ns = 3, defined = 0;
+    numbered(3);
+    /* The defined ones first, then those asked for. */
+    for (int want = 1; want >= 0; want--)
+        for (int k = 0; k < nS; k++)
+            if (S[k].coff >= 0 && (S[k].sec != 0) == want) {
+                S[k].coff = ns++;
+                defined += want;
+            }
+    u32 at[5] = {0}, pos = 0, from[4] = {0}, str = 1;
+    for (int k = 1; k < 4; k++) {
+        at[k] = pos;
+        pos = (pos + sec[k].n + 15) & ~15u;
+    }
+    rels.n = 0;
+    for (int k = 1; k < 4; k++) {
+        from[k] = rels.n;
+        machRelocations(k, &rels, &nr[k]);
+    }
+    u32 fixups = HEAD + pos, syms = fixups + rels.n, strings = syms + 16 * (u32)ns;
+    w4(0xFEEDFACF);
+    w4(0x0100000C);
+    w4(0);
+    w4(1);
+    w4(4);
+    w4(HEAD - 32);
+    w4(0);
+    w4(0);
+    w4(25); /* LC_SEGMENT_64 */
+    w4(72 + 3 * 80);
+    put(&obj, names[0][0], 16);
+    w8(0);
+    w8(pos);
+    w8(HEAD);
+    w8(pos);
+    w4(7);
+    w4(7);
+    w4(3);
+    w4(0);
+    for (int k = 1; k < 4; k++) {
+        put(&obj, names[k][0], 16);
+        put(&obj, names[k][1], 16);
+        w8(at[k]);
+        w8(sec[k].n);
+        w4(HEAD + at[k]);
+        w4(4);
+        w4(nr[k] ? fixups + from[k] : 0);
+        w4((u32)nr[k]);
+        w4(k == TEXT ? 0x80000400 : 0);
+        w4(0);
+        w4(0);
+        w4(0);
+    }
+    w4(50); /* LC_BUILD_VERSION: macOS 11, the first one on ARM64 */
+    w4(24);
+    w4(1);
+    w4(11 << 16);
+    w4(0);
+    w4(0);
+    w4(2); /* LC_SYMTAB */
+    w4(24);
+    w4(syms);
+    w4((u32)ns);
+    w4(strings);
+    u32 sizeAt = obj.n;
+    w4(0);
+    w4(11); /* LC_DYSYMTAB */
+    w4(80);
+    w4(0);
+    w4(3);
+    w4(3);
+    w4((u32)defined);
+    w4(3 + (u32)defined);
+    w4((u32)(ns - 3 - defined));
+    for (int k = 0; k < 12; k++) w4(0);
+    for (int k = 1; k < 4; k++) {
+        if (sec[k].n) put(&obj, sec[k].b, sec[k].n);
+        padTo(HEAD + (k < 3 ? at[k + 1] : pos));
+    }
+    if (rels.n) put(&obj, rels.b, rels.n);
+    for (int k = 1; k < 4; k++) {
+        w4(str);
+        w1(0x0E);
+        w1(k);
+        w2(0);
+        w8(at[k]);
+        str += 6;
+    }
+    for (int want = 1; want >= 0; want--)
+        for (int k = 0; k < nS; k++) {
+            Sym *y = &S[k];
+            if (y->coff < 0 || (y->sec != 0) != want) continue;
+            w4(str);
+            w1(want ? y->hidden ? 0x1F : 0x0F : 0x01);
+            w1(y->sec);
+            w2(0);
+            w8(want ? at[y->sec] + y->off : 0);
+            str += (u32)y->len + 2;
+        }
+    u32 start = obj.n;
+    w1(0);
+    put(&obj, "ltmp1\0ltmp2\0ltmp3", 18);
+    for (int want = 1; want >= 0; want--)
+        for (int k = 0; k < nS; k++)
+            if (S[k].coff >= 0 && (S[k].sec != 0) == want) {
+                w1('_');
+                put(&obj, S[k].s, (u32)S[k].len);
+                w1(0);
+            }
+    padTo((obj.n + 7) & ~7u);
+    u32 size = obj.n - start;
+    memcpy(obj.b + sizeAt, &size, 4);
+}
 /* Reads the unit `text` (ending with a line end and a 0) and leaves its object in obj; false, with `why`, when refused.
  */
 static bool translate(char *text) {
@@ -7777,7 +7967,7 @@ static bool translate(char *text) {
             p++;
             continue;
         }
-        eat(&q, "internal ");
+        if (!eat(&q, "internal ")) eat(&q, "hidden ");
         type(&q);
         need(&q, " @");
         int n;
@@ -7796,7 +7986,7 @@ static bool translate(char *text) {
         if (*p == '@') global(p);
         else if (*p == 'd' && eat(&p, "define ")) {
             const char *q = p;
-            bool in_ = eat(&q, "internal ");
+            bool in_ = eat(&q, "internal "), hidden = !in_ && eat(&q, "hidden ");
             type(&q);
             need(&q, " @");
             int n;
@@ -7814,6 +8004,7 @@ static bool translate(char *text) {
                 S[y].inl = k;
             } else {
                 S[y].ext = !in_;
+                S[y].hidden = hidden;
                 function(b, y, q);
             }
             p = close + 2;
@@ -7824,7 +8015,8 @@ static bool translate(char *text) {
             die("a line outside functions", p);
         p = end + 1;
     }
-    if (abi.elf) writeElf();
+    if (abi.mac) writeMach();
+    else if (abi.elf) writeElf();
     else writeCoff();
     return true;
 }
@@ -8813,7 +9005,9 @@ static const char *linkFile(const char *path, int threads) {
 #endif
 
 static int command(int argc, char **argv) {
-#if defined(__aarch64__)
+#if defined(__aarch64__) && defined(__APPLE__)
+    appleArm64();
+#elif defined(__aarch64__)
     arm64();
 #elif !defined(_WIN32)
     systemV(true);
@@ -8828,6 +9022,7 @@ static int command(int argc, char **argv) {
     if (argc > 3 && !strcmp(argv[1], "-target")) { /* the machine of the objects, else this one */
         if (!strcmp(argv[2], "linux-x64")) systemV(true);
         else if (!strcmp(argv[2], "linux-arm64")) arm64();
+        else if (!strcmp(argv[2], "macos-arm64")) appleArm64();
         else if (strcmp(argv[2], "windows-x64") || abi.sysv) {
             fprintf(stderr, "fletobj: no objects for %s here\n", argv[2]);
             return 2;
@@ -8865,7 +9060,7 @@ static int command(int argc, char **argv) {
                         "       fletobj -j <threads> -digest <file> -report <file>\n"
                         "       fletobj -j <threads> -link <file> [-report <file>]\n"
                         "       fletobj unit.ll object.o\n"
-                        "first, for the objects of another machine: -target windows-x64, linux-x64 or linux-arm64\n");
+                        "first, for the objects of another machine: -target windows-x64, linux-x64, linux-arm64 or macos-arm64\n");
         return 2;
     }
     linking = toLink != 0;

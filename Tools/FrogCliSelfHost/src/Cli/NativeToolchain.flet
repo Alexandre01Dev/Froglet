@@ -8,7 +8,6 @@ import Llvm.Ir.Kinds.{Facts};
 import Cli.NativeSources.{buildCarried};
 import Cli.ExternLibraries.{GivenLibrary, givenLibraries, givenFile, externCheckSource, missingSymbols};
 import Cli.BuildCache.{aloneIn, textTag, cachesDisabled, copyFile, compilerIdentity, emitterIdentity, slotNumber};
-import Cli.MachObject.{macObject};
 import Llvm.Ir.FullEmitter.{emitFullModule, FullUnits};
 import Llvm.Ir.UnitShares.{UnitShare, ShareReader, shareOf};
 import Llvm.Ir.ExternCalls.{externFile};
@@ -1096,7 +1095,6 @@ export class IrObjectCache {
     // The code writer (fletobj): its program, and the tag of its source; "" when clang compiles the units.
     var writer: String = "";
     var writerTag: String = "";
-    var mac: Bool = false;
     // The link it does once the units are written (writeLinkList): the file that names the program and its objects, ""
     // for none. Then whether the program was made, and why not.
     var linkList: String = "";
@@ -1394,23 +1392,21 @@ export class IrObjectCache {
         List<Int> order = longestFirstOrder(this.writerSizes);
         List<String> jobs = [];
         for (i in order) {
-            jobs.add("${this.writerUnits[i]}\t${this.writerObjects[i]}" + (if (this.mac) ".elf" else ""));
+            jobs.add("${this.writerUnits[i]}\t${this.writerObjects[i]}");
         }
         String listPath = combine(workDir, "fletobj.txt");
         String reportPath = combine(workDir, "fletobj.report");
         List<String> report = [];
         if (writeAllText(listPath, jobs.join("\n") + "\n") && writeAllText(reportPath, "")) {
             try {
-                List<String> words = if (this.mac)
-                    ["-target", "linux-arm64", "-j", "${parallelJobs()}", "-list", listPath, "-report", reportPath]
-                    else ["-j", "${parallelJobs()}", "-list", listPath, "-report", reportPath];
+                List<String> words = ["-j", "${parallelJobs()}", "-list", listPath, "-report", reportPath];
                 if (this.linkList != "" && cmds.length == 0) {
                     words.add("-link");
                     words.add(this.linkList);
                 }
                 if (runTool(this.writer, words) == 0) {
                     report = splitOn(fs.readText(reportPath), "\n");
-                    if (!this.mac && words.length > 6 && report.length == order.length + 2) {
+                    if (words.length > 6 && report.length == order.length + 2) {
                         this.linkReported(report[order.length]);
                         report.removeAt(order.length);
                     }
@@ -1428,16 +1424,11 @@ export class IrObjectCache {
         for (k in 0..order.length) {
             Int i = order[k];
             String line = if (said) report[k] else "";
-            if (this.mac && line.startsWith("ok ") && line.length == 67) {
-                // The digest in this report is the ELF's. Let publish hash the final Mach-O.
-                String obj = this.writerObjects[i];
-                line = macObject(this.writerUnits[i], obj + ".elf", obj);
-                if (line == "") { continue; }
-            } else if (line.startsWith("ok ") && line.length == 67) {
+            if (line.startsWith("ok ") && line.length == 67) {
                 this.writtenDigests[this.writerObjects[i]] = line.substring(3);
                 continue;
             }
-            if (!this.mac && line.startsWith("failed ")) {
+            if (line.startsWith("failed ")) {
                 cli.eprint("error: fletobj ${line}");
                 return false;
             }
@@ -1511,34 +1502,26 @@ export fun factsChecked(): Bool {
 /// The source of fletobj (Tools/FletLlvm/runtime/fletobj.c), which writes the objects of a program's units, and links
 /// them on Windows, in place of clang and lld; null when clang does: --clang, FROG_DEV_OPT set, a machine fletobj does
 /// not write for, or a runtime folder without it. On Linux it is asked for (FROG_FLETOBJ=1): what it writes for
-/// Linux has been tested on Windows only (HANDOVER-fast-native.md). On Apple ARM64
-/// the opt-in development path converts only the audited writer's ARM64 output.
+/// Linux has been tested on Windows only (HANDOVER-fast-native.md). On a Mac with Apple's processor it writes the units of
+/// a --dev build, which Apple's linker links; a release build is clang's.
 fun unitWriterSource(tc: ToolchainPaths, dev: Bool): String? {
     if (tc.clangAsked || askedDevOpt() != "") {
         return null;
     }
     try {
-        if (hostPlatform.name() == "macos") {
-            if (!dev || textVariable("FROG_FLETOBJ_MAC") != "1" || tc.clang != "/usr/bin/clang" ||
-                textVariable("MACOSX_DEPLOYMENT_TARGET") != "" || textVariable("ARCHFLAGS") != "" ||
-                !clangVersion(tc).contains("\nTarget: arm64-apple-darwin")) {
-                return null;
-            }
-            // The converter lives in Cli, outside the Llvm tree used for the IR identity.
-            String? identity = compilerIdentity(true);
-            if (identity == null) { return null; }
-            String source = fs.readText(combine(tc.llvmRtDir, "fletobj.c"));
-            // Version guard for the register map, stack layout and ELF conventions;
-            // the runtime tree itself must be trusted, as for the runtime objects.
-            if (textTag(source) != "48bca8d27d0095c8") { return null; }
-            return "macos-arm64-macho-1 ${identity}\n" + source;
-        }
         Bool here = if (isWindowsHost()) hostIsWindowsX64() && (tc.clang == "" || forWindowsX64(tc))
+            else if (hostPlatform.name() == "macos") dev && !tc.measuring && tc.pgoInput == null && tc.pgoOutput == null && forAppleArm64(tc)
             else textVariable("FROG_FLETOBJ") == "1" && forLinux(tc);
         return if (here) fs.readText(combine(tc.llvmRtDir, "fletobj.c")) else null;
     } catch (e: Error) {
         return null;
     }
+}
+
+/// Whether clang is Apple's own and makes objects for a Mac with Apple's processor. A compiler that the user names, which
+/// may have another target in mind, compiles everything itself.
+fun forAppleArm64(tc: ToolchainPaths): Bool {
+    return (tc.clang == "clang" || tc.clang == "/usr/bin/clang") && clangVersion(tc).contains("\nTarget: arm64-apple-darwin");
 }
 
 /// Whether clang makes objects for a Linux that fletobj writes for: x86-64, ARM64.
@@ -2443,26 +2426,23 @@ fun buildNativeIn(tc: ToolchainPaths, mod: Module, bytecode: List<UInt8>?, outpu
     }
     // The program's own units are written by fletobj, and linked by it, where it can (unitWriterSource); else compiled by
     // clang: -O2, or the dev level (devOptLevel) with --dev. Refusals use -O2 except on the Mac development path.
-    String? writerSource = if (hostPlatform.name() == "macos" &&
-        (mod.functions.length <= chunksPerUnit || mod.shims.length != 0 || mod.externs.length != 0 ||
-        workDir.contains("\t") || workDir.contains("\n") || workDir.contains("\r"))) null else unitWriterSource(tc, devMode);
+    // Its list has a tab between two paths and a line for each unit. --gc static is proven on clang's own units.
+    Bool mac = hostPlatform.name() == "macos";
+    String? writerSource = if (workDir.contains("\t") || workDir.contains("\n") || workDir.contains("\r") ||
+        (mac && mod.graphMode == "static")) null else unitWriterSource(tc, devMode);
     if (writerSource != null) {
         String writerTag = textTag(writerSource as String);
-        // The converter's identity belongs in the object stamp. The generator
-        // executable depends on its C source and target alone.
-        String programTag = if (hostPlatform.name() == "macos") "mac-arm64-48bca8d27d0095c8" else writerTag;
-        String? program = unitWriterProgram(tc, programTag, workDir);
+        String? program = unitWriterProgram(tc, writerTag, workDir);
         if (program != null) {
             cache.writer = program as String;
             cache.writerTag = writerTag;
-            cache.mac = hostPlatform.name() == "macos";
         }
     }
     if (cache.writer == "" && tc.clang == "") {
         cli.eprint("error: the runtime folder ships no fletobj for its sources, and ${clangMissing()}.");
         return false;
     }
-    String optFlag = if (devMode && (cache.writer == "" || cache.mac)) devOptLevel() else "-O2";
+    String optFlag = if (devMode && (cache.writer == "" || mac)) devOptLevel() else "-O2";
     String? rtSources = runtimeSources(tc);
     String? rtTag = null;
     if (rtSources != null) {
