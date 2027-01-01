@@ -27,4 +27,5 @@ mkdir -p "$HOME"
 bash Tools/FrogCliSelfHost/selfcompile.sh --fixed-point
 cmp "$OUT/stage-a.fletbc" "$OUT/stage-b.fletbc"
 bash Tools/FrogCliSelfHost/tests/InstalledRun.sh "$OUT/frog-next" "$work/standalone"
-python3 installer/native/package.py "$PWD" "$OUT/frog-next" "$revision" "$PWD/native-dist"
+FROG="$OUT/frog-next" bash Tools/FletVm/build-runners.sh "$work/fletvm" dom
+python3 installer/native/package.py "$PWD" "$OUT/frog-next" "$revision" "$PWD/native-dist" "$work/fletvm"

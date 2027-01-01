@@ -102,15 +102,21 @@ export fun open(path: String): String {
             if (error == null) {
                 return "the page's logic failed";
             }
-            return error.code + ": " + describeFailure(machine, error);
+            String said = error.code + ": " + describeFailure(machine, error);
+            // (A function this machine does not have: FLETVM04, FLETVM02.)
+            return if (error.code == "FLETVM04" || error.code == "FLETVM02") said + otherVersion else said;
         }
         page = machine;
     } catch (error: Error) {
-        // Bytecode no compiler writes, or no memory for the page's tables.
-        return error.code + ": " + error.message;
+        // Bytecode of another format, bytecode no compiler writes, or no memory for the page's tables.
+        String said = error.code + ": " + error.message;
+        return if (error.code == "FLET6002") said + otherVersion else said;
     }
     return "";
 }
+
+/// What to do about a page this machine cannot run, which is as it is for another version alone.
+const otherVersion = " The page was built by another version of frog than the one this libfletvm_dom comes with: build it again with the frog beside it (`frog embed`).";
 
 fun functionOf(machine: FletVirtualMachine, name: String): Int {
     Int count = machine.module.functions.length;

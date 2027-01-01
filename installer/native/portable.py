@@ -9,7 +9,7 @@ import tarfile
 import zipfile
 
 
-def assemble(base, channel, binary, target, out):
+def assemble(base, channel, binary, target, out, machine):
     if target not in ('osx-x64', 'win-x64', 'linux-arm64', 'linux-x64'):
         raise ValueError('Unsupported target')
     revision, checksum = channel.read_text().split()
@@ -41,6 +41,17 @@ def assemble(base, channel, binary, target, out):
     if re.search(rb'/Users/alexandre|192\.168\.\d+\.|-----BEGIN (?:OPENSSH |RSA |EC )?PRIVATE KEY-----|hostfxr\.dll|coreclr\.dll', data):
         raise ValueError('Unexpected data in binary')
     files['bin/frog.exe' if target == 'win-x64' else 'bin/frog'] = data
+    # (The machine of the base runs on a Mac with Apple silicon alone: the target's own is built there, by
+    # Tools/FletVm/build-runners.sh <folder> dom, in Git Bash on Windows.)
+    for name in [name for name in files if name.startswith('fletvm/')]:
+        del files[name]
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    from package import machine_of
+    runner = machine_of(machine, revision, target)
+    code = runner.read_bytes()
+    if re.search(rb'/Users/alexandre|192\.168\.\d+\.|-----BEGIN (?:OPENSSH |RSA |EC )?PRIVATE KEY-----', code):
+        raise ValueError('Unexpected data in the machine')
+    files['fletvm/' + runner.name] = code
     files['VERSION'] = f'{version}\n{revision}\n{target}\n'.encode()
     out.mkdir(exist_ok=True, parents=True)
     name = f'frog-{revision}-{target}'
@@ -63,5 +74,5 @@ def assemble(base, channel, binary, target, out):
 
 
 if __name__ == '__main__':
-    base, channel, binary, target, out = sys.argv[1:]
-    assemble(Path(base), Path(channel), Path(binary), target, Path(out))
+    base, channel, binary, target, out, machine = sys.argv[1:]
+    assemble(Path(base), Path(channel), Path(binary), target, Path(out), Path(machine))

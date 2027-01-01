@@ -18,7 +18,7 @@ out=$(cd "$1" && pwd)
 shift
 [ $# -gt 0 ] || set -- dom page embed
 
-"$frog" version | grep -q selfhost || { echo "build-runners.sh: $frog is not the self-compiled frog (set FROG)" >&2; exit 2; }
+"$frog" version | grep -Eq 'selfhost|native Froglet' || { echo "build-runners.sh: $frog is not the self-compiled frog (set FROG)" >&2; exit 2; }
 work=$(mktemp -d)
 trap 'rm -r "$work"' EXIT
 for name in "$@"; do
@@ -35,4 +35,11 @@ for name in "$@"; do
         mv -f "$out/.new-$(basename "$built")" "$out/$(basename "$built")"
     done
 done
+# The commit they were built from, for who packs them beside a frog (installer/native/package.py): a machine goes with the
+# frog of its own commit. Nothing when the sources are not those of a commit.
+if [ -z "$(git -C "$here" status --porcelain -- "$FROG_REPO_ROOT/Tools" 2>/dev/null || echo none)" ]; then
+    git -C "$here" rev-parse HEAD > "$out/fletvm.commit"
+else
+    rm -f "$out/fletvm.commit"
+fi
 ls -l "$out" | sed -n 's/.* \([^ ]*fletvm_[^ ]*\)$/\1/p'
