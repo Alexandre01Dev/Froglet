@@ -44,7 +44,7 @@ import Cli.Diagnostics.{printDiagnostics, humanDiagnostics, explainDiagnostic, h
 import Cli.CompileFailure.{compilationFailureLines};
 import Cli.NativeNames.{missingFromRuntime};
 import Cli.Places.{placesOf, instructionPlace};
-import Cli.NativeToolchain.{ToolchainPaths, resolveToolchain, workFolder, buildNativeFromModule, isWindowsHost, hostIsWindowsX64, runtimeShipped, toolchainCacheDir, nativeCacheKey, usesWorkers, factsChecked};
+import Cli.NativeToolchain.{ToolchainPaths, resolveToolchain, workFolder, buildNativeFromModule, isWindowsHost, hostIsWindowsX64, runtimeShipped, writesPrograms, toolchainCacheDir, nativeCacheKey, usesWorkers, factsChecked};
 import Cli.NativeModule.{nativeModuleOf, entryRefusal};
 import Cli.RuntimeGrants.{wholeFolderWarnings};
 import Llvm.Bytecode.Module.{Module, readModule};
@@ -2084,7 +2084,7 @@ fun cmdDiagnose(args: CliArguments): Int {
         return 1;
     }
     Bool shipped = runtimeShipped(tc);
-    print("  programs:  ${if (hostIsWindowsX64()) "written and linked by frog (${if (shipped) "its runtime is installed compiled" else "clang compiles its runtime, once"}); clang with --clang" else "compiled by clang"}");
+    print("  programs:  ${if (hostIsWindowsX64()) "written and linked by frog (${if (shipped) "its runtime is installed compiled" else "clang compiles its runtime, once"}); clang with --clang" else if (writesPrograms(tc)) "written and linked by frog; by clang with --release, --clang or frog export" else "compiled by clang"}");
     if (tc.clang == "") {
         print("  clang:     none: needed for --clang and build --lib only");
         print("  native-rt: ${tc.nativeRtDir}");

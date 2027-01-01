@@ -9,16 +9,17 @@ that compiles into `frog`: FletSelfHost's compiler, Ccmel's bytecode writer, Fle
 ## Native builds while working: `--dev`
 
 `frog build --native --dev` is the build to use while working, on a program or on the language itself (`frog run`
-builds that way unless given `--release`). On x86-64 Windows the program itself is the same without `--dev`; elsewhere
-that is a release build, every unit at `-O2`. The program behaves the same either way. So does a page's library:
-`frog build --lib --dev` while working on it, without `--dev` for the one that is shipped.
+builds that way unless given `--release`). On x86-64 Windows, and on a Mac with Apple's processor, the program itself is the
+same without `--dev`; elsewhere that is a release build, every unit at `-O2`. The program behaves the same either way. So
+does a page's library: `frog build --lib --dev` while working on it. **What you give to others from a Mac: `--release`**
+(`frog export` does it by itself), which has clang make the program at `-O2`: slower to build, faster to run.
 
 What `--dev` changes:
 
-- On a Mac with Apple's processor, `fletobj` writes the program's objects instead of clang, as on Windows (below), and
-  Apple's linker makes the program. One line changed in a page's application of 5,000 lines: 0.6 s, against 24 s with clang.
-- A page's library (`--lib` of a file that asks `std.dom`) is cut into units, as a program is, and keeps those that did not
-  change; its `src/` then holds the C wrappers alone. Without `--dev` it is one unit, where clang sees every function.
+- A page's library (`--lib` of a file that asks `std.dom`) is cut into units, as a program is, and keeps those that
+  did not change; its `src/` then holds the C wrappers alone. Without `--dev` it is one unit, whose IR stays in
+  `src/`. One line changed in an application of 5,000 lines, on a Mac with Apple's processor: 0.6 s with `--dev`, 2.8
+  s without, 28 s with `--release`.
 - Where clang makes the program (not on x86-64 Windows, nor on such a Mac), its units are compiled at `-O1`
   (`FROG_DEV_OPT=0|1|2` to choose another level). `-O0` halves clang's time on a cold build of the frog (47 s against 91
   s on the author's PC) but makes slower programs (the frog built so took 94 s to compile its own tree, the `-O1` ones
@@ -28,12 +29,15 @@ What `--dev` changes:
 
 What every native build does, `--dev` or not:
 
-- On x86-64 Windows the program is written and linked without clang: `fletobj` (`Tools/FletLlvm/runtime/fletobj.c`,
-  shipped compiled in `runtime/prebuilt/`, else compiled once per machine into the cache) makes the objects from the IR,
-  all of them in one process (the frog's 258 units: 1.3 s against 266 s), and the `.exe`. The programs are as fast as
-  clang `-O2`'s. A unit it refuses goes to clang (`--verbose` says which and why); `--clang` or `FROG_DEV_OPT` gives
-  every unit to clang. On Linux, x86-64 and ARM64, `FROG_FLETOBJ=1` asks for its objects, not yet tried on a real
-  machine (`HANDOVER-fast-native.md`).
+- On x86-64 Windows, and on a Mac with Apple's processor, the program is written and linked without clang: `fletobj`
+  (`Tools/FletLlvm/runtime/fletobj.c`, shipped compiled in `runtime/prebuilt/`, else compiled once per machine into
+  the cache) makes the objects from the IR, all of them in one process (the frog's 258 units: 1.3 s against 266 s),
+  and the `.exe`. On Windows the programs are as fast as clang `-O2`'s; on a Mac, short loops over Ints and objects
+  can take two to four times as long, and a whole program about as long. A unit it refuses goes to clang (`--verbose`
+  says which and why); `--clang` or `FROG_DEV_OPT` gives every unit to clang, as `--release` does on a Mac. There it
+  links too, and signs the program; what it does not know in an object of another compiler, it leaves to Apple's
+  linker, and `--verbose` says what. On Linux, x86-64 and ARM64, `FROG_FLETOBJ=1` asks for its objects, not yet tried
+  on a real machine (`HANDOVER-fast-native.md`).
 - The module the front end compiled goes to the LLVM back end in memory (`Cli/NativeModule.flet`); the bytecode file
   is written only by `build --bytecode`, or beside the units with `FROG_KEEP_BYTECODE=1`.
 - Cached function bodies preserve the runtime type checks for arguments and field assignments of type `Any`.
@@ -46,13 +50,13 @@ What every native build does, `--dev` or not:
   16 at most (`writeIr` in `NativeToolchain.flet`, `Tools/FletLlvm/Ir/UnitShares.flet`); the same text as on one.
 - A unit whose key (what its IR is written from, and the emitter's identity) is unchanged is reused without writing
   its IR; its object is checked against the SHA-256 recorded when it was compiled.
-- On a Mac the linker is started directly, with the command clang would give it (asked once, kept while Xcode, the command line
-  tools, the SDKs and the system are the same versions); a compiler you name, or a variable that chooses the tools
-  (`DEVELOPER_DIR`, `SDKROOT`, `TOOLCHAINS`), goes through clang.
-- The runtime objects (`-O2`) are compiled once per machine, or come compiled with an install (`runtime/prebuilt/`, Windows and
-  Macs with Apple's processor), kept in the cache under a name made from their sources,
-  flags and clang, shared by `--dev` and release builds and by every frog with the same runtime; compiled again by
-  themselves when a runtime source changes.
+- On a Mac, when fletobj does not link, Apple's linker is started directly, with the command clang would give it
+  (asked once, kept while Xcode, the command line tools, the SDKs and the system are the same versions); a compiler
+  you name, or a variable that chooses the tools (`DEVELOPER_DIR`, `SDKROOT`, `TOOLCHAINS`), goes through clang.
+- The runtime objects (`-O2`) are compiled once per machine, or come compiled with an install (`runtime/prebuilt/`,
+  Windows and Macs with Apple's processor), kept in the cache under a name made from their sources, flags and clang,
+  shared by `--dev` and release builds and by every frog with the same runtime; compiled again by themselves when a
+  runtime source changes.
 - The units compile at once, the largest first, as many as the machine has processors and free memory for (each
   compile's memory estimated from the length of its IR, 512 MB kept free); `FROG_JOBS` sets the number instead.
   On Windows `FROG_STEP_JOBS` makes groups, each its own process, and the environment of `vcvars64.bat` is captured

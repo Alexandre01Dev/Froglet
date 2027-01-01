@@ -432,8 +432,9 @@ export fun buildLibraryOf(tc: ToolchainPaths, program: BytecodeModule, host: Fle
     cache.dev = devMode;
     List<String> objects = [];
     Set<String> called = Set<String>();
-    if (devMode && !compact) {
-        findWriter(tc, cache, mod, true, workDir);
+    // (On a Mac fletobj writes a build without --dev too, unless clang is asked for: wantsClang.)
+    if ((devMode || mac) && !compact) {
+        findWriter(tc, cache, mod, workDir);
     }
     if (inUnits) {
         FullUnits units = FullUnits(mod, 16, null, true);

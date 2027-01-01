@@ -2,7 +2,7 @@
 # Every probe program (Tools/FletSelfHost/tests/backends/probes, Tools/FletLlvm/probes) does the same thing whether
 # fletobj (Tools/FletLlvm/runtime/fletobj.c) or clang -O2 writes its objects: same output, same exit code, same error
 # code. On Linux x86-64 and ARM64 fletobj is asked for with FROG_FLETOBJ=1: this is the test to pass there before it becomes the
-# default (HANDOVER-fast-native.md). On a Mac it writes the units of --dev builds: those are compared with clang's.
+# default (HANDOVER-fast-native.md).
 #
 #   bash Tools/FrogCliSelfHost/tests/FletobjProbes.sh <native frog> [work folder] [programs at once, 4]
 #
@@ -16,9 +16,7 @@ root=$(cd "$here/../../.." && pwd)
 work=${2:-$(mktemp -d /tmp/fletobjprobes.XXXXXX)}
 mkdir -p "$work/src" "$work/out"
 work=$(cd "$work" && pwd)
-dev=""
-[ "$(uname -s)" = Darwin ] && dev=--dev
-export FROG_REPO_ROOT="$root" FROG_JOBS=1 FROG_FLETOBJ=1 frog work dev
+export FROG_REPO_ROOT="$root" FROG_JOBS=1 FROG_FLETOBJ=1 frog work
 unset FROG_DEV_OPT
 cp "$root"/Tools/FletSelfHost/tests/backends/probes/* "$root"/Tools/FletLlvm/probes/* "$work/src/"
 
@@ -32,7 +30,7 @@ one() {
     name=$(basename "$1" .flet)
     out="$work/out/$name"
     # One folder of units a way: the second build must not reuse the objects of the first.
-    HOME="$work/home1" USERPROFILE="$work/home1" "$frog" build --native $dev --verbose -o "$out.exe" "$1" > "$out.log" 2>&1 < /dev/null
+    HOME="$work/home1" USERPROFILE="$work/home1" "$frog" build --native --verbose -o "$out.exe" "$1" > "$out.log" 2>&1 < /dev/null
     built=$?
     HOME="$work/home2" USERPROFILE="$work/home2" "$frog" build --native --clang -o "$out.clang.exe" "$1" > "$out.clang.log" 2>&1 < /dev/null
     if [ $built != $? ]; then

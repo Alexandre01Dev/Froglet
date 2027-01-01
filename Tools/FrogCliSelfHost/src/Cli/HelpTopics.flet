@@ -544,13 +544,14 @@ fun referenceHelp(name: String): List<String>? {
     }
     if (name == "build") {
         return [
-            "frog build [file.flet] [-o <file>] [--dev]",
+            "frog build [file.flet] [-o <file>] [--dev | --release]",
             "frog build --lib [file.flet] [--static | --shared] [-o <folder>] [--name <name>]",
             "frog build --target web [folder | file.flet] [-o <folder>]",
             "frog build --target jvm [file.flet] [--java-release 8|17] [-o app.jar]",
             "frog build --bytecode [file.flet] [-o <file.fletbc>] [--strip]",
             "",
-            "  By default frog build creates a native executable. Use --dev for faster builds.",
+            "  By default frog build creates a native executable. Use --dev for the fastest builds,",
+            "  --release for the fastest program: on a Mac, clang then compiles it.",
             "  --lib builds a library with a C header for the exported functions.",
             "  --name selects the library name. Use --static or --shared for one format.",
             "  -o, --output selects a destination. --cc selects the C compiler.",

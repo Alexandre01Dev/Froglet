@@ -645,7 +645,7 @@ export fun nativeCacheKey(tc: ToolchainPaths, devMode: Bool): String {
     }
     String? gcThreshold = runtimeGcThreshold();
     String gcLine = if (gcThreshold == null) "" else "runtime gc threshold ${gcThreshold}\n";
-    String? writer = unitWriterSource(tc, devMode);
+    String? writer = unitWriterSource(tc);
     String devLine = if (writer != null) "fletobj " + writerTagOf(tc, writer as String) else if (devMode) "dev " + devOptLevel() else "dev false";
     String linkLine = if (lldBesideClang(tc)) "link lld" else "link default";
     String sources = if (runtimeSources(tc) == null) "" else sourcesMark(tc);
@@ -1704,21 +1704,24 @@ export fun factsChecked(): Bool {
 /// The source of fletobj (Tools/FletLlvm/runtime/fletobj.c), which writes the objects of a program's units, and links
 /// them on Windows, in place of clang and lld; null when clang does: --clang, FROG_DEV_OPT set, a machine fletobj does
 /// not write for, or a runtime folder without it. On Linux it is asked for (FROG_FLETOBJ=1): what it writes for
-/// Linux has been tested on Windows only (HANDOVER-fast-native.md). On a Mac with Apple's processor it writes the units of
-/// a --dev build, which Apple's linker links; a release build is clang's.
-fun unitWriterSource(tc: ToolchainPaths, dev: Bool): String? {
+/// Linux has been tested on Windows only (HANDOVER-fast-native.md). On a Mac it is for Apple's processor, and clang makes
+/// what is given out (wantsClang).
+fun unitWriterSource(tc: ToolchainPaths): String? {
     if (tc.clangAsked || askedDevOpt() != "") {
         return null;
     }
     try {
         Bool here = if (isWindowsHost()) hostIsWindowsX64() && (tc.clang == "" || forWindowsX64(tc))
-            else if (hostPlatform.name() == "macos") dev && !tc.measuring && tc.pgoInput == null && tc.pgoOutput == null && forAppleArm64(tc)
+            else if (hostPlatform.name() == "macos") !tc.measuring && tc.pgoInput == null && tc.pgoOutput == null && forAppleArm64(tc)
             else textVariable("FROG_FLETOBJ") == "1" && forLinux(tc);
         return if (here) fs.readText(combine(tc.llvmRtDir, "fletobj.c")) else null;
     } catch (e: Error) {
         return null;
     }
 }
+
+/// Whether frog writes the program's objects itself when nothing asks for clang.
+export fun writesPrograms(tc: ToolchainPaths): Bool { return unitWriterSource(tc) != null; }
 
 /// Whether clang is Apple's own and makes objects for a Mac with Apple's processor. A compiler that the user names, which
 /// may have another target in mind, compiles everything itself.
@@ -2715,10 +2718,10 @@ fun symbolsThere(tc: ToolchainPaths, library: GivenLibrary, file: String, compil
 /// Has fletobj write the objects of the program's units, and link it on Windows, where it can (unitWriterSource): else clang
 /// compiles them, -O2 or the dev level (devOptLevel) with --dev. What fletobj refuses clang compiles too, at -O2 but for the
 /// development builds of a Mac.
-export fun findWriter(tc: ToolchainPaths, cache: IrObjectCache, mod: Module, devMode: Bool, workDir: String): Void {
+export fun findWriter(tc: ToolchainPaths, cache: IrObjectCache, mod: Module, workDir: String): Void {
     // Its list has a tab between two paths and a line for each unit. --gc static is proven on clang's own units.
     String? source = if (workDir.contains("\t") || workDir.contains("\n") || workDir.contains("\r") ||
-        (hostPlatform.name() == "macos" && mod.graphMode == "static")) null else unitWriterSource(tc, devMode);
+        (hostPlatform.name() == "macos" && mod.graphMode == "static")) null else unitWriterSource(tc);
     if (source == null) {
         return;
     }
@@ -2825,7 +2828,7 @@ fun buildNativeIn(tc: ToolchainPaths, mod: Module, bytecode: List<UInt8>?, outpu
         }
         tc.pgoFlags = " " + shellWord("-fprofile-use=" + indexed);
     }
-    findWriter(tc, cache, mod, devMode, workDir);
+    findWriter(tc, cache, mod, workDir);
     if (cache.writer == "" && tc.clang == "") {
         cli.eprint("error: the runtime folder ships no fletobj for its sources, and ${clangMissing()}.");
         return false;
@@ -2852,7 +2855,8 @@ fun buildNativeIn(tc: ToolchainPaths, mod: Module, bytecode: List<UInt8>?, outpu
     mod.checkedVectorAdds = false;
     mod.directByteReads = false;
     mod.directUtf8 = false;
-    if (mod.directMemoryState && optFlag == "-O2" && mod.functions.length <= chunksPerUnit &&
+    // (What these three have the emitter write is clang's to read.)
+    if (mod.directMemoryState && optFlag == "-O2" && cache.writer == "" && mod.functions.length <= chunksPerUnit &&
         mod.externs.length == 0 && mod.shims.length == 0) {
         try {
             Bool appleArm = nativePlatform(tc) == "osx-arm64";
@@ -2866,7 +2870,7 @@ fun buildNativeIn(tc: ToolchainPaths, mod: Module, bytecode: List<UInt8>?, outpu
     }
     String rtFlags = runtimeFlags(windowsLinks, workers, tc.mimallocFlags()) + oldestMac(tc) + (if (tc.measuring) " -DFLETLLVM_DIAGNOSE=1" else "");
     mod.graphProven = false;
-    if (optFlag == "-O2") {
+    if (optFlag == "-O2" && (cache.writer == "" || isWindowsHost())) {
         cache.inlined = inlineUnit(tc, cache, rtFlags, rtMark, workDir);
     }
     Int collector = digitsValue(runtimeGcThreshold() ?? "");

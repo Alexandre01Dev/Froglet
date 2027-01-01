@@ -22,7 +22,7 @@ ends() { perl -e 'alarm 60; exec @ARGV' "$1" > "$2" 2>&1 < /dev/null; echo "exit
 one() {
     p="$work/random$1"
     python3 -I "$here/random_programs.py" "$1" "$p.flet"
-    HOME="$work/home1" USERPROFILE="$work/home1" "$frog" build --native --dev --verbose -o "$p.exe" "$p.flet" > "$p.log" 2>&1 < /dev/null &&
+    HOME="$work/home1" USERPROFILE="$work/home1" "$frog" build --native --verbose -o "$p.exe" "$p.flet" > "$p.log" 2>&1 < /dev/null &&
         HOME="$work/home2" USERPROFILE="$work/home2" "$frog" build --native --dev --clang -o "$p.clang.exe" "$p.flet" > "$p.clang.log" 2>&1 < /dev/null || {
         echo "FAIL $1: $(grep -h -m1 error "$p.log" "$p.clang.log" 2> /dev/null)"
         return

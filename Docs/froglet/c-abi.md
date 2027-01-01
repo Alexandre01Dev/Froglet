@@ -702,8 +702,9 @@ frog build --lib src/window.fletx --shared      # an application: a file that ex
 
 makes the library, and the page that uses it:
 
-- With `--dev`, a save compiles only what it changed: 0.6 s against 24 s for an application of 5,000 lines, on a Mac with
+- With `--dev`, a save compiles only what it changed: 0.6 s against 2.8 s for an application of 5,000 lines, on a Mac with
   Apple's processor. `src/` then holds the C wrappers, without the module's IR: build without `--dev` for another platform.
+  For the library you give to others, `--release`: clang then makes it on that Mac too, in 28 s, and it runs faster.
 - A library whose exported code reaches `std.dom`, `std.trace`, `std.system`, `std.project` or `std.unbound` exports the
   four functions of [Pages](#pages-abi-2). (The C# frog also counts `std.json`.) Every other library is what it was,
   byte for byte.

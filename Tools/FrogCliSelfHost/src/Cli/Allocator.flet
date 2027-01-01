@@ -5,6 +5,14 @@ import Host.FileSystem.{combine, fileExists, getDirectoryName};
 import Cli.CliArgs.{CliArguments};
 import Cli.NativeToolchain.{ToolchainPaths, frogFolder, isWindowsHost, resolveToolchain};
 import Cli.ProjectManifest.{ProjectManifest};
+include std.platform as platform;
+
+/// Whether clang is to make the program: --clang; on a Mac, what is given to others too (--release, frog export), which
+/// clang's -O2 makes faster than fletobj does, for a build many times as long.
+fun wantsClang(args: CliArguments): Bool {
+    return args.hasFlag("clang") ||
+        (platform.name() == "macos" && !args.hasFlag("dev") && (args.hasFlag("release") || args.exportFormat != ""));
+}
 
 /// The tools and the runtime of a build that these arguments ask for in this project, with mimalloc's sources when the
 /// build is to have them (ToolchainPaths.mimalloc).
@@ -21,7 +29,7 @@ export fun toolchainFor(args: CliArguments, project: ProjectManifest?): Toolchai
         source = "allocator = mimalloc";
     }
     // On Windows the runtime comes compiled, without mimalloc: clang makes the program then.
-    ToolchainPaths tc = resolveToolchain(args.getValue("cc"), args.getValue("runtime"), args.hasFlag("clang") || (source != "" && isWindowsHost()));
+    ToolchainPaths tc = resolveToolchain(args.getValue("cc"), args.getValue("runtime"), wantsClang(args) || (source != "" && isWindowsHost()));
     String? reserve = args.getValue("gc-preallocate");
     tc.gcPreallocate = if (reserve != null) reserve == "on" else project != null && project.gcPreallocate;
     if (tc.error != null) {

@@ -22,7 +22,8 @@ set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 root=$(cd "$here/../.." && pwd)
 OUT=${OUT:-$HOME/build/frog-selfhost}
-cold=0; runs=1; bootstrap=0; fixed=0; dev=""; verify=0
+# (Without --dev it is the frog that is given to others: on a Mac, clang's only with --release.)
+cold=0; runs=1; bootstrap=0; fixed=0; dev="--release"; verify=0
 while [ $# -gt 0 ]; do
     case "$1" in
         --cold) cold=1 ;;
@@ -36,7 +37,7 @@ while [ $# -gt 0 ]; do
     shift
 done
 if [ "$verify" = 1 ]; then
-    if [ -n "$dev" ] || ! [[ $runs =~ ^[1-9][0-9]*$ ]]; then
+    if [ "$dev" != --release ] || ! [[ $runs =~ ^[1-9][0-9]*$ ]]; then
         echo "--verify-release needs a release build and a positive number of runs" >&2
         exit 2
     fi
@@ -135,7 +136,7 @@ for run in $(seq 1 "$runs"); do
     [ "$cold" = 1 ] && rm -rf "$OUT/home/.frog/cache/selfhost-rt"
     start=$(now_ms)
     "$FROG" build --native $dev --verbose --entry main -o "$OUT/frog-next$exe" "$OUT/src/main.flet"
-    echo "self-compilation $run of $runs ($([ "$cold" = 1 ] && echo cold || echo warm)${dev:+, dev}): $(ms "$start") ms"
+    echo "self-compilation $run of $runs ($([ "$cold" = 1 ] && echo cold || echo warm), ${dev#--}): $(ms "$start") ms"
 done
 
 if [ "$fixed" = 1 ]; then
