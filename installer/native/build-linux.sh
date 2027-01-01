@@ -24,7 +24,12 @@ fi
 export PATH="$PWD/installer/native/toolchain:$PATH"
 export HOME="$work/home" USERPROFILE="$work/home" FROG_HOME="$work/home/.frog"
 mkdir -p "$HOME"
+# The seed is an older frog, which may write other bytecode for these sources: what it compiles is a frog of today, and that one
+# compiles them again, to the same bytecode twice.
+OUT="$work/first" bash Tools/FrogCliSelfHost/selfcompile.sh
+export FROG="$work/first/frog-next"
 bash Tools/FrogCliSelfHost/selfcompile.sh --fixed-point
+rm -rf "$work/first"
 cmp "$OUT/stage-a.fletbc" "$OUT/stage-b.fletbc"
 bash Tools/FrogCliSelfHost/tests/InstalledRun.sh "$OUT/frog-next" "$work/standalone"
 FROG="$OUT/frog-next" bash Tools/FletVm/build-runners.sh "$work/fletvm" dom
