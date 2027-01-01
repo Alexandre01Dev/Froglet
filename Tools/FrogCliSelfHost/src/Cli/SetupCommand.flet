@@ -5,7 +5,8 @@ import Cli.RegistryAddress.{publicRegistry, registryRefusal, registrySetting};
 import Cli.RegistryIndex.{configuredRegistry};
 import Cli.Said.{sayUsage, sayRefused, frogHome, homeFolder, variableOrNull, padded};
 import Cli.NativeToolchain.{findOnPath, frogFolder};
-import Host.FileSystem.{isPathRooted, isDirectory, combine, combineAll, fileExists, getDirectoryName, getFullPath};
+import Cli.Embed.{factsOf, FileFacts};
+import Host.FileSystem.{isPathRooted, isDirectory, combine, combineAll, fileExists, getDirectoryName, getFileName, getFullPath};
 import Host.Files.{listDir, createFolder, writeAllText, readTextAlone};
 import ProjectSystem.FletVersions.{splitText};
 import Host.Numbers.{tryParseInt};
@@ -14,6 +15,29 @@ fun component(title: String, detail: String?, optional: Bool = false): Int {
     String state = if (detail != null) "ok" else if (optional) "optional" else "missing";
     print("  " + padded(state, 10) + padded(title, 21) + (detail ?? "not installed"));
     return if (state == "missing") 1 else 0;
+}
+
+/// Whether the `frog` found on the PATH is the one of `folder`: that file, or the two lines that an installer leaves in its place, which
+/// start it (installer/native/install.sh).
+fun startsThisOne(found: String, folder: String): Bool {
+    if (getDirectoryName(getFullPath(found)) == getFullPath(folder)) { return true; }
+    String? release = getDirectoryName(folder);
+    FileFacts? facts = factsOf([found]).get(found);
+    // (Another frog's own program is tens of megabytes: it is not read to know that it is no launcher.)
+    if (release == null || facts == null || (facts as FileFacts).size > 4096) { return false; }
+    String text = (readTextAlone(found) ?? "").replace("\\", "/");
+    return text.contains("/" + getFileName(release as String) + "/bin/frog");
+}
+
+/// What `frog`, typed, starts: this program, by the place of its command; else why it does not.
+fun typedFrog(folder: String?): Int {
+    String? found = null;
+    for (name in ["frog", "frog.exe", "frog.cmd"]) { found = found ?? findOnPath(name); }
+    if (found != null && folder != null && startsThisOne(found as String, folder as String)) { return component("frog", found); }
+    String here = folder ?? "a folder that is not known";
+    String why = if (found == null) "not on your PATH: this one is in ${here}" else "another one is started first: ${found as String}; this one is in ${here}";
+    print("  " + padded("missing", 10) + padded("frog", 21) + why);
+    return 1;
 }
 
 /// What runs a page of `frog embed` as it is written, in the folder beside frog's: a page is seen again half a second after it
@@ -29,11 +53,10 @@ fun pageMachine(bin: String?): String? {
 }
 
 export fun checkComponents(): Int {
-    String? frog = findOnPath("frog");
     String? folder = frogFolder();
     var missing = 0;
     print("frog doctor · native Froglet");
-    missing += component("frog", if (frog == null || getDirectoryName(frog) != folder) null else frog);
+    missing += typedFrog(folder);
     component("registry", variableOrNull("FROG_REGISTRY") ?? configuredRegistry(), true);
     missing += component("language server", findOnPath("froglet-lsp"));
     String? extension = null;

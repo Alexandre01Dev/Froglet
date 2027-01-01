@@ -28,6 +28,8 @@ export class ToolchainPaths {
     var error: String? = null;
     // --clang: clang compiles the program's units and lld links them, where frog would write them itself (unitWriterSource).
     var clangAsked: Bool = false;
+    // --quiet: nothing is said of a build that goes on.
+    var quiet: Bool = false;
     var exportFormat: String = "";
     var measuring: Bool = false;
     var pgoInput: String? = null;
@@ -1317,7 +1319,11 @@ export class IrObjectCache {
     var sourcePaths: List<String> = [];
     var sourceKeys: List<String> = [];
 
+    // --quiet: a build that goes on says nothing.
+    var quiet: Bool = false;
+
     init(tc: ToolchainPaths) {
+        this.quiet = tc.quiet;
         if (tc.clang == "") {
             this.compiler = "none";
             return;
@@ -1623,6 +1629,7 @@ export class IrObjectCache {
             cli.eprint("warning: ${this.writer} did not run: clang compiles the units");
         }
         var refused = 0;
+        var unknown = "";
         for (k in 0..order.length) {
             Int i = order[k];
             String line = if (said) report[k] else "";
@@ -1638,11 +1645,16 @@ export class IrObjectCache {
                 print("  clang compiles ${getFileName(this.writerUnits[i])}: fletobj ${line}");
             }
             refused += 1;
+            if (unknown == "") { unknown = refusalShown(line); }
             cmds.add(this.writerCommands[i]);
             this.sizes.add(this.writerSizes[i]);
         }
         if (verbose) {
             print("  fletobj wrote ${order.length - refused} of ${order.length} objects");
+        } else if (unknown != "" && !this.quiet) {
+            // Once a build, which takes longer than the last one did: why.
+            String part = if (refused == order.length) "" else "${refused} of ${order.length} parts ";
+            cli.eprint("note: ${part}built with clang, which is slower: ${unknown} is not known to the fast compiler yet.");
         }
         return true;
     }
@@ -1727,6 +1739,16 @@ export fun writesPrograms(tc: ToolchainPaths): Bool { return unitWriterSource(tc
 /// may have another target in mind, compiles everything itself.
 fun forAppleArm64(tc: ToolchainPaths): Bool {
     return (tc.clang == "clang" || tc.clang == "/usr/bin/clang") && clangVersion(tc).contains("\nTarget: arm64-apple-darwin");
+}
+
+/// What a unit has that fletobj does not write, from its line of the report, `refused <what>`, in one line; "" when it says nothing of it.
+fun refusalShown(line: String): String {
+    if (!line.startsWith("refused ") || line.startsWith("refused by ")) { return ""; }
+    String what = line.substring(8).trim();
+    for (byte in toUtf8(what)) {
+        if (byte < 32 || byte == 127) { return ""; }
+    }
+    return if (what.length > 80) what.substring(0, 80) + "…" else what;
 }
 
 /// The tag of fletobj's source, as the last build found it for this very text (knownSources).
