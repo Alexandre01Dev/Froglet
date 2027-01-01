@@ -1,14 +1,35 @@
 {
     "address": "https://froglet.run",
-    "languages": ["en", "fr", "es", "pt-BR", "de", "ru", "zh-Hans", "ja", "ko", "ar"],
+    "languages": [
+        "en",
+        "fr",
+        "es",
+        "pt-BR",
+        "de",
+        "ru",
+        "zh-Hans",
+        "ja",
+        "ko",
+        "ar"
+    ],
     "icon": "design/identite/logo/f-petit.svg",
     "preview": "shell/web/preview.png",
     "release": {
-        "address": "",
-        "date": "",
+        "address": "https://get.froglet.run/native.txt",
+        "date": "2026-12-30",
         "commands": [
-            { "system": "macOS, Linux", "text": "" },
-            { "system": "Windows", "text": "" }
+            {
+                "system": "npm · Node.js 18+ · macOS / Linux / Windows",
+                "text": "npm install -g https://get.froglet.run/froglet.tgz"
+            },
+            {
+                "system": "macOS (Apple Silicon / Intel) · Linux (x86-64 / ARM64)",
+                "text": "curl -fsSL https://get.froglet.run/install.sh | sh"
+            },
+            {
+                "system": "Windows x64 · PowerShell",
+                "text": "irm https://get.froglet.run/install.ps1 | iex"
+            }
         ]
     },
     "phrases": "list"

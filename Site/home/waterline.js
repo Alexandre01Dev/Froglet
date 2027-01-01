@@ -30,5 +30,7 @@ export function ligneDeau(hero, ou, { papier = '#F5FAFE' } = {}) {
   peins()
   if (!calme) { new IntersectionObserver(e => { vu = e[e.length - 1].isIntersecting; if (vu && !tourne) { tourne = true; requestAnimationFrame(q => { avant = q; boucle(q) }) } }, { rootMargin: '60px' }).observe(fond); let px = 0; hero.addEventListener('pointermove', e => { const r = hero.getBoundingClientRect(), y = e.clientY - r.top - ou().ligne; if (abs(y) < 30) tape(e.clientX - r.left, min(.2, abs(e.clientX - px) * .012), true); px = e.clientX }) }
   const tire = d => { if (abs(d) > 1) vif = performance.now() + 1200; if (N) for (let i = 0; i < N; i++) v[i] = max(-130, min(130, v[i] + max(-40, min(40, d)) * .17 * (.55 + .45 * sin(i * .21 + t * .6)))) }
-  return { peins, tape, bulles, tire, simule(s) { for (let i = 0; i < s * 60; i++) pas(1 / 60) } }
+  /** The edge of the window moves, and the water in front of what fell goes with it. */
+  const bord = x => { papierSous.style.left = x + 'px'; devant.style.clipPath = `inset(-900px 0 -900px ${x}px)` }
+  return { peins, bord, tape, bulles, tire, simule(s) { for (let i = 0; i < s * 60; i++) pas(1 / 60) } }
 }

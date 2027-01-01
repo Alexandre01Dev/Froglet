@@ -1,6 +1,6 @@
 // project.pad — canon.process, this program and the programs it starts.
 project canon.process {
-    version     = "0.1.0"
+    version     = "0.0.1"
     froglet     = "0.1"
     description = "Froglet Canon's processes: arguments, exit, environment, current folder, standard streams, clocks, and child processes with pipes and exit codes, never through a shell"
     license     = "MIT OR Apache-2.0"
@@ -10,6 +10,6 @@ project canon.process {
     capabilities ffi
 
     dependencies {
-        canon.sys = "^0.1.0"
+        canon.sys = "^0.0.1"
     }
 }

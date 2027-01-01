@@ -97,7 +97,7 @@ export fun App(): Node {
 
         <h2>Installing</h2>
         <p>
-            The first installable release of Froglet will be on GitHub. <Xref page="tools/installers">Installing</Xref> says
+            The native preview of frog is available on the installation page. <Xref page="tools/installers">Installing</Xref> says
             what <code>frog</code> will need on your machine.
         </p>
 

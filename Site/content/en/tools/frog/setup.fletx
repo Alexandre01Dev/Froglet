@@ -11,7 +11,7 @@ export fun App(): Node {
         <Code text={"frog doctor --toolchain [--cc <compiler>] [--clang]"}/>
         <p>
             <code>frog run</code>, <code>frog test</code> and <code>frog build</code> make a native program, and they need
-            clang for it, except on Windows x86-64. <code>frog doctor --toolchain</code> looks for it as they do. It prints the compiler it found with its
+            clang for it. <code>frog doctor --toolchain</code> looks for it as they do. It prints the compiler it found with its
             version, the folders of Froglet's runtime, and the folder where frog keeps what it compiled. The last line
             is <code>Status: OK</code>.
         </p>

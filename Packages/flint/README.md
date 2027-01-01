@@ -66,7 +66,7 @@ Supply a project-local JSON descriptor with a separate feature, for example:
 {
   "schemaVersion": 1,
   "id": "project.rules",
-  "version": "0.1.0",
+  "version": "0.0.1",
   "features": [{
     "name": "project.strict",
     "validationRules": ["explicit-types", "unused-imports", "must-use-result"],

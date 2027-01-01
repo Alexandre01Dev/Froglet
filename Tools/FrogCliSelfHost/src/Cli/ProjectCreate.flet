@@ -194,7 +194,7 @@ fun packProblem(project: NewProject): String? {
 
 /// The settings the manifest is written with: only what differs from the default.
 fun settingsOf(project: NewProject): List<SettingChange> {
-    List<SettingChange> changes = [settingTo("version", textValue("0.1.0")), settingTo("froglet", textValue("0.1")), settingTo("description", textValue(describedAs(project)))];
+    List<SettingChange> changes = [settingTo("version", textValue("0.0.1")), settingTo("froglet", textValue("0.1")), settingTo("description", textValue(describedAs(project)))];
     if (project.license != null && project.license != "") { changes.add(settingTo("license", textValue(project.license as String))); }
     if (project.kind == "pack") { return changes; }
     if (project.targets.join(",") != "vm") { changes.add(settingTo("targets", itemsValue(project.targets))); }

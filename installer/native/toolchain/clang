@@ -1,0 +1,13 @@
+#!/bin/bash
+set -eu
+# Debian 13 clang 19.1.7 crashes in BDCE on the IR for FullWriter.given.
+# Keep the rest of the build at -O2.
+if [[ "$(/usr/bin/clang -dumpversion)" == 19.* ]]; then
+    for arg in "$@"; do
+        if [[ "$arg" == */unit_*.ll ]] && grep -q '^define .*FullWriter\.given(' "$arg"; then
+            echo "clang 19: building ${arg##*/} at -O1" >&2
+            exec /usr/bin/clang "$@" -O1
+        fi
+    done
+fi
+exec /usr/bin/clang "$@"

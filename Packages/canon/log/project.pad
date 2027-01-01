@@ -1,6 +1,6 @@
 // project.pad — canon.log, structured logging.
 project canon.log {
-    version     = "0.1.0"
+    version     = "0.0.1"
     froglet     = "0.1"
     description = "Froglet Canon's logging: levels, fields, child loggers, text or JSON lines to stderr, stdout, a file or memory"
     license     = "MIT OR Apache-2.0"
@@ -10,8 +10,8 @@ project canon.log {
     capabilities ffi
 
     dependencies {
-        canon.text    = "^0.1.0"
-        canon.process = "^0.1.0"
-        canon.fs      = "^0.1.0"
+        canon.text    = "^0.0.1"
+        canon.process = "^0.0.1"
+        canon.fs      = "^0.0.1"
     }
 }

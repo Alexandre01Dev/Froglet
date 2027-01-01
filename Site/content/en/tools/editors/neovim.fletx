@@ -11,11 +11,14 @@ export fun App(): Node {
             The Neovim plugin knows Froglet's files, starts <code>frog lsp</code> when you open one, and adds a command that
             runs the file. It needs Neovim 0.11 or newer.
         </p>
-        <Note>
-            The first installable release of Froglet will be on GitHub.
-        </Note>
+        <h2>Installation</h2>
+        <p>Install the <Xref page="install">native CLI</Xref>. In a new terminal, check that <code>frog --version</code> says <code>native Froglet</code>.</p>
+        <p><a href="https://get.froglet.run/froglet-neovim.zip">Download the Neovim plugin</a>. Run <code>:echo stdpath("data")</code> in Neovim. Under that directory, extract the archive into <code>site/pack/froglet/start/</code>. The ZIP already contains the <code>froglet</code> directory.</p>
+        <p>Add these lines to <code>init.lua</code>.</p>
+        <Code text={"vim.cmd(\"packadd froglet\")\nrequire(\"froglet\").setup()"}/>
+        <p>Restart Neovim, open <code>main.flet</code> and check the connection with <code>:checkhealth vim.lsp</code>. For lazy.nvim, use the alternative below.</p>
 
-        <h2>Loading the plugin</h2>
+        <h2>Installing with lazy.nvim</h2>
         <p>
             The plugin is a folder. Load it with your plugin manager, and tell it where <code>frog</code> is:
         </p>

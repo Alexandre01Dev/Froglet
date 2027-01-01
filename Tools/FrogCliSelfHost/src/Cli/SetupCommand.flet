@@ -16,6 +16,18 @@ fun component(title: String, detail: String?, optional: Bool = false): Int {
     return if (state == "missing") 1 else 0;
 }
 
+/// What runs a page of `frog embed` as it is written, in the folder beside frog's: a page is seen again half a second after it
+/// is saved, where it is made native at each save without it.
+fun pageMachine(bin: String?): String? {
+    String? release = if (bin == null) null else getDirectoryName(bin);
+    if (release == null) { return null; }
+    for (name in ["libfletvm_dom.dylib", "libfletvm_dom.so", "fletvm_dom.dll"]) {
+        String file = combineAll([release, "fletvm", name]);
+        if (fileExists(file)) { return file; }
+    }
+    return null;
+}
+
 export fun checkComponents(): Int {
     String? frog = findOnPath("frog");
     String? folder = frogFolder();
@@ -32,6 +44,7 @@ export fun checkComponents(): Int {
     }
     missing += component("VS Code extension", extension);
     component("FrogLight", findOnPath("froglight"), true);
+    component("edit and see", pageMachine(folder), true);
     component("project window", findOnPath("frog-project"), true);
     print(if (missing == 0) "Nothing is missing." else "${missing} missing. See frog setup.");
     return if (missing > 0) 1 else 0;

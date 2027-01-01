@@ -1,16 +1,29 @@
-// from: 26d7090f
+// from: 7fd6015e
 // covers: installers.npm installers.github-release
 include std.dom;
 import site.{Page, Code, Xref, Install, Lead};
 
 export fun App(): Node {
     return <Page>
-        <Lead>Pour essayer Froglet tout de suite, ouvrez <Xref page="web/playground">l’éditeur en ligne</Xref>. Modifiez le message et lancez le programme dans le navigateur.</Lead>
-        <h2>Obtenir la ligne de commande</h2>
+        <Lead>Choisissez une commande pour votre système. Toutes les trois installent le même CLI natif <code>frog</code>, écrit en Froglet.</Lead>
+        <h2>Installer Frog CLI</h2>
+        <p>La version a été testée sur Mac avec puce Apple et sur Linux x86-64. Les versions pour Mac Intel, Linux ARM64 et Windows x64 sont expérimentales. Sur les autres systèmes, essayez l’<Xref page="web/playground">atelier en ligne</Xref>.</p>
         <Install/>
-        <p>La distribution prévue comprend les versions sur GitHub et un paquet npm par système pris en charge. Consultez <Xref page="tools/installers">les systèmes et les prérequis</Xref> ou <Xref page="tools/for-ai-agents">les fichiers que le générateur crée pour un assistant</Xref>.</p>
+        <p>Avec npm, le premier lancement télécharge le binaire adapté à votre processeur et vérifie son empreinte SHA-256. Avec le script shell, suivez les indications du terminal pour ajouter <code>frog</code> à votre PATH.</p>
+        <h2>Essayer un premier projet</h2>
+        <Code text={"frog --version\nfrog doctor --toolchain\nfrog new hello\ncd hello\nfrog check\nfrog run"}/>
+        <p>Sans Clang, lancez le projet avec <code>frog run --vm</code>. Cette commande utilise la machine virtuelle intégrée au CLI Froglet.</p>
+        <p>Pour compiler et exécuter des programmes en mode natif, installez les outils de ligne de commande Xcode sur macOS, Clang et les outils de compilation sur Linux, ou Clang, les outils de compilation Visual Studio C++ et le SDK Windows sur Windows. La commande <code>frog check</code> fonctionne sans compilateur C.</p>
+        <p>Pour mettre à jour le CLI, relancez la commande d’installation. La préversion gère les dépendances dans des dossiers locaux. Le téléchargement depuis FrogPKG reste en développement.</p>
+        <h2>Configurer votre éditeur</h2>
+        <p>Le serveur de langage est inclus dans le CLI. Installez une seule extension pour votre éditeur, puis ouvrez le dossier du projet et son fichier <code>main.flet</code>. L’extension lance <code>frog lsp</code> automatiquement.</p>
+        <ul>
+            <li><Xref page="tools/editors/vscode">VS Code</Xref> · <a href="https://get.froglet.run/froglet.vsix">Télécharger le VSIX</a></li>
+            <li><Xref page="tools/editors/jetbrains">IntelliJ IDEA Ultimate / Rider 2025.3</Xref> · <a href="https://get.froglet.run/froglet-jetbrains.zip">Télécharger le ZIP</a></li>
+            <li><Xref page="tools/editors/neovim">Neovim 0.11+</Xref> · <a href="https://get.froglet.run/froglet-neovim.zip">Télécharger le ZIP</a></li>
+        </ul>
         <h2>Si vous avez déjà frog</h2>
-        <Code text={"frog doctor\nfrog new pond"}/>
+        <Code text={"frog doctor --toolchain\nfrog new pond"}/>
         <p>Lisez les vérifications propres à votre système. Ouvrez ensuite le dossier créé et suivez <Xref page="book/01-hello">la première leçon</Xref>. Pour contrôler le projet sans le lancer, utilisez <Xref page="tools/frog/check">frog check</Xref> dans ce dossier.</p>
     </Page>;
 }

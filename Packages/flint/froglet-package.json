@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "id": "flint",
-  "version": "0.1.0",
+  "version": "0.0.1",
   "froglet": { "minimumVersion": "0.1" },
   "documentation": "Opt-in project validation. Shared by the compiler and language server; no package code is executed.",
   "features": [

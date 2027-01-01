@@ -133,10 +133,10 @@ test("the client watches the headers, pages and shaders a program names", async 
 });
 
 test("only known outdated versions trigger a warning", async () => {
-  for (const version of [undefined, "unknown", "0.0.9", "0.1.0", "0.2.0"]) {
+  for (const version of [undefined, "unknown", "0.0.0", "0.0.1", "0.0.9", "0.1.0", "0.2.0"]) {
     const { api, args, state } = fixture(version);
     await api.start(...args);
-    assert.equal(state.warnings.length, Number(version === "0.0.9"));
+    assert.equal(state.warnings.length, Number(version === "0.0.0"));
     await api.stop();
   }
 });

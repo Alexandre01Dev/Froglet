@@ -1,4 +1,4 @@
-// from: 9c977fb4
+// from: 970230a5
 // covers: editors.neovim editors.neovim.debugging editors.neovim.filetypes
 // covers: editors.neovim.keymaps editors.neovim.language-packages editors.neovim.moss-mode
 // covers: editors.neovim.plugin editors.neovim.readme-stale editors.neovim.readonly-contracts
@@ -12,11 +12,14 @@ export fun App(): Node {
             Le plugin Neovim reconnaît les fichiers de Froglet, lance <code>frog lsp</code> quand vous en ouvrez un, et
             ajoute une commande qui exécute le fichier. Il demande Neovim 0.11 ou plus récent.
         </p>
-        <Note>
-            La première version installable de Froglet sera disponible sur GitHub.
-        </Note>
+        <h2>Installation</h2>
+        <p>Installez le <Xref page="install">CLI natif</Xref>. Dans un nouveau terminal, vérifiez que <code>frog --version</code> indique <code>native Froglet</code>.</p>
+        <p><a href="https://get.froglet.run/froglet-neovim.zip">Téléchargez le plugin Neovim</a>. Dans Neovim, exécutez <code>:echo stdpath("data")</code>. Dans le dossier indiqué, décompressez l’archive sous <code>site/pack/froglet/start/</code>. Le ZIP contient déjà le dossier <code>froglet</code>.</p>
+        <p>Ajoutez ces lignes à <code>init.lua</code>.</p>
+        <Code text={"vim.cmd(\"packadd froglet\")\nrequire(\"froglet\").setup()"}/>
+        <p>Redémarrez Neovim, ouvrez <code>main.flet</code> et vérifiez la connexion avec <code>:checkhealth vim.lsp</code>. Si vous utilisez lazy.nvim, choisissez plutôt la méthode ci-dessous.</p>
 
-        <h2>Charger le plugin</h2>
+        <h2>Installation avec lazy.nvim</h2>
         <p>
             Le plugin est un dossier. Chargez-le avec votre gestionnaire de plugins, et dites-lui où se
             trouve <code>frog</code> :

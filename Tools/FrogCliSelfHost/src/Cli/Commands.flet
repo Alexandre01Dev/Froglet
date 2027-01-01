@@ -95,7 +95,7 @@ import Cli.Translate.{runTranslate};
 import Cli.CommandNames.{canonicalCommand, refuseCommand, refuseOption, unportedOptions};
 import Cli.HelpTopics.{printHelpTopic};
 import Cli.Ported.{runPorted};
-import Cli.Said.{Refused, counted, displayPath, refused, sayRefused, sayUsage};
+import Cli.Said.{Refused, counted, displayPath, frogRelease, refused, sayRefused, sayUsage};
 import Cli.PackageCodeMachine.{MachineOfPackageCode};
 import Extensions.PackageCode.{setPackageCodeRunner};
 import Diagnostics.Diagnostic.{Diagnostic};
@@ -110,7 +110,7 @@ export fun cliVersion(): String {
 }
 
 fun frogVersion(): String {
-    return "0.1.0-selfhost";
+    return frogRelease();
 }
 
 fun printHelp() {
@@ -1534,7 +1534,7 @@ fun cmdBuild(args: CliArguments): Int {
             (if (own && proj != null && (proj as ProjectManifest).siteFolder != null) combine((place as PagePlace).folder(), ".lily/froglet") else defaultOutDir));
         Bool wantStatic = args.hasFlag("static") || !args.hasFlag("shared");
         Bool wantShared = args.hasFlag("shared") || !args.hasFlag("static");
-        String version = if (proj != null) proj.version else "0.1.0";
+        String version = if (proj != null) proj.version else "0.0.1";
         if (!namesForJava(args)) {
             return 1;
         }
@@ -1625,7 +1625,7 @@ fun packageProgram(args: CliArguments, proj: ProjectManifest?, program: String):
     ToolchainPaths tc = resolveToolchain(args.getValue("cc"), args.getValue("runtime"), args.hasFlag("clang"));
     CPlatform here = foreignMachine();
     String name = normalizeLibraryName(getFileNameWithoutExtension(program)) ?? "program";
-    BindingTarget target = BindingTarget(name, here.system, if (here.processor == "aarch64") "arm64" else "x86_64", if (proj == null) "0.1.0" else proj.version, combine(tc.llvmRtDir, "bindings"));
+    BindingTarget target = BindingTarget(name, here.system, if (here.processor == "aarch64") "arm64" else "x86_64", if (proj == null) "0.0.1" else proj.version, combine(tc.llvmRtDir, "bindings"));
     if (args.getValue("python-package") != null) { target.asked["python-package"] = args.getValue("python-package") ?? ""; }
     if (args.getValue("wheel-version") != null) { target.asked["wheel-version"] = args.getValue("wheel-version") ?? ""; }
     return if (writeProgramPackages(args.getValue("for") ?? "", program, name, if (proj == null) "" else proj.description, target, args.hasFlag("quiet"))) 0 else 1;

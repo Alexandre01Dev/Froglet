@@ -9,7 +9,7 @@ local M = {}
 --- Minimum server version this plugin was written against.
 --- The server reports its version in `serverInfo`; a mismatch warns rather than refuses,
 --- because a plugin refusing to start is far more annoying than one feature behaving oddly.
-M.minimum_version = "0.1.0"
+M.minimum_version = "0.0.1"
 
 --- Where the server may be found, in decreasing order of authority.
 ---

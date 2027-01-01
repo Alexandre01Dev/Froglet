@@ -5557,8 +5557,8 @@ void fletllvm_call_native(FletLlvmModule *mod, int32_t native_idx,
         return;
     }
     const char *name = mod->natives[native_idx];
-#if defined(FROGLET_SHORT_CELLS) && !defined(FLETLLVM_PAGE)
-    const uint8_t id = FLETLLVM_N_OTHER; /* today's code calls one that has a number by its own function */
+#if defined(FROGLET_SHORT_CELLS)
+    const uint8_t id = FLETLLVM_N_OTHER; /* today's code calls one that has a number by its own function; a page's, std.dom's */
 #else
     uint8_t id = mod->native_ids != NULL ? mod->native_ids[native_idx] : fletllvm_native_number(name);
 #endif

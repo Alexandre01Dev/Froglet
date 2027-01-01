@@ -1,6 +1,6 @@
 // project.pad — canon.math, the arithmetic Froglet's operators leave out.
 project canon.math {
-    version     = "0.1.0"
+    version     = "0.0.1"
     froglet     = "0.1"
     description = "Froglet Canon's mathematics: integer helpers (floorDiv, gcd, powMod, isqrt), BigInt, Decimal with seven rounding modes, a seedable MRG32k3a generator and the system's random bytes, UUID versions 4 and 7"
     license     = "MIT OR Apache-2.0"
@@ -10,7 +10,7 @@ project canon.math {
     capabilities ffi
 
     dependencies {
-        canon.sys  = "^0.1.0"
-        canon.text = "^0.1.0"
+        canon.sys  = "^0.0.1"
+        canon.text = "^0.0.1"
     }
 }

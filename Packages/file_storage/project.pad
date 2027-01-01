@@ -1,6 +1,6 @@
 // project.pad — block_storage on real files.
 project file_storage {
-    version     = "0.1.0"
+    version     = "0.0.1"
     froglet     = "0.1"
     description = "The block_storage interface on real files, in one folder, through a small C library built at install"
     license     = "MIT OR Apache-2.0"
@@ -8,12 +8,12 @@ project file_storage {
 
     include std
 
-    dependencies { block_storage = "^0.1.0" }
+    dependencies { block_storage = "^0.0.1" }
 
     // Native code: csrc/file_storage.c, original to this package, built by frog for the installing platform.
     // The upstream line is required for packages with native sources; this code has no other origin than this package,
     // and the URL is a placeholder until the project has a public address.
-    upstream { url = "https://example.org/froglet/Packages/file_storage", version = "0.1.0" }
+    upstream { url = "https://example.org/froglet/Packages/file_storage", version = "0.0.1" }
     capabilities ffi
     native c
     native file_storage_native {

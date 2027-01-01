@@ -1,6 +1,6 @@
 // project.pad — canon.ws, WebSockets.
 project canon.ws {
-    version     = "0.1.0"
+    version     = "0.0.1"
     froglet     = "0.1"
     description = "Froglet Canon's WebSockets (RFC 6455) over canon.net and canon.http: the opening handshake, frames, masking, fragments, ping and pong, the closing handshake, protocol errors answered with their close codes"
     license     = "MIT OR Apache-2.0"
@@ -10,11 +10,11 @@ project canon.ws {
     capabilities ffi
 
     dependencies {
-        canon.sys    = "^0.1.0"
-        canon.net    = "^0.1.0"
-        canon.http   = "^0.1.0"
-        canon.crypto = "^0.1.0"
-        canon.math   = "^0.1.0"
-        canon.text   = "^0.1.0"
+        canon.sys    = "^0.0.1"
+        canon.net    = "^0.0.1"
+        canon.http   = "^0.0.1"
+        canon.crypto = "^0.0.1"
+        canon.math   = "^0.0.1"
+        canon.text   = "^0.0.1"
     }
 }
