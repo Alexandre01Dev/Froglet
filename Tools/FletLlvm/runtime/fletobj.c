@@ -47,6 +47,9 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#if defined(__ARM_FEATURE_SHA2)
+#include <arm_neon.h>
+#endif
 
 /* What belongs to the unit being written. Windows writes several at once in as many threads; the other systems in as many processes,
  * where it is plain memory: on a Mac each look at a thread's own variable is a call, a fifth of the whole time. */
@@ -375,7 +378,28 @@ static u32 hash(const char *s, int n, u32 h) {
     for (int i = 0; i < n; i++) h = (h ^ (u8)s[i]) * 16777619u;
     return h ^ (h >> 15);
 }
+TLS Name *temps; /* %t12 of the function itself, by its number: nearly all its names */
+TLS int cTemps;
 static Name *nameOf(const char *s, int len, int scope, bool label) {
+    if (!label && !scope && *s == 't' && len > 1 && len < 8 && s[1] != '0') {
+        int k = 0, i = 1;
+        for (; i < len && s[i] >= '0' && s[i] <= '9'; i++) k = k * 10 + s[i] - '0';
+        if (i == len) {
+            if (k >= cTemps) {
+                int had = cTemps;
+                cTemps = k * 2 + 1024;
+                temps = mem(temps, (size_t)cTemps * sizeof *temps);
+                memset(temps + had, 0, (size_t)(cTemps - had) * sizeof *temps);
+            }
+            Name *n = &temps[k];
+            if (n->gen != gen) {
+                n->gen = gen;
+                n->blk = -1;
+                n->val = (Val){255, 0, 0};
+            }
+            return n;
+        }
+    }
     if (usedN * 2 >= capN) {
         int old = capN;
         Name *o = names;
@@ -591,9 +615,10 @@ static void rel(Sec *s, u32 at, int sym, int type) {
 }
 
 /* ── Reading ────────────────────────────────────────────────────────────────────────────────────────────── */
-static bool eat(const char **p, const char *w) {
+/* (Written in place, so that a word known here is compared as a number. A text has room after its end for the longest: bytesOf.) */
+static inline __attribute__((always_inline)) bool eat(const char **p, const char *w) {
     size_t n = strlen(w);
-    if (strncmp(*p, w, n)) return false;
+    if (memcmp(*p, w, n)) return false;
     *p += n;
     return true;
 }
@@ -4542,11 +4567,12 @@ static int newWeb(int n) {
     N[n].to = n;
     return nW++;
 }
-static int byPlace(const void *a, const void *b) { return B[*(const i32 *)a].rpo - B[*(const i32 *)b].rpo; }
 TLS i32 *inS, *outS, *markS, *endS;
 TLS int cInS, cOutS, cMarkS, cEndS;
 TLS i32 *where; /* the blocks a value lives in */
 TLS int nWhere, cWhere;
+TLS u64 *placesOf; /* zeros between two uses */
+TLS int cPlacesOf;
 static void liveOut(int b, int w, int db) {
     if (outS[b] == w) return;
     outS[b] = w;
@@ -4569,6 +4595,8 @@ static void lives(void) {
     ROOM(idxOf, nN, cIdx);
     ROOM(bFrom, nB, cBF);
     ROOM(bTo, nB, cBT);
+    ROOM(placesOf, nLay / 64 + 1, cPlacesOf);
+    memset(placesOf, 0, (size_t)(nLay / 64 + 1) * 8);
     nRaw = nH = nW = nR = nU = nP = 0;
     int k = 1, phis = 0;
     for (int o = 0; o < nLay; o++) {
@@ -4678,7 +4706,19 @@ static void lives(void) {
                         where[y] = where[y - 1];
                         where[y - 1] = t;
                     }
-            } else qsort(where, (size_t)nWhere, 4, byPlace);
+            } else { /* as bits, by their places */
+                int lowest = nLay >> 6, highest = 0, at = 0;
+                for (int x = 0; x < nWhere; x++) {
+                    int o = B[where[x]].rpo;
+                    placesOf[o >> 6] |= 1ull << (o & 63);
+                    if (o >> 6 < lowest) lowest = o >> 6;
+                    if (o >> 6 > highest) highest = o >> 6;
+                }
+                for (int x = lowest; x <= highest; x++) {
+                    for (u64 m = placesOf[x]; m; m &= m - 1) where[at++] = lay[x << 6 | __builtin_ctzll(m)];
+                    placesOf[x] = 0;
+                }
+            }
         }
         for (int j = 0; j < nWhere; j++) {
             int b = where[j], from = b == db ? d : bFrom[b], to = outS[b] == w ? bTo[b] : endS[b];
@@ -5343,13 +5383,18 @@ static void moveAll(bool count) {
         }
         for (int r = W[w].r0; r < W[w].r0 + W[w].nr; r++) {
             int b = blkOf(R[r].from);
+            struct Piece *q = 0;
             for (int o = bFrom[b] == R[r].from ? B[b].rpo : B[b].rpo + 1; o < nLay && bFrom[lay[o]] < R[r].to; o++) {
                 b = lay[o];
-                if (!o || defAt1(w, bFrom[b])) continue;
-                struct Piece *q = pieceAt(w, bFrom[b]);
+                if (!o) continue;
+                if (!q || bFrom[b] >= q->to) q = pieceAt(w, bFrom[b]);
+                bool written = false, looked = false;
                 for (int j = 0; j < B[b].np; j++) {
-                    int a = Pr[B[b].p0 + j];
-                    struct Piece *p = pieceAt(w, bTo[a] - 1);
+                    int a = Pr[B[b].p0 + j], x = bTo[a] - 1;
+                    if (q && q->from <= x && x < q->to) continue; /* the same piece on both sides */
+                    if (!looked) written = defAt1(w, bFrom[b]), looked = true;
+                    if (written) break;
+                    struct Piece *p = pieceAt(w, x);
                     if (!p || !q) die("a value lost between two blocks", 0);
                     if (p == q) continue;
                     int k = W[w].p0;
@@ -8376,6 +8421,7 @@ static const u32 shaK[64] = {
     0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,
     0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
     0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2};
+#if !defined(__ARM_FEATURE_SHA2)
 static u32 ror(u32 x, int n) { return x >> n | x << (32 - n); }
 static void shaBlock(u32 *h, const u8 *p) {
     u32 w[64];
@@ -8406,18 +8452,48 @@ static void shaBlock(u32 *h, const u8 *p) {
     h[6] += g;
     h[7] += q;
 }
-static void sha256(const u8 *p, size_t n, char *hexOut) {
+#endif
+/* So many blocks, by the processor's own instructions where every one has them: a Mac's. */
+static void shaBlocks(u32 *h, const u8 *p, size_t many) {
+#if defined(__ARM_FEATURE_SHA2)
+    uint32x4_t a = vld1q_u32(h), e = vld1q_u32(h + 4);
+    for (; many; many--, p += 64) {
+        uint32x4_t w[4], a0 = a, e0 = e;
+        for (int i = 0; i < 4; i++) w[i] = vreinterpretq_u32_u8(vrev32q_u8(vld1q_u8(p + 16 * i)));
+        for (int i = 0; i < 16; i++) {
+            uint32x4_t t = vaddq_u32(w[i & 3], vld1q_u32(shaK + 4 * i)), was = a;
+            if (i < 12) w[i & 3] = vsha256su1q_u32(vsha256su0q_u32(w[i & 3], w[(i + 1) & 3]), w[(i + 2) & 3], w[(i + 3) & 3]);
+            a = vsha256hq_u32(a, e, t);
+            e = vsha256h2q_u32(e, was, t);
+        }
+        a = vaddq_u32(a, a0);
+        e = vaddq_u32(e, e0);
+    }
+    vst1q_u32(h, a);
+    vst1q_u32(h + 4, e);
+#else
+    for (; many; many--, p += 64) shaBlock(h, p);
+#endif
+}
+static void sha256Raw(const u8 *p, size_t n, u8 out[32]) {
     u32 h[8] = {0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19};
-    size_t k = 0;
-    for (; k + 64 <= n; k += 64) shaBlock(h, p + k);
     u8 last[128] = {0};
-    size_t r = n - k, z = r < 56 ? 64 : 128;
-    memcpy(last, p + k, r);
+    size_t whole = n & ~(size_t)63, r = n - whole, z = r < 56 ? 64 : 128;
+    shaBlocks(h, p, whole / 64);
+    memcpy(last, p + whole, r);
     last[r] = 0x80;
     for (int i = 0; i < 8; i++) last[z - 1 - (size_t)i] = (u8)((u64)n * 8 >> 8 * i);
-    shaBlock(h, last);
-    if (z == 128) shaBlock(h, last + 64);
-    for (int i = 0; i < 8; i++) snprintf(hexOut + 8 * i, 9, "%08x", h[i]);
+    shaBlocks(h, last, z / 64);
+    for (int i = 0; i < 32; i++) out[i] = (u8)(h[i / 4] >> (24 - 8 * (i % 4)));
+}
+static void sha256(const u8 *p, size_t n, char *hexOut) {
+    u8 out[32];
+    sha256Raw(p, n, out);
+    for (int i = 0; i < 32; i++) {
+        hexOut[2 * i] = "0123456789abcdef"[out[i] >> 4];
+        hexOut[2 * i + 1] = "0123456789abcdef"[out[i] & 15];
+    }
+    hexOut[64] = 0;
 }
 #if defined(_WIN32)
 static wchar_t *wide(const char *s) {
@@ -8440,17 +8516,19 @@ static FILE *opened(const char *path, bool write) {
     return fopen(path, write ? "wb" : "rb");
 #endif
 }
-/* The bytes of a file, with room for two more; null when it cannot be read. */
+enum { BEYOND = 64 }; /* zeros after a file's bytes */
+/* The bytes of a file, with room for two more and for eat; null when it cannot be read. */
 static char *bytesOf(const char *path, size_t *n) {
     FILE *f = opened(path, false);
     if (!f) return 0;
     char *b = 0;
     long size = -1;
-    if (!fseek(f, 0, SEEK_END) && (size = ftell(f)) >= 0 && !fseek(f, 0, SEEK_SET) && (b = malloc((size_t)size + 2)) &&
+    if (!fseek(f, 0, SEEK_END) && (size = ftell(f)) >= 0 && !fseek(f, 0, SEEK_SET) && (b = malloc((size_t)size + BEYOND)) &&
         fread(b, 1, (size_t)size, f) != (size_t)size) {
         free(b);
         b = 0;
     }
+    if (b) memset(b + size, 0, BEYOND);
     fclose(f);
     *n = (size_t)size;
     return b;
@@ -9237,9 +9315,6 @@ static bool link(const char *path, int threads) {
 #include <dlfcn.h>
 #include <sys/stat.h>
 #include <unistd.h>
-#if defined(__ARM_FEATURE_SHA2)
-#include <arm_neon.h>
-#endif
 /* ── The program, on a Mac ──────────────────────────────────────────────────────────────────────────────── */
 /* What Apple's linker does for a --dev build of frog, for ARM64: the objects of a list into a program or a shared library,
  * signed for this machine as Apple's linker signs (ad hoc). They are those of this file and clang's of C and C++ without static
@@ -9611,37 +9686,6 @@ static int fixOrder(const void *a, const void *b) {
 static void fixAt(u64 at, i32 import, i64 add) {
     GROW(MF, nMF, cMF);
     MF[nMF++] = (MFix){at, import, add};
-}
-/* SHA-256 of 4,096 bytes at most, for the signature: by the processor's own instructions, which every such Mac has. */
-static void sha256Raw(const u8 *p, size_t n, u8 out[32]) {
-#if defined(__ARM_FEATURE_SHA2)
-    static const u32 start[8] = {0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19};
-    uint32x4_t a = vld1q_u32(start), e = vld1q_u32(start + 4);
-    u8 last[128] = {0};
-    size_t whole = n & ~(size_t)63, r = n - whole, z = r < 56 ? 64 : 128;
-    memcpy(last, p + whole, r);
-    last[r] = 0x80;
-    for (int i = 0; i < 8; i++) last[z - 1 - (size_t)i] = (u8)((u64)n * 8 >> 8 * i);
-    for (size_t k = 0; k < whole + z; k += 64) {
-        const u8 *at = k < whole ? p + k : last + (k - whole);
-        uint32x4_t w[4], a0 = a, e0 = e;
-        for (int i = 0; i < 4; i++) w[i] = vreinterpretq_u32_u8(vrev32q_u8(vld1q_u8(at + 16 * i)));
-        for (int i = 0; i < 16; i++) {
-            uint32x4_t t = vaddq_u32(w[i & 3], vld1q_u32(shaK + 4 * i)), was = a;
-            if (i < 12) w[i & 3] = vsha256su1q_u32(vsha256su0q_u32(w[i & 3], w[(i + 1) & 3]), w[(i + 2) & 3], w[(i + 3) & 3]);
-            a = vsha256hq_u32(a, e, t);
-            e = vsha256h2q_u32(e, was, t);
-        }
-        a = vaddq_u32(a, a0);
-        e = vaddq_u32(e, e0);
-    }
-    vst1q_u8(out, vrev32q_u8(vreinterpretq_u8_u32(a)));
-    vst1q_u8(out + 16, vrev32q_u8(vreinterpretq_u8_u32(e)));
-#else
-    char hexOut[65];
-    sha256(p, n, hexOut);
-    for (int i = 0; i < 32; i++) out[i] = (u8)(hex(hexOut[2 * i]) << 4 | hex(hexOut[2 * i + 1]));
-#endif
 }
 /* The names a library gives, as the loader looks them up: a tree of their common beginnings. */
 typedef struct {
