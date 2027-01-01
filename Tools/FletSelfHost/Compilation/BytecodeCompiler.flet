@@ -772,7 +772,8 @@ export class BytecodeCompiler {
     var constantIndex: Map<String, Int> = {};
     // Keep the String itself as the key. Prefixing it would copy every literal, including embedded source files.
     var stringConstantIndex: Map<String, Int> = {};
-    var floatConstants: List<Int> = [];
+    /// The Float and Length constants by what they print: two equal ones print the same (addConstantCore).
+    var floatConstants: Map<String, List<Int>> = {};
     var instructions: List<Instruction> = [];
     // What markGiven marks the next call with.
     var givenArguments: Int = 0;
@@ -1670,8 +1671,12 @@ export class BytecodeCompiler {
         List<Int> codes = module.source.syntaxTree.text.codeUnits();
         hash.addCodes(codes, 0, codes.length);
         // Two texts a lowering makes the same one of have other places.
-        List<Int> written = module.source.syntaxTree.text.author().codeUnits();
-        hash.addCodes(written, 0, written.length);
+        if (module.source.syntaxTree.text.isRewritten()) {
+            List<Int> written = module.source.syntaxTree.text.author().codeUnits();
+            hash.addCodes(written, 0, written.length);
+        } else {
+            hash.addText("as written");
+        }
     }
 
     /// The part of a key that says which functions read UI state (uiReaders), a whole-program answer.
@@ -11483,8 +11488,8 @@ export class BytecodeCompiler {
     }
 
     fun addConstantCore(value: FletValue): Int {
-        // The first constant sameConstant finds equal: found by key for the kinds it compares by an exact key, by a
-        // scan of the Float and Length constants for those (-0 equals 0, NaN equals NaN); other kinds equal nothing.
+        // The first constant sameConstant finds equal: found by key for the kinds it compares by an exact key, among those
+        // that print the same for a Float and a Length (-0 equals 0, NaN equals NaN); other kinds equal nothing.
         Bool text = value.kind == FletValueKind.String;
         String? key = if (text) value.stringValue else BytecodeCompiler.constantKey(value);
         if (key != null) {
@@ -11498,14 +11503,21 @@ export class BytecodeCompiler {
             return this.constants.length - 1;
         }
         if (value.kind == FletValueKind.Float || value.kind == FletValueKind.Length) {
-            for (index in this.floatConstants) {
+            Float number = value.floatValue;
+            String printed = if (number == 0.0) "0" else if (number != number) "NaN" else "${number}";
+            if (!this.floatConstants.containsKey(printed)) {
+                List<Int> none = [];
+                this.floatConstants[printed] = none;
+            }
+            List<Int> alike = this.floatConstants[printed];
+            for (index in alike) {
                 FletValue candidate = this.constants[index];
                 if (candidate.kind == value.kind && candidate.sameConstant(value)) {
                     return index;
                 }
             }
             this.constants.add(value);
-            this.floatConstants.add(this.constants.length - 1);
+            alike.add(this.constants.length - 1);
             return this.constants.length - 1;
         }
         this.constants.add(value);
