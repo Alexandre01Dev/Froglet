@@ -1,5 +1,6 @@
 import Cli.CliArgs.{CliArguments};
 import Cli.BundledPackages.{bundledPackages, BundledPackage};
+import Cli.Fetch.{shownText};
 import Cli.Json.{JsonValue, parseJson};
 import Cli.JsonTree.{jsonText, jsonNumber, jsonBool, jsonList, jsonObject, jsonTexts, putJson, jsonIndented};
 import Cli.RegistryIndex.{registryLocation};
@@ -26,6 +27,18 @@ export fun fields(row: JsonValue, key: String): List<String> {
         result.add(if (item.kind == 3) item.text else field(item, "name"));
     }
     return result;
+}
+
+/// What a registry says of a package, as a terminal is given it. Anybody can publish one, and it says what it likes of itself: nothing in it moves
+/// the cursor, hides a line or passes for one of frog's.
+fun told(row: JsonValue, key: String, fallback: String = ""): String {
+    return shownText(field(row, key, fallback), 300);
+}
+
+fun allTold(row: JsonValue, key: String): String {
+    List<String> said = [];
+    for (one in fields(row, key)) { said.add(shownText(one, 100)); }
+    return shownText(said.join(", "), 300);
 }
 
 export fun locationOf(args: CliArguments): String {
@@ -169,12 +182,11 @@ export fun registryInfo(args: CliArguments): Int {
         print(jsonIndented(card));
     } else {
         String kind = kindOf(name, latest);
-        print("${name} ${field(latest, "version")}  [${kind}]  ${field(latest, "description")}");
-        print("  license: ${field(latest, "license", "none")}   publisher: ${field(latest, "publisher", "unknown")}   size: ${(tryParseInt(field(latest, "size", "0")) ?? 0) / 1024} KiB");
-        if (requiresList.length > 0) { print("  dependencies: " + requiresList.join(", ")); }
-        List<String> caps = fields(latest, "capabilities");
-        if (caps.length > 0) { print("  capabilities: " + caps.join(", ")); }
-        print("  ${counted(versions.length, "version", "versions")}: ${labels.join(", ")}");
+        print("${name} ${told(latest, "version")}  [${kind}]  ${told(latest, "description")}");
+        print("  license: ${told(latest, "license", "none")}   publisher: ${told(latest, "publisher", "unknown")}   size: ${(tryParseInt(field(latest, "size", "0")) ?? 0) / 1024} KiB");
+        if (requiresList.length > 0) { print("  dependencies: " + shownText(requiresList.join(", "), 1000)); }
+        if (fields(latest, "capabilities").length > 0) { print("  capabilities: " + allTold(latest, "capabilities")); }
+        print("  ${counted(versions.length, "version", "versions")}: ${shownText(labels.join(", "), 1000)}");
         print(if (kind == "extension") "  Install it: frog install ${name}" else "  Add it to a project: frog add ${name}");
     }
     return 0;
@@ -244,8 +256,8 @@ export fun registrySearch(args: CliArguments): Int {
         print(jsonIndented(report));
     } else {
         for (row in results.items) {
-            print("  ${field(row, "name")}  ${field(row, "version")}  ${field(row, "description")}");
-            if (fields(row, "commands").length > 0) { print("    commands: " + fields(row, "commands").join(", ")); }
+            print("  ${told(row, "name")}  ${told(row, "version")}  ${told(row, "description")}");
+            if (fields(row, "commands").length > 0) { print("    commands: " + allTold(row, "commands")); }
         }
         if (results.items.length == 0) { print("No package matches '${query}' in ${location}."); }
     }
