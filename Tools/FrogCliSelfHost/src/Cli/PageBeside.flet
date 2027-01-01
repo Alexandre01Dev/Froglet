@@ -4,7 +4,8 @@
 // folder (`site = ...`), else beside the application. A page someone wrote keeps its text and gets the templates only.
 include std.fs as fs;
 include std.process as process;
-import Host.Files.{readAllText, readTextAlone, writeAllText, createFolder, listDir, FileText};
+import Host.Files.{readAllText, readTextAlone, writeAllText, writeAllBytes, createFolder, listDir, FileText};
+import Host.Chars.{utf8Bytes};
 import Host.FileSystem.{fileExists, isDirectory, getFullPath, getDirectoryName, getFileName, getFileNameWithoutExtension, combine, lastIndexOf};
 import Bytecode.BytecodeModule.{BytecodeModule};
 import Syntax.SyntaxNodes.{StatementSyntax, ExportDeclarationSyntax, FunctionDeclarationSyntax, CompilationUnitSyntax, ParameterSyntax};
@@ -412,6 +413,20 @@ export class PublicCopy {
     }
 }
 
+/// Writes `text` in a page someone wrote, which keeps what its editor put at its beginning to say that it is UTF-8 (EF BB BF): a text read
+/// from a file no longer has it, and a browser may know the page's characters by it alone.
+fun writeOver(page: String, text: String): Bool {
+    try {
+        List<UInt8> bytes = fs.readBytes(page);
+        if (bytes.length < 3 || bytes[0] != 239 || bytes[1] != 187 || bytes[2] != 191) { return writeAllText(page, text); }
+        List<UInt8> marked = bytes[0:3];
+        for (byte in utf8Bytes(text)) { marked.add(byte); }
+        return writeAllBytes(page, marked);
+    } catch (error: Error) {
+        return false;
+    }
+}
+
 /// Writes the page and its style sheets, and the project's public files. Null, or what went wrong.
 export fun writePageBeside(place: PagePlace, mod: BytecodeModule, quiet: Bool): String? {
     if (!createFolder(place.folder())) { return "cannot create the folder '${place.folder()}'."; }
@@ -430,7 +445,7 @@ export fun writePageBeside(place: PagePlace, mod: BytecodeModule, quiet: Bool): 
     String? existing = readTextAlone(page);
     String text = existing ?? "";
     String html = if (existing == null || text.startsWith(generatedMark())) generatedPage(place, templates) else withTemplates(text, templates);
-    if ((existing == null || text != html) && !writeAllText(page, html)) { return "cannot write ${page}."; }
+    if ((existing == null || text != html) && !(if (existing == null) writeAllText(page, html) else writeOver(page, html))) { return "cannot write ${page}."; }
     if (!quiet) { print("  ${page}, the page, with ${templates.length} ${if (templates.length == 1) "template" else "templates"}"); }
     return null;
 }
