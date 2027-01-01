@@ -1,0 +1,15 @@
+abi version 2, header 2
+geo_area_of_circle: status 0, 12
+geo_area_float_float: status 0, 6
+geo_Point_new: status 0
+geo_point_norm2: status 0, 25
+geo_Point_set_x: status 0
+x 1
+geo_Point3_new: status 0
+geo_Point3_volume: status 0
+volume 24
+a Point3 where a Point is expected: status 0
+norm2 13
+a Point where a Point3 is expected: status 3, code 'FLETC1517'
+a NULL handle: status 3, code 'FLETC1517'
+retained: status 0

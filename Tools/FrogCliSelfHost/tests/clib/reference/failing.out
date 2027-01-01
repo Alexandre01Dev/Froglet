@@ -1,0 +1,3 @@
+create: status 2, set: yes, code 'NOT_READY', message 'The library refuses to start.'
+a call: status 3
+again: status 2, code 'NOT_READY'

@@ -7,16 +7,27 @@
 # against both: the outputs must be the same, and the Froglet-written frog's must be the expected one where the check says
 # what that is.
 #
-#   Tools/FrogCliSelfHost/tests/CLibrary.sh <native frog> <C# frog> <work folder>
+#   Tools/FrogCliSelfHost/tests/CLibrary.sh <native frog> <work folder>
+#   Tools/FrogCliSelfHost/tests/CLibrary.sh <native frog> <C# frog> <work folder> [--write]
 #
+# Without a C# frog, the reference is what its libraries answered, kept in tests/clib/reference (--write writes it again; the one
+# there is that of a0b41e274, on a Mac, 1 January 2027): the same checks.
 # <native frog>: a native build of Tools/FrogCliSelfHost (selfcompile.sh). <C# frog>: Tools/FrogCli/bin/Debug/net10.0/frog.
 # <work folder>: a new or empty folder. Needs clang (the LLVM backend's), python3 for the Python caller and cargo for
 # the Rust one (each skipped, and said so, when missing). The C# frog's C library needs _GNU_SOURCE on Linux: it is
 # given a clang that defines it (--cc). Prints one line per check and, last, "CLibrary.sh: N of M checks pass".
 set -u
-frog=$(cd "$(dirname "${1:?usage: CLibrary.sh <native frog> <C# frog> <work folder>}")" && pwd)/$(basename "$1")
-csfrog=$(cd "$(dirname "${2:?usage: CLibrary.sh <native frog> <C# frog> <work folder>}")" && pwd)/$(basename "$2")
-work=${3:?usage: CLibrary.sh <native frog> <C# frog> <work folder>}
+usage="usage: CLibrary.sh <native frog> [<C# frog>] <work folder> [--write, with a C# frog]"
+frog=$(cd "$(dirname "${1:?$usage}")" && pwd)/$(basename "$1")
+# The sides that are built: the reference's too with a C# frog, else its answers are those that are kept.
+csfrog="" sides=new
+if [ $# -ge 3 ]; then
+    csfrog=$(cd "$(dirname "$2")" && pwd)/$(basename "$2") sides="ref new"
+    shift
+fi
+work=${2:?$usage}
+write=${3:-}
+[ -z "$write" ] || { [ "$write" = --write ] && [ -n "$csfrog" ]; } || { echo "$usage" >&2; exit 2; }
 root=$(cd "$(dirname "$0")/../../.." && pwd)
 here=$(cd "$(dirname "$0")" && pwd)
 mkdir -p "$work"
@@ -26,7 +37,9 @@ if [ -n "$(ls -A "$work" 2>/dev/null)" ]; then
     exit 2
 fi
 example=$root/Examples/Froglet/c_library
+kept=$here/clib/reference
 mkdir -p "$work/home" "$work/bin" "$work/ref" "$work/new"
+[ -n "$csfrog" ] || cp -R "$kept/." "$work/ref/"
 # The native frog finds the runtime sources in the repository and keeps its object cache in this HOME.
 # cargo and rustup keep using the real toolchain: only read from, and found through the HOME being replaced.
 export RUSTUP_HOME=${RUSTUP_HOME:-$HOME/.rustup} CARGO_HOME=${CARGO_HOME:-$HOME/.cargo}
@@ -53,6 +66,7 @@ check() {
 build() {
     local which=$1 file=$2 out=$3
     shift 3
+    if [ "$which" = ref ] && [ -z "$csfrog" ]; then return 0; fi
     if [ "$which" = ref ]; then
         timeout 300 "$csfrog" build --lib "$file" -o "$out" --cc "$work/bin/clang-gnu" "$@" > "$out.log" 2>&1
     else
@@ -110,19 +124,20 @@ build ref "$work/scoring.flet" "$work/ref/scoring"
 refbuilt=$?
 build new "$work/scoring.flet" "$work/new/scoring"
 newbuilt=$?
-check "reference: the C# frog builds the example" "$([ $refbuilt = 0 ] && echo 1)" "$work/ref/scoring.log"
+[ -n "$csfrog" ] && reference="the C# frog builds the example" || reference="what the C# frog's example declared and printed is there"
+check "reference: $reference" "$([ $refbuilt = 0 ] && [ -s "$work/ref/scoring/scoring.h" ] && echo 1)" "$work/ref/scoring.log"
 check "the Froglet-written frog builds the example (static and shared)" \
     "$([ $newbuilt = 0 ] && [ -f "$work/new/scoring/libscoring.a" ] && [ -f "$work/new/scoring/libscoring.$so" ] && [ -f "$work/new/scoring/scoring.h" ] && echo 1)" "$work/new/scoring.log"
 check "the header declares all that the reference's does, in the same words" \
     "$(keeps "$work/ref/scoring/scoring.h" "$work/new/scoring/scoring.h" && echo 1)" "missing: $work/new/scoring/scoring.h.missing"
-for which in ref new; do
+for which in $sides; do
     caller "$which" "$work/$which/scoring" "$example/main.c" "$work/$which/scores"
     (cd "$work/$which" && timeout 60 ./scores > main.out 2>&1)
 done
 check "main.c, unchanged, against the static library: the reference's output" \
     "$(cmp -s "$work/ref/main.out" "$work/new/main.out" && [ -s "$work/new/main.out" ] && echo 1)" "$work/new/main.out"
 if command -v python3 > /dev/null 2>&1; then
-    for which in ref new; do
+    for which in $sides; do
         timeout 60 python3 "$example/scoring.py" "$work/$which/scoring/libscoring.$so" > "$work/$which/python.out" 2>&1
     done
     check "scoring.py, unchanged, against the shared library: the reference's output" \
@@ -133,7 +148,7 @@ fi
 if command -v cargo > /dev/null 2>&1; then
     # The crate is copied, so that its target folder is the work folder's; its sources are the repository's.
     cp -R "$example/rust" "$work/rust"
-    for which in ref new; do
+    for which in $sides; do
         (cd "$work/rust" && SCORING_LIB_DIR="$work/$which/scoring" CARGO_TARGET_DIR="$work/rust-target-$which" \
             timeout 300 cargo run --offline -q > "$work/$which/rust.out" 2> "$work/$which/rust.err")
     done
@@ -154,7 +169,7 @@ check "the shared library shows the header's functions and nothing else" \
 if [ "$so" = so ]; then
     soname() { readelf -d "$1" 2>/dev/null | sed -n 's/.*SONAME.*\[\(.*\)\].*/\1/p'; }
     check "the shared library has the reference's soname, and no local symbols left (-s)" \
-        "$([ "$(soname "$work/new/scoring/libscoring.so")" = libscoring.so ] && [ "$(soname "$work/ref/scoring/libscoring.so")" = libscoring.so ] && [ -z "$(nm "$work/new/scoring/libscoring.so" 2>/dev/null)" ] && echo 1)" \
+        "$([ "$(soname "$work/new/scoring/libscoring.so")" = libscoring.so ] && { [ -z "$csfrog" ] || [ "$(soname "$work/ref/scoring/libscoring.so")" = libscoring.so ]; } && [ -z "$(nm "$work/new/scoring/libscoring.so" 2>/dev/null)" ] && echo 1)" \
         "readelf -d $work/new/scoring/libscoring.so"
 fi
 
@@ -167,7 +182,7 @@ promise() {
     # A module the library imports sits beside it: <library>help.flet.
     [ -f "$here/clib/${lib}help.flet" ] && cp "$here/clib/${lib}help.flet" "$work/"
     local which ok=1 why=""
-    for which in ref new; do
+    for which in $sides; do
         if ! build "$which" "$work/$lib.flet" "$work/$which/$lib"; then
             ok=0; why="$which build failed: $work/$which/$lib.log"; continue
         fi
@@ -225,7 +240,7 @@ promise "the memory functions: create_with, stats, collect, trim, on_pressure" m
 refusal() {
     local name=$1 lib=$2 code=$3 which
     cp "$here/clib/$lib.flet" "$work/$lib.flet"
-    for which in ref new; do
+    for which in $sides; do
         build "$which" "$work/$lib.flet" "$work/$which/$lib"
         # The words compared, not the line breaks: the C# frog wraps its messages at the terminal's width. What does cross is
         # left out: the Froglet-written frog's list is longer.
@@ -267,17 +282,16 @@ check "a member that cannot cross is left out with FLETC1518 and listed in the h
     "$([ -f "$work/new/leftout/libleftout.a" ] && grep -q FLETC1518 "$work/new/leftout/leftout.h" && grep -q FLETC1518 "$work/new/leftout.log" && keeps "$work/ref/leftout/leftout.h" "$work/new/leftout/leftout.h" && echo 1)" \
     "missing: $work/new/leftout/leftout.h.missing"
 
-# Two libraries in one process: both static archives linked into one program.
+# Two libraries in one process: both static archives linked into one program. (No reference: the C# frog's two archives define the
+# same names of the runtime, and a linker refuses them.)
 cp "$here/clib/one.flet" "$here/clib/two.flet" "$work/"
 pairok=1
-for which in ref new; do
-    build "$which" "$work/one.flet" "$work/$which/one" && build "$which" "$work/two.flet" "$work/$which/two" || pairok=0
-    caller "$which" "$work/$which/one" "$here/clib/pair.c" "$work/$which/pair.exe" "$work/$which/two" || pairok=0
-    (cd "$work/$which" && timeout 60 ./pair.exe > pair.out 2>&1)
-done
+build new "$work/one.flet" "$work/new/one" && build new "$work/two.flet" "$work/new/two" || pairok=0
+caller new "$work/new/one" "$here/clib/pair.c" "$work/new/pair.exe" "$work/new/two" || pairok=0
+(cd "$work/new" && timeout 60 ./pair.exe > pair.out 2>&1)
 check "two libraries in one process, linked statically" \
-    "$([ $pairok = 1 ] && cmp -s "$work/ref/pair.out" "$work/new/pair.out" && grep -q 'one 1003, two 2022' "$work/new/pair.out" && echo 1)" \
-    "diff $work/ref/pair.out $work/new/pair.out"
+    "$([ $pairok = 1 ] && [ "$(cat "$work/new/pair.out")" = "$(printf 'create: 0 0\none 1003, two 2022\na runtime of the other library: status 3')" ] && echo 1)" \
+    "$work/new/pair.out"
 
 # ── the command's options ──
 build new "$work/scoring.flet" "$work/new/static-only" --static
@@ -312,5 +326,10 @@ build new "$work/nothing.flet" "$work/new/nothing"
 check "a module that exports nothing is refused with FLETC1516" \
     "$(grep -q 'FLETC1516' "$work/new/nothing.log" && [ ! -e "$work/new/nothing/libnothing.a" ] && echo 1)" "$work/new/nothing.log"
 
+if [ -n "$write" ]; then
+    mkdir -p "$kept/scoring" "$kept/leftout"
+    (cd "$work/ref" && cp scoring/scoring.h "$kept/scoring/" && cp leftout/leftout.h "$kept/leftout/" && rm -f python.out rust.out && cp ./*.out ./*.refusal "$kept/")
+    echo "written: $(find "$kept" -type f | wc -l | tr -d ' ') files in $kept"
+fi
 echo "CLibrary.sh: $passed of $total checks pass"
 [ "$passed" = "$total" ]

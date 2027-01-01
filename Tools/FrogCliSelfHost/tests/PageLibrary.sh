@@ -107,7 +107,7 @@ mkdir -p copies/links/public/icons copies/plain/public/icons copies/away
 for one in links plain; do cp site/public/manifest.json site/public/icons/leaf.svg copies/$one/public/icons; printf 'KEY=1\n' > copies/$one/public/.env; done
 ln -s ../../../outside.txt copies/links/public/notes.txt; ln -s ../../site/public copies/away/public
 bash "$root/Tools/FrogCliSelfHost/assemble.sh" "$work/src" > /dev/null && cp public_copy.flet src/
-( cd src && "$frog" run --quiet public_copy.flet -- "$work/copies/links" "$work/copies/plain" "$work/copies/away" ) > copies.txt 2>&1
+( cd src && "$frog" run --gc-warning off public_copy.flet -- "$work/copies/links" "$work/copies/plain" "$work/copies/away" ) > copies.txt 2>&1
 cat > copies.want <<'TEXT'
 copied
   on Windows, links are not looked for in the public folder: the site is given what one leads to

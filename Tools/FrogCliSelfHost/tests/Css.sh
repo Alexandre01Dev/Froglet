@@ -4,15 +4,14 @@
 # `[data-name="value"]` of a class; a wrong class, variant or option is one diagnostic at the wrong name, naming the
 # CSS file and the nearest names, in the human format, `--format agent` and `--format agent-line`.
 #
-#   Tools/FrogCliSelfHost/tests/Css.sh <C# frog> <work folder>
+#   Tools/FrogCliSelfHost/tests/Css.sh <native frog> <work folder>
 #
-# <C# frog>: Tools/FrogCli/bin/Debug/net10.0/frog (any build: it only runs the frog written in Froglet, hosted on its IL
-# tier, as Moss.sh and FirstUse.sh do). <work folder>: a new or empty folder; it keeps the assembled sources, the cases
-# and run.log. Takes two to four minutes. One `ok` or `FAIL` line per check, then `N of M checks pass`; exit 0 when
-# every check passes.
+# <work folder>: a new or empty folder; it keeps the cases, run.log and the frog's sources: what no command shows (the flag off, the
+# reader, the modules made) is said by a small program of theirs. One `ok` or `FAIL` line per check, then `N of M checks pass`;
+# exit 0 when every check passes.
 set -u
-csfrog=$(cd "$(dirname "${1:?usage: Css.sh <C# frog> <work folder>}")" && pwd)/$(basename "$1")
-work=${2:?usage: Css.sh <C# frog> <work folder>}
+frog=$(cd "$(dirname "${1:?usage: Css.sh <native frog> <work folder>}")" && pwd)/$(basename "$1")
+work=${2:?usage: Css.sh <native frog> <work folder>}
 root=$(cd "$(dirname "$0")/../../.." && pwd)
 mkdir -p "$work"
 work=$(cd "$work" && pwd)
@@ -21,7 +20,7 @@ if [ -n "$(ls -A "$work" 2>/dev/null)" ]; then
     exit 2
 fi
 
-# ── the CLI's sources (as Moss.sh) ──
+# ── the frog's sources, for the small program ──
 src=$work/src
 bash "$root/Tools/FrogCliSelfHost/tests/hosted_sources.sh" "$src" || exit 1
 
@@ -216,11 +215,9 @@ print(className(css.badge(tone: css.BadgeTone.amberr)));
 print(className(css.zzz));
 EOF
 
-# ── the frog written in Froglet: one hosted program, each step between "=== <name>" and "exit <code>" ──
-boot=$src/css_boot.flet
-steps=()
-step() { # <name> <runCli arguments, as Froglet string literals separated by commas>
-    steps+=("print(\"=== $1\"); print(\"exit \${runCli([$2])}\");")
+# ── the calls: each gives "=== <name>", what it says, then "exit <code>" ──
+step() { # <name> <arguments, as JSON texts separated by commas>
+    printf '%s|%s\n' "$1" "$2" >> "$work/calls"
 }
 c=$cases
 step good "\"check\", \"$c/example/good.fletx\""
@@ -253,8 +250,8 @@ step build-web "\"build\", \"--target\", \"web\", \"$c/example/good.fletx\""
 for code in FLET1340 FLET1341 FLET1342 FLET1343 FLET1344 FLET1345; do
     step "explain-$code" "\"explain\", \"$code\""
 done
+inside=$src/css_inside.flet
 {
-    echo 'import Cli.Commands.{runCli};'
     echo 'import CompileDriver.{compileSource, CompiledSource};'
     echo 'import Hosting.FletHost.{FletHost};'
     echo 'import Cli.DefaultHostSurface.{defaultHostSurfaceText};'
@@ -263,7 +260,7 @@ done
     echo 'import Host.Files.{readAllText, writeAllText, FileText};'
     echo 'import Css.CssModule.{cssStyleClasses, cssStyleAttributes, cssApplyStyleSource, cssLoadModule, CssModuleResult};'
     echo ''
-    echo '// The compiler with the CSS flag off: the host of the C# surface, MOSS on or off.'
+    echo '// The compiler with the CSS flag off, MOSS on or off.'
     echo 'fun flagOff(path: String, moss: Bool) {'
     echo '    FletHost host = FletHost.parse(defaultHostSurfaceText());'
     echo '    host.mossProvider = moss;'
@@ -274,7 +271,7 @@ done
     echo '    }'
     echo '}'
     echo ''
-    echo '// The module the frog written in Froglet makes of a CSS file, written out for the C# frog to run.'
+    echo '// The module made of a CSS file, written out to be run.'
     echo 'fun writeModule(css: String, out: String) {'
     echo '    FileText text = readAllText(css) as FileText;'
     echo '    CssModuleResult result = cssLoadModule(SourceText.fromCodes(text.text, text.codes, css));'
@@ -283,22 +280,22 @@ done
     for n in app names groups selectors alone bom thousand; do
         echo "writeModule(\"$c/runner/$n.css\", \"$c/vm/${n}_css.flet\");"
     done
-    for s in "${steps[@]}"; do echo "$s"; done
     echo "print(\"=== flag-off-moss\"); flagOff(\"$c/values/main.flet\", true);"
     echo "print(\"=== flag-off\"); flagOff(\"$c/values/main.flet\", false);"
     echo 'print("=== reader");'
     echo 'print("classes " + cssStyleClasses("badge strong data-tone=green").join(","));'
     echo 'for (pair in cssStyleAttributes("badge strong data-tone=green data-size=big")) { print("attribute " + pair[0] + "=" + pair[1]); }'
     echo "writeAllText(\"$c/apply.flet\", \"include std.dom;\\ninclude std.ui;\\n\\n\" + cssApplyStyleSource(\"applyCssStyle\"));"
-    echo "print(\"=== apply\"); print(\"exit \${runCli([\"check\", \"$c/apply.flet\"])}\");"
-} > "$boot"
-(cd "$src" && FROG_CWD="$work" timeout 660 "$csfrog" run --il css_boot.flet > "$work/run.log" 2>&1)
-echo "hosted run exited $? (log: $work/run.log)"
-# The programs over the generated modules, run by the C# frog: what they print goes in run.log under "=== vm".
+} > "$inside"
+step apply "\"check\", \"$c/apply.flet\""
+export FROG_REPO_ROOT=$root
+(cd "$src" && timeout 300 "$frog" run --gc-warning off css_inside.flet > "$work/run.log" 2>&1) || echo "css_inside.flet failed: $work/run.log"
+(cd "$work" && python3 "$root/Tools/FrogCliSelfHost/tests/native_calls.py" "$frog" "$work/calls" >> "$work/run.log" 2>&1)
+# The programs over the generated modules, run by the frog: what they print goes in run.log under "=== vm".
 {
     echo "=== vm"
     for n in app names groups selectors alone bom thousand; do
-        (cd "$cases/vm" && timeout 60 "$csfrog" run "$n.flet" 2>&1)
+        (cd "$cases/vm" && timeout 60 "$frog" run --gc-warning off "$n.flet" 2>&1)
         echo "exit $?"
     done
 } >> "$work/run.log"

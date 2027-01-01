@@ -1,0 +1,12 @@
+create: status 0, code 'FLETC1517', message 'The runtime is NULL, or not one this library created.'
+divide by zero: status 2, code 'FLET2002', message 'Division by zero.'
+the result is cleared before the call: 0
+divide: status 0, code '', message ''
+value 3
+throw: status 2, code 'MINE', message 'refused: MINE'
+Result.Err: status 1, code '', message 'empty'
+Result.Ok: status 0, code '', message ''
+value 40
+overflow: status 2, code 'FLET2003', message 'Integer arithmetic overflow.'
+a NULL result pointer: status 0, code '', message ''
+a NULL runtime: status 3, code 'FLETC1517'

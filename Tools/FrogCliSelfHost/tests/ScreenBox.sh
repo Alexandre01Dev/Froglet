@@ -4,16 +4,16 @@
 # holding t1-r1.fletx, the layout the evals tool stores), the answer is copied as app.fletx beside the task's given
 # files (<suite folder>/tasks/<task>/given/, such as app.moss) into <work>/fixed/<task>/, the frog written in Froglet
 # runs `frog fix` then `frog check --format agent` on it, and the result is left there. Nothing is graded and no
-# browser is opened. The CLI runs hosted on the C# frog's IL tier, one process for the whole folder, as Fix.sh does.
+# browser is opened.
 #
-#   Tools/FrogCliSelfHost/tests/ScreenBox.sh <C# frog> <work folder> <attempts folder> <suite folder>
+#   Tools/FrogCliSelfHost/tests/ScreenBox.sh <native frog> <work folder> <attempts folder> <suite folder>
 #
 # Prints one line per task: the id, `unchanged` or `fixed`, the codes repaired (or -), and `clean` when frog check is
 # then clean, else the first code left; then `N of M answers changed, K check clean after frog fix`. The same rows are
 # written to <work>/box.tsv. <work folder> must be new or empty. Exit 0 when the box ran (whatever the answers are).
 set -u
-usage="usage: ScreenBox.sh <C# frog> <work folder> <attempts folder> <suite folder>"
-csfrog=$(cd "$(dirname "${1:?$usage}")" && pwd)/$(basename "$1")
+usage="usage: ScreenBox.sh <native frog> <work folder> <attempts folder> <suite folder>"
+frog=$(cd "$(dirname "${1:?$usage}")" && pwd)/$(basename "$1")
 work=${2:?$usage}
 attempts=$(cd "${3:?$usage}" && pwd)
 suite=$(cd "${4:?$usage}" && pwd)
@@ -26,33 +26,22 @@ if [ -n "$(ls -A "$work" 2>/dev/null)" ]; then
 fi
 start=$(date +%s)
 
-# The CLI's sources (as in Fix.sh).
-src=$work/src
 mkdir -p "$work/fixed" "$work/home"
-bash "$root/Tools/FrogCliSelfHost/tests/hosted_sources.sh" "$src" || exit 1
-
-# One program: for each task, fix then check, each announced on both streams.
+# For each task, fix then check.
 tasks=()
-{
-    echo 'import Cli.Commands.{runCli};'
-    echo 'include std.cli as cli;'
-    for d in "$attempts"/*/; do
-        task=$(basename "$d")
-        [ -f "$d/t1-r1.fletx" ] || continue
-        tasks+=("$task")
-        mkdir -p "$work/fixed/$task"
-        if [ -d "$suite/tasks/$task/given" ]; then cp -R "$suite/tasks/$task/given/." "$work/fixed/$task/"; fi
-        cp "$d/t1-r1.fletx" "$work/fixed/$task/app.fletx"
-        cp "$d/t1-r1.fletx" "$work/fixed/$task/.answer.fletx"
-        echo "print(\"=== fix $task\"); cli.eprint(\"=== fix $task\");"
-        echo "print(\"exit \${runCli([\"fix\", \"$work/fixed/$task/app.fletx\"])}\");"
-        echo "print(\"=== check $task\"); cli.eprint(\"=== check $task\");"
-        echo "runCli([\"check\", \"--format\", \"agent\", \"$work/fixed/$task/app.fletx\"]);"
-    done
-    echo 'print("=== end"); cli.eprint("=== end");'
-} > "$src/screen_box.flet"
-(cd "$src" && USERPROFILE="$work/home" HOME="$work/home" timeout 660 "$csfrog" run --il screen_box.flet > "$work/run.out" 2> "$work/run.err")
-grep -q '^=== end$' "$work/run.out" || { echo "the hosted frog did not finish: $work/run.out" >&2; tail -5 "$work/run.err" >&2; exit 1; }
+for d in "$attempts"/*/; do
+    task=$(basename "$d")
+    [ -f "$d/t1-r1.fletx" ] || continue
+    tasks+=("$task")
+    mkdir -p "$work/fixed/$task"
+    if [ -d "$suite/tasks/$task/given" ]; then cp -R "$suite/tasks/$task/given/." "$work/fixed/$task/"; fi
+    cp "$d/t1-r1.fletx" "$work/fixed/$task/app.fletx"
+    cp "$d/t1-r1.fletx" "$work/fixed/$task/.answer.fletx"
+    printf 'fix %s|"fix", "%s"\n' "$task" "$work/fixed/$task/app.fletx"
+    printf 'check %s|"check", "--no-fix", "--format", "agent", "%s"\n' "$task" "$work/fixed/$task/app.fletx"
+done > "$work/calls"
+[ "${#tasks[@]}" -gt 0 ] || { echo "$attempts has no folder with a t1-r1.fletx" >&2; exit 2; }
+(cd "$work" && FROG_REPO_ROOT="$root" USERPROFILE="$work/home" HOME="$work/home" python3 "$root/Tools/FrogCliSelfHost/tests/native_calls.py" "$frog" "$work/calls" > "$work/run.out")
 
 section() { awk -v s="=== $2 $3" '$0 == s {f = 1; next} /^=== / {f = 0} f' "$1"; }
 printf 'task\tresult\trepaired\tcheck\n' > "$work/box.tsv"
@@ -61,7 +50,7 @@ for task in "${tasks[@]}"; do
     total=$((total + 1))
     dir=$work/fixed/$task
     section "$work/run.out" fix "$task" > "$dir/.fix.txt"
-    { section "$work/run.out" check "$task"; section "$work/run.err" check "$task"; } > "$dir/.check.txt"
+    section "$work/run.out" check "$task" > "$dir/.check.txt"
     result=unchanged
     if ! cmp -s "$dir/app.fletx" "$dir/.answer.fletx"; then result=fixed; changed=$((changed + 1)); fi
     codes=$(grep -oE '^fixed [^ ]+:[0-9]+ [A-Z0-9]+' "$dir/.fix.txt" | awk '{print $3}' | sort -u | paste -sd, -)

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Checks the tables of foreign forms in `frog fix` (Tools/FletSelfHost/Diagnostics/FixTable.flet, called from
-# Tools/FrogCliSelfHost/src/Cli/Fix.flet), with the frog written in Froglet hosted on the C# frog's IL tier (as Fix.sh):
+# Tools/FrogCliSelfHost/src/Cli/Fix.flet), by the native frog (as Fix.sh):
 #
 # - every row of Tools/FletSelfHost/Diagnostics/data/foreign-forms.tsv whose probe runs (`print`, `stmt`, `bare`) and
 #   that `frog fix` repairs with certain repairs: its foreign probe, after `frog fix`, compiles and prints `expect`;
@@ -11,21 +11,19 @@
 #   same spelling on another type alone, and its row aimed at a type that is not the library's is refused;
 # - the bundled library std.http's table (Bundled/std.http/foreign-forms.tsv).
 #
-#   Tools/FrogCliSelfHost/tests/FixTable.sh <C# frog> <work folder> [--rows <first>-<last> | --rows none] [--frog <native frog>]
+#   Tools/FrogCliSelfHost/tests/FixTable.sh <native frog> <work folder> [--rows <first>-<last> | --rows none]
 #
-# <C# frog>: Tools/FrogCli/bin/Debug/net10.0/frog; it hosts the Froglet frog and runs the repaired probes. --rows takes
-# the table's lines (the header is line 1), as foreign_forms.sh; `none` runs only the other checks. --frog runs a
-# native frog built by selfcompile.sh instead of the hosted one. The rows run 150 per hosted process (two to five
-# minutes each on a quiet machine). One line per check, then `N of N checks pass`; exit 0 when every check passes.
+# --rows takes the table's lines (the header is line 1), as foreign_forms.sh; `none` runs only the other checks. One line per check, then
+# `N of N checks pass`; exit 0 when every check passes.
 set -u
-csfrog=$(cd "$(dirname "${1:?usage: FixTable.sh <C# frog> <work folder> [--rows a-b|none] [--frog <native frog>]}")" && pwd)/$(basename "$1")
-work=${2:?usage: FixTable.sh <C# frog> <work folder> [--rows a-b|none] [--frog <native frog>]}
+usage="usage: FixTable.sh <native frog> <work folder> [--rows a-b|none]"
+frog=$(cd "$(dirname "${1:?$usage}")" && pwd)/$(basename "$1")
+work=${2:?$usage}
 shift 2
-rows=""; native=""
+rows=""
 while [ $# -gt 0 ]; do
     case $1 in
         --rows) rows=$2; shift 2;;
-        --frog) native=$(cd "$(dirname "$2")" && pwd)/$(basename "$2"); shift 2;;
         *) echo "unknown argument $1" >&2; exit 2;;
     esac
 done
@@ -39,52 +37,15 @@ if [ -n "$(ls -A "$work" 2>/dev/null)" ]; then
 fi
 mkdir -p "$work/home"
 
-# ── the CLI's sources ──
-src=$work/src
-if [ -z "$native" ]; then
-    bash "$root/Tools/FrogCliSelfHost/tests/hosted_sources.sh" "$src" || exit 1
-fi
+export FROG_REPO_ROOT=$root # (where a native frog that is not installed finds the runtime)
 
-# frog_batch <name> <calls file>: runs each call of the file (a line: name|"arg", "arg"...) in one frog; the output of
-# each is in $work/<name>.log after a line "=== <call name>", with a last line "exit <code>".
+# frog_batch <name> <calls file>: runs each call of the file (a line: name|"arg", "arg"...); the output of each is in
+# $work/<name>.log after a line "=== <call name>", with a last line "exit <code>".
 frog_batch() {
-    local name=$1 calls=$2 log=$work/$1.log
-    if [ -n "$native" ]; then
-        : > "$log"
-        while IFS= read -r c; do
-            echo "=== ${c%%|*}" >> "$log"
-            local args
-            eval "args=(${c#*|})"
-            args=("${args[@]//,/}")
-            (cd "$work" && HOME="$work/home" USERPROFILE="$work/home" timeout 300 "$native" "${args[@]}" >> "$log" 2>&1; echo "exit $?" >> "$log")
-        done < "$calls"
-        return
-    fi
-    local boot=$src/${name}_boot.flet
-    # The calls go in functions of 25: the IL tier refuses a module body over 32 KB of IL.
-    {
-        echo 'import Cli.Commands.{runCli};'
-        local k=0 parts=0
-        while IFS= read -r c; do
-            if [ $((k % 25)) -eq 0 ]; then
-                [ $k -gt 0 ] && echo '}'
-                echo "fun part${parts}() {"
-                parts=$((parts + 1))
-            fi
-            echo "    print(\"=== ${c%%|*}\");"
-            echo "    print(\"exit \${runCli([${c#*|}])}\");"
-            k=$((k + 1))
-        done < "$calls"
-        [ $k -gt 0 ] && echo '}'
-        for ((p = 0; p < parts; p++)); do echo "part${p}();"; done
-        echo 'print("=== end");'
-    } > "$boot"
-    (cd "$src" && USERPROFILE="$work/home" HOME="$work/home" timeout 690 "$csfrog" run --il "$(basename "$boot")" > "$log" 2>&1)
-    grep -q '^=== end$' "$log" || echo "FixTable.sh: the hosted frog did not finish $name (log: $log)" >&2
+    (cd "$work" && HOME="$work/home" USERPROFILE="$work/home" python3 "$root/Tools/FrogCliSelfHost/tests/native_calls.py" "$frog" "$2" > "$work/$1.log" 2>&1)
 }
 section() { # <log> <call name>
-    awk -v s="=== $2" '$0 == s {f = 1; next} /^=== / {f = 0} f' "$1" |
-        awk '/^warning FLET[0-9]+: /{skip=1; next} skip && (/^ *-->/ || /^ *[0-9]* *\|/ || /^$/){next} {skip=0; print}'
+    awk -v s="=== $2" '$0 == s {f = 1; next} /^=== / {f = 0} f' "$1"
 }
 
 total=0
@@ -114,7 +75,7 @@ if [ "$rows" != "none" ]; then
         frog_batch "$(basename "$b")" "$b.calls"
     done
     cat "$work"/rowbatch.*.log > "$work/rows.log" 2> /dev/null
-    # Each row: what frog fix did, then the repaired probe run by the C# frog.
+    # Each row: what frog fix did, then the repaired probe run.
     : > "$work/rows.tsv"
     while IFS=$'\t' read -r r expect foreign; do
         out=$(section "$work/rows.log" "$r")
@@ -132,7 +93,7 @@ if [ "$rows" != "none" ]; then
         printf '%s\t%s\t%s\t%s\n' "$r" "$status" "$foreign" "$rules" >> "$work/rows.tsv"
     done < "$work/runnable.tsv"
     awk -F '\t' '$2 == "repaired" { print $1 }' "$work/rows.tsv" |
-        xargs -P 3 -I{} sh -c 'cd "'"$work"'/probes/{}/f" && timeout 30 "'"$csfrog"'" run main.flet > run.txt 2>&1; true'
+        xargs -P 3 -I{} sh -c 'cd "'"$work"'/probes/{}/f" && timeout 60 "'"$frog"'" run --gc-warning off main.flet > run.txt 2>&1; true'
     while IFS=$'\t' read -r r status foreign rules; do
         [ "$status" = repaired ] || continue
         expect=$(awk -F '\t' -v r="$r" '$1 == r { print $2 }' "$work/runnable.tsv")

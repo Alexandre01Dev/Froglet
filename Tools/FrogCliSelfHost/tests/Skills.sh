@@ -11,19 +11,23 @@
 # the --user form; a missing AI folder; the accepted skills of a project's tool and of a dependency, exported as the C#
 # frog's `frog ai export` exports them (Cli/ToolSkills.flet); and the MCP entry of a native tool, written only once
 # its consent is recorded. Prints the sizes of SKILL.md and of every sheet.
-# The CLI runs hosted on the C# frog's IL tier, as in Lookup.sh: three runs (with the AI folder, a second one after
-# edits made between them, and one with no AI folder), each under a HOME of the work folder, never the real one.
+# Three runs: with the AI folder, a second one after edits made between them, and one with no AI folder, each under a HOME of the work
+# folder, never the real one. What the C# frog's `frog ai export` wrote for the two fixtures is kept in tests/skills_reference, and is
+# written again with --write.
 #
-#   Tools/FrogCliSelfHost/tests/Skills.sh <C# frog> <ai folder> <work folder>
+#   Tools/FrogCliSelfHost/tests/Skills.sh <native frog> [<ai folder>] <work folder> [--write <C# frog>]
 #
-# <C# frog>: Tools/FrogCli/bin/Debug/net10.0/frog. <ai folder>: the folder an install puts at ~/.frog/ai
-# (installer/ai/assemble.sh of branch feat/evals). <work folder>: a new or empty folder. Takes about six minutes.
-# Exit 0 when every check passes.
+# <ai folder>: the folder an install puts at ~/.frog/ai; without it, the one installer/ai/assemble.sh makes of this tree. <work folder>:
+# a new or empty folder. Exit 0 when every check passes.
 set -u
-usage="usage: Skills.sh <C# frog> <ai folder> <work folder>"
-csfrog=$(cd "$(dirname "${1:?$usage}")" && pwd)/$(basename "$1")
-ai=$(cd "${2:?$usage}" && pwd) || exit 2
-work=${3:?$usage}
+usage="usage: Skills.sh <native frog> [<ai folder>] <work folder> [--write <C# frog>]"
+frog=$(cd "$(dirname "${1:?$usage}")" && pwd)/$(basename "$1")
+shift
+csfrog=""
+if [ $# -ge 3 ] && [ "${@: -2:1}" = --write ]; then csfrog=${@: -1}; set -- "${@:1:$#-2}"; fi
+ai=""
+if [ $# -ge 2 ]; then ai=$(cd "$1" && pwd) || exit 2; shift; fi
+work=${1:?$usage}
 root=$(cd "$(dirname "$0")/../../.." && pwd)
 mkdir -p "$work"
 work=$(cd "$work" && pwd)
@@ -31,14 +35,11 @@ if [ -n "$(ls -A "$work" 2>/dev/null)" ]; then
     echo "Skills.sh: $work is not empty" >&2
     exit 2
 fi
+if [ -z "$ai" ]; then ai=$work/ai; bash "$root/installer/ai/assemble.sh" "$root" "$ai" > "$work/ai.txt" || exit 2; fi
 if [ ! -f "$ai/text/froglet-rules.md" ]; then
     echo "Skills.sh: $ai has no text/froglet-rules.md: give the assembled AI folder" >&2
     exit 2
 fi
-
-# ── the CLI's sources ──
-src=$work/src
-bash "$root/Tools/FrogCliSelfHost/tests/hosted_sources.sh" "$src" || exit 1
 
 p=$work/projects
 home=$work/home
@@ -94,45 +95,46 @@ make_tool_project "$p/tooled-consent"
 make_tool_project "$p/tooled-cs"
 make_dep_project "$p/dep"
 
-# The C# frog's export, the reference: the tool's skill in a copy, the dependency's in the project our frog then reads.
-(cd "$p/tooled-cs" && HOME=$work/empty-home USERPROFILE=$work/empty-home timeout 170 "$csfrog" ai export --to agents,claude) > "$work/cs-tool.log" 2>&1
-(cd "$p/dep" && HOME=$work/empty-home USERPROFILE=$work/empty-home timeout 170 "$csfrog" ai export --to agents,claude) > "$work/cs-dep.log" 2>&1
-cp "$p/dep/.frog/ai-export.json" "$work/cs-dep-record.json" 2>/dev/null
-cp "$p/dep/.agents/skills/frogpkg-fixture-json/SKILL.md" "$work/cs-dep-skill.md" 2>/dev/null
+# The C# frog's export, the reference: the tool's skill, and the dependency's in the project our frog then reads.
+kept=$root/Tools/FrogCliSelfHost/tests/skills_reference
+if [ -n "$csfrog" ]; then
+    for d in tooled-cs dep; do (cd "$p/$d" && touch "$work/before-$d" && HOME=$work/empty-home USERPROFILE=$work/empty-home timeout 170 "$csfrog" ai export --to agents,claude) > "$work/cs-$d.log" 2>&1; done
+    for d in tooled-cs dep; do
+        (cd "$p/$d" && find .agents .claude .frog/ai-export.json -type f | while IFS= read -r f; do mkdir -p "$kept/$d/$(dirname "$f")"; cp "$f" "$kept/$d/$f"; done)
+    done
+else
+    cp -R "$kept/." "$p/"
+fi
+cp "$p/dep/.frog/ai-export.json" "$work/cs-dep-record.json"
+cp "$p/dep/.agents/skills/frogpkg-fixture-json/SKILL.md" "$work/cs-dep-skill.md"
 
-# ── one program per run: each call prints "=== <name>", then the CLI's output, then "exit <code>" ──
-write_boot() { # <file> <call>...
-    local file=$1; shift
-    {
-        echo 'import Cli.Commands.{runCli};'
-        echo 'import Cli.SkillSheets.{sheetKindLines, sheetTable, SheetSpec};'
-        for c in "$@"; do
-            echo "print(\"=== ${c%%|*}\");"
-            echo "print(\"exit \${runCli([${c#*|}])}\");"
-        done
-        echo 'print("=== kinds");'
-        echo 'for (line in sheetKindLines()) { print(line); }'
-        echo 'for (s in sheetTable()) { print("sheet ${s.name} ${s.kinds.length}"); }'
-        echo 'print("exit 0");'
-    } > "$file"
-}
-run_boot() { # <boot> <log> [FROG_AI_HOME]
-    if [ -n "${3:-}" ]; then
-        (cd "$src" && FROG_AI_HOME="$3" FROG_CWD="$p" FROG_REPO_ROOT="$root" USERPROFILE="$home" HOME="$home" \
-            timeout 600 "$csfrog" run --il "$1" < /dev/null > "$2" 2>&1)
+# ── the runs: each call gives "=== <name>", what it says, then "exit <code>" ──
+run_calls() { # <log> <AI folder, or ""> <call>...
+    local log=$1 folder=$2; shift 2
+    printf '%s\n' "$@" > "$log.calls"
+    if [ -n "$folder" ]; then
+        (cd "$p" && FROG_AI_HOME="$folder" FROG_REPO_ROOT="$root" USERPROFILE="$home" HOME="$home" \
+            python3 "$root/Tools/FrogCliSelfHost/tests/native_calls.py" "$frog" "$log.calls" > "$log" 2>&1)
     else
-        (cd "$src" && env -u FROG_AI_HOME FROG_CWD="$p" FROG_REPO_ROOT="$root" USERPROFILE="$work/empty-home" \
-            HOME="$work/empty-home" timeout 600 "$csfrog" run --il "$1" < /dev/null > "$2" 2>&1)
+        (cd "$p" && env -u FROG_AI_HOME FROG_REPO_ROOT="$root" USERPROFILE="$work/empty-home" HOME="$work/empty-home" \
+            python3 "$root/Tools/FrogCliSelfHost/tests/native_calls.py" "$frog" "$log.calls" > "$log" 2>&1)
     fi
-    echo "hosted run $(basename "$1") exited $? (log: $2)"
 }
-write_boot "$src/first_boot.flet" \
+# The table of Cli/SkillSheets.flet, said by a small program of the frog's own sources: a line for a kind, a line for a sheet.
+bash "$root/Tools/FrogCliSelfHost/tests/hosted_sources.sh" "$work/src" || exit 1
+cat > "$work/src/sheet_kinds.flet" <<'FLET'
+import Cli.SkillSheets.{sheetKindLines, sheetTable, SheetSpec};
+for (line in sheetKindLines()) { print(line); }
+for (s in sheetTable()) { print("sheet ${s.name} ${s.kinds.length}"); }
+FLET
+(cd "$work/src" && FROG_REPO_ROOT="$root" HOME="$home" USERPROFILE="$home" "$frog" run --gc-warning off sheet_kinds.flet > "$work/table.txt" 2> "$work/table.err")
+
+run_calls "$work/first.log" "$ai" \
     "plain|\"ai\", \"skills\", \"$p/plain\"" \
     "edited|\"ai\", \"skills\", \"$p/edited\"" \
     "user|\"ai\", \"skills\", \"--user\"" \
     "tooled|\"ai\", \"skills\", \"$p/tooled\"" \
     "dep|\"ai\", \"skills\", \"$p/dep\""
-run_boot first_boot.flet "$work/first.log" "$ai"
 
 # Between the runs: what the first wrote, a sheet edited by hand, the native tool accepted, the code blocks cut out.
 snapshot() { (cd "$1" && find . -type f -print0 | sort -z | xargs -0 sha256sum); }
@@ -169,16 +171,13 @@ while IFS= read -r f; do
     i=$((i + 1))
     calls+=("block-$i|\"check\", \"--no-fix\", \"$f\"")
 done < "$work/blocks.txt"
-write_boot "$src/second_boot.flet" "${calls[@]}"
-run_boot second_boot.flet "$work/second.log" "$ai"
+run_calls "$work/second.log" "$ai" "${calls[@]}"
 snapshot "$p/plain" > "$work/plain-2.sha"
-write_boot "$src/missing_boot.flet" "missing|\"ai\", \"skills\", \"$p/missing\""
-run_boot missing_boot.flet "$work/missing.log"
+run_calls "$work/missing.log" "" "missing|\"ai\", \"skills\", \"$p/missing\""
 
-# The output of one call, without the C# compiler's warnings about the CLI's own sources.
+# The output of one call.
 section_of() { # <log> <name>
-    awk -v s="=== $2" '$0 == s {f = 1; next} /^=== / {f = 0} f' "$1" |
-        awk '/^warning FLET[0-9]+: /{skip=1; next} skip && (/^ *-->/ || /^ *[0-9]* *\|/ || /^ *\|/ || /^ *= /|| /^$/){next} {skip=0; print}'
+    awk -v s="=== $2" '$0 == s {f = 1; next} /^=== / {f = 0} f' "$1"
 }
 total=0
 failed=0
@@ -226,12 +225,12 @@ syntax_kinds() { # <SyntaxKind.flet> <MossSyntax.flet>: every node kind (not a t
         sed 's/[[:space:]]//g' | grep -v '^$' | grep -v 'Token$' | grep -v 'Keyword$'
     grep -o 'class [A-Za-z]* extends Moss\(Item\|Member\)Node' "$2" | awk '{print $2}'
 }
-table_kinds() { section_of "$work/first.log" kinds | grep -P '^\w+\t' | cut -f1 | sort -u; }
+table_kinds() { awk -F '\t' 'NF > 1 { print $1 }' "$work/table.txt" | sort -u; }
 complete() { # <file of syntax kinds>: fails when a kind has no sheet, a sheet has no kind, or the table names no kind
     local missing extra empty
     missing=$(comm -23 <(sort -u "$1") <(table_kinds))
     extra=$(comm -13 <(sort -u "$1") <(table_kinds))
-    empty=$(section_of "$work/first.log" kinds | awk '$1 == "sheet" && $3 == 0 {print $2}')
+    empty=$(awk '$1 == "sheet" && $3 == 0 {print $2}' "$work/table.txt")
     [ -n "$missing" ] && echo "  kinds with no sheet: $missing" >&2
     [ -n "$extra" ] && echo "  table kinds the compiler does not have: $extra" >&2
     [ -n "$empty" ] && echo "  sheets with no kind: $empty" >&2
@@ -242,7 +241,7 @@ syntax_kinds "$root/Tools/FletSelfHost/Syntax/SyntaxKind.flet" "$root/Tools/Flet
 sed 's/ForeignImportDeclaration,/ForeignImportDeclaration, FrobnicateExpression,/' "$root/Tools/FletSelfHost/Syntax/SyntaxKind.flet" > "$work/SyntaxKind-plus.flet"
 syntax_kinds "$work/SyntaxKind-plus.flet" "$root/Tools/FletSelfHost/Moss/MossSyntax.flet" > "$work/kinds-plus.txt"
 incomplete_detected() { ! complete "$work/kinds-plus.txt"; }
-sheet_files_match_table() { diff <(ls "$sheets" | sed 's/\.md$//' | sort) <(section_of "$work/first.log" kinds | awk '$1 == "sheet" {print $2}' | sort); }
+sheet_files_match_table() { diff <(ls "$sheets" | sed 's/\.md$//' | sort) <(awk '$1 == "sheet" {print $2}' "$work/table.txt" | sort); }
 
 # ── the rule-line check: every rule line of the AI folder's text is in at least one sheet, word for word ──
 rule_lines() { # <froglet-rules.md>: each line starting with "- " under a "## " heading, without its <!-- ex: --> comment

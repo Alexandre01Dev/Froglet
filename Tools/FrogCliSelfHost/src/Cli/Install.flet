@@ -656,9 +656,9 @@ var isSaidStale = false;
 /// Installs the project of `root` before its files are compiled, when it needs it and only folders are involved: no lock
 /// or one that no longer says what the manifests do. The same rules as `frog install`: a capability nobody granted is
 /// refused. True when the compile may go on; what this frog cannot install is left for the compiler to say (FLET1730 to
-/// FLET1733). `frog check` writes nothing: it reads the project with the lock that an install would write.
+/// FLET1733). `frog check` and `frog fix` write no lock: they read the project with the one that an install would write.
 export fun installIfNeeded(args: CliArguments, root: String, forEntry: Bool = false): Bool {
-    Bool isCheck = args.command == "check";
+    Bool isCheck = args.command == "check" || args.command == "fix";
     String lockPath = FletDependencyLock.lockPath(getFullPath(root));
     if (isCheck) {
         // `frog check --watch` comes again, and the lock may be there now.

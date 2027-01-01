@@ -1,0 +1,1 @@
+[FLETC1516] The @symbol("2bad") on line 3 is not a symbol a library can export: use letters, digits and '_', not starting with a digit or '__', not a C keyword or the runtime's prefix (flet, froglet). → frog explain FLETC1516 says why; Docs/froglet/c-abi.md lists what crosses the C ABI. 

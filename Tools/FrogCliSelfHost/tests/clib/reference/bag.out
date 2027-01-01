@@ -1,0 +1,9 @@
+squares: status 0
+total: status 0, 30
+push through a second handle: status 0
+total seen through the first: 130
+tally: status 0
+count a: status 0, 3
+a map where a list is expected: status 3, code 'FLETC1517'
+a NULL list: status 3, message 'Parameter 'items' of 'total' is not a live bag_List_Int handle of this runtime.'
+a NULL result: status 0

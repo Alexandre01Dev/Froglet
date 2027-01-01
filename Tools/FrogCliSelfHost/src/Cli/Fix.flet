@@ -1156,6 +1156,10 @@ fun reportFile(fix: FileFix, dryRun: Bool, quietWhenClean: Bool): Int {
         print("${fix.shown} compiles after ${count}${written}.");
         return 0;
     }
+    if (fix.left.length == 0) {
+        print("${fix.shown} still fails after ${count}${written}: what fails is not in this file, and frog check says where it is.");
+        return 1;
+    }
     String errors = if (fix.left.length == 1) "1 error" else "${fix.left.length} errors";
     print("${fix.shown} still fails after ${count}${written}: ${errors} left.");
     return 1;

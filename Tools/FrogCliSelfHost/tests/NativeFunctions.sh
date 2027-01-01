@@ -14,12 +14,14 @@ export FROG_REPO_ROOT=$root HOME=$work
 cp -R "$here"/native_functions/. "$work/"
 cd "$work" || exit 1
 
+# (What a build says of cycles is GraphWarnings.py's to test.)
+run() { "$frog" run --gc-warning off "$@"; }
 all=0 bad=0
 pass() { all=$((all + 1)); echo "ok    $1"; }
 fail() { all=$((all + 1)); bad=$((bad + 1)); echo "FAIL  $1"; }
 
 for name in json texts workers trace memory collections references; do
-    "$frog" run "$name.flet" > "$name.out" 2>&1
+    run "$name.flet" > "$name.out" 2>&1
     if diff "$name.txt" "$name.out" > "$name.diff"; then pass "$name.flet prints what it should"
     else fail "$name.flet prints what it should"; head -20 "$name.diff"; fi
 done
@@ -31,14 +33,14 @@ if diff json.txt json.out > json.diff; then pass "and built, not only run"; else
 for file in missing/*.flet; do
     name=$(basename "$file" .flet)
     if grep -q '^// no warning: ' "$file"; then
-        "$frog" run "$file" > "$name.out" 2>&1
+        run "$file" > "$name.out" 2>&1
         if [ "$(cat "$name.out")" = "$(printf 'starts\n%s' "$(sed -n '1s,^// no warning: ,,p' "$file")")" ]; then pass "$name.flet: no warning, and it runs"
         else fail "$name.flet: no warning, and it runs"; head -8 "$name.out"; fi
         continue
     fi
     expected=$(sed -n '1s,^// expects: ,,p' "$file")
     place=${expected%% *} what=${expected#* }
-    "$frog" run "$file" > "$name.out" 2> "$name.err"
+    run "$file" > "$name.out" 2> "$name.err"
     if [ "$(grep -c '^warning FLETC1502: ' "$name.err")" = 1 ] && grep -q "has no $what: it stops" "$name.err" &&
             grep -q -- "$place\$" "$name.err" && [ "$(head -1 "$name.out")" = starts ]; then
         pass "$name.flet: a warning of $what at $place, and it runs"
@@ -49,7 +51,7 @@ done
 if [ "$(sed -n 2p branch.out)" = "FLET3001 A native program has no std.webgl.lessMotion." ]; then
     pass "a program that comes to it can catch the failure, which names the function"
 else fail "a program that comes to it can catch the failure, which names the function"; head -4 branch.out; fi
-"$frog" run unreached.flet > unreached.out 2>&1
+run unreached.flet > unreached.out 2>&1
 if [ "$(cat unreached.out)" = "no page here" ]; then pass "what nothing calls gives no warning"
 else fail "what nothing calls gives no warning"; head -8 unreached.out; fi
 "$frog" build --lib library.flet -o lib > library.out 2>&1

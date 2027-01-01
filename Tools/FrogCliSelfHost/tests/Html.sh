@@ -17,14 +17,13 @@
 #   of the screen still refused;
 # - each message in the three formats (human, agent, agent-line), and `frog explain` for each code.
 #
-#   Tools/FrogCliSelfHost/tests/Html.sh <C# frog> <work folder>
+#   Tools/FrogCliSelfHost/tests/Html.sh <native frog> <work folder>
 #
-# <C# frog>: Tools/FrogCli/bin/Debug/net10.0/frog (it runs the frog written in Froglet on its IL tier, as Moss.sh
-# does). <work folder>: a new or empty folder. One `ok`, `FAIL` or `skip` line per check, then `N of M checks pass`
-# (a skipped check is not counted); exit 0 when every counted check passes. Takes three to five minutes.
+# <work folder>: a new or empty folder. One `ok`, `FAIL` or `skip` line per check, then `N of M checks pass` (a skipped check is not
+# counted); exit 0 when every counted check passes. What the C# frog printed of Int and Float is written in the check.
 set -u
-csfrog=$(cd "$(dirname "${1:?usage: Html.sh <C# frog> <work folder>}")" && pwd)/$(basename "$1")
-work=${2:?usage: Html.sh <C# frog> <work folder>}
+frog=$(cd "$(dirname "${1:?usage: Html.sh <native frog> <work folder>}")" && pwd)/$(basename "$1")
+work=${2:?usage: Html.sh <native frog> <work folder>}
 root=$(cd "$(dirname "$0")/../../.." && pwd)
 mkdir -p "$work"
 work=$(cd "$work" && pwd)
@@ -33,7 +32,7 @@ if [ -n "$(ls -A "$work" 2>/dev/null)" ]; then
     exit 2
 fi
 
-# ── the CLI's sources (as Moss.sh) ──
+# ── the frog's sources, for the small program that turns the flag off ──
 src=$work/src
 bash "$root/Tools/FrogCliSelfHost/tests/hosted_sources.sh" "$src" || exit 1
 
@@ -224,10 +223,9 @@ for t in gren amber; do
     printf 'include std.dom;\ninclude "app.css" as css;\ninclude "tone-badge.html" as Badge;\n\nexport fun Screen(): Node {\n    return <div><Badge label="Go" tone="%s" /></div>;\n}\n' "$t" > "$c/styled/tone-$t.fletx"
 done
 
-# ── the frog written in Froglet: one hosted program, each step between "=== <name>" and "exit <code>" ──
-boot=$src/html_boot.flet
+# ── the calls: each gives "=== <name>", what it says, then "exit <code>" ──
+inside=$src/html_inside.flet
 {
-    echo 'import Cli.Commands.{runCli};'
     echo 'import CompileDriver.{compileSource, CompiledSource};'
     echo 'import Hosting.FletHost.{FletHost};'
     echo 'import Cli.DefaultHostSurface.{defaultHostSurfaceText};'
@@ -242,54 +240,55 @@ boot=$src/html_boot.flet
     echo '    for (d in compiled.diagnostics) { print("${d.code} ${d.message}"); }'
     echo '    return compiled.diagnostics.length;'
     echo '}'
-    # --no-fix: `check` would first repair the mistake whose message is looked at here.
-    step() { # <name> <arguments of runCli, as Froglet strings>
-        echo "print(\"=== $1\"); print(\"exit \${runCli([${2/#\"check\"/\"check\", \"--no-fix\"}])}\");"
-    }
-    for n in main ids script-id dup clash keyword quote nest unclosed tag empty crlf-dup crlf bom-dup bom noid noid-ok \
-             many many-wrong setter getter no-alias twonear; do
-        step "$n" "\"check\", \"$c/$n.flet\""
-    done
-    for n in wrong crlf setter quote dup; do
-        step "agent-$n" "\"check\", \"--format\", \"agent\", \"$c/$n.flet\""
-        step "line-$n" "\"check\", \"--format\", \"agent-line\", \"$c/$n.flet\""
-    done
-    step wrong "\"check\", \"$c/wrong.flet\""
-    for n in screen screen-fletx screen-wrong box frag-script frag-two frag-twice; do
-        step "$n" "\"check\", \"$c/$n.fletx\""
-    done
-    for n in screen-wrong frag-two; do
-        step "agent-$n" "\"check\", \"--format\", \"agent\", \"$c/$n.fletx\""
-        step "line-$n" "\"check\", \"--format\", \"agent-line\", \"$c/$n.fletx\""
-    done
-    step build "\"build\", \"--target\", \"web\", \"$c/main.flet\", \"-o\", \"$work/web\", \"--no-direct-js\""
-    step build-nobody "\"build\", \"--target\", \"web\", \"$c/nobody/main.flet\", \"-o\", \"$work/web-nobody\""
-    step build-screen "\"build\", \"--target\", \"web\", \"$c/screen.fletx\", \"-o\", \"$work/web-screen\", \"--no-direct-js\""
-    step build-screen-keep "\"build\", \"--target\", \"web\", \"$c/screen.fletx\", \"-o\", \"$work/web-screen-keep\", \"--keep-all\""
-    step build-keep "\"build\", \"--target\", \"web\", \"$c/main.flet\", \"-o\", \"$work/web-keep\", \"--keep-all\""
-    step build-rec "\"build\", \"--target\", \"web\", \"$c/rec.fletx\", \"-o\", \"$work/web-rec\", \"--no-direct-js\""
-    step build-rec-keep "\"build\", \"--target\", \"web\", \"$c/rec.fletx\", \"-o\", \"$work/web-rec-keep\", \"--keep-all\""
-    step build-shared-a "\"build\", \"--target\", \"web\", \"$c/main.flet\", \"-o\", \"$work/web-shared\", \"--no-direct-js\""
-    step build-shared-b "\"build\", \"--target\", \"web\", \"$c/screen.fletx\", \"-o\", \"$work/web-shared\", \"--no-direct-js\""
-    step build-foreign "\"build\", \"--target\", \"web\", \"$c/screen.fletx\", \"-o\", \"$work/web-foreign\", \"--no-direct-js\""
-    step build-other "\"build\", \"--target\", \"web\", \"$c/screen.fletx\", \"-o\", \"$work/web-other\", \"--no-direct-js\""
-    step build-mix "\"build\", \"--target\", \"web\", \"$c/mix/mix.flet\", \"-o\", \"$work/web-mix\""
-    step run "\"run\", \"$c/main.flet\""
-    step styled "\"check\", \"--warnings\", \"$c/styled/styled.flet\""
-    step agent-styled "\"check\", \"--warnings\", \"--format\", \"agent\", \"$c/styled/styled.flet\""
-    step styled-quiet "\"check\", \"$c/styled/styled.flet\""
-    step build-styled "\"build\", \"--target\", \"web\", \"$c/styled/styled.flet\", \"-o\", \"$work/web-styled\""
-    step tone-gren "\"check\", \"$c/styled/tone-gren.fletx\""
-    step agent-tone-gren "\"check\", \"--format\", \"agent\", \"$c/styled/tone-gren.fletx\""
-    step tone-amber "\"check\", \"$c/styled/tone-amber.fletx\""
-    for code in FLET1770 FLET1771 FLET1772 FLET1773 FLET1774 FLET1775 FLET1776 FLET1777 FLET1778; do
-        step "explain-$code" "\"explain\", \"$code\""
-    done
     echo "print(\"=== flag-off\"); print(\"exit \${flagOff(\"$c/main.flet\", true)}\");"
     echo "print(\"=== flag-off-no-moss\"); print(\"exit \${flagOff(\"$c/main.flet\", false)}\");"
-} > "$boot"
-(cd "$src" && FROG_CWD="$work" timeout 690 "$csfrog" run --il html_boot.flet > "$work/run.log" 2>&1)
-echo "hosted run exited $? (log: $work/run.log)"
+} > "$inside"
+# --no-fix: `check` would first repair the mistake whose message is looked at here.
+step() { # <name> <arguments, as JSON texts separated by commas>
+    printf '%s|%s\n' "$1" "${2/#\"check\"/\"check\", \"--no-fix\"}" >> "$work/calls"
+}
+for n in main ids script-id dup clash keyword quote nest unclosed tag empty crlf-dup crlf bom-dup bom noid noid-ok \
+         many many-wrong setter getter no-alias twonear; do
+    step "$n" "\"check\", \"$c/$n.flet\""
+done
+for n in wrong crlf setter quote dup; do
+    step "agent-$n" "\"check\", \"--format\", \"agent\", \"$c/$n.flet\""
+    step "line-$n" "\"check\", \"--format\", \"agent-line\", \"$c/$n.flet\""
+done
+step wrong "\"check\", \"$c/wrong.flet\""
+for n in screen screen-fletx screen-wrong box frag-script frag-two frag-twice; do
+    step "$n" "\"check\", \"$c/$n.fletx\""
+done
+for n in screen-wrong frag-two; do
+    step "agent-$n" "\"check\", \"--format\", \"agent\", \"$c/$n.fletx\""
+    step "line-$n" "\"check\", \"--format\", \"agent-line\", \"$c/$n.fletx\""
+done
+step build "\"build\", \"--target\", \"web\", \"$c/main.flet\", \"-o\", \"$work/web\", \"--no-direct-js\""
+step build-nobody "\"build\", \"--target\", \"web\", \"$c/nobody/main.flet\", \"-o\", \"$work/web-nobody\""
+step build-screen "\"build\", \"--target\", \"web\", \"$c/screen.fletx\", \"-o\", \"$work/web-screen\", \"--no-direct-js\""
+step build-screen-keep "\"build\", \"--target\", \"web\", \"$c/screen.fletx\", \"-o\", \"$work/web-screen-keep\", \"--keep-all\""
+step build-keep "\"build\", \"--target\", \"web\", \"$c/main.flet\", \"-o\", \"$work/web-keep\", \"--keep-all\""
+step build-rec "\"build\", \"--target\", \"web\", \"$c/rec.fletx\", \"-o\", \"$work/web-rec\", \"--no-direct-js\""
+step build-rec-keep "\"build\", \"--target\", \"web\", \"$c/rec.fletx\", \"-o\", \"$work/web-rec-keep\", \"--keep-all\""
+step build-shared-a "\"build\", \"--target\", \"web\", \"$c/main.flet\", \"-o\", \"$work/web-shared\", \"--no-direct-js\""
+step build-shared-b "\"build\", \"--target\", \"web\", \"$c/screen.fletx\", \"-o\", \"$work/web-shared\", \"--no-direct-js\""
+step build-foreign "\"build\", \"--target\", \"web\", \"$c/screen.fletx\", \"-o\", \"$work/web-foreign\", \"--no-direct-js\""
+step build-other "\"build\", \"--target\", \"web\", \"$c/screen.fletx\", \"-o\", \"$work/web-other\", \"--no-direct-js\""
+step build-mix "\"build\", \"--target\", \"web\", \"$c/mix/mix.flet\", \"-o\", \"$work/web-mix\""
+step run "\"run\", \"$c/main.flet\""
+step styled "\"check\", \"--warnings\", \"$c/styled/styled.flet\""
+step agent-styled "\"check\", \"--warnings\", \"--format\", \"agent\", \"$c/styled/styled.flet\""
+step styled-quiet "\"check\", \"$c/styled/styled.flet\""
+step build-styled "\"build\", \"--target\", \"web\", \"$c/styled/styled.flet\", \"-o\", \"$work/web-styled\""
+step tone-gren "\"check\", \"$c/styled/tone-gren.fletx\""
+step agent-tone-gren "\"check\", \"--format\", \"agent\", \"$c/styled/tone-gren.fletx\""
+step tone-amber "\"check\", \"$c/styled/tone-amber.fletx\""
+for code in FLET1770 FLET1771 FLET1772 FLET1773 FLET1774 FLET1775 FLET1776 FLET1777 FLET1778; do
+    step "explain-$code" "\"explain\", \"$code\""
+done
+export FROG_REPO_ROOT=$root
+(cd "$src" && timeout 300 "$frog" run --gc-warning off html_inside.flet > "$work/run.log" 2>&1) || echo "html_inside.flet failed: $work/run.log"
+(cd "$work" && python3 "$root/Tools/FrogCliSelfHost/tests/native_calls.py" "$frog" "$work/calls" >> "$work/run.log" 2>&1)
 
 section() { awk -v s="=== $1" '$0 == s {f = 1; next} /^=== / {f = 0} f' "$work/run.log"; }
 total=0
@@ -320,7 +319,7 @@ check "page: every handle type and its members check (input, textarea, select, f
 check "page: one file under two aliases" has ids "OK ids.flet"
 check "page: an id inside <script> or a comment is not a member" has script-id "FLET1771"
 check "wrong id: one diagnostic" one_error wrong
-check "wrong id: FLET1771 at the wrong name" has wrong "--> $c/wrong.flet:5:6"
+check "wrong id: FLET1771 at the wrong name" has wrong "--> cases/wrong.flet:5:6"
 check "wrong id: the message names the HTML file and the nearest id" has wrong "The page 'counter.html' has no element with the id 'mroe' (2 id(s); nearest: more)."
 check "wrong id: no follow-on saying page is undefined" sh -c "! awk -v s='=== wrong' '\$0 == s {f = 1; next} /^=== / {f = 0} f' '$work/run.log' | grep -qE 'FLET120[24]|FLET1213|FLET1218'"
 check "wrong id, human: the line to check" has wrong "= write: page.more.onClick(fun(e: Event) {"
@@ -330,16 +329,16 @@ check "wrong id, agent-line: write line" has line-wrong "  write: page.more.onCl
 check "wrong id: no write line when two ids are one edit away" sh -c "! awk -v s='=== twonear' '\$0 == s {f = 1; next} /^=== / {f = 0} f' '$work/run.log' | grep -q 'write:'"
 check "wrong id: two nearest ids named" has twonear "nearest: more, mare"
 check "same id twice: FLET1772 with both places" has dup "error FLET1772: The id 'a' is given twice in this page, at 2:8 and 3:8"
-check "same id twice: at the second one" has dup "--> $c/dup.html:3:8"
+check "same id twice: at the second one" has dup "--> cases/dup.html:3:8"
 check "same id twice, agent" has agent-dup "$c/dup.html:3:8 FLET1772 The id 'a' is given twice"
 check "same id twice, agent-line" has line-dup "$c/dup.html:3:8 FLET1772 The id 'a' is given twice"
 check "two ids, one member: FLET1772 with both places" has clash "The ids 'main-title' at 2:8 and 'mainTitle' at 3:8 both give the member 'mainTitle'"
 check "a keyword id: FLET1772" has keyword "The id 'class' at 2:8 cannot be a member of the page ('class' is a keyword)"
-check "a quoted value never closed: FLET1770 at its quote" has quote "--> $c/quote.html:3:17"
+check "a quoted value never closed: FLET1770 at its quote" has quote "--> cases/quote.html:3:17"
 check "a quoted value never closed: one diagnostic, the uses of the alias quiet" one_error quote
 check "a quoted value never closed, agent" has agent-quote "$c/quote.html:3:17 FLET1770 The value of the attribute 'class' is never closed"
 check "a quoted value never closed, agent-line" has line-quote "$c/quote.html:3:17 FLET1770"
-check "an element closed by another end tag: FLET1770 at it" has nest "--> $c/nest.html:3:13"
+check "an element closed by another end tag: FLET1770 at it" has nest "--> cases/nest.html:3:13"
 check "an element never closed: FLET1770 at it" has unclosed "error FLET1770: The element <div> opened here is never closed"
 check "a tag never closed: FLET1770" has tag "error FLET1770: The tag <p> is never closed"
 check "an empty file: one diagnostic" sh -c "awk -v s='=== empty' '\$0 == s {f = 1; next} /^=== / {f = 0} f' '$work/run.log' | grep -q 'FLET1774' && [ \$(awk -v s='=== empty' '\$0 == s {f = 1; next} /^=== / {f = 0} f' '$work/run.log' | grep -c '^error FLET') = 1 ]"
@@ -367,7 +366,11 @@ check "build: the page" test -f "$work/web/counter.html"
 check "build: the module" test -f "$work/web/main.js"
 check "build: the stylesheet copied" cmp -s "$work/web/counter.css" "$c/counter.css"
 check "build: one module script, before </body>" sh -c "[ \$(grep -c '<script type=\"module\" src=\"./main.js\"></script>' '$work/web/counter.html') = 1 ] && grep -B1 '^</body></html>' '$work/web/counter.html' | grep -q 'main.js'"
-check "build: the page otherwise unchanged" sh -c "grep -v 'main.js' '$work/web/counter.html' | cmp -s - '$c/counter.html'"
+# (Its head asks for the program's modules ahead of time.)
+preloads() { grep -o '<link rel="modulepreload" href="[^"]*"' "$work/web/counter.html" | sed 's/.*href="//; s/"$//'; }
+preloads_are_there() { local one; [ -n "$(preloads)" ] || return 1; for one in $(preloads); do test -f "$work/web/$one" || return 1; done; }
+check "build: the modules asked for ahead of time are there" preloads_are_there
+check "build: the page otherwise unchanged" sh -c "sed 's/<link rel=\"modulepreload\" href=\"[^\"]*\"[^>]*>//g' '$work/web/counter.html' | grep -v '<script type=\"module\" src=\"./main.js\">' | cmp -s - '$c/counter.html'"
 check "build: no index.html beside the page" test ! -f "$work/web/index.html"
 check "build: a page with no </body> gets the script at its end" sh -c "tail -1 '$work/web-nobody/page.html' | grep -q 'main.js'"
 check "one runtime: the program's module imports froglet-vm.js" grep -qx 'import {run} from "./froglet-vm.js";' "$work/web/main.js"
@@ -407,12 +410,12 @@ done
 check "fragment: the screen checks" exits screen 0
 check "fragment: the same functions and instructions as the .fletx component" same_ok screen screen-fletx
 check "fragment: an unknown parameter is FLET1773 with the nearest names" has screen-wrong "error FLET1773: The component 'Badge' ('badge.html') has no parameter 'labl' (it takes label, tone; nearest: label)."
-check "fragment: at the parameter" has screen-wrong "--> $c/screen-wrong.fletx:7:24"
+check "fragment: at the parameter" has screen-wrong "--> cases/screen-wrong.fletx:7:24"
 check "fragment: one diagnostic" one_error screen-wrong
 check "fragment, agent" has agent-screen-wrong "$c/screen-wrong.fletx:7:24 FLET1773"
 check "fragment, agent-line" has line-screen-wrong "$c/screen-wrong.fletx:7:24 FLET1773"
 check "fragment: children, slots, data- parameters, {x} as text, an id inside" exits box 0
-check "fragment: <script> refused at its place" has frag-script "--> $c/script.html:1:21"
+check "fragment: <script> refused at its place" has frag-script "--> cases/script.html:1:21"
 check "fragment: two roots refused" has frag-two "error FLET1774: This HTML file is neither a page"
 check "fragment: two roots, agent" has agent-frag-two "$c/two.html:1:15 FLET1774"
 check "fragment: two roots, agent-line" has line-frag-two "$c/two.html:1:15 FLET1774"
@@ -428,10 +431,14 @@ check "css: without --warnings, no warning" hasnt styled-quiet "FLET1778"
 check "css: the build" exits build-styled 0
 check "css: the stylesheet copied" test -f "$work/web-styled/app.css"
 check "css: a component's data- value outside the CSS file's choices is FLET1777" has tone-gren "error FLET1777: The component 'Badge' ('tone-badge.html') sets data-tone on .badge, which 'app.css' styles for green, amber: 'gren' is none of them; nearest: green."
-check "css: FLET1777 at the value" has tone-gren "--> $c/styled/tone-gren.fletx:6:40"
+check "css: FLET1777 at the value" has tone-gren "--> cases/styled/tone-gren.fletx:6:40"
 check "css: FLET1777, one diagnostic" one_error tone-gren
 check "css: FLET1777, agent, with the line to check" has agent-tone-gren '  write: return <div><Badge label="Go" tone="green" /></div>;'
 check "css: a value the CSS file styles checks" has tone-amber "OK tone-amber.fletx"
+
+# Int and Float in a plain program: what the C# frog printed of it (a0b41e274).
+numbers="3 2 2.5 4.5 4 4.5 6.5 1 -3 true"
+check "Int and Float: a plain program prints what the C# frog did" test "$(cd "$c/mix" && timeout 300 "$frog" run --gc-warning off mix-cli.flet 2>&1)" = "$numbers"
 
 # a real browser: the counter clicked twice
 browser="${CAPTURE_BROWSER:-}"
@@ -456,7 +463,7 @@ if [ -z "$browser" ] || ! command -v python3 >/dev/null 2>&1 || [ ! -f "$work/we
     skip "browser, records: the list shows its two rows"
     skip "browser: addStyle sets the class and the data- attribute of a CSS style value"
     skip "browser, styled: no exception"
-    skip "browser, Int and Float: the page shows what the C# frog prints"
+    skip "browser, Int and Float: the page shows what the C# frog printed"
     skip "browser, Int and Float: no exception"
 else
     cat > "$work/click.py" <<'PYTHON'
@@ -614,14 +621,11 @@ PYTHON
     echo "browser, styled: $(head -1 "$work/browser-styled.log")"
     check "browser: addStyle sets the class and the data- attribute of a CSS style value" grep -qx "text: Styled" "$work/browser-styled.log"
     check "browser, styled: no exception" sh -c "! grep -q '^exception:' '$work/browser-styled.log'"
-    # The C# frog runs the same function in a plain program; the old web runtime divided two whole Floats as Ints
-    # (5.0 / 2.0 gave 2), froglet-vm.js keeps Int and Float apart.
-    (cd "$c/mix" && timeout 300 "$csfrog" run mix-cli.flet) > "$work/mix-cs.log" 2>&1
-    echo "C# frog, Int and Float: $(tail -1 "$work/mix-cs.log")"
+    # The old web runtime divided two whole Floats as Ints (5.0 / 2.0 gave 2), froglet-vm.js keeps Int and Float apart.
     LD_LIBRARY_PATH="${libs}${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" timeout 120 python3 "$work/click.py" "$browser" \
         "$work/web-mix" mix.html go 1 out > "$work/browser-mix.log" 2>&1
     echo "browser, Int and Float: $(head -1 "$work/browser-mix.log")"
-    check "browser, Int and Float: the page shows what the C# frog prints" sh -c "[ -n \"\$(tail -1 '$work/mix-cs.log')\" ] && grep -qxF \"text: \$(tail -1 '$work/mix-cs.log')\" '$work/browser-mix.log' && grep -qxF 'text: 3 2 2.5 4.5 4 4.5 6.5 1 -3 true' '$work/browser-mix.log'"
+    check "browser, Int and Float: the page shows what the C# frog printed" grep -qxF "text: $numbers" "$work/browser-mix.log"
     check "browser, Int and Float: no exception" sh -c "! grep -q '^exception:' '$work/browser-mix.log'"
 fi
 

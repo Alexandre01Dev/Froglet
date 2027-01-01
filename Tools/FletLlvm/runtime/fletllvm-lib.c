@@ -1059,11 +1059,6 @@ void fletllvm_lib_runtime_destroy(uint32_t magic, void *runtime) {
     FletLibSlot *slot = fletllvm_lib_slot_of(magic, true, runtime, &place, &uses);
     if (slot == NULL)
         return;
-#ifdef FLETLLVM_PAGE
-    /* A call of this runtime is waiting for the host's answer: it would come back to a runtime that is gone. */
-    if (fletllvm_page_asking)
-        return;
-#endif
 #ifdef FROGLET_RT_WORKERS
     /* A child cannot wait for the domain it runs in to join it. */
     if (fletllvm_crew_self != NULL) {
