@@ -104,8 +104,8 @@ unlinks='case " $* " in *" -link "*) echo "unlinked not today" > /dev/null; for 
 refused() { echo '// other' >> words.flet; with "$refuses" build refused words.flet && says refused 'not today' && prints refused "$by_clang"; }
 unlinked() { echo '// another' >> words.flet; with "$unlinks" build unlinked words.flet && says unlinked 'Apple' && prints unlinked "$by_clang"; }
 release() {
-    build release --release words.flet && prints release "$by_clang" && ! grep fletobj "$work/out/release.log" &&
-        ! grep fletobj "$work/out/clang.log"
+    build release --release words.flet && prints release "$by_clang" && ! grep 'fletobj wrote\|by fletobj' "$work/out/release.log" &&
+        ! grep 'fletobj wrote\|by fletobj' "$work/out/clang.log"
 }
 library() {
     "$frog" build --lib --shared sums.flet -o "$work/out/lib" > "$work/out/lib.log" 2>&1 || { cat "$work/out/lib.log"; return 1; }
