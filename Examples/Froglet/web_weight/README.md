@@ -24,7 +24,7 @@ of the page writer. Each command takes a work folder and writes nowhere else.
 cd Examples/Froglet/web_weight
 node bench.mjs <frog> <work>                              # what a browser loads for each program: JavaScript, machine, CSS, HTML
 node bench.mjs <frog> <work> app=<folder>:<input> --page-compiler --against <weights.json of an earlier run>
-node check/check.mjs <frog> <work>                        # is anything lost? 72 programs, about ten seconds
+node check/check.mjs <frog> <work>                        # is anything lost? 73 programs, about ten seconds
 node check/check.mjs <frog> <work> --no-direct-js         # the same pages on the machine
 node check/check.mjs <frog> <work> --keep-all             # and with nothing cut
 node check/forms.mjs <frog> <work>                        # every example of the documentation, in both forms: about six minutes

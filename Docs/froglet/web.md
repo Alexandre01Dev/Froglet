@@ -483,7 +483,7 @@ pages built earlier; build into a new folder to be rid of it.
 `Tools/FrogCliSelfHost/src/Cli/Direct/` holds the steps; `DirectPage.flet` says their order. To check them:
 
 ```sh
-node Examples/Froglet/web_weight/check/check.mjs <frog> <work folder>     # 72 programs, ten seconds
+node Examples/Froglet/web_weight/check/check.mjs <frog> <work folder>     # 73 programs, ten seconds
 node Examples/Froglet/web_weight/check/forms.mjs <frog> <work folder>     # every example of the documentation, in both forms
 node Examples/Froglet/web_weight/check/compiler.mjs <frog> <work folder>  # the largest page, which compiles those examples
 node Tools/FrogCliSelfHost/tests/DirectWeb.mjs /path/to/frog
