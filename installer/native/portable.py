@@ -41,17 +41,19 @@ def assemble(base, channel, binary, target, out, machine):
     if re.search(rb'/Users/alexandre|192\.168\.\d+\.|-----BEGIN (?:OPENSSH |RSA |EC )?PRIVATE KEY-----|hostfxr\.dll|coreclr\.dll', data):
         raise ValueError('Unexpected data in binary')
     files['bin/frog.exe' if target == 'win-x64' else 'bin/frog'] = data
-    # (The machine of the base runs on a Mac with Apple silicon alone: the target's own is built there, by
-    # Tools/FletVm/build-runners.sh <folder> dom, in Git Bash on Windows.)
-    for name in [name for name in files if name.startswith('fletvm/')]:
+    # What the base holds compiled is for its own system alone: a Mac with Apple silicon. The target's frog compiles it again, with
+    # the clang of the machine it is on. What runs a page as it is written (fletvm) goes with it where it was built for that
+    # target: Tools/FletVm/build-runners.sh <folder> dom, there, in Git Bash on Windows.
+    for name in [name for name in files if name.startswith(('fletvm/', 'runtime/prebuilt/'))]:
         del files[name]
-    sys.path.insert(0, str(Path(__file__).resolve().parent))
-    from package import machine_of
-    runner = machine_of(machine, revision, target)
-    code = runner.read_bytes()
-    if re.search(rb'/Users/alexandre|192\.168\.\d+\.|-----BEGIN (?:OPENSSH |RSA |EC )?PRIVATE KEY-----', code):
-        raise ValueError('Unexpected data in the machine')
-    files['fletvm/' + runner.name] = code
+    if machine is not None:
+        sys.path.insert(0, str(Path(__file__).resolve().parent))
+        from package import machine_of
+        runner = machine_of(machine, revision, target)
+        code = runner.read_bytes()
+        if re.search(rb'/Users/alexandre|192\.168\.\d+\.|-----BEGIN (?:OPENSSH |RSA |EC )?PRIVATE KEY-----', code):
+            raise ValueError('Unexpected data in the machine')
+        files['fletvm/' + runner.name] = code
     files['VERSION'] = f'{version}\n{revision}\n{target}\n'.encode()
     out.mkdir(exist_ok=True, parents=True)
     name = f'frog-{revision}-{target}'
@@ -74,5 +76,5 @@ def assemble(base, channel, binary, target, out, machine):
 
 
 if __name__ == '__main__':
-    base, channel, binary, target, out, machine = sys.argv[1:]
-    assemble(Path(base), Path(channel), Path(binary), target, Path(out), Path(machine))
+    base, channel, binary, target, out, *machine = sys.argv[1:]
+    assemble(Path(base), Path(channel), Path(binary), target, Path(out), Path(machine[0]) if machine else None)

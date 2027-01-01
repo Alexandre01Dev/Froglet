@@ -1,3 +1,6 @@
 # The archives that the workflow does not make itself: each was made and tried on its own system, and is on a branch of this
 # repository that holds it alone, archives/frog-<version>-<system>. One line each: version, system, commit it was built from, SHA-256.
 # On the tag of that version the workflow checks them and sends them with Linux's; a system that is not here keeps the version it has.
+0.0.2 osx-arm64 dbf2caf05d7b50ad5a19ae774b68876759ca29f0 d5d1a380bffc8b3f51b678c5374f3c22bebbb508fd8f2510ba6656909e4a839f
+0.0.2 osx-x64 dbf2caf05d7b50ad5a19ae774b68876759ca29f0 7f476424fcec8cefcb606d933dc421a42b650022640b0aa2efd535ee28acf50e
+0.0.2 linux-arm64 dbf2caf05d7b50ad5a19ae774b68876759ca29f0 30370c0fda4d7a26db342826b732a524f825b937733c983dfe551b58ad2b737d
