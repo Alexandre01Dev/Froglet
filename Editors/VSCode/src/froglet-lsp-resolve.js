@@ -17,7 +17,7 @@ const fs = require("fs");
 const path = require("path");
 
 /** Minimum server version this extension expects. */
-const MINIMUM_SERVER_VERSION = "0.1.0";
+const MINIMUM_SERVER_VERSION = "0.0.1";
 
 /**
  * The names a server's launcher goes by: `froglet-lsp` when installed, `FrogletLanguageServer` as `dotnet publish`

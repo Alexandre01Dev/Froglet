@@ -1,4 +1,4 @@
-// from: b1fc5ab7
+// from: fceb7d21
 // covers: installers.frog-setup-doctor-update toolchain-cli.doctor toolchain-cli.setup toolchain-cli.update-self
 // covers: tools.frog-setup-editors
 include std.dom;
@@ -12,7 +12,7 @@ export fun App(): Node {
         <Code text={"frog doctor --toolchain [--cc <compiler>] [--clang]"}/>
         <p>
             <code>frog run</code>, <code>frog test</code> et <code>frog build</code> fabriquent un programme natif, et il
-            leur faut clang pour cela, sauf sous Windows x86-64. <code>frog doctor --toolchain</code> le cherche comme elles. La commande
+            leur faut clang pour cela. <code>frog doctor --toolchain</code> le cherche comme elles. La commande
             affiche le compilateur trouvé avec sa version, les dossiers du runtime de Froglet et le dossier où frog garde ce
             qu’il a compilé. La dernière ligne est <code>Status: OK</code>.
         </p>

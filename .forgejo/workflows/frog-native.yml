@@ -1,0 +1,76 @@
+name: Native Froglet CLI
+on:
+  push:
+    branches: [release/native-froglet-20261230]
+    tags: ['frog-native-v*']
+jobs:
+  verify:
+    runs-on: froglet-native
+    timeout-minutes: 45
+    steps:
+      - name: Fetch this commit from Forgejo
+        shell: bash
+        env:
+          REVISION: ${{ forgejo.sha }}
+          REPO: ${{ forgejo.repository }}
+          FORGE: ${{ forgejo.server_url }}
+          READ_TOKEN: ${{ secrets.FORGEJO_TOKEN }}
+        run: |
+          set -euo pipefail
+          test "$REPO" = alexandre/froglet
+          [[ "$FORGE" == https://* && "$REVISION" =~ ^[0-9a-f]{40}$ ]]
+          test -n "$READ_TOKEN"
+          test "$(id -u)" != 0
+          test ! -r /etc/froglet-ci/runner.yml
+          git init -q .
+          export GIT_TERMINAL_PROMPT=0
+          export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.extraHeader
+          GIT_CONFIG_VALUE_0="Authorization: Basic $(printf 'x-access-token:%s' "$READ_TOKEN" | base64 -w0)"
+          export GIT_CONFIG_VALUE_0
+          git -c http.followRedirects=false fetch --depth=1 --no-tags "${FORGE%/}/$REPO.git" "$REVISION"
+          unset GIT_CONFIG_COUNT GIT_CONFIG_KEY_0 GIT_CONFIG_VALUE_0 READ_TOKEN
+          git checkout -q --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$REVISION"
+      - name: Check installer and build environment
+        shell: bash
+        run: |
+          set -euo pipefail
+          clang --version | head -1
+          test "$(uname -m)" = x86_64
+          sh -n installer/native/install.sh
+          bash installer/native/test.sh
+          bash installer/native/tests-portable.sh
+          bash -n installer/native/build-portable.sh
+          python3 -m py_compile installer/native/package.py installer/native/portable.py
+          test -s Tools/FrogCliSelfHost/selfcompile.sh
+          test -s Tools/FrogCliSelfHost/src/Cli/Install.flet
+          if grep -Fq '192.168.' Tools/FrogCliSelfHost/src/Cli/HelpTopics.flet; then exit 1; fi
+          echo "Native release checks passed on $(hostname)"
+      - name: Verify the pinned native compiler
+        shell: bash
+        run: |
+          set -euo pipefail
+          bash -n installer/native/r2.sh
+          bash -n installer/native/toolchain/clang
+          bash installer/native/build-linux.sh verify
+      - name: Verify the Linux channel on R2
+        if: startsWith(forgejo.ref, 'refs/tags/frog-native-v')
+        shell: bash
+        env:
+          FROG_R2_ACCOUNT: ${{ secrets.FROG_R2_ACCOUNT }}
+          FROG_R2_ACCESS_ID: ${{ secrets.FROG_R2_ACCESS_ID }}
+          FROG_R2_SECRET: ${{ secrets.FROG_R2_SECRET }}
+        run: bash installer/native/r2.sh verify
+      - name: Self-compile and run the installed CLI tests
+        if: startsWith(forgejo.ref, 'refs/tags/frog-native-v')
+        shell: bash
+        run: bash installer/native/build-linux.sh release
+      - name: Upload the tested Linux archive and update its channel
+        if: startsWith(forgejo.ref, 'refs/tags/frog-native-v')
+        shell: bash
+        env:
+          RELEASE_REF: ${{ forgejo.ref }}
+          FROG_R2_ACCOUNT: ${{ secrets.FROG_R2_ACCOUNT }}
+          FROG_R2_ACCESS_ID: ${{ secrets.FROG_R2_ACCESS_ID }}
+          FROG_R2_SECRET: ${{ secrets.FROG_R2_SECRET }}
+        run: bash installer/native/r2.sh publish

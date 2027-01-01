@@ -27,7 +27,7 @@ export class ProjectManifest {
     var rootDir: String = "";
     var filePath: String = "";
     var name: String = "";
-    var version: String = "0.1.0";
+    var version: String = "0.0.1";
     var froglet: String = "0.1";
     var description: String = "";
     var license: String = "";

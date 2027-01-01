@@ -1,6 +1,6 @@
 // project.pad — a cache folder with a ceiling on size and age, cleaned at open and at close.
 project bounded_cache {
-    version     = "0.1.0"
+    version     = "0.0.1"
     froglet     = "0.1"
     description = "A cache folder bounded in size and age: leftovers of a crashed run removed at open, deleted at close"
     license     = "MIT OR Apache-2.0"
@@ -8,5 +8,5 @@ project bounded_cache {
 
     include std
 
-    dependencies { block_storage = "^0.1.0" }
+    dependencies { block_storage = "^0.0.1" }
 }

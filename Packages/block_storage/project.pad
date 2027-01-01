@@ -1,6 +1,6 @@
 // project.pad — the narrow storage interface of the paged collections, and its in-memory implementation.
 project block_storage {
-    version     = "0.1.0"
+    version     = "0.0.1"
     froglet     = "0.1"
     description = "A narrow storage interface (a flat folder of named byte files) with an in-memory implementation"
     license     = "MIT OR Apache-2.0"

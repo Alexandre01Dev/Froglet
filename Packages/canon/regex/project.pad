@@ -1,6 +1,6 @@
 // project.pad — canon.regex, regular expressions without backtracking.
 project canon.regex {
-    version     = "0.1.0"
+    version     = "0.0.1"
     froglet     = "0.1"
     description = "Froglet Canon's regular expressions: a Pike virtual machine that never backtracks, so a search is linear in the text (no ReDoS); groups, named groups, lazy repetition, classes, flags imsx, find, findAll, replace, split"
     license     = "MIT OR Apache-2.0"

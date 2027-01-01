@@ -1,4 +1,4 @@
-// from: 3901ac43
+// from: 5681d3ec
 // covers: editors.vscode editors.vscode-lsp-out-of-box editors.vscode.code-actions
 // covers: editors.vscode.commands editors.vscode.debugging editors.vscode.extension
 // covers: editors.vscode.formatting editors.vscode.grammars editors.vscode.icons
@@ -16,14 +16,15 @@ export fun App(): Node {
             vous, et ajoute la coloration, 47 snippets, une commande Run et une indentation automatique. Elle demande VS
             Code 1.90 ou plus récent.
         </p>
-        <Note>
-            La première version installable de Froglet sera disponible sur GitHub. L’extension n’est pas non plus sur le
-            Marketplace de VS Code.
-        </Note>
+        <h2>Installation</h2>
+        <p>Installez le <Xref page="install">CLI natif</Xref>. Dans un nouveau terminal, vérifiez que <code>frog --version</code> indique <code>native Froglet</code>.</p>
+        <p><a href="https://get.froglet.run/froglet.vsix">Téléchargez froglet.vsix</a>. Dans la palette de commandes, choisissez <em>Extensions: Install from VSIX…</em> et sélectionnez ce fichier. Vous pouvez aussi lancer cette commande dans le dossier du téléchargement.</p>
+        <Code text={"code --install-extension ./froglet.vsix"}/>
+        <p>Ouvrez le dossier du projet, puis un fichier <code>.flet</code>. Pour mettre à jour l’extension, installez le nouveau VSIX.</p>
 
         <h2>Le serveur de langage</h2>
         <p>
-            Donnez à l’extension le chemin complet de <code>frog</code> dans vos réglages utilisateur. Elle lance
+            Si VS Code ne trouve pas le CLI dans le PATH, donnez à l’extension le chemin complet de <code>frog</code> dans vos réglages utilisateur. Elle lance
             alors <code>frog lsp --stdio</code> :
         </p>
         <Code text={"{\n    \"froglet.lsp.path\": \"/path/to/frog\"\n}"}/>

@@ -59,6 +59,15 @@ export async function finish(id, { html, facts }, { pages, frame, block, live, t
         element.setAttribute("aria-label", say(element, "data-label"));
         for (const mark of ["data-label", "data-name"]) element.removeAttribute(mark);
     }
+    // On a phone a table of three columns or more is read as cards, a row at a time (web/site.css): each cell then says its column.
+    for (const table of content.querySelectorAll("table")) {
+        const rows = table.querySelectorAll("tr"), names = rows[0]?.children.map((cell) => (cell.nodeName === "TH" ? cell.textContent.trim() : null)) ?? [];
+        if (names.length < 3 || names.includes(null) || rows.some((row) => row.children.length !== names.length)) continue;
+        table.setAttribute("data-cards", "");
+        for (const row of rows.slice(1)) row.children.forEach((cell, at) => { if (at > 0 && names[at]) cell.setAttribute("data-column", names[at]); });
+    }
+    // A short name such as --check stays on one line: a browser may cut a line after any hyphen.
+    for (const code of content.querySelectorAll("code")) if (code.textContent.length <= 22 && code.textContent.includes("-") && code.parentElement?.nodeName !== "PRE") code.setAttribute("data-whole", "");
     for (const place of content.querySelectorAll("[data-live]")) {
         const program = await live(place.getAttribute("data-live"));
         if (!program) continue;

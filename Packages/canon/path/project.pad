@@ -1,6 +1,6 @@
 // project.pad — canon.path, paths as text, POSIX and Windows.
 project canon.path {
-    version     = "0.1.0"
+    version     = "0.0.1"
     froglet     = "0.1"
     description = "Froglet Canon's paths: join, normalize, parent, file name, extension, relative paths, in the POSIX and the Windows style"
     license     = "MIT OR Apache-2.0"

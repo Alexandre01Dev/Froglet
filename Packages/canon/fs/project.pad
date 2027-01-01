@@ -1,6 +1,6 @@
 // project.pad — canon.fs, files and folders.
 project canon.fs {
-    version     = "0.1.0"
+    version     = "0.0.1"
     froglet     = "0.1"
     description = "Froglet Canon's files and folders: whole files, streams, lines, folder listing and walking, metadata, rename, copy, remove, temporary files; every failure a Result naming the path"
     license     = "MIT OR Apache-2.0"
@@ -10,7 +10,7 @@ project canon.fs {
     capabilities ffi
 
     dependencies {
-        canon.sys  = "^0.1.0"
-        canon.path = "^0.1.0"
+        canon.sys  = "^0.0.1"
+        canon.path = "^0.0.1"
     }
 }

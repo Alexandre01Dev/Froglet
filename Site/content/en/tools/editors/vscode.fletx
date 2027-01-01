@@ -15,14 +15,15 @@ export fun App(): Node {
             you, and adds colours, 47 snippets, a Run command and an indenter. It needs VS
             Code 1.90 or newer.
         </p>
-        <Note>
-            The first installable release of Froglet will be on GitHub. The Marketplace of VS Code does not have the
-            extension either.
-        </Note>
+        <h2>Installation</h2>
+        <p>Install the <Xref page="install">native CLI</Xref>. In a new terminal, check that <code>frog --version</code> says <code>native Froglet</code>.</p>
+        <p><a href="https://get.froglet.run/froglet.vsix">Download froglet.vsix</a>. In the Command Palette, choose <em>Extensions: Install from VSIX…</em> and select the file. Alternatively, run this command in the download folder.</p>
+        <Code text={"code --install-extension ./froglet.vsix"}/>
+        <p>Open the project folder and a <code>.flet</code> file. To update the extension, install the new VSIX.</p>
 
         <h2>The language server</h2>
         <p>
-            Give the extension the full path of <code>frog</code> in your user settings. It then
+            If VS Code cannot find the CLI on PATH, give the extension the full path of <code>frog</code> in your user settings. It then
             starts <code>frog lsp --stdio</code>:
         </p>
         <Code text={"{\n    \"froglet.lsp.path\": \"/path/to/frog\"\n}"}/>

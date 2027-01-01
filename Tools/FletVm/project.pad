@@ -1,6 +1,6 @@
 // The Froglet virtual machine written in Froglet (FletVm), a port of Froglet/Runtime and Froglet/Bytecode.
 project fletvm {
-    version     = "0.1.0"
+    version     = "0.0.1"
     froglet     = "0.1"
     description = "The Froglet bytecode virtual machine ported from C# to Froglet, to run mods without .NET"
     license     = "MIT OR Apache-2.0"

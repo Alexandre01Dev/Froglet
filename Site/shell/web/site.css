@@ -46,7 +46,39 @@ thead th:first-child { border-radius: 12px 0 0 12px; }
 thead th:last-child { border-radius: 0 12px 12px 0; }
 thead th:only-child { border-radius: 12px; }
 tbody tr:last-child > * { border-bottom: 0; }
-@media (max-width: 759.98px) { main table { display: block; overflow-x: auto; } }
+code[data-whole] { white-space: nowrap; }
+
+/* A finger: Froglet's own rule for a phone or a tablet, form() in std.platform. What it touches is 44 px high, or close to it. */
+@media (hover: none) and (pointer: coarse) {
+    [data-ui~="blocTab"], [data-ui~="blocTool"] { padding-block: 13px; }
+    [data-ui~="blocBar"] { padding-bottom: 5px; }
+    [data-ui] .views button { padding-block: 11px; }
+    [data-ui~="topbar"] :is(summary, [data-ui~="search"]) { min-height: 44px; box-sizing: border-box; }
+    [data-ui~="needLink"] { display: inline-block; padding-block: 9px; }
+    .theme-choice button { min-height: 44px; }
+    main details > summary { padding-block: 8px; }
+}
+/* The end of a line that goes on fades, until the reader has slid to it. */
+@supports (animation-timeline: scroll()) {
+    @property --more { syntax: "<length>"; inherits: false; initial-value: 0px; }
+    @keyframes more { from { --more: 38px; } 92% { --more: 38px; } to { --more: 0px; } }
+    @media (max-width: 900px) {
+        :is([data-ui~="blocPane"] > div:has(> pre), pre[data-file=""], pre[data-expected], .volet .defile, .volet-texte, .extrait, .programme-court) { animation: more linear both; animation-timeline: scroll(self inline); -webkit-mask-image: linear-gradient(to right, #000 calc(100% - var(--more)), #0000); mask-image: linear-gradient(to right, #000 calc(100% - var(--more)), #0000); }
+    }
+}
+@media (max-width: 759.98px) {
+    main table { display: block; overflow-x: auto; }
+    /* Three columns or more do not fit a phone: a row is a card, its first cell the title, and each other cell says its column (tools/finish.mjs). */
+    main table[data-cards] { overflow: visible; }
+    [data-cards] :is(tbody, tr, td, th) { display: block; }
+    [data-cards] tr:has(> th:nth-child(2)) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+    [data-cards] tr { padding: 15px 0 16px; border-bottom: 1px solid var(--lf-rule); }
+    [data-cards] tbody tr:last-child { border-bottom: 0; }
+    [data-cards] tr > * { display: flow-root; padding: 0; border: 0; background: none; }
+    [data-cards] tr > :first-child { font-weight: 700; color: var(--lf-ink); }
+    [data-cards] [data-column] { margin-top: 7px; padding-left: 124px; }
+    [data-cards] [data-column]::before { content: attr(data-column); float: left; width: 112px; margin: 2px 0 0 -124px; font-size: 14px; font-weight: 700; line-height: 1.35; color: color-mix(in srgb, var(--lf-ink) 72%, var(--lf-paper)); overflow-wrap: anywhere; }
+}
 main details > summary { font-weight: 700; color: var(--lf-ink); }
 
 /* Two programs side by side (Beside, in site.fletx). They need the width of the list of the page's titles, which then stays at the top. */

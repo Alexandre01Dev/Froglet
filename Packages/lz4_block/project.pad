@@ -1,6 +1,6 @@
 // project.pad — the LZ4 block format, in plain Froglet.
 project lz4_block {
-    version     = "0.1.0"
+    version     = "0.0.1"
     froglet     = "0.1"
     description = "LZ4 block compression and a bounds-checked decoder, written from the format specification"
     license     = "MIT OR Apache-2.0"

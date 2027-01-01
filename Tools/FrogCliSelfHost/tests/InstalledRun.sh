@@ -69,7 +69,7 @@ fresh() {
 }
 stamps() {
     if [ "$(uname -s)" = Darwin ]; then
-        stat -f '%i %m %N' "$cache"/froglet-rt-*.o "$cache"/fletllvm-full-rt-*.o 2>/dev/null
+        /usr/bin/stat -f '%i %m %N' "$cache"/froglet-rt-*.o "$cache"/fletllvm-full-rt-*.o 2>/dev/null
     else
         ls -l --time-style=+%s.%N "$cache"/froglet-rt-*.o "$cache"/fletllvm-full-rt-*.o 2>/dev/null
     fi
@@ -100,7 +100,7 @@ out=$(fresh "$demo" frog run 2>&1)
 code=$?
 t1=$(now)
 first=$(secs "$t0" "$t1")
-[ "$code" = 0 ] && [ "$(printf '%s' "$out" | tail -n 1 | tr -d '\r')" = "Hello from demo!" ]
+[ "$code" = 0 ] && [ "$(printf '%s' "$out" | tail -n 1 | tr -d '\r')" = "Hello, world!" ]
 check "frog run in the new project prints the starter's line (first run, ${first} s)" $? "exit $code: $out"
 objs=$(ls "$cache"/*.o 2>/dev/null | wc -l)
 stamp_before=$(stamps)
@@ -122,12 +122,12 @@ t1=$(now)
 second=$(secs "$t0" "$t1")
 stamp_after=$(stamps)
 [ -z "$exe" ] || stamp_after="${stamp_after:-none}"
-[ "$code" = 0 ] && [ "$(printf '%s' "$out" | tail -n 1 | tr -d '\r')" = "Hello from demo!" ] && [ -n "$stamp_before" ] && [ "$stamp_before" = "$stamp_after" ]
+[ "$code" = 0 ] && [ "$(printf '%s' "$out" | tail -n 1 | tr -d '\r')" = "Hello, world!" ] && [ -n "$stamp_before" ] && [ "$stamp_before" = "$stamp_after" ]
 check "a second frog run reuses the runtime objects, compiles none (${second} s)" $? "exit $code: $out / before: $stamp_before / after: $stamp_after"
 
 out=$(fresh "$demo" frog test 2>&1)
 code=$?
-[ "$code" = 0 ] && printf '%s' "$out" | grep -q '^1 test passed'
+[ "$code" = 0 ] && printf '%s' "$out" | grep -q '^2 tests passed' && printf '%s' "$out" | grep -q 'demo_test.flet' && printf '%s' "$out" | grep -q 'greeting_test.flet'
 check "frog test runs demo_test.flet" $? "exit $code: $out"
 
 out=$(fresh "$demo" frog build 2>&1)
@@ -136,7 +136,7 @@ code=$?
 check "frog build makes build/demo" $? "exit $code: $out"
 out=$(fresh "$work/play" "$demo/build/demo$exe" 2>&1 | tr -d '\r')
 code=$?
-[ "$code" = 0 ] && [ "$out" = "Hello from demo!" ]
+[ "$code" = 0 ] && [ "$out" = "Hello, world!" ]
 check "the built program runs" $? "exit $code: $out"
 
 printf 'print("one file, no project");\n' > "$work/single/hello.flet"
@@ -145,10 +145,10 @@ code=$?
 [ "$code" = 0 ] && [ "$(printf '%s' "$out" | tail -n 1 | tr -d '\r')" = "one file, no project" ]
 check "frog run hello.flet in a folder with no project" $? "exit $code: $out"
 
-out=$(fresh "$work/play" frog doctor 2>&1)
+out=$(fresh "$work/play" frog doctor --toolchain 2>&1)
 code=$?
 [ "$code" = 0 ] && printf '%s' "$out" | grep -q '^Status: OK' && printf '%s' "$out" | grep -qF "native-rt: $(shown "$home/.frog/runtime/native")"
-check "frog doctor: the toolchain is fine and the runtime is the install's" $? "exit $code: $out"
+check "frog doctor --toolchain: the toolchain is fine and the runtime is the install's" $? "exit $code: $out"
 
 # Damage the install after a successful build: even a hot cache must not
 # let frog use the raw runtime in the absence of the allocator adapter.

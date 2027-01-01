@@ -2,7 +2,7 @@
 
 LilyFrame's six native libraries as Froglet packages, each the library's C API bound by `frog bind` (the raw module,
 regenerated, never edited) under a facade written by hand (the module named after the package), plus a pack that adds
-five of the six in version 0.1.0.
+five of the six in version 0.0.1.
 
 | Package | Library (LilyFrame) | What a Froglet program can do with it |
 |---|---|---|
@@ -12,7 +12,7 @@ five of the six in version 0.1.0.
 | [lilyframe.webview](webview/README.md) | `native/lilyframe-webview` | the life cycle that creates, suspends, unloads and restores web views |
 | [lilyframe.host](host/README.md) | `native/lilyframe-host` | the page host's settings; a page bundle laid out and read back (not drawn) |
 | [lilyframe.cronet](cronet/README.md) | `native/lilyframe-cronet` (`lfnet.h`) | versions, net error names, engines; **no request yet** |
-| [lilyframe.all](all/README.md) | | the five above Cronet, added together in version 0.1.0 |
+| [lilyframe.all](all/README.md) | | the five above Cronet, added together in version 0.0.1 |
 
 ## What is bound and what is not
 

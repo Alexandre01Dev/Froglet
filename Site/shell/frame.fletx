@@ -386,7 +386,7 @@ export fun drawFrame(data: String, content: Element): Element {
                         {if (page.upcoming != "") <span class={s.badge(tone: BadgeTone.upcoming)}>{t.badgeUpcoming() + ", " + page.upcoming}</span>}
                         {if (page.level != "") <span class={s.badge}>{levelWords(page.level)}</span>}
                         {if (page.level != "") <span>{t.pageMinutes(page.minutes)}</span>}
-                        {for (need in page.needs) key(need.id) <a class={s.needLink} href={href(need.id)}>{t.pageNeed(need.title)}</a>}
+                        {for (need in page.needs) key(need.id) <a class={s.needLink} data-ui="needLink" href={href(need.id)}>{t.pageNeed(need.title)}</a>}
                     </p>
                     {if (isForeign(page) || page.outdated) <LanguageNote page={page}/>}
                     {content}

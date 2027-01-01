@@ -2,8 +2,9 @@
 // Packs the npm packages of Froglet (DESIGN-ZERO-CONFIG.md) from a checkout and frog binaries, with `npm pack`:
 // nothing is published.
 //
-//   node installer/npm/pack.mjs --frog linux-x64=<frog binary> [--frog win32-x64=<frog.exe> ...] [--version 0.1.0] [--out <folder>]
+//   node installer/npm/pack.mjs --frog linux-x64=<frog binary> [--frog win32-x64=<frog.exe> ...] [--version 0.0.1] [--out <folder>]
 //
+// With --cdn, produce the direct-install package and content-addressed gzip files instead.
 // It writes into <folder> (default: ./npm-out):
 //   froglet-<os>-<cpu>-<version>.tgz   one per --frog: bin/frog (bin/frog.exe), with os and cpu fields
 //   froglet-<version>.tgz              bin/frog.js, platforms.json, checksums.json (the SHA-256 of each binary packed),
@@ -13,6 +14,7 @@
 // The package names are in installer/npm/platforms.json. A release packs all five platforms; a local test packs the
 // one it has.
 import { execFileSync } from 'node:child_process';
+import { gzipSync } from 'node:zlib';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -28,14 +30,16 @@ function fail(message) {
 }
 
 function parseArgs(argv) {
-    const options = { frogs: [], version: '0.1.0', out: path.resolve('npm-out') };
+    const options = { frogs: [], version: '0.0.1', out: path.resolve('npm-out') };
     for (let i = 0; i < argv.length; i++) {
         const arg = argv[i];
         const value = () => {
             if (i + 1 >= argv.length) fail(`${arg} needs a value`);
             return argv[++i];
         };
-        if (arg === '--frog') {
+        if (arg === '--cdn') {
+            options.cdn = true;
+        } else if (arg === '--frog') {
             const given = value();
             const at = given.indexOf('=');
             if (at < 0) fail(`--frog takes <os>-<cpu>=<binary>, not ${given}`);
@@ -98,6 +102,11 @@ for (const frog of options.frogs) {
     fs.copyFileSync(frog.binary, binary);
     fs.chmodSync(binary, 0o755);
     checksums[entry.package] = createHash('sha256').update(fs.readFileSync(binary)).digest('hex');
+    if (options.cdn) {
+        const compressed = gzipSync(fs.readFileSync(binary), { level: 6 });
+        fs.writeFileSync(path.join(options.out, 'npm-' + checksums[entry.package] + '.gz'), compressed);
+        continue;
+    }
     optional[entry.package] = options.version;
     writeJson(path.join(dir, 'package.json'), {
         name: entry.package,
@@ -119,7 +128,9 @@ for (const frog of options.frogs) {
 // froglet: the launcher, the AI folder, the C runtime.
 const froglet = path.join(work, 'froglet');
 copyFiles(path.join(here, 'froglet'), froglet, ['bin', 'README.md', 'package.json']);
-fs.copyFileSync(path.join(here, 'platforms.json'), path.join(froglet, 'platforms.json'));
+if (!options.frogs.length) fail('pass at least one --frog');
+writeJson(path.join(froglet, 'platforms.json'), platforms.filter(p => checksums[p.package])
+    .map(p => options.cdn ? { ...p, cdn: true } : p));
 writeJson(path.join(froglet, 'checksums.json'), checksums);
 execFileSync('sh', [path.join(repo, 'installer', 'ai', 'assemble.sh'), repo, path.join(froglet, 'ai')], { stdio: ['ignore', 'ignore', 'inherit'] });
 execFileSync('sh', [path.join(repo, 'installer', 'runtime', 'assemble.sh'), repo, path.join(froglet, 'runtime')], { stdio: ['ignore', 'ignore', 'inherit'] });
@@ -128,17 +139,23 @@ frogletJson.version = options.version;
 frogletJson.optionalDependencies = optional;
 writeJson(path.join(froglet, 'package.json'), frogletJson);
 licenceInto(froglet);
+for (const name of ['LICENSE-APACHE', 'LICENSE-MIT', 'LICENSE-MPL']) fs.copyFileSync(path.join(repo, name), path.join(froglet, name));
+for (const folder of ['FrogCliSelfHost', 'FletSelfHost', 'FletLlvm', 'FletLlvm/runtime']) {
+    fs.copyFileSync(path.join(repo, 'Tools', folder, 'LICENSE'), path.join(froglet, 'LICENSE-' + folder.replace('/', '-')));
+}
 packed.push(npmPack(froglet, options.out));
 
 // create-lilyframe.
-const create = path.join(work, 'create-lilyframe');
-copyFiles(path.join(here, 'create-lilyframe'), create, ['index.js', 'README.md', 'package.json']);
-const createJson = readJson(path.join(create, 'package.json'));
-createJson.version = options.version;
-createJson.dependencies.froglet = options.version;
-writeJson(path.join(create, 'package.json'), createJson);
-licenceInto(create);
-packed.push(npmPack(create, options.out));
+if (!options.cdn) {
+    const create = path.join(work, 'create-lilyframe');
+    copyFiles(path.join(here, 'create-lilyframe'), create, ['index.js', 'README.md', 'package.json']);
+    const createJson = readJson(path.join(create, 'package.json'));
+    createJson.version = options.version;
+    createJson.dependencies.froglet = options.version;
+    writeJson(path.join(create, 'package.json'), createJson);
+    licenceInto(create);
+    packed.push(npmPack(create, options.out));
+}
 
 fs.rmSync(work, { recursive: true, force: true });
 for (const file of packed) {

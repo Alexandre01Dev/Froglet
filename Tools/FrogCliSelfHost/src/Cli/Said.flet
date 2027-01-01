@@ -5,9 +5,9 @@ import Host.Files.{environmentVariable};
 import Host.FileSystem.{combine, getFullPath, separator};
 include std.cli as cli;
 
-/// FrogVersion.Text: the Froglet release both frogs write in what they generate.
+/// Release shared by the native CLI, LSP, MCP, facts and bundled package metadata.
 export fun frogRelease(): String {
-    return "0.1.2";
+    return "0.0.1";
 }
 
 /// A refusal on its way to the command that prints it: a function that cannot answer keeps it here and gives null or false,

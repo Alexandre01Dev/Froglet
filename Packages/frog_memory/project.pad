@@ -1,6 +1,6 @@
 // project.pad — frog-memory, a soft memory budget, for Froglet programs.
 project frog_memory {
-    version     = "0.1.0"
+    version     = "0.0.1"
     froglet     = "0.1"
     description = "A soft memory budget for a Froglet program: a tree of nodes and accounts, releasers that give memory back, a last-resort stop per node (frog-memory, built at install)"
     license     = "MIT OR Apache-2.0"
@@ -11,7 +11,7 @@ project frog_memory {
     // Native code: frog-memory's C sources (csrc/fm/, copied by tools/vendor.sh, commit in csrc/fm/VERSION) and this
     // package's adapter (csrc/ffm.c), built by frog for the installing platform as one library.
     // License: MIT OR Apache-2.0, frog-memory's own; LICENSE-MIT and LICENSE-APACHE are copied from its repository.
-    upstream { url = "ssh://git@192.168.0.78/alexandre/frog-memory.git", version = "0.1.0" }
+    upstream { url = "ssh://git@192.168.0.78/alexandre/frog-memory.git", version = "0.0.1" }
     capabilities ffi
     native frog_memory_native {
         source  = "csrc"

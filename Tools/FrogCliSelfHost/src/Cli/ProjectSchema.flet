@@ -118,7 +118,7 @@ export fun projectSettings(): List<ProjectSetting> {
             "text", "header", none, null, null, ""),
         setting("version", "general", "Version",
             "The project's version, SemVer (1.2.0).",
-            "text", "property", none, "^(0|[1-9][0-9]{0,8})\\.(0|[1-9][0-9]{0,8})\\.(0|[1-9][0-9]{0,8})(-[0-9A-Za-z.-]{1,64})?(\\+[0-9A-Za-z.-]{1,64})?\$", "0.1.0", ""),
+            "text", "property", none, "^(0|[1-9][0-9]{0,8})\\.(0|[1-9][0-9]{0,8})\\.(0|[1-9][0-9]{0,8})(-[0-9A-Za-z.-]{1,64})?(\\+[0-9A-Za-z.-]{1,64})?\$", "0.0.1", ""),
         setting("description", "general", "Description",
             "One sentence on what it is.",
             "text", "property", none, "^[^\\u0000-\\u001F\\u007F]+\$", null, ""),

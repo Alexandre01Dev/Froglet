@@ -4,7 +4,9 @@
 
 ## Start here (AI agents)
 
-Froglet cannot be installed yet. The release will come on GitHub. Where `frog` is there, this makes a LilyFrame site (a web page in Froglet):
+{install}
+
+Once `frog` is installed, this makes a LilyFrame site (a web page in Froglet):
 
 ```sh
 frog new my-site --template lilyframe

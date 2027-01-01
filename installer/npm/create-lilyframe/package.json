@@ -1,6 +1,6 @@
 {
   "name": "create-lilyframe",
-  "version": "0.0.0",
+  "version": "0.0.1",
   "description": "npm create lilyframe@latest my-site: a LilyFrame site in Froglet, wired for AI agents, with frog installed.",
   "license": "MPL-2.0",
   "bin": {

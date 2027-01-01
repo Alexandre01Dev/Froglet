@@ -93,8 +93,8 @@ const version = spawnSync(frog, ["--version"], { encoding: "utf8" });
 if (version.status !== 0) stop(`${frog} does not answer --version: name a frog with --frog.\n${version.error?.message ?? version.stderr}`);
 /** The number beside the name, in the top bar: what this frog says of itself, so it is never out of date. */
 settings.version = /\d+\.\d+\.\d+/.exec(version.stdout)?.[0] ?? stop(`${frog} --version gives no number: ${version.stdout.trim()}`);
-// Native examples require the toolchain. A development CLI can run them without an installed editor or registry.
-const selfHosted = version.stdout.includes("selfhost");
+// The frog written in Froglet runs an example as a native program, its only engine: --check needs what frog doctor asks for.
+const selfHosted = version.stdout.includes("native Froglet") || version.stdout.includes("selfhost");
 if (check && selfHosted) {
     let doctor = spawnSync(frog, ["doctor", "--toolchain"], { encoding: "utf8" });
     // Older self-hosted CLIs only have the toolchain check under the unqualified command.
@@ -255,7 +255,7 @@ const listed = [];
 function wrongWords(name, file) {
     const text = fs.readFileSync(file, "utf8");
     const found = installCommands(text).map(({ line, words }) => `line ${line}: "${words}" is an install command written by hand: write <Install/>, which says what tools/settings.json says (release)`);
-    if (settings.release) found.push(...leftFromBefore(text, notYet).map(({ line }) => `line ${line}: it says by hand that Froglet cannot be installed, and it can (tools/settings.json, release): write <Install/>`));
+    if (settings.release) found.push(...leftFromBefore(name.startsWith("locales/") ? text.replace(/^\s*"install\.notYet"\s*:.*$/gm, "") : text, notYet).map(({ line }) => `line ${line}: it says by hand that Froglet cannot be installed, and it can (tools/settings.json, release): write <Install/>`));
     for (const { line, words, why, instead } of phrasesOf(file)) {
         if (phrases === "refuse") found.push(`line ${line}: "${words}". ${why} Say: ${instead}`);
         else listed.push({ name, line, words, instead });
@@ -421,7 +421,8 @@ async function drawBlocks(name, { facts }) {
 }
 for (const [name, drawn] of texts) await drawBlocks(name, drawn);
 // The commands of <Install/>, which are in no page's text.
-await drawBlocks("install", { facts: { examples: [], codes: settings.release?.commands.map((command) => command.text) ?? [], live: [] } });
+const installBlocks = "@release-commands";
+await drawBlocks(installBlocks, { facts: { examples: [], codes: settings.release?.commands.map((command) => command.text) ?? [], live: [] } });
 if (inPage) await inPage.close();
 
 const names = shared.forPages({ shell, home: path.join(site, "home"), frame: frame.folder, bloc: bloc.folder, codes: english.codes, page, desk, source });
@@ -488,11 +489,23 @@ const drawnFor = (pages, id) => texts.get(nameOf(pages.wordless.has(id) ? source
 /** The texts of the scripts of the home page: those of locales/ whose key starts with "home.", without that beginning. */
 const homeWords = (language) => JSON.stringify(Object.fromEntries(Object.keys(locales.interface).filter((key) => key.startsWith("home.")).map((key) => [key.slice(5), locales.text(language, key)]))).replaceAll("<", "\\u003c");
 
+/** The modules that page.js of a folder asks for, and those that they ask for: named in the page, they come together. Without it a phone
+ *  finds them one floor after the other, and waits for each floor. */
+const ahead = new Map();
+const comeTogether = (folder, address) => {
+    if (!ahead.has(folder)) {
+        const all = new Set(["page.js"]);
+        for (const name of all) for (const [, other] of fs.readFileSync(path.join(site, folder, name), "utf8").matchAll(/^(?:import|export)\b[^\n]*?['"]\.\/([\w-]+\.js)['"];?\s*$/gm)) all.add(other);
+        ahead.set(folder, [...all].slice(1));
+    }
+    return ahead.get(folder).map((name) => `<link rel="modulepreload" href="${address}${name}" fetchpriority="low">\n`).join("");
+};
 /** A page like the home page may have a folder of its own, Site/<name>, which its element names: data-scripts="<name>". It holds
  *  a page.js and a style.css. */
 const ownFolders = new Map();
+const ownName = (html) => /^\s*<div[^>]*\sdata-scripts="([\w-]+)"/.exec(html)?.[1] ?? "";
 const ownFolder = (html) => {
-    const name = /^\s*<div[^>]*\sdata-scripts="([\w-]+)"/.exec(html)?.[1] ?? "";
+    const name = ownName(html);
     if (name && !ownFolders.has(name)) ownFolders.set(name, shared.folder(name, path.join(site, name)));
     return name && ownFolders.get(name);
 };
@@ -510,7 +523,7 @@ async function writePage(language, id, at = `${language}/${id}.html`, root = "")
         return;
     }
     there++;
-    const mine = { ...blocks.get("install"), ...blocks.get(nameOf(pages.wordless.has(id) ? source : lang, id)) };
+    const mine = { ...blocks.get(installBlocks), ...blocks.get(nameOf(pages.wordless.has(id) ? source : lang, id)) };
     const facts = { ...drawn.facts, outdated: lang === language && (outdated.get(language)?.includes(id) ?? false) };
     if (id === "book/index") {
         facts.lessons = Object.fromEntries(pages.course.flatMap((part) => part.chapters.map(({ id }) =>
@@ -534,7 +547,7 @@ async function writePage(language, id, at = `${language}/${id}.html`, root = "")
         door: root && id === "index" ? ` const language = localStorage.getItem("language"); if (${JSON.stringify(settings.languages.slice(1))}.includes(language)) location.replace(${JSON.stringify(root)} + language + "/index.html" + location.search + location.hash);` : "",
         light: facts.home ? ' data-light data-theme="light"' : "",
         // The home page has a style sheet, texts and scripts of its own (Site/home).
-        home: ownFolder(drawn.html) ? `<link rel="stylesheet" href="${way(ownFolder(drawn.html))}style.css">\n<script type="module" src="${way(ownFolder(drawn.html))}page.js"></script>\n` : facts.home ? `<link rel="stylesheet" href="${way(names["home.css"])}">\n<script type="application/json" data-home-words>${homeWords(lang)}</script>\n<script type="module" src="${way(names["home/"])}page.js"></script>\n` : "",
+        home: ownFolder(drawn.html) ? `<link rel="stylesheet" href="${way(ownFolder(drawn.html))}style.css">\n<script type="module" src="${way(ownFolder(drawn.html))}page.js"></script>\n${comeTogether(ownName(drawn.html), way(ownFolder(drawn.html)))}` : facts.home ? `<link rel="stylesheet" href="${way(names["home.css"])}">\n<script type="application/json" data-home-words>${homeWords(lang)}</script>\n<script type="module" src="${way(names["home/"])}page.js"></script>\n${comeTogether("home", way(names["home/"]))}` : "",
         index: way(indexes.get(language)), root: root || up(id),
         ...Object.fromEntries(Object.entries(names).map(([key, place]) => [key, way(place)])),
     };

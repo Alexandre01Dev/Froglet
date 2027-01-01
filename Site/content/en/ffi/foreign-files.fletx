@@ -49,7 +49,7 @@ export fun App(): Node {
         <Code text={"$ frog build --lib --for python wheel.flet\n$ PYTHONPATH=build/python python3 main.py\nOne turn: 1.88 m"}/>
         <Note>
             A web page cannot run the programs of this page. They need Froglet on your machine, and the tools of the
-            other language. The first installable release of Froglet will be on GitHub.
+            other language. The native preview of frog is available on the installation page.
         </Note>
 
         <h2>Every language</h2>
