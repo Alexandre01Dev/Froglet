@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Usage: CLibraryCompact.sh <Froglet-written frog> [scratch directory]
 # Verify the actual clang commands, exports and cache behavior of build --lib on macOS and Linux.
-set -euo pipefail
+set -Eeuo pipefail
+trap 'echo "CLibraryCompact.sh, line $LINENO: not what was expected" >&2' ERR
 
 frog=${1:?pass the Froglet-written frog}
 root=$(cd "$(dirname "$0")/../../.." && pwd)
@@ -64,10 +65,10 @@ cmp "$work/exports" "$work/default.exports"
 cmp "$out/tiny.h" "$work/default.h"
 left_out
 
-# Both compact modes use the same runtime and IR. Only the C bridge is rebuilt.
+# Both compact modes make the same objects, the C bridge's among them: nothing is compiled again, the library is linked.
 build --dev
-compiled z tiny_lib.c
-if grep -Eq '/(tiny\.ll|fletllvm-lib\.c) ' "$CC_LOG"; then exit 1; fi
+if grep -Eq '/(tiny\.ll|tiny_lib\.c|fletllvm-lib\.c) ' "$CC_LOG"; then echo "the compact --dev build compiles again what it has" >&2; exit 1; fi
+left_out
 
 # The old release runtime survives switching profiles. The IR must be recompiled with -O2.
 unset FROG_LIB_OPT
