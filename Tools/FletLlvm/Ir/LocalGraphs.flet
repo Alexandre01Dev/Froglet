@@ -377,6 +377,62 @@ fun proveGraphPath(m: Module, facts: Facts?, id: Int, start: Int, end: Int, site
     return null;
 }
 
+/// The functions of the library that only answer: what they give is a number, a text, a list of texts or numbers, or a tree that no one
+/// can write into (std.json.parse), and they keep nothing they are given.
+fun onlyAnswers(name: String): Bool {
+    if (name == "std.json.decode" || name == "std.Worker" || name == "std.WorkerChannel" || name == "std.Set" || name == "std.sleep") { return false; }
+    if (name == "std.http.escapeHtml") { return true; }
+    for (module in ["std.json.", "std.cli.", "std.env.", "std.fs.", "std.process.", "std.platform.", "std.trace.", "nativemath.", "nativememory.", "nativeplatform."]) {
+        if (name.startsWith(module)) { return true; }
+    }
+    return name.startsWith("std.") && !name.substring(4).contains(".");
+}
+
+/// What a member of a text or of a collection does to the objects there are: 0, it reads, takes out, or gives another collection of what
+/// is there; 1, it puts something in; 2, it makes a collection of whatever a function gives; 3, it is not known here.
+fun memberWrites(name: String): Int {
+    if (["length", "isEmpty", "contains", "indexOf", "lastIndexOf", "startsWith", "endsWith", "substring", "replace", "split", "join", "trim",
+            "toUpper", "toLower", "padLeft", "padRight", "repeat", "get", "containsKey", "keys", "values", "first", "last", "slice", "toList",
+            "reversed", "sorted", "filter", "any", "all", "find", "count", "pop", "remove", "removeAt", "clear", "sort", "reverse"].contains(name)) { return 0; }
+    if (["add", "push", "insert", "set", "addAll"].contains(name)) { return 1; }
+    return if (name == "map") 2 else 3;
+}
+
+/// True when nothing that runs can close a loop, in a module where no object is made that could be in one (cycleSites found none).
+/// A loop needs someone to write, into an object that is there, something that leads back to it. Here the program's own objects cannot
+/// hold such a thing by their types; what is left is the library's collections: fine when nothing is written into them, or when none of
+/// them can hold anything. What this does not know counts as a writer. It decides what is said, never what is compiled.
+fun closesNoLoop(m: Module, facts: Facts, ends: List<Int>): Bool {
+    if (!m.givenKnown || m.shims.length != 0 || m.events.length != 0) { return false; }
+    Bool writes = false;
+    Bool makes = false;
+    for (index in 0..m.functions.length + 1) {
+        Int id = index - 1;
+        if (id >= 0 && !facts.reached[id]) { continue; }
+        Int first = if (id < 0) 0 else m.functions[id].entryPoint;
+        Int end = if (id < 0) regionEnd(m, 0) else ends[id];
+        for (ip in first..end) {
+            if (facts.kinds[ip] == 0) { continue; }
+            Int op = m.ops[ip];
+            Int a = m.operands[ip];
+            if (op == 35) {
+                if (a < 0 || a >= m.nativeNames.length || !onlyAnswers(m.nativeNames[a])) { return false; }
+            } else if (op == 55) {
+                if (a < 0 || a >= m.constants.length || m.constants[a].kind != 5) { return false; }
+                Int how = memberWrites(m.constants[a].text);
+                if (how == 3) { return false; }
+                if (how == 1) { writes = true; }
+                if (how == 2) { makes = true; }
+            } else if (op == 8 || op == 9 || op == 44) {
+                writes = true;
+            } else if (op == 59 || (op >= 61 && op <= 63) || (op >= 73 && op <= 79) || op > 81) {
+                return false;
+            }
+        }
+    }
+    return !(writes && makes);
+}
+
 // A diagnostic about the ordinary path. No inference about runtime
 // collections, native intermediates or the number of objects allocated.
 // Always scan the coordinator's complete facts, including cached units.
@@ -428,12 +484,12 @@ export fun cycleSites(m: Module, facts: Facts, entries: List<Int>, ends: List<In
             }
         }
     }
-    if (count > 0) { return "${count} creation site${if (count == 1) "" else "s"} including ${example}"; }
+    if (count > 0) { return "made: ${example}${if (count == 1) "" else " and ${count - 1} other place${if (count == 2) "" else "s"}"}"; }
     // A native call can construct a tagged list without a CreateList in
     // the guest. The absence of creation sites is not a proof. Preserve
     // the first unverified operation for the CLI and its warm cache.
-    if (m.graphProven) { return ""; }
-    return if (m.graphProblem == "") "unverified module" else m.graphProblem;
+    if (m.graphProven || closesNoLoop(m, facts, ends)) { return ""; }
+    return "unproved: ${if (m.graphProblem == "") "unverified module" else m.graphProblem}";
 }
 
 // Describe the first outstanding obligation, without inferring that a

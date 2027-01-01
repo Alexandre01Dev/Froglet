@@ -8,7 +8,7 @@ import tempfile
 
 
 ROOT = Path(__file__).resolve().parents[3]
-WARNING = b"warning: cycle collection may be needed"
+WARNING = b"note: some objects of this program may point at each other in a loop"
 MAKER = """class Item { var number: Int = 0; var next: Item? = null; }
 fun make(x: Int): Item {
     var a = Item(); a.next = a; a.number = x; return a;
@@ -50,7 +50,7 @@ def test(frog, folder):
             return
         assert p.returncode == 0 and p.stderr.count(WARNING) == int(bool(warn)), p
         if warn:
-            detail = b"creation site" if warn is True else warn
+            detail = b"in a loop (" if warn is True else warn
             assert detail in p.stderr and p.stderr.count(b"\n") == 1, p
         if cmd == "build":
             if reused:
@@ -107,8 +107,8 @@ def test(frog, folder):
         invoke(cmd)
         # A native producer has no corresponding list construction in
         # bytecode. The first unverified operation must survive a cache hit.
-        source.write_text("fun count(): Int { var v = range(0, 7); return v.length; }\nprint(count(), 4);\n")
-        note = b"CallNative std.range"
+        source.write_text("fun count(): Int { Set<Int> v = Set(range(0, 7)); return v.length; }\nprint(count(), 4);\n")
+        note = b"in a loop. The program is right as it is"
         invoke(cmd, "--quiet")
         invoke(cmd, warn=note, reused=True)
         invoke(cmd, "--gc-warning=off", reused=True)
@@ -144,6 +144,57 @@ def test(frog, folder):
     print("ok   project settings, CLI overrides, malformed settings and JVM header")
 
 
+# What nothing that runs can close in a loop: nothing is said.
+QUIET = {
+    "a JSON read and asked": """include std.json as json;
+var page = json.parse("{\\"name\\": \\"Ada\\", \\"likes\\": [1, 2]}");
+print((page.get("name") as Json).text);
+""",
+    "words counted in a map": """Map<String, Int> counts = {};
+for (word in ["a", "b", "a"]) { counts[word] = (counts.get(word) ?? 0) + 1; }
+print(counts["a"]);
+""",
+    "numbers sorted, changed and added": """var numbers = [3, 1, 2];
+numbers.sort(); numbers[0] = 7; numbers.add(4);
+print(numbers.length, numbers.contains(7));
+""",
+    "the lengths of texts": """print(["a", "bb"].map((word) -> word.length).length);
+""",
+    "a class of numbers, changed": """class Point { var x: Int = 0; }
+var p = Point(); p.x = 3; print(p.x);
+""",
+    "an error that is caught": """fun half(x: Int): Int {
+    if (x % 2 != 0) { throw Error("odd"); }
+    return x / 2;
+}
+try { print(half(4)); print(half(3)); } catch (e: Error) { print(e.message); }
+""",
+}
+# What could, by its types or for all that is known: it is said, once.
+SAID = {
+    "a list that holds itself": """List<Any> things = [1];
+things.add(things); print(things.length);
+""",
+    "a collection of anything, made by map, then written into": """var things = [1, 2].map(fun(x: Int): Any { return x; });
+things.add(things); print(things.length);
+""",
+    "an object that names itself": MAKER + "print(read(1));\nvar kept = make(7); print(kept.number);\n",
+}
+
+
+def notes(frog, folder):
+    env = dict(os.environ, HOME=str(folder), USERPROFILE=str(folder), FROG_REPO_ROOT=str(ROOT), NO_COLOR="1")
+    source = folder / "note.flet"
+    for said, programs in ((False, QUIET), (True, SAID)):
+        for name, text in programs.items():
+            source.write_text(text)
+            p = subprocess.run([frog, "run", source], capture_output=True, env=env, cwd=folder, timeout=90)
+            assert p.returncode == 0 and p.stdout and p.stderr.count(WARNING) == int(said), (name, p)
+            assert b"instruction" not in p.stderr and p.stderr.count(b"\n") == int(said), (name, p)
+    print(f"ok   {len(QUIET)} programs that close no loop say nothing, {len(SAID)} that could say it once, in plain words")
+
+
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory(dir=sys.argv[2], prefix="graph-warnings.") as scratch:
         test(Path(sys.argv[1]).resolve(), Path(scratch).resolve())
+        notes(Path(sys.argv[1]).resolve(), Path(scratch).resolve())

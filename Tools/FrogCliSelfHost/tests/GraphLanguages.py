@@ -118,7 +118,7 @@ def test(frog, scratch, count, probe=False):
         assert p.returncode == 0, (tag, p.stdout[-500:], p.stderr[-1300:])
         if tag in ("hot", "escapeHot"):
             assert b"(reused)" in p.stdout, p.stdout[-500:]
-        warning = b"warning: cycle collection may be needed"
+        warning = b"note: some objects of this program may point at each other in a loop"
         if tag in ("escape", "escapeHot"):
             assert p.stderr.count(warning) == 1 and b"Item in make" in p.stderr, (tag, p.stderr)
         else:

@@ -255,7 +255,10 @@ project demo {
 }
 ```
 
-* `gc-warning` defaults to `on`. `off` hides only the possible cycle collection warning. Analysis still
+* `gc-warning` defaults to `on`: a build says, in one line, when objects of the program may point at each other in a loop, which
+  the collector then looks for. The program is right as it is. Nothing is said when nothing that runs can close such a loop: no
+  object is made that could be in one, and nothing is written into a collection that could hold anything. `off` hides only that note;
+  `--verbose` adds where the analysis stopped. Analysis still
   runs. A cached build can show the warning again, and `--gc static` still rejects unsupported programs.
 * `gc-preallocate` defaults to `auto`. For a standalone native clang build with the audited runtime
   on a non-Windows host, `auto` can start these buffers at zero when the entire ordinary path passes
