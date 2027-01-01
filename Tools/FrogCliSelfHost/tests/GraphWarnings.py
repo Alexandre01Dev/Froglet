@@ -108,7 +108,7 @@ def test(frog, folder):
         # A native producer has no corresponding list construction in
         # bytecode. The first unverified operation must survive a cache hit.
         source.write_text("fun count(): Int { Set<Int> v = Set(range(0, 7)); return v.length; }\nprint(count(), 4);\n")
-        note = b"in a loop. The program is right as it is"
+        note = b"in a loop. It is not a mistake"
         invoke(cmd, "--quiet")
         invoke(cmd, warn=note, reused=True)
         invoke(cmd, "--gc-warning=off", reused=True)

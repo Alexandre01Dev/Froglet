@@ -256,7 +256,7 @@ project demo {
 ```
 
 * `gc-warning` defaults to `on`: a build says, in one line, when objects of the program may point at each other in a loop, which
-  the collector then looks for. The program is right as it is. Nothing is said when nothing that runs can close such a loop: no
+  the collector then looks for. It is not a mistake. Nothing is said when nothing that runs can close such a loop: no
   object is made that could be in one, and nothing is written into a collection that could hold anything. `off` hides only that note;
   `--verbose` adds where the analysis stopped. Analysis still
   runs. A cached build can show the warning again, and `--gc static` still rejects unsupported programs.

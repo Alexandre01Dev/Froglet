@@ -1,4 +1,4 @@
-note: some objects of this program may point at each other in a loop (List in top level and 27 other places). The program is right as it is: Froglet finds such loops while it runs, and frees them. To hide this note: --gc-warning off, or gc-warning = off in project.pad.
+note: some objects of this program may point at each other in a loop (List in top level and 27 other places). It is not a mistake: Froglet finds such loops while it runs, and frees them. To hide this note: --gc-warning off, or gc-warning = off in project.pad.
 1048576 wide "quoted" $5 0.5 true 0.0015
 55
 1.5 é Q 7

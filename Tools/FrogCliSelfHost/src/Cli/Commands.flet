@@ -1676,7 +1676,7 @@ fun warnOfWholeFolders(args: CliArguments, entryPath: String) {
     }
 }
 
-/// A possible cycle on the ordinary path is a note of the build, never a runtime measurement: the program is right as it is, and the
+/// A possible cycle on the ordinary path is a note of the build, never a runtime measurement: it is no mistake, and the
 /// note says so. `note` is cycleSites' (FletLlvm/Ir/LocalGraphs.flet): `made: <places>`, or `unproved: <where the proof stops>`, which
 /// --verbose alone shows.
 fun warnOfCycles(note: String, args: CliArguments, project: ProjectManifest?) {
@@ -1691,7 +1691,7 @@ fun warnOfCycles(note: String, args: CliArguments, project: ProjectManifest?) {
     }
     String places = if (detail.startsWith("made: ")) " (${detail.substring(6)})" else "";
     String why = if (detail.startsWith("unproved: ") && args.hasFlag("verbose")) " [${detail.substring(10)}]" else "";
-    cli.eprint("note: some objects of this program may point at each other in a loop${places}. The program is right as it is: Froglet finds such loops while it runs, and frees them. To hide this note: --gc-warning off, or gc-warning = off in project.pad.${why}");
+    cli.eprint("note: some objects of this program may point at each other in a loop${places}. It is not a mistake: Froglet finds such loops while it runs, and frees them. To hide this note: --gc-warning off, or gc-warning = off in project.pad.${why}");
 }
 
 /// Says, without `--warnings` too, what the program may ask of the runtime of native code and that it does not have.
