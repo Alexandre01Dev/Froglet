@@ -62,6 +62,11 @@ def check(frog, folder):
     banner = run("--help").splitlines()[:3]
     assert HAPPY in SGR.sub("", banner[0]) and "'._.'" in SGR.sub("", banner[1])
     assert "^^   ^^" in SGR.sub("", banner[2])
+    for args in [(), ("help",)]:
+        assert run(*args).splitlines()[:3] == banner
+    for args in [(), ("--help",)]:
+        plain = run(*args, "--plain")
+        assert HAPPY not in plain and "( o )-( o )" not in plain and "\x1b" not in plain
     frames = run("showcase", "--showcase-frames")
     light = run("showcase", "--showcase-frames", COLORFGBG="0;15")
     text = SGR.sub("", frames)

@@ -39,7 +39,8 @@ check "the other settings stay" "editor = code" "$(head -1 "$config")"
 setup --yes --force --registry packages; check "a folder, by its full path" "0 registry = $work/packages" "$? $(line)"
 
 rm -f "$config"; "$frog" doctor > "$work/out" 2>&1
-check "frog doctor: no registry is no fault" 1 "$(grep -c '^  optional  registry' "$work/out")"
+check "frog doctor: the public registry is the default" "ok registry https://frogpkg.com" \
+  "$(awk '$2 == "registry" { $1=$1; print; exit }' "$work/out")"
 
 # The first thing that people are asked to run: what an installer leaves on the PATH is two lines that start the program of its release.
 release=$FROG_HOME/native/0123456789-test-Aa1; mkdir -p "$release/bin" "$FROG_HOME/native/bin" "$work/other"
@@ -51,6 +52,8 @@ check "frog doctor: installed, and typed by the installer's launcher" "ok $FROG_
 check "frog doctor: in its own folder" "ok $release/bin/frog" "$(says "$release/bin:/usr/bin:/bin" "$release/bin/frog")"
 check "frog doctor: not on the PATH" "missing not on your PATH: this one is in $release/bin" "$(says /usr/bin:/bin "$release/bin/frog")"
 check "frog doctor: another one comes first" "missing another one is started first: $work/other/frog; this one is in $release/bin" "$(says "$work/other:$FROG_HOME/native/bin:/usr/bin:/bin" "$release/bin/frog")"
+check "frog doctor: built-in language server without a launcher" "ok language server built in (frog lsp --stdio)" \
+  "$(PATH="$release/bin:/usr/bin:/bin" "$release/bin/frog" doctor 2>&1 | awk '/language server/ { $1=$1; print; exit }')"
 rm -rf "$FROG_HOME/native"
 
 if grep -rnE '192\.168\.|registry = ' "$root/installer/frog/install.sh" "$root/installer/frog/install.ps1"; then echo "FAIL an installer writes a registry"; failed=1; else echo "ok   no registry is written in the installers"; fi

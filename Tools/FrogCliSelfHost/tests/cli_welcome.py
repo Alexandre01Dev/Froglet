@@ -31,7 +31,8 @@ with tempfile.TemporaryDirectory(prefix='frog-welcome-') as name:
     shutil.copytree(ROOT/'Examples/Froglet/moss-tokens', app,
                     ignore=shutil.ignore_patterns('project.pad', 'frog.lock', 'build', '.frog'))
     welcome = run(app)
-    assert '( o )-( o )' in welcome
+    assert ' · the Froglet command-line tool' in welcome.splitlines()[0]
+    assert '( o )-( o )' not in welcome and '(o)-(o)' not in welcome
     for heading in ['Start', 'Develop', 'Dependencies', 'Command-line tools', 'Registry', 'AI agents', 'Toolchain', 'Options']:
         assert '\n' + heading + '\n' in welcome, heading
     assert 'new <name>' in welcome and 'repositories' in welcome and len(welcome.splitlines()) < 50

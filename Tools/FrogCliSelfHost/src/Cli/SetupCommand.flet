@@ -58,7 +58,8 @@ export fun checkComponents(): Int {
     print("frog doctor · native Froglet");
     missing += typedFrog(folder);
     component("registry", variableOrNull("FROG_REGISTRY") ?? configuredRegistry() ?? publicRegistry);
-    missing += component("language server", findOnPath("froglet-lsp"));
+    // runCli dispatches lsp directly, even on a PATH without an editor launcher.
+    component("language server", "built in (frog lsp --stdio)");
     String? extension = null;
     for (editor in [".vscode", ".vscode-insiders", ".cursor"]) {
         for (dir in listDir(combineAll([homeFolder(), editor, "extensions"])) ?? List<String>()) {
