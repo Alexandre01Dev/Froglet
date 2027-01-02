@@ -106,6 +106,17 @@ jobs:
           RELEASE_VERSION: ${{ steps.plan.outputs.version }}
         run: |
           set -euo pipefail
+          # The native runner has no system Node. Keep it local to this step, without R2 credentials.
+          tools=$(mktemp -d /tmp/frog-node.XXXXXXXX)
+          trap 'rm -rf "$tools"' EXIT
+          node_version=v24.24.0
+          node_sha=dde10a3a9dc4b3a942ecd0aef322dd9ed3ad869eebe7988cfba8101efd6ea937
+          curl -fsS --proto '=https' --max-time 180 --retry 3 \
+            "https://nodejs.org/dist/$node_version/node-$node_version-linux-x64.tar.gz" -o "$tools/node.tar.gz"
+          echo "$node_sha  $tools/node.tar.gz" | sha256sum --check -
+          tar -xzf "$tools/node.tar.gz" --strip-components=1 -C "$tools"
+          export PATH="$tools/bin:$PATH" npm_config_cache="$tools/cache" npm_config_update_notifier=false
+          test "$(node --version)" = "$node_version"
           node -e 'if (Number(process.versions.node.split(".")[0]) < 18) process.exit(1)'
           npm --version
           node --test installer/npm/test/upgrade.test.mjs

@@ -11,8 +11,10 @@ source pushes leave the public channels untouched. No manual tag is needed.
    by `made-elsewhere.sh`. Record the version, RID, source commit and SHA-256 in
    `installer/native/archives.txt`. Push the archive branches before the manifest.
 3. Push the updated manifest as the tip of `release/native-v0.0.2-b`. The final change
-   to the 0.0.2-b entries starts the full job. The runner needs Node 18+, npm and the
-   existing native toolchain. It compiles Linux x64 and verifies the installed CLI,
+   to the 0.0.2-b entries starts the full job. The runner needs the existing native
+   toolchain and HTTPS access to nodejs.org. The npm step checks the pinned Node.js
+   archive against its SHA-256 and uses its bundled npm in a temporary directory.
+   The job compiles Linux x64 and verifies the installed CLI,
    example diagnostics and completions, source parity, checksums and package metadata.
 4. Forgejo builds the npm tarball from the five binaries and checks the immutable
    objects on get.froglet.run before promoting the public channels. The final readback
