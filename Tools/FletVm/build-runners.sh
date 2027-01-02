@@ -18,7 +18,7 @@ out=$(cd "$1" && pwd)
 shift
 [ $# -gt 0 ] || set -- dom page embed
 
-"$frog" version | grep -Eq 'selfhost|native Froglet' || { echo "build-runners.sh: $frog is not the self-compiled frog (set FROG)" >&2; exit 2; }
+"$frog" --version | grep -Eq 'selfhost|native Froglet' || { echo "build-runners.sh: $frog is not the self-compiled frog (set FROG)" >&2; exit 2; }
 work=$(mktemp -d)
 trap 'rm -r "$work"' EXIT
 for name in "$@"; do
