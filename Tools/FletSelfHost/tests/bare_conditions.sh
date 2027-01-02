@@ -25,10 +25,12 @@ example=$root/Examples/Froglet/bare-conditions
 passed=0; total=0
 check() { # check <name> <got file> <expected file>
     total=$((total + 1))
-    local flags=()
-    case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) flags+=(--strip-trailing-cr) ;; esac
-    if diff "${flags[@]}" "$2" "$3" > "$work/$1.diff" 2>&1; then passed=$((passed + 1)); echo "ok   $1"
-    else echo "FAIL $1: $(head -3 "$work/$1.diff" | tr '\n' ' ')"; fi
+    # Bash 3.2 on macOS treats an empty array as unset under set -u.
+    local name=$1
+    shift
+    case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) set -- --strip-trailing-cr "$@" ;; esac
+    if diff "$@" > "$work/$name.diff" 2>&1; then passed=$((passed + 1)); echo "ok   $name"
+    else echo "FAIL $name: $(head -3 "$work/$name.diff" | tr '\n' ' ')"; fi
 }
 
 # llvm: the native program.

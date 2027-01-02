@@ -79,7 +79,13 @@ def contracts(binary, label, base, unbound, report, groups):
         return proc.stdout if not expect else proc.stdout + proc.stderr
 
     identity = cli("--version")
-    if (label == "native") != ("selfhost" in identity):
+    # Captured --version is the native installer's single-line identity.
+    release = (ROOT / "Tools/FrogCliSelfHost/src/Cli/Said.flet").read_text(encoding="utf-8")
+    match = re.search(r'export fun frogRelease\(\): String\s*\{\s*return "([^"]+)";', release)
+    if not match:
+        raise SystemExit("Cannot read the native release from Said.flet")
+    native = f"frog {match.group(1)} (native Froglet, zero .NET)\n"
+    if (label == "native" and identity != native) or (label == "reference" and "native Froglet" in identity):
         raise SystemExit(f"Wrong executable for {label}: {identity!r}")
 
     def bytecode():
