@@ -13,7 +13,7 @@ project lilyframe_webview {
 
     // Where its native code comes from (both licences are in LICENSE): LilyFrame's native/lilyframe-webview, and
     // Microsoft's WebView2Loader.dll from the WebView2 SDK (its redistributable).
-    upstream { url = "ssh://git@192.168.0.78/alexandre/lilyframe.git", version = "0.1.0" }
+    upstream { url = "https://github.com/Alexandre01Dev/LilyFrame", version = "0.1.0" }
     upstream { url = "https://www.nuget.org/packages/Microsoft.Web.WebView2/1.0.4314.35", version = "1.0.4314.35" }
 
     capabilities ffi

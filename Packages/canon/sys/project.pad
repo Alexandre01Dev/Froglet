@@ -10,7 +10,7 @@ project canon.sys {
 
     // frogsys is original to this package and built by frog with cargo for the installing platform; it has no
     // dependencies, so it builds offline. The URL is the repository's until the project has a public address.
-    upstream { url = "ssh://git@192.168.0.78/alexandre/froglet.git", version = "0.0.1" }
+    upstream { url = "https://github.com/Alexandre01Dev/Froglet", version = "0.0.1" }
     capabilities ffi
     native frogsys {
         cargo = "frogsys"

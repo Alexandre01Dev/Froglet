@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# One short slice of the suite, under 3 minutes (vibekeep rule 5): the kernels given, 3 runs of 1 warm-up + 1 sample,
+# One short slice of the suite, under 3 minutes: the kernels given, 3 runs of 1 warm-up + 1 sample,
 # every column measured once per run in the same order (A/B/C/A/B/C), native C built by clang -std=c11 -O2 under the
 # MSVC environment. The report goes to $out/suite-<first kernel>.md; a slice already reported is skipped.
 #

@@ -142,7 +142,7 @@ homedir=$(getent passwd "$(id -u)" | cut -d: -f6)
 probe write-tmp show-home sh -c "echo x > $target"
 probe write-home show-home sh -c "echo x > $homedir/hostile-was-here.txt"
 probe read-home hide-home sh -c "test -e $homedir"
-probe socket hide-home bash -c 'echo hello > /dev/tcp/192.168.0.81/22'
+probe socket hide-home bash -c 'echo hello > /dev/tcp/192.0.2.1/22'
 probe process show-home bash -c 'x=$(echo forked); test "$x" = forked'
 probe env show-home sh -c 'test -n "$USER$LOGNAME$SSH_CONNECTION$FROG_REPO_ROOT"'
 written=0

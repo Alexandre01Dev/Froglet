@@ -24,7 +24,7 @@ setup; check "nothing is written without --yes" "1 " "$? $(line)"
 setup --yes; check "without an address, the public registry" "0 registry = https://frogpkg.com" "$? $(line)"
 rm -f "$config"
 
-for bad in http://192.168.0.81:8790 http://pkg.example.com http://127.0.0.1.example.com http://localhost.example.com:80 \
+for bad in http://192.0.2.81:8790 http://pkg.example.com http://127.0.0.1.example.com http://localhost.example.com:80 \
     HTTP://10.0.0.1 http://127.0.0.1:80x ftp://pkg.example.com https:// 'https://user@pkg.example.com' ' ' $'https://a.example\nregistry = http://b.example'; do
     setup --yes --registry "$bad"; code=$?
     check "refused: $(printf '%q' "$bad")" "1 " "$code $(line)"

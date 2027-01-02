@@ -323,7 +323,7 @@ because selection is a pure function, a program compiles in a few milliseconds, 
    - The manifest says the essentials. Fragments say the rest, with written merge rules (§15.4.9).
    - A fragment cannot remove what a capability requires (FLET4223).
 9. **A Windows `.exe` manifest** always declares Common Controls 6, `supportedOS` Windows 10/11, `asInvoker`,
-   PerMonitorV2, `longPathAware` and UTF-8. École ACE's renderer selection dialog did not appear because Common
+   PerMonitorV2, `longPathAware` and UTF-8. A game's renderer selection dialog did not appear because Common
    Controls 6 was missing. Today none of the three Windows manifests in the repository declares it (§1).
 10. **There is only one compiler to change.** The Rust code only reads the manifest, and it already tolerates
     unknown capability names.

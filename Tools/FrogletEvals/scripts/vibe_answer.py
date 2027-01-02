@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Answers the requests of a spool (spool_model.py) with Mistral's `vibe` CLI, on the computer where vibe is logged in.
 
-    py -I vibe_answer.py --host agent@192.168.0.81 --spool evals-out/spool/mistral-5-nano --work <folder>
+    py -I vibe_answer.py --host <user@machine> --spool evals-out/spool/mistral-5-nano --work <folder>
                          [--vibe <vibe.exe>] [--model mistral-5-nano] [--thinking low] [--parallel 2]
                          [--limit N] [--max-seconds 420] [--ssh <ssh>] [--scp <scp>]
 

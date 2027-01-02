@@ -867,19 +867,6 @@ language package without a corpus is refused by `frog publish`.
 In one line: Spoofax's declarative binding, Langium's "grammar gives you an LSP", `.fletx`'s lowering to the host
 language's tokens, and a WASM sandbox where the others would run plugin code.
 
-## 13. Questions for the user
-
-Syntax that users will write is shown before it is fixed (DECISIONS, 03/12). Defaults in brackets.
-
-1. The grammar file: a separate `.fgram` file in `project.pad`-like blocks, or a section of `language.json`?
-   [`.fgram`]
-2. The extension `.fgram`? [yes]
-3. Activation inside a Froglet file: `use syntax dialogue;`? [yes]
-4. Translators (WASM) off by default, enabled per project by `allow translators`? [yes]
-5. The quote: `froglet expr { … }` (also `stmt`, `decl`, `type`), with `${x}` splices rather than `{x}`, since a
-   block or a map `{ … }` is valid Froglet inside a quote? [yes]
-6. `frog lang eject`, turning a declaration into the equivalent `std.lang` translator? [yes]
-
 ## 14. Part 2: the prototype (after the go)
 
 Scope, on branch `feat/lang-workbench`:

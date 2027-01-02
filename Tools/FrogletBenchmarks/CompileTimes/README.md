@@ -36,8 +36,8 @@ B=C:/lf-build/compile-times-out
 dotnet build -c Release Tools/FrogletBenchmarks/FrogletBenchmarks.csproj -o $B/bench
 dotnet publish Tools/FrogCli/FrogCli.csproj -c Release -r win-x64 -p:SkipNativeEngineBuild=true -o $B/frog-publish
 # optional, for the start-up comparison: the same with -p:PublishReadyToRun=true -o $B/frog-r2r
-export COMPILE_TIMES_BUILD=$B CC=C:/Users/Alexandre/AppData/Local/Programs/CLion/bin/mingw/bin/gcc.exe
-export PATH="/c/Users/Alexandre/AppData/Local/Programs/CLion/bin/mingw/bin:$PATH"   # mingw32-make, gcc's helpers
+export COMPILE_TIMES_BUILD=$B CC=<your home>/AppData/Local/Programs/CLion/bin/mingw/bin/gcc.exe
+export PATH="<your home>/AppData/Local/Programs/CLion/bin/mingw/bin:$PATH"   # mingw32-make, gcc's helpers
 export GO="C:/Program Files/Go/bin/go.exe"
 Tools/FrogletBenchmarks/CompileTimes/run-all.sh
 py -3 Tools/FrogletBenchmarks/CompileTimes/summarize.py $B/results.jsonl > tables.md

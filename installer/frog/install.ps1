@@ -5,9 +5,9 @@
 # PATH is the user's Path in the registry, which every new process reads. Without a console to ask (an agent, a
 # script), frog is added to it: -NoModifyPath prevents it.
 #
-#   irm <release>/install.ps1 | iex                         # download the newest release, then ask about PATH
-#   $env:FROG_YES = '1'; irm <release>/install.ps1 | iex    # add it to PATH without asking
 #   .\install.ps1 -From frog-win-x64.zip                    # a downloaded archive or frog.exe
+#
+# The newest frog, without a checkout: irm https://get.froglet.run/install.ps1 | iex
 #
 # Parameters (or, when piped into iex, the environment variables in brackets)
 #   -Yes            add frog to the user's PATH without asking            [FROG_YES=1]
@@ -17,9 +17,7 @@
 #
 # Environment
 #   FROG_HOME            where frog lives (default %USERPROFILE%\.frog); the binary goes to $FROG_HOME\bin
-#   FROG_DOWNLOAD_BASE   a release folder (URL) holding frog-<platform>.zip and its .sha256, instead of the forge's
-#                        newest frog-v* release
-#   FROG_DOWNLOAD_TOKEN  a Forgejo token, sent to the forge only, when the forge asks for one
+#   FROG_DOWNLOAD_BASE   a release folder (URL) holding frog-<platform>.zip and its .sha256, to install from it
 #
 # Windows PowerShell 5.1 and PowerShell 7 both work. The file is plain ASCII, so it reads the same piped through irm
 # or run from disk under any code page.
@@ -34,10 +32,7 @@ param(
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version 2.0
 
-# Keep these equal to FrogToolchain's constants (Froglet.Packages/FrogToolchain.cs).
-$Forge = 'https://forge.home.taillet.net'
-$ForgeRepository = 'alexandre/froglet'
-$TagPrefix = 'frog-v'
+$PublicInstaller = 'https://get.froglet.run/install.ps1'   # its archives are laid out otherwise: it installs them itself
 
 function Stop-Install([string]$Message, [string]$Hint = '') {
     Write-Host "error: $Message" -ForegroundColor Red
@@ -75,52 +70,21 @@ New-Item -ItemType Directory -Path $work | Out-Null
 try {
     # ---- what to install ----
 
-    # The token goes to the forge only, never to another host a variable names.
-    function Get-Headers([string]$Url) {
-        if ($env:FROG_DOWNLOAD_TOKEN -and ([uri]$Url).Host -eq ([uri]$Forge).Host) {
-            return @{ Authorization = "token $($env:FROG_DOWNLOAD_TOKEN)" }
-        }
-        return @{}
-    }
-
     function Get-Download([string]$Url, [string]$File) {
         try {
             $ProgressPreference = 'SilentlyContinue'
-            Invoke-WebRequest -Uri $Url -OutFile $File -UseBasicParsing -Headers (Get-Headers $Url)
+            Invoke-WebRequest -Uri $Url -OutFile $File -UseBasicParsing
             return $true
         } catch {
             return $false
         }
     }
 
-    # The newest frog-v* release of the forge (the repository may hold other releases).
-    function Get-LatestBase {
-        $api = "$Forge/api/v1/repos/$ForgeRepository/releases?limit=50"
-        try {
-            $releases = Invoke-RestMethod -Uri $api -UseBasicParsing -Headers (Get-Headers $api)
-        } catch {
-            $status = $null
-            try { $status = [int]$_.Exception.Response.StatusCode } catch { }
-            if ($status -eq 401 -or $status -eq 403) {
-                Stop-Install "the forge refused the request ($status)." 'It needs a token: $env:FROG_DOWNLOAD_TOKEN = ''<token>'', or give a release folder: $env:FROG_DOWNLOAD_BASE.'
-            }
-            Stop-Install "could not reach $Forge." "Check the connection, or give an archive: .\install.ps1 -From $archive"
-        }
-        $best = $null
-        $bestVersion = $null
-        foreach ($release in @($releases)) {
-            if ($release.draft -or $release.prerelease -or -not ($release.tag_name -like "$TagPrefix*")) { continue }
-            $text = $release.tag_name.Substring($TagPrefix.Length) -replace '[-+].*$', ''
-            $version = $null
-            if (-not [version]::TryParse($text, [ref]$version)) { continue }
-            if (-not $bestVersion -or $version -gt $bestVersion) { $best = $release.tag_name; $bestVersion = $version }
-        }
-        if (-not $best) { Stop-Install "the forge has no frog release yet ($ForgeRepository, tags $TagPrefix*)." }
-        return "$Forge/$ForgeRepository/releases/download/$best"
-    }
-
     if (-not $From) {
-        $base = if ($env:FROG_DOWNLOAD_BASE) { $env:FROG_DOWNLOAD_BASE } else { Get-LatestBase }
+        $base = $env:FROG_DOWNLOAD_BASE
+        if (-not $base) {
+            Stop-Install 'no archive to install: give one (-From), or a release folder ($env:FROG_DOWNLOAD_BASE).' "For the newest frog: irm $PublicInstaller | iex"
+        }
         $base = $base.TrimEnd('/')
         Write-Host "Downloading frog for $rid..."
         $downloaded = Join-Path $work $archive

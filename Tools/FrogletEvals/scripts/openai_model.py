@@ -1,5 +1,5 @@
-"""Model command for the evals harness: one chat request to an OpenAI-compatible server (Ollama behind the
-author's LAN proxy). Reads {"model", "base", "system", "messages", "num_ctx"?} on stdin, writes
+"""Model command for the evals harness: one chat request to an OpenAI-compatible server (Ollama, on this machine
+unless "base" names another). Reads {"model", "base", "system", "messages", "num_ctx"?} on stdin, writes
 {"reply", "inputTokens", "outputTokens", "seconds", "failed", "error"} on stdout. Standard library only."""
 import json
 import sys
@@ -9,7 +9,7 @@ import urllib.request
 
 def main() -> int:
     request = json.load(sys.stdin)
-    base = request.get("base", "http://192.168.0.72:11437/v1").rstrip("/")
+    base = request.get("base", "http://127.0.0.1:11434/v1").rstrip("/")
     messages = []
     if request.get("system"):
         messages.append({"role": "system", "content": request["system"]})

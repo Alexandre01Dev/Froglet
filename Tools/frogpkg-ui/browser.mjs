@@ -1,9 +1,11 @@
 // What the scripts of this folder share: the modules they load (playwright-core, pngjs) and the Chromium they launch.
 import fs from "node:fs";
 import { createRequire } from "node:module";
+import os from "node:os";
 import path from "node:path";
 
-const DEFAULT_CHROME = "C:\\Users\\Alexandre\\AppData\\Local\\ms-playwright\\chromium-1228\\chrome-win64\\chrome.exe";
+const LOCAL = process.env.LOCALAPPDATA ?? path.join(os.homedir(), "AppData", "Local");
+const DEFAULT_CHROME = path.join(LOCAL, "ms-playwright", "chromium-1228", "chrome-win64", "chrome.exe");
 
 /**
  * The Chromium to launch. Run from inside the Claude desktop app (an MSIX package), %LOCALAPPDATA% is virtualized:
@@ -12,7 +14,7 @@ const DEFAULT_CHROME = "C:\\Users\\Alexandre\\AppData\\Local\\ms-playwright\\chr
  * Packages\Claude_*\LocalCache is the real one, and starts.
  */
 export function defaultChrome() {
-  const local = process.env.LOCALAPPDATA ?? "C:\\Users\\Alexandre\\AppData\\Local";
+  const local = LOCAL;
   const relative = path.relative(local, DEFAULT_CHROME);
   try {
     for (const entry of fs.readdirSync(path.join(local, "Packages"))) {

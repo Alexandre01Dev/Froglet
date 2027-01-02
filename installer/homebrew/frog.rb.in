@@ -1,38 +1,32 @@
 # frog, the command-line tool of the Froglet language, and its language server.
-# Fill the version and per-platform hashes from installer/homebrew/frog.rb.in: edit the template, not the copy
+# Fill the version, the release's address and the hashes of each platform from installer/homebrew/frog.rb.in: edit the template, not the copy
 # in the tap. installer/homebrew/README.md says how the tap is set up and updated.
 class Frog < Formula
   desc "Command-line tool of the Froglet language (projects, packages, run, test)"
-  homepage "https://forge.home.taillet.net/alexandre/froglet"
+  homepage "https://froglet.run"
   version "@VERSION@"
 
-  # The forge may ask for a token: export HOMEBREW_FROG_DOWNLOAD_TOKEN=<Forgejo token> (Homebrew passes on only
-  # the variables that start with HOMEBREW_). It is sent to the forge only.
-  FORGE_RELEASE = "https://forge.home.taillet.net/alexandre/froglet/releases/download/frog-v@VERSION@".freeze
-  FORGE_HEADERS = if ENV["HOMEBREW_FROG_DOWNLOAD_TOKEN"].to_s.empty?
-    []
-  else
-    ["Authorization: token #{ENV["HOMEBREW_FROG_DOWNLOAD_TOKEN"]}"]
-  end.freeze
+  # The https folder that holds the release's archives.
+  RELEASE = "@RELEASE@".freeze
 
   on_macos do
     on_arm do
-      url "#{FORGE_RELEASE}/frog-osx-arm64.tar.gz", headers: FORGE_HEADERS
+      url "#{RELEASE}/frog-osx-arm64.tar.gz"
       sha256 "@SHA256_frog_osx_arm64@"
     end
     on_intel do
-      url "#{FORGE_RELEASE}/frog-osx-x64.tar.gz", headers: FORGE_HEADERS
+      url "#{RELEASE}/frog-osx-x64.tar.gz"
       sha256 "@SHA256_frog_osx_x64@"
     end
   end
 
   on_linux do
     on_arm do
-      url "#{FORGE_RELEASE}/frog-linux-arm64.tar.gz", headers: FORGE_HEADERS
+      url "#{RELEASE}/frog-linux-arm64.tar.gz"
       sha256 "@SHA256_frog_linux_arm64@"
     end
     on_intel do
-      url "#{FORGE_RELEASE}/frog-linux-x64.tar.gz", headers: FORGE_HEADERS
+      url "#{RELEASE}/frog-linux-x64.tar.gz"
       sha256 "@SHA256_frog_linux_x64@"
     end
   end

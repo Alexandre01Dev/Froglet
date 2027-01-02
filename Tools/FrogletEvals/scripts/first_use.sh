@@ -12,9 +12,9 @@
 #   --home <dir>          the home folder of the newcomer: empty, or one an earlier run of this script made
 #                         (default: a new folder "new user" under a temporary folder, removed at the end)
 #   --keep                keep the default home folder and its logs
-#   --release <dir|url>   a release folder (frog-<rid>.tar.gz…) used when the forge cannot be read; passed to
+#   --release <dir|url>   a release folder (frog-<rid>.tar.gz…) passed to
 #                         install.sh as FROG_DOWNLOAD_BASE
-#   --installer <file>    the install.sh to run when the forge cannot be read (default: the one of --release)
+#   --installer <file>    the install.sh to run (default: the one of --release)
 #   --browser <path>      a headless Chromium to render the screen (default: chromium, chromium-browser,
 #                         google-chrome or chrome-headless-shell on PATH); none found: that step is skipped
 #
@@ -25,9 +25,7 @@
 # Safe to run twice: each run makes its projects in a new folder; the install is the installer's own reinstall.
 set -u
 
-FORGE="https://forge.home.taillet.net"          # = installer/frog/install.sh
-FORGE_REPOSITORY="alexandre/froglet"
-TAG_PREFIX="frog-v"
+PUBLIC_INSTALLER="https://get.froglet.run/install.sh"
 BASE_PATH="/usr/local/bin:/usr/bin:/bin"
 
 keep=no
@@ -141,19 +139,13 @@ fetch() { # <url> <file>: no token, as a newcomer has none
     else wget -q -T 30 -O "$2" "$1"; fi
 }
 script=""
-api="$FORGE/api/v1/repos/$FORGE_REPOSITORY/releases?limit=50"
-code="$(curl -s -o "$home/tmp/releases.json" -w '%{http_code}' --max-time 20 "$api" 2>/dev/null || echo 000)"
-if [ "$code" = 200 ]; then
-    tag="$(tr ',' '\n' < "$home/tmp/releases.json" |
-        sed -n "s/.*\"tag_name\" *: *\"\\($TAG_PREFIX[0-9][0-9.]*\\)\".*/\\1/p" | sort -t. -k1,1 -k2,2n -k3,3n | tail -n 1)"
-    if [ -n "$tag" ] && fetch "$FORGE/$FORGE_REPOSITORY/releases/download/$tag/install.sh" "$home/tmp/install.sh"; then
-        script="$home/tmp/install.sh"
-        ok "release-download ($tag, install.sh fetched without a token)"
-    else
-        fail release-download "the forge lists no $TAG_PREFIX* release with an install.sh"
-    fi
+if [ -n "$release" ]; then
+    ok "release-download (not tried: --release gives a folder)"
+elif fetch "$PUBLIC_INSTALLER" "$home/tmp/install.sh"; then
+    script="$home/tmp/install.sh"
+    ok "release-download ($PUBLIC_INSTALLER)"
 else
-    fail release-download "the forge answers HTTP $code without a token ($api): a newcomer cannot fetch install.sh nor frog"
+    fail release-download "$PUBLIC_INSTALLER cannot be fetched: a newcomer cannot install frog"
 fi
 
 # ───────────────────────────── 2. install ─────────────────────────────

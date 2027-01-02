@@ -399,7 +399,7 @@ export class Suite {
     /// Runs the suite and ends the program: exit code 0 when every test passed, 1 otherwise.
     ///
     /// Natively on Windows, `canon.process.exit` cannot flush what `print` left in the C library's buffer
-    /// (Packages/canon/TODO.md, the native tier): a program that must show its lines there calls [`Suite.run`] and
+    /// yet: a program that must show its lines there calls [`Suite.run`] and
     /// returns from `main`.
     fun runAndExit() {
         Int failed = this.run();

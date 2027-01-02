@@ -9,7 +9,7 @@ project lilyframe.cronet {
     // The library is liblfnet, built from Chromium's //net by LilyFrame's native/lilyframe-cronet (no build of it
     // exists yet), or, for tests, the crate's stand-in (`cargo build --release --example lfnet-stand-in`, HTTP/1.1
     // only) renamed to lfnet. Packages/lilyframe/build-natives.sh puts it in native/<platform>/; it is not committed.
-    upstream { url = "ssh://git@192.168.0.78/alexandre/lilyframe.git", version = "0.0.1" }
+    upstream { url = "https://github.com/Alexandre01Dev/LilyFrame", version = "0.0.1" }
 
     include std
     capabilities ffi
