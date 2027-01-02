@@ -20,7 +20,8 @@ mkdir -p "$work"
 work=$(cd "$work" && pwd)
 frog=$(cd "$(dirname "$frog")" && pwd)/$(basename "$frog")
 export FROG_REPO_ROOT="$root" USERPROFILE="$work/home"
-mkdir -p "$work/home"
+export FROG_REGISTRY="$work/empty-registry"
+mkdir -p "$work/home" "$FROG_REGISTRY"
 
 windows=0
 case "$(uname -s)" in MINGW* | MSYS* | CYGWIN*) windows=1 ;; esac
@@ -43,6 +44,18 @@ in_dir() {
     shift
     out=$(cd "$work/$folder" && "$frog" "$@" 2>&1 < /dev/null | tr -d '\r'; exit "${PIPESTATUS[0]}")
     code=$?
+}
+# Compare stdout exactly. Only a single compiler cycle note may appear on stderr.
+run_program() {
+    local folder=$1
+    shift
+    (cd "$work/$folder" && "$frog" run "$@" < /dev/null) > "$work/run.out" 2> "$work/run.err"
+    code=$?
+    out=$(tr -d '\r' < "$work/run.out")
+    if ! awk 'NR > 1 || !/^note: some objects of this program may point at each other in a loop.*Froglet finds such loops while it runs, and frees them\./ { exit 1 }' "$work/run.err"; then
+        out="$out (unexpected stderr: $(cat "$work/run.err"))"
+        code=1
+    fi
 }
 # file <path> <printf text>
 file() {
@@ -357,7 +370,7 @@ for command in "check --no-fix main.flet" "run main.flet" "test"; do
     check "frog ${command%% *} refuses a package that starts programs in a project that does not ask for them" $? "exit $code: $out"
 done
 file proc/project.pad 'project proc {\n    include std\n    capability process "Runs the tools of the machine"\n    dependencies { acme.runner { path = "../lib/runner" } }\n}\n'
-in_dir proc run main.flet
+run_program proc main.flet
 [ "$code" = 0 ] && [ "$out" = "0" ] && [ "$(cat "$work/proc/started.txt")" = "started by the package" ]
 check "with the project's line it runs" $? "exit $code: $out"
 file own/project.pad 'project own {\n    include std\n    capabilities process\n}\n'
@@ -407,8 +420,8 @@ in_dir app install
 check "a folder whose version changed is locked again" $? "exit $code: $out"
 file remote/project.pad 'project remote {\n    include std\n    dependencies {\n        acme.text { path = "../lib/text" }\n        acme.far = "^1.0"\n    }\n}\n'
 in_dir remote install --allow-new
-[ "$code" = 1 ] && says "$out" "'acme.far' (required by your project) comes from a registry" && [ ! -e "$work/remote/frog.lock" ] && [ ! -e "$work/remote/.frog" ]
-check "a registry dependency is refused, and nothing is written" $? "exit $code: $out"
+[ "$code" = 1 ] && says "$out" "No version of 'acme.far' satisfies ^1.0 in $FROG_REGISTRY." && [ ! -e "$work/remote/frog.lock" ] && [ ! -e "$work/remote/.frog" ]
+check "a dependency missing from the local registry is refused without writing files" $? "exit $code: $out"
 printf 'keep me\n' > "$work/remote/frog.lock"
 in_dir remote install
 [ "$code" = 1 ] && [ "$(cat "$work/remote/frog.lock")" = "keep me" ] && [ ! -e "$work/remote/.frog" ]
@@ -416,7 +429,7 @@ check "nor is the lock that was there touched" $? "exit $code: $out"
 package lib/deep acme.deep '    dependencies { acme.far = "git+https://example.org/far@v1" }\n'
 file deep/project.pad 'project deep {\n    include std\n    dependencies { acme.deep { path = "../lib/deep" } }\n}\n'
 in_dir deep install
-[ "$code" = 1 ] && says "$out" "'acme.far' (required by acme.deep (../lib/deep)) comes from the repository" && [ ! -e "$work/deep/frog.lock" ]
+[ "$code" = 1 ] && says "$out" "'acme.far' needs the repository git+https://example.org/far@v1." && [ ! -e "$work/deep/frog.lock" ]
 check "a folder's own Git dependency is refused too" $? "exit $code: $out"
 file wrong/project.pad 'project wrong {\n    include std\n    dependencies { acme.other { path = "../lib/text" } }\n}\n'
 in_dir wrong install
@@ -510,7 +523,7 @@ in_dir mains run
 [ "$code" = 1 ] && says "$out" "FLET4009: Function name 'main' is ambiguous" && ! says "$out" "private to the package"
 check "a package's private main never runs in place of the project's" $? "exit $code: $out"
 file start/later.flet 'var ready = false;\nasync fun setup() { await sleep(20ms); ready = true; print("setup done"); }\nsetup();\nfun second() { print("ready", ready); }\n'
-in_dir start run later.flet --entry second
+run_program start later.flet --entry second
 [ "$code" = 0 ] && [ "$out" = "setup done
 ready true" ]
 check "the entry waits for the asynchronous work of the top-level code" $? "exit $code: $out"
@@ -521,7 +534,7 @@ check "an entry that fails fails the run" $? "exit $code: $out"
 # ── a new project has a name that a manifest takes ──
 in_dir . new My-App --no-agent-files
 in_dir My-App run
-[ "$code" = 0 ] && [ "$out" = "Hello from my_app!" ] && grep -q '^project my_app {' "$work/My-App/project.pad"
+[ "$code" = 0 ] && [ "$out" = "Hello, world!" ] && grep -q '^project my_app {' "$work/My-App/project.pad"
 check "frog new My-App makes the project my_app, which runs" $? "exit $code: $out"
 in_dir . new class --no-agent-files
 in_dir class run
