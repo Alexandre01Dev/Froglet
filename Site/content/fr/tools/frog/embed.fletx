@@ -35,7 +35,7 @@ export fun App(): Node {
                 <tr><td><code>--release</code></td><td>construit une bibliothèque native, pour le système où vous êtes</td></tr>
                 <tr><td><code>--types &lt;langages&gt;</code></td><td><code>csharp</code>, <code>rust</code>, <code>cpp</code>, <code>python</code>, séparés par des virgules</td></tr>
                 <tr><td><code>--types-out &lt;dossier&gt;</code></td><td>où vont ces fichiers</td></tr>
-                <tr><td><code>--moss-tokens fixed</code></td><td>écrit les valeurs des tokens MOSS dans la page. Sans elle, ils sont <code>live</code>, et l’application peut les changer</td></tr>
+                <tr><td><code>--moss-tokens fixed</code></td><td>Avec <code>lilyframe.moss</code> installée comme dépendance directe, cette option écrit les valeurs des tokens MOSS dans la page. Sans elle, ils sont <code>live</code>, et l’application peut les changer</td></tr>
                 <tr><td><code>--json</code></td><td>répond par une ligne de JSON, pour un outil qui lance la commande</td></tr>
                 <tr><td><code>--platform</code>, <code>--role</code>, <code>--variant</code></td><td>choisissent parmi les fichiers du projet : voyez <Xref page="platforms/files">Quel fichier pour quel programme</Xref></td></tr>
             </tbody>

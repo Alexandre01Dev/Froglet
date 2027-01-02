@@ -231,6 +231,11 @@ no width, and an empty `inline-block` stands at the top instead of on the text's
 
 ### Live tokens
 
+The optional `lilyframe.moss` library declares `--moss-tokens` for `frog build` and `frog embed`.
+In `Examples/Froglet/moss-tokens`, run `frog install --offline` before using the option.
+Check `frog help build` in the project for the installed option. A plain `.moss` stylesheet
+still compiles without this library. The environment setting below applies only with the option.
+
 A token is written into each rule as its value: `background: accent` gives `background:#e5484d`. With `--moss-tokens live`
 (or `FROGLET_MOSS_TOKENS=live`) the rule reads the token's custom property, and setting that property on the root element
 restyles the running page, whatever the values are used for:

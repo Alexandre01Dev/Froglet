@@ -34,7 +34,7 @@ export fun App(): Node {
                 <tr><td><code>--release</code></td><td>builds a native library, for the system where you are</td></tr>
                 <tr><td><code>--types &lt;languages&gt;</code></td><td><code>csharp</code>, <code>rust</code>, <code>cpp</code>, <code>python</code>, with commas between them</td></tr>
                 <tr><td><code>--types-out &lt;folder&gt;</code></td><td>where these files go</td></tr>
-                <tr><td><code>--moss-tokens fixed</code></td><td>writes the values of the MOSS tokens in the page. Without it, they are <code>live</code>, and the application can change them</td></tr>
+                <tr><td><code>--moss-tokens fixed</code></td><td>With <code>lilyframe.moss</code> installed as a direct dependency, this option writes the values of the MOSS tokens in the page. Without it, they are <code>live</code>, and the application can change them</td></tr>
                 <tr><td><code>--json</code></td><td>answers with one line of JSON, for a tool that starts the command</td></tr>
                 <tr><td><code>--platform</code>, <code>--role</code>, <code>--variant</code></td><td>choose among the files of the project: see <Xref page="platforms/files">Which file for which program</Xref></td></tr>
             </tbody>

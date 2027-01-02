@@ -17,8 +17,15 @@ frog=$(cd "$(dirname "$frog")" && pwd)/$(basename "$frog")
 mkdir -p "$work/home" "$work/p/one" "$work/p/two"; work=$(cd "$work" && pwd)
 export FROG_REPO_ROOT=$root HOME=$work/home USERPROFILE=$work/home
 unset FROGLET_MOSS_TOKENS FROG_FORMAT
-example=$root/Examples/Froglet/moss-tokens
+example=$work/example
 p=$work/p
+mkdir -p "$example"
+cp "$root/Examples/Froglet/moss-tokens/"*.flet* "$root/Examples/Froglet/moss-tokens/panel.moss" "$example/"
+cp -R "$root/Packages/optional/lilyframe.moss" "$work/provider"
+for folder in "$example" "$p"; do
+    printf 'project looks {\n    include std\n    dependencies {\n        lilyframe.moss { path = "../provider" }\n    }\n}\n' > "$folder/project.pad"
+    (cd "$folder" && "$frog" install --offline) || exit 1
+done
 passed=0; total=0
 check() { # check <name> <expected> <got>
     total=$((total + 1))
@@ -91,7 +98,7 @@ done | grep -o 'background:[^;]*' > "$work/lib.got"
 check the-page-of-a-library "background:var(--lf-accent) background:#e5484d" "$(paste -s -d ' ' "$work/lib.got")"
 
 # Two sheets of a page name a token alike. With one value they share its property; with two, the sheet included last has it.
-printf 'project looks {\n    include std\n}\n' > "$p/project.pad"
+
 printf 'tokens {\n    ink: #111111\n    gap: 4px\n}\n\nstyle card {\n    color: ink\n    gap: gap\n}\n' > "$p/one/look.moss"
 printf 'tokens {\n    ink: #222222\n    gap: 4px\n}\n\nstyle card {\n    color: ink\n    padding: gap\n}\n' > "$p/two/look.moss"
 printf 'include std.dom;\ninclude std.ui;\ninclude "one/look.moss" as one;\ninclude "two/look.moss" as two;\nprint(className(one.card()));\nprint(className(two.card()));\n' > "$p/looks.flet"

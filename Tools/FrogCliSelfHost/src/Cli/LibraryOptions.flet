@@ -1,0 +1,55 @@
+// Optional switches are data from installed, direct dependencies. Never run package
+// code during argument parsing, and only expose features supported by this compiler.
+import Cli.Json.{parseJson, JsonValue};
+import Diagnostics.DiagnosticBag.{DiagnosticBag};
+import Host.FileSystem.{combine, isDirectory, getFullPath};
+import Host.Files.{readTextAlone};
+import ProjectSystem.FletInstalledPackages.{FletInstalledPackageSet, FletInstalledPackage};
+import ProjectSystem.FletProjectManifest.{FletProjectManifest, FletPackageMetadata};
+import ProjectSystem.FletProjectManifestLoader.{FletProjectManifestLoader, FletProjectManifestResult};
+import ProjectSystem.FletVersions.{madeOf};
+
+export class LibraryOption {
+    var name: String;
+    var owner: String;
+    var feature: String;
+    init(name: String, owner: String, feature: String) {
+        this.name = name;
+        this.owner = owner;
+        this.feature = feature;
+    }
+}
+
+export fun libraryOptions(command: String, input: String): List<LibraryOption> {
+    List<LibraryOption> options = [];
+    if (command != "build" && command != "embed") { return options; }
+    String path = getFullPath(input);
+    FletProjectManifestResult project = FletProjectManifestLoader.discover(if (isDirectory(path)) combine(path, "main.flet") else path);
+    FletProjectManifest? manifest = project.manifest;
+    if (manifest == null || project.diagnostics.length != 0 || manifest.package.dependencies.length == 0) { return options; }
+    FletInstalledPackageSet? installed = FletInstalledPackageSet.load(manifest, DiagnosticBag());
+    if (installed == null) { return options; }
+    for (owner in installed.directDependencies) {
+        FletInstalledPackage? library = installed.tryGet(owner);
+        if (library == null) { continue; }
+        String? data = readTextAlone(combine(library.rootDirectory, "frog.options.json"));
+        if (data == null || data.length > 16384) { continue; }
+        JsonValue? declarations = parseJson(data);
+        if (declarations == null || declarations.kind != 4) { continue; }
+        for (entry in declarations.items) {
+            String name = entry.get("name")?.text ?? "";
+            String feature = entry.get("feature")?.text ?? "";
+            JsonValue? commands = entry.get("commands");
+            if (name.length == 0 || name.length > 48 || name.startsWith("-") ||
+                !madeOf(name, "abcdefghijklmnopqrstuvwxyz0123456789-") ||
+                commands == null || commands.kind != 4 || feature != "moss.tokens") { continue; }
+            for (target in commands.items) {
+                if (target.text == command) {
+                    options.add(LibraryOption(name, owner, feature));
+                    break;
+                }
+            }
+        }
+    }
+    return options;
+}

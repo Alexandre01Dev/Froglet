@@ -67,6 +67,9 @@ mkdir odd; for line in 'extern "app" fun price(item: String): Int; extern "app" 
 done
 printf 'include std.dom;\nexport fun App(): Int { return 5; }\n' > odd/one.fletx; "$frog" embed odd/one.fletx > said.txt 2>&1
 check "an App that is no Node, at its type" said.txt eval 'grep -q "error FLET1883: App is what the page shows, a Node, and this one returns a value of type Int" said.txt && grep -q "one.fletx:2:19" said.txt'
+cp -R "$FROG_REPO_ROOT/Packages/optional/lilyframe.moss" provider
+printf 'project screens {\n    include std\n    dependencies {\n        lilyframe.moss { path = "../provider" }\n    }\n}\n' > edges/project.pad
+(cd edges && "$frog" install --offline) || exit 1
 "$frog" embed edges/ui/screens/everything.fletx --moss-tokens fixed -o fixed > said.txt 2>&1
 d=fixed/.lily/embed/everything.json
 check "tokens may stay as they are written" $d eval 'json $d "all(not s[\"live\"] for s in d[\"styles\"])" && ! grep -q "var(--lf" fixed/everything.html'

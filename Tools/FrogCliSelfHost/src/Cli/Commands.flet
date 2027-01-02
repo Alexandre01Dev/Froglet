@@ -69,7 +69,8 @@ import Syntax.SyntaxToken.{SyntaxToken};
 import Cli.PageBeside.{PagePlace, isApplicationFile, nativeEntry, pagePlaceOf};
 import Cli.PageShake.{PageUsage};
 import Cli.Direct.DirectBuild.{DirectModule, directModuleOf};
-import Cli.Bindings.Bindings.{bindingNames};
+import Cli.Welcome.{printVersion, printWelcome};
+import Cli.LibraryOptions.{LibraryOption};
 import Cli.Bindings.Files.{BindingTarget};
 import Cli.Bindings.Programs.{writeProgramPackages};
 import Cli.LibEmitter.{normalizeLibraryName};
@@ -116,116 +117,6 @@ fun frogVersion(): String {
     return frogRelease();
 }
 
-fun printHelp() {
-    print(cliVersion());
-    print("AI agent: run frog brief before writing Froglet; frog new <name> writes the project's AGENTS.md.");
-    print("");
-    print("Usage: frog <command> [options] [file.flet] [-- program-args...]");
-    print("");
-    print("Commands:");
-    print("  check [file] [--no-fix]      Apply frog fix's certain repairs, print each, then typecheck a file or project");
-    print("  check --dry-run [file]       Print the repairs check would apply, write nothing, check the files as they are");
-    print("  check --watch [file]         Check again on each save, only the changed files and those importing them; print what changed");
-    print("  fix <file|folder> [--dry-run] Apply the certain repairs to a file the compiler refuses, print the rest");
-    print("  fix --hook                   Claude Code's PostToolUse hook: the edited file from the hook's JSON on stdin");
-    print("  fix --skip|--only <category>  Turn categories of repairs off (repeatable); --list [--rules] prints them; --report <file>");
-    print("  migrate [folder] [--to <ed>]  Move a project to the current edition with certain rewrites, or refuse (--check, --list)");
-    print("  dew <file.dew> [Name]        Inspect DEW shader files. Use --targets to check available backends");
-    print("  check|fix --bytecode [file]  Check or repair for the bytecode backend (FletVm), which refuses s[i] on a String and untyped lambdas");
-    print("  audit [folder] [--strict]    What the project trusts without checking (extern, capabilities, @allow, dependencies);");
-    print("                               --update writes audit.lock, --strict fails on an item it does not list");
-    print("  build [file]                 Compile to a standalone native executable by default");
-    print("  bench <file> [--vs file]     Compare native programs on this machine; see frog help bench");
-    print("  build --llvm [file]          Compile to a standalone native executable via FletLlvm");
-    print("  build --bytecode [file]      Compile to a .fletbc bytecode file");
-    print("  build --target web [file]    Build ES module (.mjs) and index.html for web (--keep-all: no cut; --no-optimize: every file as it is)");
-    print("  build --target jvm [file]    Build a jar that java -jar runs; no JDK is needed to build it (--java-release 8: for Java 8)");
-    print("  build --lib [file]           Build a C ABI library (.h, .dll/.so, .lib/.a)");
-    print("  build --lib --for <language> The same, as that language expects a library: ${bindingNames()}, all (or several: python,rust)");
-    print("  build --for <python|javascript> A program, a file that exports nothing, as a package whose command pip or npm installs");
-    print("  build --lib --target jvm     Build a jar for Java programs: the file's exports as Java classes (--java-package, --class)");
-    print("  embed <file|folder> [-o <d>] Make a page (.fletx) or a script (.flet) ready for an application of any language:");
-    print("                               --release adds the native library, --types <languages> [--types-out <folder>] typed");
-    print("                               bindings, --json one line of JSON for a program to read (Docs/froglet/embed.md)");
-    print("  run [file] [-- args...]      Run natively by default. Use --vm for the built-in Froglet VM");
-    print("  test [path…] [--filter text]  Run the test… functions of the *_test.flet files, each in a process of its own;");
-    print("                               --filter: the files or tests whose name has it; --max-seconds <n>: per test (120, 0: none)");
-    print("  new <name> [--kind app|lib]  Create a project. A name alone, or --ui for a screen, also writes AGENTS.md, CLAUDE.md,");
-    print("                               .mcp.json and .claude/settings.json for agents (--no-agent-files: none)");
-    print("  new <name> --template <s>    Create a project as a copy of a starter (--template alone lists them)");
-    print("  example <word|id>            Examples for a word, or one example: its code and output");
-    print("  doc <Type|package|T.member>  A type or package: its members (--all: the whole page); FLETnnnn too");
-    print("  doc <physics.h> [word]       What a C, Rust... file offers to Froglet as a module, and what it cannot, with the reason;");
-    print("                               rust:regex, python:numpy, java:java.util.UUID, csharp:System.Math: the same by a name");
-    print("  diagnose [file.flet]         Measure a native run, optionally with --profiler <name> (frog help diagnose)");
-    print("  profiler install|list|remove Manage optional profiler libraries (frog help profiler)");
-    print("  export [profile]             Package an application using export.json (frog help export)");
-    print("  brief [--lines]              The rules to read before writing Froglet (--lines: lines for AGENTS.md)");
-    print("  doc [folder] --json          The public API of a package as its sources declare it (api.json); api diff <old> [<new>]:");
-    print("                               what changed between two of them, and whether the version number says as much");
-    print("  init                         Initialize a Froglet project in the current folder");
-    print("  config [list|get|set|…]      Read and change the settings of project.pad, comments and layout kept");
-    print("  bundled [list|export]        The packages that ship with Froglet: nothing to install");
-    print("  examples check [path…]       Run the runnable examples of folders and Markdown pages, compare what they print");
-    print("  trace [app] [--list]         The engine's newest black box report");
-    print("  ai list|show|enable|disable|export   Manage AI skills from installed packages");
-    print("  ai skills [folder] [--user]  Write a project's agent skill and its sheets (one per structure), AGENTS.md, CLAUDE.md,");
-    print("                               .mcp.json, and the accepted skills and MCP servers of its packages and tools (--user: the skill in ~/.claude)");
-    print("  mcp                          Serve the MCP tools over stdio (checks, fixes, explanations, navigation, tests, snippets and docs)");
-    print("  lsp [--verbose]              Serve the Language Server Protocol over stdio, for any editor (diagnostics of check --no-fix)");
-    print("  debug                        Serve the Debug Adapter Protocol over stdio, for any editor: breakpoints, steps, variables");
-    print("  lower <file> [--map]         The Froglet a file of another language becomes (tavern.dlg); --map: which text comes from which");
-    print("  lower [file.flet]            Emit compiled module / bytecode disassembly dump");
-    print("  translate <file> --to <target.fgram>   Write the same core operations in another language");
-    print("  explain <code>               Explain a diagnostic code (e.g. FLET1101)");
-    print("  doctor [--toolchain|--ides]  Check the installation, native toolchain or editors");
-    print("  upgrade [--check|--back]     The newest frog beside this one, or the one before again");
-    print("  cache [clear]                What frog keeps of its builds, a gigabyte at most");
-    print("  info|show <name> [--json]    Read a package card from the registry or bundled catalogue");
-    print("  search <words> [--json]      Search the Froglet registry (--kind bundled|libraries|extensions|packs)");
-    print("  add|remove <name>[@version]  Edit dependencies and install from the registry");
-    print("  tool|tools install|list|update|uninstall|which|exec  Manage commands in the native tool store");
-    print("  x [--list] <command> [args]  Run a package command with its arguments");
-    print("  key generate|show|register   Manage an Ed25519 signing key with OpenSSL");
-    print("  repositories [--json]        Show active and named registries (default: https://frogpkg.com)");
-    print("  login|logout [URL]           Store or remove the registry token (pipe it to login on stdin)");
-    print("  yank <name>@<version>        Withdraw a registry version (--undo to restore)");
-    print("  extension|ext list|search|inspect|pack|install|enable|disable|remove  Manage local extensions");
-    print("  registry serve|move|token   Serve public packages on loopback or manage a folder registry");
-    print("  publish [--dry-run]          Prepare a pure library for a folder registry");
-    print("  setup --only registry --yes  Configure the package registry (--registry <address or folder>)");
-    print("  bind <header> --lib <name> --out <dir>   Generate C bindings (--check to compare)");
-    print("  tier <file.fletbc> [-o dir]  Plan or build a native tier for FletVm");
-    print("  java|python stubs <module>   Generate a .fleti interface");
-    print("  search --foreign <words>     Search all foreign package catalogues");
-    print("  search <language> <words>    Packages of rust, python, java, csharp or c, in crates.io, PyPI, Maven Central, NuGet, Homebrew");
-    print("  add <language> <name>[@<version>]   Add a package to project.pad and frog.lock, with that language's own tool");
-    print("                               (--features a,b; --offline; --allow-build <name>: its code may run while it is installed)");
-    print("  remove <language> <name>     Take a package out, with what only it needed");
-    print("  update [<language> [<name>]] Move packages to the newest versions that project.pad allows");
-    print("  install [--frozen] [--offline] [--allow-capability <c>]   Bring exactly the packages that frog.lock pins, and write it");
-    print("                               for what project.pad asks for anew (--frozen: refuse to change it)");
-    print("  list                         The dependency tree frog.lock pins, with the capabilities granted");
-    print("  facts [file] | api [file]    Print compiled module facts or exported function API");
-    print("  version | help [command]     Print version, this help, or a command's (frog <command> --help)");
-    print("");
-    print("Options:");
-    print("  -o, --output <path>          Output file or folder");
-    print("  --entry <fn>                 Entry function name (default: top-level; main for CLI)");
-    print("  --clang                      Have clang (-O2) and lld make the program; on x86-64 Windows frog writes and links it");
-    print("                               itself, --dev or not, and needs no clang");
-    print("  --dev | --release            Where clang makes the program: --dev, the units at -O1, the build to use while");
-    print("                               working; --release (the default of build), all -O2");
-    print("  --cc <path>                  Path to clang compiler");
-    print("  --runtime <folder>           Froglet runtime: an install's runtime folder or a checkout (default: FROG_REPO_ROOT,");
-    print("                               then <folder of frog>/../runtime, then a checkout above frog or the current folder)");
-    print("  --chunks <n>                 Functions per LLVM IR unit (default: 16, one unit up to 128 functions)");
-    print("  --java-release <n>           Java files compiled for Java n (8 or later), and the JDK's classes as n has them");
-    print("  --moss-tokens live|fixed     live: the page's rules read the tokens of its .moss files (var(--lf-color-accent)), so that");
-    print("                               setting one on the root element restyles it; fixed (the default): their values");
-    print("  --warnings                   Display warnings in addition to errors");
-    print("  -v, --version | -h, --help   Version / help");
-}
 
 class ResolvedTarget {
     var entryPath: String = "";
@@ -407,7 +298,12 @@ fun diagnosticFormat(args: CliArguments): String {
 /// `--moss-tokens`, else $FROGLET_MOSS_TOKENS, else fixed. What is chosen is kept as the option's value, which the build
 /// cache's key holds. What is wrong with it, or null.
 fun chooseMossTokens(args: CliArguments): String? {
-    String? given = args.getValue("moss-tokens");
+    String key = "";
+    for (option in args.contributed) {
+        if (option.feature == "moss.tokens") { key = option.name; }
+    }
+    if (key == "") { return null; }
+    String? given = args.getValue(key);
     if (given == null) {
         try {
             given = environmentVariable("FROGLET_MOSS_TOKENS");
@@ -415,11 +311,12 @@ fun chooseMossTokens(args: CliArguments): String? {
             given = null;
         }
         if (given == null || given == "") { return null; }
-        args.values["moss-tokens"] = given as String;
     }
     if (given != "live" && given != "fixed") {
-        return "--moss-tokens '${given as String}': live (the page's rules read the tokens) or fixed (their values, the default).";
+        return "--${key} '${given as String}': live (the page's rules read the tokens) or fixed (their values, the default).";
     }
+    args.values[key] = given as String;
+    args.mossMode = given;
     useLiveTokens(given == "live");
     return null;
 }
@@ -2182,7 +2079,11 @@ fun dispatch(args: CliArguments): Int {
     // Documentation only inspects declarations, including when it checks a project.
     if (args.command == "doc") { setPackageCodeRunner(null); }
     if ((args.hasFlag("version") && args.command == "") || args.command == "version") {
-        print(cliVersion());
+        // Existing installers and older versions of frog upgrade compare captured
+        // --version to the first line of VERSION. Keep their wire format stable.
+        if (args.command == "version" || cli.isTerminal() || args.hasFlag("plain") || args.hasFlag("no-color") || args.hasFlag("verbose")) {
+            printVersion();
+        } else { print(cliVersion()); }
         return 0;
     }
     String reset = args.getValue("page-reset") ?? environmentVariable("FROGLET_PAGE_RESET") ?? "sheet";
@@ -2190,8 +2091,14 @@ fun dispatch(args: CliArguments): Int {
     if (!["sheet", "scoped", "global"].contains(reset)) { return sayUsage(args.command, "--page-reset needs scoped, global or sheet."); }
     if (!["", "atomic", "stable"].contains(classes)) { return sayUsage(args.command, "--moss-classes needs atomic or stable."); }
     if (args.hasFlag("help") || args.command.length == 0 || args.command == "help") {
-        if (printHelpTopic(if (args.command == "help") canonicalCommand(args.firstPositional() ?? "") else args.command)) { return 0; }
-        printHelp();
+        String topic = if (args.command == "help") canonicalCommand(args.firstPositional() ?? "") else args.command;
+        if (printHelpTopic(topic)) {
+            for (option in args.contributed) {
+                print("  --" + option.name + " live|fixed  Use live CSS variables or fixed values (" + option.owner + ")");
+            }
+            return 0;
+        }
+        printWelcome(args.command == "help" || args.hasFlag("help"), args.hasFlag("plain"));
         return 0;
     }
     if (args.command == "repositories") { return repositories(args); }

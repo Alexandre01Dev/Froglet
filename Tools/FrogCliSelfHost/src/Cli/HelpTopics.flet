@@ -823,7 +823,14 @@ fun helpBesides(name: String): List<String> {
             "--compare   run the program with two engines and compare what they print (DESIGN-CONTRACTS.md)"];
     }
     if (name == "build") {
-        return ["--native [file]       a standalone executable (--dev: built faster; --chunks <n>; --keep-ir; --clang)",
+        return ["-o, --output <path>   Output file or directory",
+            "--entry <fn>          Choose the entry function",
+            "--dev | --release     Prefer faster builds or optimized output",
+            "--clang --cc <path>   Select Clang and its executable",
+            "--runtime <folder>    Select the Froglet runtime",
+            "--chunks <n>          Functions per LLVM IR unit",
+            "--warnings            Include warnings",
+            "--native [file]       a standalone executable (--dev: built faster; --chunks <n>; --keep-ir; --clang)",
             "--platform <name> --role <name> --variant <name>   select a platform, role and edition independently of --dev",
             "--gc reference|auto|static  debug native graph elimination; static requires proof on the ordinary path.",
             "                      A quota or injected failure can still require the original code and collector.",
@@ -924,13 +931,12 @@ fun helpBesides(name: String): List<String> {
     }
     if (name == "embed") {
         return ["embed <file.fletx | file.flet | folder> [-o <folder>] [--release] [--json]",
-            "      [--types <languages>] [--types-out <folder>] [--moss-tokens live|fixed]", "",
+            "      [--types <languages>] [--types-out <folder>]", "",
             "Makes a page or a script ready for an application of any language: hud.fletx gives hud.html, its program and",
             "its description, .lily/embed/hud.json. Its `extern \"app\"` functions are those the application gives.",
             "-o <folder>          write them there, with the page's other files: a folder to ship",
             "--release            add the program as a native library, which clang makes",
             "--types <languages>  its typed bindings: csharp, rust, cpp, python (--types-out <folder>: not beside the page)",
-            "--moss-tokens fixed  no token of the page's styles can be changed while it runs",
             "--platform, --role, --variant <name>   of the project's project.pad, as for frog build",
             "--json               one line of JSON for a program that starts the command", "",
             "embed [<file.fletx>] --for <kit> [-o <folder>] [--offline] [--force]", "",
@@ -960,6 +966,9 @@ fun helpBesides(name: String): List<String> {
 /// Prints the help of `name`; false when it has none.
 export fun printHelpTopic(name: String): Bool {
     List<String>? reference = referenceHelp(name);
+    if (name == "ai") {
+        print("AI agent: run frog brief before writing Froglet. frog new <name> writes the project's AGENTS.md.");
+    }
     if (name == "registry") { print("Native registry serve is read-only and listens on loopback only. No private registries."); }
     if (name == "setup") { print("This build supports --only registry. It cannot install release components."); }
     if (name == "extension") { print("Use local .frogpkg archives. Registry updates and generators are unavailable."); }

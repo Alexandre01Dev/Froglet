@@ -344,7 +344,7 @@ class Embedding {
         if (tree.diagnostics.length == 0 && this.target.isPage && !this.showsSomething(tree)) { return false; }
         setBytecodeBackend(true);
         // The application may set any token, unless --moss-tokens fixed said otherwise (Commands.flet, chooseMossTokens).
-        if (this.args.getValue("moss-tokens") == null) { useLiveTokens(true); }
+        if (this.args.mossMode == null) { useLiveTokens(true); }
         String probes = if (tree.diagnostics.length == 0) probesOf(tree) else "";
         CompiledSource alone = compileSource(if (probes == "") source else source.append("\n" + probes), this.host);
         if (!this.takeDiagnostics(alone.diagnostics, source.length()) || alone.module == null || alone.graph == null) { return false; }

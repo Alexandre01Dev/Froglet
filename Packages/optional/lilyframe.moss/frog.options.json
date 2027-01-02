@@ -1,0 +1,7 @@
+[
+  {
+    "name": "moss-tokens",
+    "commands": ["build", "embed"],
+    "feature": "moss.tokens"
+  }
+]

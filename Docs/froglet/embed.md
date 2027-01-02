@@ -69,7 +69,7 @@ call, and every tenth of a second in a program that uses timers. The `store { }`
 changed by the application changes everything made from it, tokens included (`edge: 1px solid color.accent`), as
 [fletx.md](fletx.md) says of live tokens. A value that CSS cannot compute from a property (the width of an `@media`) keeps
 the one it was built with: the command names each such place (FLET1354, a note), and a token with no other place is
-`"live":false` in the description. `--moss-tokens fixed` writes every value as it is built, and no token is then live.
+`"live":false` in the description. With the optional `lilyframe.moss` library installed as a direct dependency, `--moss-tokens fixed` writes every value as it is built, and no token is then live.
 A token that two sheets give different values has two names: `ink` is that of the sheet read last, `ink--in-look` that of
 `look.moss`. One with a theme of its own (`tokens @dark`) can be set for this theme alone: `--lf-ink--dark`.
 

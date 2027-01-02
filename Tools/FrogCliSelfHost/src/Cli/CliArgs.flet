@@ -1,8 +1,12 @@
 // Command-line argument parser matching Tools/FrogCli/CliArguments.cs.
+import Cli.LibraryOptions.{libraryOptions, LibraryOption};
 import Cli.CommandNames.{referenceValueOption, referenceFlagOption};
 
 export class CliArguments {
     var command: String = "";
+    var unknown: String = ""; // first unrecognized long option, before resolving library declarations
+    var mossMode: String? = null;
+    var contributed: List<LibraryOption> = [];
     // Set only by the export driver on a fresh output directory.
     var exportFormat: String = "";
     var measuring: Bool = false;
@@ -52,7 +56,7 @@ fun isValueOption(name: String): Bool {
            name == "runs" || name == "seed" || name == "fletvm" || name == "to" || name == "engine" ||
            name == "allow-capability" || name == "max-seconds" || name == "for" ||
            name == "java-release" || name == "java-package" || name == "class" ||
-           name == "allow-build" || name == "features" || name == "page" || name == "trust" || name == "budget" || name == "moss-tokens";
+           name == "allow-build" || name == "features" || name == "page" || name == "trust" || name == "budget";
 }
 
 fun takesValue(command: String, name: String): Bool {
@@ -99,7 +103,44 @@ fun remember(parsed: CliArguments, name: String, value: String) {
     }
 }
 
+// Resolve against the entry's project even for "build --option value path".
+// A second parse with the candidate name only locates the entry. It cannot
+// enable a new option without the matching installed library declaration.
 export fun parseCliArgs(raw: List<String>): CliArguments {
+    CliArguments parsed = parseWords(raw, "");
+    String candidate = parsed.unknown;
+    if (candidate != "" && (parsed.command == "build" || parsed.command == "embed")) {
+        CliArguments trial = parseWords(raw, candidate);
+        if (trial.error != null && trial.unknown != "") { return parsed; }
+        if (!collectOptions(trial, candidate)) { return parsed; }
+        return trial;
+    }
+    if (parsed.error == null && (parsed.command == "build" || parsed.command == "embed" || parsed.command == "help")) {
+        collectOptions(parsed, "");
+    }
+    return parsed;
+}
+
+fun collectOptions(args: CliArguments, candidate: String): Bool {
+    Bool help = args.command == "help";
+    String command = if (help) args.firstPositional() ?? "" else args.command;
+    String input = if (help) "." else args.firstPositional() ?? ".";
+    Bool found = false;
+    for (option in libraryOptions(command, input)) {
+        if (takesValue(command, option.name) || isKnownFlag(option.name) || referenceFlagOption(option.name)) { continue; }
+        for (prior in args.contributed) {
+            if (prior.name == option.name || prior.feature == option.feature) {
+                args.error = "conflicting CLI options from " + prior.owner + " and " + option.owner + ".";
+                return true;
+            }
+        }
+        args.contributed.add(option);
+        if (option.name == candidate) { found = true; }
+    }
+    return found;
+}
+
+fun parseWords(raw: List<String>, candidate: String): CliArguments {
     CliArguments parsed = CliArguments();
     var i = 0;
     var afterDoubleDash = false;
@@ -151,7 +192,8 @@ export fun parseCliArgs(raw: List<String>): CliArguments {
             if (eq >= 0) {
                 String optName = rest.substring(0, eq);
                 String optVal = rest.substring(eq + 1);
-                if (!takesValue(parsed.command, optName)) {
+                if (!takesValue(parsed.command, optName) && (candidate == "" || candidate != optName)) {
+                    parsed.unknown = optName;
                     parsed.error = "unknown option '${arg}'.";
                     return parsed;
                 }
@@ -169,7 +211,7 @@ export fun parseCliArgs(raw: List<String>): CliArguments {
                 i += 1;
                 continue;
             }
-            if (takesValue(parsed.command, rest)) {
+            if (takesValue(parsed.command, rest) || (candidate != "" && candidate == rest)) {
                 if (i + 1 >= raw.length || (raw[i + 1].length == 0 && rest != "arg")) {
                     if (rest == "for" && parsed.command == "embed") {
                         // `frog embed --for` with no kit lists the kits.
@@ -198,6 +240,7 @@ export fun parseCliArgs(raw: List<String>): CliArguments {
                 i += 1;
                 continue;
             }
+            parsed.unknown = rest;
             parsed.error = "unknown option '${arg}'.";
             return parsed;
         }
