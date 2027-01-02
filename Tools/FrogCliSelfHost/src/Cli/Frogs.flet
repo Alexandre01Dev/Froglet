@@ -1,0 +1,63 @@
+// The same three lines sit next to the help, a successful command and a refusal.
+include std.cli as cli;
+include std.env as env;
+
+var decorated = false;
+
+export fun showFrogs(): Bool { return decorated; }
+
+fun interactive(): Bool {
+    if (!cli.isTerminal()) { return false; }
+    try {
+        if (env.get("NO_COLOR") != null || env.get("TERM") == "dumb") { return false; }
+        for (name in ["CI", "GITHUB_ACTIONS", "GITLAB_CI", "TF_BUILD", "BUILDKITE"]) {
+            String value = env.get(name) ?? "";
+            if (value != "" && value != "0" && value.toLower() != "false") { return false; }
+        }
+        return true;
+    } catch (error: Error) {
+        return false;
+    }
+}
+
+/// A command can run another command in the same process. Restore the caller's choice on return.
+export fun withFrogs(allowed: Bool, run: fun(): Int): Int {
+    Bool previous = decorated;
+    decorated = allowed && interactive();
+    try {
+        return run();
+    } finally {
+        decorated = previous;
+    }
+}
+
+export fun lightBackground(): Bool {
+    String theme = env.get("COLORFGBG") ?? "";
+    return theme.endsWith(";7") || theme.endsWith(";15") || theme.endsWith(";231");
+}
+
+export fun control(code: String): String {
+    UInt8 escape = 27;
+    return fromUtf8([escape]) + "[" + code;
+}
+
+/// Each coloured part ends in a reset. Unpainted text (including the eyes) uses the terminal's own foreground.
+export fun ink(text: String, sgr: String): String {
+    return control(sgr + "m") + text + control("0m");
+}
+
+export fun frogTitle(title: String, sad: Bool, above: String = "", below: String = ""): String {
+    Bool light = lightBackground();
+    String body = if (light) "38;5;29" else "38;5;78";
+    String eye = ink("(", body) + ink(if (sad) "-" else "o", "1") + ink(")", body);
+    String mouth = ink(if (sad) ".-'-." else "'._.'", if (light) "38;5;125" else "38;5;211");
+    String foot = ink("^^", if (light) "38;5;28" else "38;5;71");
+    String accent = if (sad) (if (light) "38;5;160" else "38;5;203") else body;
+    return "    " + eye + ink("-", body) + eye + (if (above == "") "" else "    " + above) + "\n" +
+           "   " + ink("(", body) + " " + mouth + " " + ink(")", body) + "   " + ink(title, "1;" + accent) + "\n" +
+           "    " + foot + "   " + foot + (if (below == "") "" else "    " + below);
+}
+
+export fun frogBanner(version: String): String {
+    return frogTitle("frog " + version, false, "native Froglet, zero .NET", "projects, tests, packages");
+}

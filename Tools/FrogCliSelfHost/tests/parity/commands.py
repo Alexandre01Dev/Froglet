@@ -245,9 +245,7 @@ def froglet():
 def rows():
     old, old_aliases, always, declared = csharp()
     new, new_aliases, accepted, everywhere = froglet()
-    # A terminal without colours is all the new frog knows: --plain and --no-color are what it does.
-    anywhere = everywhere | {"plain", "no-color"}
-    lines = [(EVERY, "--" + o, "both" if o in accepted and o in anywhere else "only C#") for o in sorted(set(always) | {"help", "version"})]
+    lines = [(EVERY, "--" + o, "both" if o in accepted and o in everywhere else "only C#") for o in sorted(set(always) | {"help", "version"})]
     for command in sorted(set(old) | set(new)):
         where = "both" if command in old and command in new else "only C#" if command in old else "only new"
         names = sorted(set(old_aliases.get(command, [])) | set(new_aliases.get(command, []) if command in new else []))

@@ -234,6 +234,8 @@ fun parseWords(raw: List<String>, candidate: String): CliArguments {
                 continue;
             }
             if (isKnownFlag(rest) || referenceFlagOption(rest) || (parsed.command == "doc" && (rest == "examples" || rest == "run-outputs")) ||
+                (parsed.command == "showcase" && rest == "showcase-animation") ||
+                ((parsed.command == "install" || parsed.command == "i" || parsed.command == "showcase") && (rest == "horizontal" || rest == "vertical")) ||
                 (parsed.command == "examples" && rest == "pages") ||
                 (parsed.command == "bench" && rest == "memory")) {
                 parsed.flags[rest] = true;

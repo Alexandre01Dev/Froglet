@@ -37,6 +37,8 @@ import Cli.ProjectManifest.{ProjectManifest, findProjectRoot, loadProjectManifes
 import ProjectSystem.FletProjectManifestLoader.{FletProjectManifestLoader, FletProjectManifestResult};
 import ProjectSystem.PadPlatforms.{PadPlatforms};
 import ProjectSystem.FletProjectManifest.{FletProjectManifest};
+import Cli.Frogs.{withFrogs};
+import Cli.River.{showcase, oneLine};
 import Cli.Install.{runInstall, runList, installIfNeeded};
 import Cli.ManifestEdit.{newManifest};
 import Cli.Packages.{runAdd, runRemove, runUpdate};
@@ -99,7 +101,7 @@ import Cli.CommandNames.{canonicalCommand, refuseCommand, refuseOption, unported
 import Cli.HelpTopics.{printHelpTopic};
 import Cli.Ported.{runPorted};
 import Cli.RegistryBrowse.{repositories};
-import Cli.Said.{terminalColors, Refused, counted, displayPath, frogRelease, refused, sayRefused, sayUsage};
+import Cli.Said.{terminalColors, Refused, counted, displayPath, frogRelease, refused, sayFailure, sayRefused, sayUsage};
 import Cli.PackageCodeMachine.{MachineOfPackageCode};
 import Extensions.PackageCode.{setPackageCodeRunner};
 import Diagnostics.Diagnostic.{Diagnostic, FletDiagnosticSeverity};
@@ -2029,8 +2031,7 @@ fun cmdDiagnose(args: CliArguments): Int {
 fun cmdInstallOrList(args: CliArguments, isInstall: Bool): Int {
     String? root = findProjectRoot(currentDirectory());
     if (root == null) {
-        cli.eprint("error: no project.pad found in '${currentDirectory()}'.");
-        return 1;
+        return sayFailure("no project.pad found in '${currentDirectory()}'.");
     }
     warnOldManifest(root);
     return if (isInstall) runInstall(args, root as String) else runList(root as String);
@@ -2067,7 +2068,6 @@ export fun runCli(rawArgs: List<String>): Int {
     }
     if (rawArgs.length > 0 && rawArgs[0] == "bind") { return runBind(rawArgs[1:]); }
     CliArguments args = parseCliArgs(rawArgs);
-    terminalColors(!args.hasFlag("plain") && !args.hasFlag("no-color") && !args.hasFlag("json"));
     if (args.error != null) {
         cli.eprint("frog: ${args.error}");
         cli.eprint("Help: frog help");
@@ -2076,7 +2076,10 @@ export fun runCli(rawArgs: List<String>): Int {
     args.command = canonicalCommand(args.command);
     // Installation, entry selection and compilation can all discover the same manifest.
     Bool snapshot = ["check", "build", "run", "lower"].contains(args.command);
-    return withManifestInputs(snapshot, fun(): Int => dispatch(args));
+    Bool decorated = !args.hasFlag("plain") && !args.hasFlag("no-color") && !args.hasFlag("json") &&
+        !args.hasFlag("quiet") && !args.hasFlag("hook") && diagnosticFormat(args) == "human";
+    terminalColors(decorated);
+    return withFrogs(decorated, fun(): Int => withManifestInputs(snapshot, fun(): Int => dispatch(args)));
 }
 
 fun dispatch(args: CliArguments): Int {
@@ -2106,6 +2109,17 @@ fun dispatch(args: CliArguments): Int {
         return 0;
     }
     if (args.command == "repositories") { return repositories(args); }
+    if (args.hasFlag("horizontal") && args.hasFlag("vertical")) {
+        cli.eprint("frog: choose either --horizontal or --vertical.");
+        return 64;
+    }
+    if (args.command == "showcase") {
+        Bool horizontal = args.hasFlag("horizontal");
+        Bool vertical = args.hasFlag("vertical");
+        Bool animation = args.hasFlag("showcase-animation");
+        Bool line = if (animation) horizontal else oneLine(horizontal, vertical);
+        return showcase(frogVersion(), args.hasFlag("showcase-frames"), animation, line, !horizontal && !vertical);
+    }
     for (option in unportedOptions(args.command)) {
         if (args.hasFlag(option) || args.getValue(option) != null) { return refuseOption(args.command, option); }
     }
@@ -2238,19 +2252,6 @@ fun dispatch(args: CliArguments): Int {
     if (args.command == "key") { return runKey(args); }
     if (args.command == "login" || args.command == "logout") { return account(args); }
     if (args.command == "yank") { return yankVersion(args); }
-    if (args.command == "showcase") {
-        print("  (o.o)  the Froglet command-line tool");
-        print("Installed\n  + json 1.2.0\n  + text 0.3.1\n  2 packages in 0.4 s");
-        print("  (u.u)  Cannot resolve the dependencies");
-        var bank = "";
-        for (frame in 0..7) {
-            if (args.hasFlag("showcase-frames")) { print(bank + "(o.o)"); }
-            print(if (frame < 3) "Resolving dependencies  json" else "Downloading  text 0.3.1");
-            bank += "   ";
-        }
-        if (!args.hasFlag("showcase-frames")) { print("Done: the frog made it across"); }
-        return 0;
-    }
     if (args.command == "update" && args.hasFlag("self")) { return sayRefused("Self-update is unavailable for a development build."); }
     if (args.command == "install") { return cmdInstallOrList(args, true); }
     if (args.command == "search") { return runSearch(args); }

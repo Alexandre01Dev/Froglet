@@ -1,3 +1,4 @@
+import Cli.Frogs.{showFrogs, frogBanner};
 import Cli.Said.{styled, padded, frogRelease};
 import Host.Files.{environmentVariable};
 include std.platform as platform;
@@ -53,7 +54,8 @@ fun row(usage: String, description: String) {
 }
 
 export fun printWelcome(full: Bool, plain: Bool) {
-    if (!plain) { banner(); }
+    if (full && !plain && showFrogs()) { print(frogBanner(frogRelease())); print(""); }
+    else if (!plain) { banner(); }
     else { print(title() + " · the Froglet command-line tool"); }
     print(styled("Usage", "1") + "  frog <command> [options]");
     section("Start");
@@ -96,6 +98,7 @@ export fun printWelcome(full: Bool, plain: Bool) {
     row("add <package>", "Install from a registry or github:owner/repo");
     row("remove <package>", "Remove a dependency");
     row("install [--frozen]", "Install dependencies from frog.lock");
+    if (full) { row("showcase", "Preview the install animation without changing the project"); }
     row("update [package]", "Update project dependencies");
     row("list", "Show the dependency tree");
     if (full) {

@@ -382,6 +382,8 @@ fun referenceHelp(name: String): List<String>? {
             "  Installs exactly the versions in frog.lock; creates or completes the lock when the",
             "  manifest changed, keeping the versions already pinned while they still fit.",
             "  --frozen (for CI) fails instead of changing frog.lock.",
+            "  --horizontal shows progress on one line. --vertical shows the river crossing.",
+            "  --plain disables the animation and colours.",
             "",
             "  A package that would hold a capability frog.lock does not grant it — because the",
             "  lock is missing, or the manifest gained a dependency — is refused: on a terminal",
@@ -784,6 +786,14 @@ fun referenceHelp(name: String): List<String>? {
 }
 /// What this frog does besides the C# one, or in its place, for a command both have; the whole help of one it alone has.
 fun helpBesides(name: String): List<String> {
+    if (name == "showcase") {
+        return ["showcase [--horizontal | --vertical] [--showcase-frames | --showcase-animation]", "", "Preview the install animation and both results without installing anything.",
+            "--horizontal           glide across the water on one line",
+            "--vertical             hop across the river on logs",
+            "--showcase-frames      print six stills per layout (both by default)",
+            "--showcase-animation   print every frame (vertical by default)",
+            "--plain                print the steps without animation or colours"];
+    }
     if (name == "bench") {
         return ["bench <file> [--vs file]... [--exe path]... [--entry fn] [--runs N] [--warmup N] [--memory] [--json] [-- args...]",
             "Build once, warm up, then time fresh processes in rotating order. All stdout must agree.",
