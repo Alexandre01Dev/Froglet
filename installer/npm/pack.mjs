@@ -2,7 +2,7 @@
 // Packs the npm packages of Froglet (DESIGN-ZERO-CONFIG.md) from a checkout and frog binaries, with `npm pack`:
 // nothing is published.
 //
-//   node installer/npm/pack.mjs --frog linux-x64=<frog binary> [--frog win32-x64=<frog.exe> ...] [--version 0.0.2] [--out <folder>]
+//   node installer/npm/pack.mjs --frog linux-x64=<frog binary> [--frog win32-x64=<frog.exe> ...] [--version 0.0.2-b] [--out <folder>]
 //
 // With --cdn, produce the direct-install package and content-addressed gzip files instead.
 // It writes into <folder> (default: ./npm-out):
@@ -55,7 +55,7 @@ function parseArgs(argv) {
     if (options.frogs.length === 0) fail('give at least one --frog <os>-<cpu>=<binary>');
     if (!options.version) {
         const source = fs.readFileSync(path.join(repo, 'Tools/FrogCliSelfHost/src/Cli/Said.flet'), 'utf8');
-        options.version = /fun frogRelease\(\): String \{\s*return "(\d+\.\d+\.\d+)"/.exec(source)?.[1];
+        options.version = /fun frogRelease\(\): String \{\s*return "(\d+\.\d+\.\d+(?:-[a-z0-9]+(?:[.-][a-z0-9]+)*)?)"/.exec(source)?.[1];
         if (!options.version) fail('cannot read frogRelease(), pass --version');
     }
     return options;

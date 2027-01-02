@@ -49,6 +49,12 @@ function verify(binary, entry) {
 }
 
 async function main() {
+    const args = process.argv.slice(2);
+    const command = args.findIndex(arg => !['--plain', '--no-color', '-q', '--quiet', '-y', '--yes'].includes(arg));
+    if (args[command] === 'upgrade' || (args[command] === 'help' && args[command + 1] === 'upgrade')) {
+        const flags = args[command] === 'help' ? ['--help'] : args.slice(command + 1);
+        return require('./upgrade.js')(packageDir, flags);
+    }
     let binary = process.env.FROGLET_BINARY_PATH;
     if (!binary) {
         const entry = platformEntry();

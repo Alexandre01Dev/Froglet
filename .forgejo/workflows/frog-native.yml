@@ -82,6 +82,17 @@ jobs:
           export GIT_CONFIG_VALUE_0
           unset READ_TOKEN
           bash installer/native/made-elsewhere.sh fetch "${RELEASE_REF#refs/tags/frog-native-v}" "${FORGE%/}/$REPO.git"
+      - name: Build the CDN package from all five verified native archives
+        if: startsWith(forgejo.ref, 'refs/tags/frog-native-v')
+        shell: bash
+        env:
+          RELEASE_REF: ${{ forgejo.ref }}
+        run: |
+          set -euo pipefail
+          node -e 'if (Number(process.versions.node.split(".")[0]) < 18) process.exit(1)'
+          npm --version
+          node --test installer/npm/test/upgrade.test.mjs
+          python3 installer/native/npm_release.py native-dist "${RELEASE_REF#refs/tags/frog-native-v}" "$(git rev-parse HEAD)"
       - name: Upload the tested archives and update their channels
         if: startsWith(forgejo.ref, 'refs/tags/frog-native-v')
         shell: bash

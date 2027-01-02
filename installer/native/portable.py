@@ -22,7 +22,7 @@ def assemble(base, channel, binary, target, out, machine):
                 raise ValueError(member.name)
             files[member.name] = archive.extractfile(member).read()
     version, commit, platform = files['VERSION'].decode().splitlines()
-    if revision != commit or platform != 'osx-arm64' or not re.fullmatch(r'frog [0-9]+\.[0-9]+\.[0-9]+ \(native Froglet, zero \.NET\)', version):
+    if revision != commit or platform != 'osx-arm64' or not re.fullmatch(r'frog [0-9]+\.[0-9]+\.[0-9]+(?:-[a-z0-9]+(?:[.-][a-z0-9]+)*)? \(native Froglet, zero \.NET\)', version):
         raise ValueError('Unexpected base release')
     del files['bin/frog']
     data = binary.read_bytes()

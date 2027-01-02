@@ -25,31 +25,18 @@ def digest(data):
     return hashlib.sha256(data).hexdigest()
 
 
-def catalog(folder):
-    with tarfile.open(folder/'froglet.tgz', 'r:gz') as package:
-        def read(name):
-            return package.extractfile('package/' + name).read()
-        version = json.loads(read('package.json'))['version']
-        if not re.fullmatch(r'\d+\.\d+\.\d+', version):
-            raise ValueError('Invalid npm version')
-        checks = json.loads(read('checksums.json'))
-        platforms = json.loads(read('platforms.json'))
-        for item in REQUIRED:
-            if not read(item):
-                raise ValueError('Empty npm resource: ' + item)
-    lines = [f'Frog CLI | Native Froglet {version}', 'https://froglet.run/en/install',
-             'https://froglet.run/fr/install', '', f'Release {version} | SHA-256']
-    for name in ['froglet.tgz', 'install.sh', 'install.ps1']:
-        data = (folder/name).read_bytes()
-        if not data:
-            raise ValueError('Empty ' + name)
-        lines.append(f'{digest(data)}  {name}')
+VERSION = r'\d+\.\d+\.\d+(?:-[a-z0-9]+(?:[.-][a-z0-9]+)*)?'
+
+
+def native_binaries(folder, version, approved=None):
     revision = None
     for rid, platform in TARGETS.items():
         channel = f'native-{rid}.txt'
         commit, expected = (folder/channel).read_text().split()
-        if not re.fullmatch('[a-f0-9]{40}', commit) or (revision and revision != commit):
+        if not re.fullmatch('[a-f0-9]{40}', commit) or (not approved and revision and revision != commit):
             raise ValueError('Mixed or invalid revisions in ' + channel)
+        if approved and approved[rid] != (commit, expected):
+            raise ValueError('Unapproved archive in ' + channel)
         revision = commit
         windows = rid.startswith('win-')
         name = f'frog-{commit}-{rid}' + ('.zip' if windows else '.tar.gz')
@@ -66,7 +53,38 @@ def catalog(folder):
             for item in REQUIRED:
                 if not contents(item):
                     raise ValueError('Empty native resource: ' + item)
-            binary = digest(contents('bin/' + exe))
+            binary = contents('bin/' + exe)
+        if not binary:
+            raise ValueError('Empty executable: ' + name)
+        yield platform, exe, binary, rid, channel, expected, name
+
+
+def catalog(folder, approved=None, release=None):
+    with tarfile.open(folder/'froglet.tgz', 'r:gz') as package:
+        def read(name):
+            return package.extractfile('package/' + name).read()
+        meta = json.loads(read('package.json'))
+        if meta.get('name') != 'froglet':
+            raise ValueError('Unexpected npm package')
+        version = meta['version']
+        if not re.fullmatch(VERSION, version) or (release and version != release):
+            raise ValueError('Invalid npm version')
+        checks = json.loads(read('checksums.json'))
+        platforms = json.loads(read('platforms.json'))
+        if len(platforms) != len(TARGETS) or set(checks) != {'froglet-' + p for p in TARGETS.values()}:
+            raise ValueError('Expected exactly five npm platforms')
+        for item in REQUIRED + ['bin/frog.js', 'bin/download.js', 'bin/upgrade.js']:
+            if not read(item):
+                raise ValueError('Empty npm resource: ' + item)
+    lines = [f'Frog CLI | Native Froglet {version}', 'https://froglet.run/en/install',
+             'https://froglet.run/fr/install', '', f'Release {version} | SHA-256']
+    for name in ['froglet.tgz', 'install.sh', 'install.ps1']:
+        data = (folder/name).read_bytes()
+        if not data:
+            raise ValueError('Empty ' + name)
+        lines.append(f'{digest(data)}  {name}')
+    for platform, exe, data, rid, channel, expected, name in native_binaries(folder, version, approved):
+        binary = digest(data)
         key = 'froglet-' + platform
         rows = [p for p in platforms if p['os'] + '-' + p['cpu'] == platform]
         if (len(rows) != 1 or rows[0]['package'] != key or rows[0]['exe'] != exe or

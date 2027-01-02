@@ -30,7 +30,7 @@ def pack(src, exe, revision, dest, machine):
     rid = {('Darwin', 'arm64'): 'osx-arm64', ('Linux', 'x86_64'): 'linux-x64', ('Windows', 'AMD64'): 'win-x64'}[platform.system(), platform.machine()]
     windows = rid == 'win-x64'
     version = sp.check_output([exe, '--version'], text=True).strip()
-    if not re.fullmatch(r'frog [0-9]+\.[0-9]+\.[0-9]+(?:-selfhost)? \(native Froglet, zero \.NET\)', version):
+    if not re.fullmatch(r'frog [0-9]+\.[0-9]+\.[0-9]+(?:-[a-z0-9]+(?:[.-][a-z0-9]+)*)? \(native Froglet, zero \.NET\)', version):
         raise SystemExit('Requires a self-hosted Froglet executable')
     libs = exe.read_bytes().decode('latin-1') if windows else sp.check_output(['otool', '-L', exe] if rid.startswith('osx') else ['readelf', '-d', exe], text=True)
     if re.search(r'hostfxr\.dll|coreclr\.dll' if windows else r'hostfxr|coreclr|hostpolicy|libmono|libclrjit', libs, re.I):

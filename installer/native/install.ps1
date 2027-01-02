@@ -28,7 +28,7 @@
             if (!(Test-Path -LiteralPath (Join-Path $staged $file) -PathType Leaf)) { throw "Missing $file" }
         }
         $version = & (Join-Path $staged 'bin\frog.exe') --version
-        if ($LASTEXITCODE -ne 0 -or $version -cne $meta[0] -or $version -cnotmatch '^frog \d+\.\d+\.\d+ \(native Froglet, zero \.NET\)$') {
+        if ($LASTEXITCODE -ne 0 -or $version -cne $meta[0] -or $version -cnotmatch '^frog \d+\.\d+\.\d+(?:-[a-z0-9]+(?:[.-][a-z0-9]+)*)? \(native Froglet, zero \.NET\)$') {
             throw 'Cannot start this native Froglet build. Your previous install is unchanged.'
         }
         $release = Join-Path $root "$revision-win-x64-$id"

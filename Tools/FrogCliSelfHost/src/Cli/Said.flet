@@ -7,7 +7,7 @@ include std.cli as cli;
 
 /// Release shared by the native CLI, LSP, MCP, facts and bundled package metadata.
 export fun frogRelease(): String {
-    return "0.0.2";
+    return "0.0.2-b";
 }
 
 /// A refusal on its way to the command that prints it: a function that cannot answer keeps it here and gives null or false,

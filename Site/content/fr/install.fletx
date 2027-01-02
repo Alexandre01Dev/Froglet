@@ -1,4 +1,4 @@
-// from: 6d049514
+// from: cd7fc297
 // covers: installers.npm installers.github-release
 include std.dom;
 import site.{Page, Code, Xref, Install, Lead};
@@ -14,7 +14,11 @@ export fun App(): Node {
         <Code text={"frog --version\nfrog doctor --toolchain\nfrog new hello\ncd hello\nfrog check\nfrog run"}/>
         <p>Sans Clang, lancez le projet avec <code>frog run --vm</code>. Cette commande utilise la machine virtuelle intégrée au CLI Froglet.</p>
         <p>Pour compiler et exécuter des programmes en mode natif, installez les outils de ligne de commande Xcode sur macOS, Clang et les outils de compilation sur Linux, ou Clang, les outils de compilation Visual Studio C++ et le SDK Windows sur Windows. La commande <code>frog check</code> fonctionne sans compilateur C.</p>
-        <h2>Mettre à jour Froglet sous Windows x64</h2>
+        <h2>Mettre à jour avec npm</h2>
+        <p>À partir du lanceur npm <code>0.0.2-b</code>, la commande utilise npm et conserve la portée de l’installation, globale ou locale au projet. La vérification seule ne modifie aucun paquet.</p>
+        <Code text={"frog upgrade --check\nfrog upgrade"}/>
+        <p>Avec un ancien lanceur global, après publication de la nouvelle archive, relancez une fois <code>npm install -g https://get.froglet.run/froglet.tgz</code>. Pour une dépendance du projet, retirez <code>-g</code> et lancez la commande dans le projet. Les options <code>--back</code> et <code>--clean</code> ci-dessous concernent les installations natives.</p>
+        <h2>Mettre à jour l’installation native sous Windows x64</h2>
         <p>Avec une version qui prend en charge ces options, vérifiez la révision disponible, puis lancez la mise à jour si nécessaire.</p>
         <Code text={"frog upgrade --check\nfrog upgrade"}/>
         <p>Froglet vérifie l’empreinte SHA-256 du ZIP, puis teste le nouvel exécutable et son environnement avant de modifier le PATH utilisateur. Ouvrez un nouveau terminal et vérifiez <code>frog --version</code> et <code>frog doctor</code>. Si <code>FROG_NO_MODIFY_PATH=1</code>, utilisez le chemin affiché.</p>

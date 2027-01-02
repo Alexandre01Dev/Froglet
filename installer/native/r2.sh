@@ -42,6 +42,15 @@ printf 'frog %s (native Froglet, zero .NET)\n%s\nlinux-x64\n' "$version" "$revis
 cmp "$scratch/expected" "$scratch/version"
 # Those made elsewhere go with it (archives.txt). Every archive is sent and read back before the first channel changes.
 bash installer/native/made-elsewhere.sh check "$version"
+# Verify every asset locally before the first upload. The package was built without R2 credentials.
+python3 installer/native/npm_release.py native-dist "$version" "$revision" --check >"$scratch/npm-files"
+[[ "$(wc -l <"$scratch/npm-files")" -eq 5 ]]
+while read -r object; do
+    [[ "$object" =~ ^npm-[a-f0-9]{64}\.gz$ ]]
+    put "native-dist/$object" "$object" application/gzip 'public,max-age=31536000,immutable'
+    curl --proto '=https' -fsS --max-time 180 --retry 3 "https://get.froglet.run/$object" -o "$scratch/public"
+    cmp "native-dist/$object" "$scratch/public"
+done <"$scratch/npm-files"
 for channel in native-dist/native-*.txt; do
     read -r revision expected <"$channel"
     rid=${channel#native-dist/native-}; rid=${rid%.txt}
@@ -58,7 +67,16 @@ curl --proto '=https' -fsS --max-time 60 --retry 3 https://get.froglet.run/insta
 cmp installer/native/install.sh "$scratch/installer"
 if [[ -f native-dist/native-win-x64.txt ]]; then
     put installer/native/install.ps1 install.ps1 'text/plain; charset=utf-8' 'no-store'
+    curl --proto '=https' -fsS --max-time 60 --retry 3 https://get.froglet.run/install.ps1 -o "$scratch/installer"
+    cmp installer/native/install.ps1 "$scratch/installer"
 fi
 for channel in native-dist/native-*.txt; do
     put "$channel" "${channel#native-dist/}" text/plain 'no-store'
+done
+# Mutable pointers come last. Older npm installations keep using their content-addressed binaries.
+put native-dist/froglet.tgz froglet.tgz application/gzip 'no-store'
+put native-dist/native.txt native.txt 'text/plain; charset=utf-8' 'no-store'
+for file in native-dist/native-*.txt native-dist/froglet.tgz native-dist/native.txt; do
+    curl --proto '=https' -fsS --max-time 180 --retry 3 "https://get.froglet.run/${file##*/}" -o "$scratch/public"
+    cmp "$file" "$scratch/public"
 done

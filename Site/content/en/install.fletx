@@ -13,7 +13,11 @@ export fun App(): Node {
         <Code text={"frog --version\nfrog doctor --toolchain\nfrog new hello\ncd hello\nfrog check\nfrog run"}/>
         <p>Without Clang, start your project with <code>frog run --vm</code>. This uses the virtual machine built into the Froglet CLI.</p>
         <p>To compile and run native programs, install Xcode Command Line Tools on macOS, Clang and build tools on Linux, or Clang, Visual Studio C++ Build Tools and the Windows SDK on Windows. You can use <code>frog check</code> without a C compiler.</p>
-        <h2>Update Froglet on Windows x64</h2>
+        <h2>Update with npm</h2>
+        <p>Starting with npm launcher <code>0.0.2-b</code>, the command uses npm and keeps the existing global or project installation. Checking alone changes no packages.</p>
+        <Code text={"frog upgrade --check\nfrog upgrade"}/>
+        <p>With an older global launcher, once the new tarball is published, run <code>npm install -g https://get.froglet.run/froglet.tgz</code> once. For a project dependency, omit <code>-g</code> and run the command in the project. The <code>--back</code> and <code>--clean</code> options below apply to native installations.</p>
+        <h2>Update the native installation on Windows x64</h2>
         <p>With a release that supports these options, check the available revision and upgrade if needed.</p>
         <Code text={"frog upgrade --check\nfrog upgrade"}/>
         <p>Froglet checks the ZIP’s SHA-256 and tests the new executable and runtime before changing your user PATH. Open a new terminal and run <code>frog --version</code> and <code>frog doctor</code>. With <code>FROG_NO_MODIFY_PATH=1</code>, use the printed path.</p>

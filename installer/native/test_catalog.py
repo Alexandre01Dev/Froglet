@@ -9,6 +9,7 @@ import unittest
 import zipfile
 
 from catalog import catalog, digest, REQUIRED, TARGETS
+from npm_release import approved_archives, verify, HERE
 
 
 def tar(path, files):
@@ -21,6 +22,9 @@ def tar(path, files):
 
 class CatalogTests(unittest.TestCase):
     def setUp(self):
+        self.fixture("0.0.2")
+
+    def fixture(self, version):
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)
         self.folder = folder = Path(directory.name)
@@ -32,7 +36,7 @@ class CatalogTests(unittest.TestCase):
             exe = 'frog.exe' if system == 'win32' else 'frog'
             binary = rid.encode()
             files = {**resources, 'bin/' + exe: binary, 'VERSION':
-                     f'frog 0.0.2 (native Froglet, zero .NET)\n{commit}\n{rid}\n'.encode()}
+                     f'frog {version} (native Froglet, zero .NET)\n{commit}\n{rid}\n'.encode()}
             path = folder / (f'frog-{commit}-{rid}' + ('.zip' if system == 'win32' else '.tar.gz'))
             if system == 'win32':
                 with zipfile.ZipFile(path, 'w') as archive:
@@ -46,11 +50,49 @@ class CatalogTests(unittest.TestCase):
             platforms.append(dict(os=system, cpu=cpu, package=key, exe=exe, cdn=True))
             (folder/f'npm-{digest(binary)}.gz').write_bytes(gzip.compress(binary))
         self.files = {'package/' + key: value for key, value in resources.items()}
-        for name, value in [('package', dict(version='0.0.2')), ('platforms', platforms), ('checksums', checks)]:
+        for script in ('frog.js', 'upgrade.js', 'download.js'):
+            self.files['package/bin/' + script] = b'launcher'
+        for name, value in [('package', dict(name='froglet', version=version)), ('platforms', platforms), ('checksums', checks)]:
             self.files['package/' + name + '.json'] = json.dumps(value).encode()
         tar(folder/'froglet.tgz', self.files)
         (folder/'install.ps1').write_bytes(b'current\r\n')
         (folder/'install.sh').write_bytes(b'current\n')
+
+    def pins(self, version):
+        listing = self.folder/'archives.txt'
+        listing.write_text(''.join(f'{version} {rid} ' + (self.folder/f'native-{rid}.txt').read_text()
+                                   for rid in TARGETS if rid != 'linux-x64'))
+        return listing
+
+    def test_prerelease_readback(self):
+        version = '0.0.2-b'
+        self.fixture(version)
+        approved = approved_archives(self.folder, version, 'a'*40, self.pins(version))
+        for name in ['install.sh', 'install.ps1']:
+            (self.folder/name).write_bytes((HERE/name).read_bytes())
+        (self.folder/'native.txt').write_bytes(catalog(self.folder, approved, version))
+        self.assertEqual(len(verify(self.folder, version, approved)), 5)
+        (self.folder/'native.txt').write_bytes(b'stale')
+        with self.assertRaisesRegex(ValueError, 'catalogue'):
+            verify(self.folder, version, approved)
+
+    def test_missing_target_stops_publication(self):
+        listing = self.pins('0.0.2')
+        listing.write_text('\n'.join(line for line in listing.read_text().splitlines() if 'win-x64' not in line))
+        with self.assertRaisesRegex(ValueError, 'win-x64'):
+            approved_archives(self.folder, '0.0.2', 'a'*40, listing)
+
+    def test_unapproved_build(self):
+        approved = approved_archives(self.folder, '0.0.2', 'a'*40, self.pins('0.0.2'))
+        approved['win-x64'] = ('a'*40, 'b'*64)
+        with self.assertRaisesRegex(ValueError, 'Unapproved'):
+            catalog(self.folder, approved, '0.0.2')
+
+    def test_missing_launcher(self):
+        del self.files['package/bin/upgrade.js']
+        tar(self.folder/'froglet.tgz', self.files)
+        with self.assertRaises(KeyError):
+            catalog(self.folder)
 
     def test_hash_exact_script_bytes(self):
         before = catalog(self.folder)
@@ -59,7 +101,7 @@ class CatalogTests(unittest.TestCase):
         self.assertNotEqual(catalog(self.folder), before)
 
     def test_mixed_version(self):
-        self.files['package/package.json'] = b'{"version":"0.0.1"}'
+        self.files['package/package.json'] = b'{"name":"froglet","version":"0.0.1"}'
         tar(self.folder/'froglet.tgz', self.files)
         with self.assertRaisesRegex(ValueError, 'Version'):
             catalog(self.folder)

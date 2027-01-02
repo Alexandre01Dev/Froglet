@@ -14,6 +14,14 @@ frog check
 frog run
 ```
 
+## Updates
+
+Run `frog upgrade --check` to query the package source. Run `frog upgrade` to update through npm.
+The launcher preserves a global installation or updates the declaring project's dependency and lockfile.
+The official tarball follows `https://get.froglet.run/froglet.tgz`, including an explicitly promoted prerelease.
+Registry installations follow the configured registry's latest tag. Native `--back` and `--clean` do not apply.
+For older launchers, repeat the original install command once after the new tarball is published.
+
 Apple Silicon Macs and Linux x86-64 are supported. Intel Mac, Windows x64 and Linux ARM64 are experimental. Compiling native programs requires Clang and system build tools.
 
 - `frog new <name>` makes a project: `project.pad` and `main.flet`. It also writes the files an AI agent reads: `AGENTS.md`, `CLAUDE.md`, `.mcp.json` and `.claude/settings.json`. `--no-agent-files` leaves them out.
