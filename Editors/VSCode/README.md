@@ -450,3 +450,42 @@ whose sprite argument remains `Any`. Diagnostics intentionally avoid runtime-dep
 collection mutation, and dynamic range types. Untyped parameters remain gradual `Any` values and do not receive
 speculative operator diagnostics; statically impossible operands are still diagnosed. Ranges do not add range objects or
 destructuring.
+
+## Check the example corpus
+
+From the repository root, run the direct protocol tests with the built Froglet executable.
+
+```sh
+python3 Tools/FrogCliSelfHost/tests/lsp_examples.py /path/to/frog --output /tmp/frog-lsp
+```
+
+The native release job runs this check on Linux. For a second pass in a real VS Code extension
+host, install the extension dependencies and supply the editor executable. The host uses a temporary
+profile. The probe reads the diagnostics and requests a completion at a known position in each source.
+
+```sh
+npm ci --prefix Editors/VSCode --omit=dev --ignore-scripts
+python3 Tools/FrogCliSelfHost/tests/lsp_examples.py /path/to/frog --output /tmp/frog-lsp --code /path/to/code
+```
+
+On Windows, pass the path to `Code.exe` and use `frog.exe` or `frog-next.exe` as the server. Add `--lilyframe /path/to/LilyFrame` to include its documentation
+and `--extras` for a separate survey of skipped examples and files without an example manifest.
+Inspect `lsp.csv` and `vscode.jsonl` in the output directory. Success checks the requested suggestions
+and error diagnostics. It does not certify every possible completion position or run the examples.
+
+The direct check also edits each document in memory to request a member on a typed value.
+The check in VS Code requests a keyword or an in-scope name in the original document.
+The LSP selects the platform from the target header or filename and uses declared roles and
+variants from the nearest manifest. For a role family, it checks the first concrete member.
+
+For a trusted LilyFrame checkout, check the six server lessons in both languages in the layout
+used by the exported projects. This runs the local API generator with Node and installs local
+packages offline in temporary projects with the net, fs and ffi capabilities.
+
+```sh
+python3 -B Tools/FrogCliSelfHost/tests/lsp_lily_exports.py /path/to/frog /path/to/LilyFrame --output /tmp/lily-exports
+```
+
+The raw documentation scan keeps diagnostics on isolated desktop fragments and FrogLight
+test scripts visible. The desktop sources also run through the LSP in `examples/LilyServerDemo`
+when they match the copies in the documentation. See `assembled.csv` for the separate server checks.

@@ -1036,7 +1036,7 @@ def check_modules(c, frog, work):
     if os.name != "nt":
         children = subprocess.run(["pgrep", "-P", str(program.client.process.pid)], capture_output=True, text=True).stdout.split()
         c.check("no process is started for the foreign files", children == [], children)
-    files = sorted(os.path.relpath(os.path.join(at, f), program.folder) for at, _, names in os.walk(program.folder) for f in names)
+    files = sorted(pathlib.Path(at, f).relative_to(program.folder).as_posix() for at, _, names in os.walk(program.folder) for f in names)
     c.check("no file is written beside them", files == ["clib.flet", "main.flet", "native/tools.rs", "physics.h", "util.flet", "words.rs"], files)
     program.client.stop()
 
@@ -2254,7 +2254,7 @@ operations own { negate(n: Expression): Expression = "(-{n})" }
             c.check("open bundled source without a manifest: " + name, errors == [], errors)
         hits = program.ask("definition", branch, "test:Condition", delta=6) or []
         c.check("a bundled rule finds its sibling without opening the entry point",
-                len(hits) == 1 and hits[0]["uri"] == program.uri("froglet/statements/flet-condition.fgram"), hits)
+                len(hits) == 1 and same_uri(hits[0]["uri"], program.uri("froglet/statements/flet-condition.fgram")), hits)
         h = program.hover(branch, "test:Condition", delta=6)
         c.check("hover shows the documentation of the sibling piece", "\n\nA test before a block." in h, h)
         errors = program.errors("core.fgram", program.edit("core.fgram", 'operations core { broken( }'))

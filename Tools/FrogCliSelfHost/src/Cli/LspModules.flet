@@ -72,36 +72,36 @@ fun packagesOf(file: ParsedFile): FletInstalledPackageSet {
 }
 
 /// The folders the dotted imports of `file` may start from: the one its project names (`sources`); else its own, as when it is the
-/// entry, then the one of the program it is a part of: the root of its project, or without a project.pad the folder above that
-/// holds a main.flet.
+/// entry, then the nearest enclosing program and the project root. A project can contain several
+/// independent programs. Never search for an entry outside the project.
 export fun importFoldersOf(file: ParsedFile): List<String> {
     String path = getFullPath(file.home());
     String folder = getDirectoryName(path) ?? ".";
     FletProjectManifest? manifest = FletProjectManifestLoader.discover(path).manifest;
+    String? root = null;
     if (manifest != null) {
-        String root = getDirectoryName(getFullPath(manifest.filePath)) ?? ".";
+        String project = getDirectoryName(getFullPath(manifest.filePath)) ?? ".";
         if (manifest.sourcesFolder != null) {
-            return [getFullPath(combine(root, manifest.sourcesFolder as String))];
+            return [getFullPath(combine(project, manifest.sourcesFolder as String))];
         }
-        if (root == folder) {
-            return [folder];
-        }
-        return [folder, root];
+        if (project == folder) { return [folder]; }
+        root = project;
     }
+    List<String> choices = [folder];
     var above = getDirectoryName(folder);
     var steps = 0;
-    while (above != null && above != folder && steps < 6) {
-        if (fileExists(combine(above, "main.flet"))) {
-            return [folder, above as String];
-        }
-        String? next = getDirectoryName(above);
-        if (next == above) {
+    while (above != null && above != folder && above != root && steps < 6) {
+        if (fileExists(combine(above, "main.flet")) || fileExists(combine(above, "main.fletx"))) {
+            choices.add(above as String);
             break;
         }
+        String? next = getDirectoryName(above);
+        if (next == above) { break; }
         above = next;
         steps += 1;
     }
-    return [folder];
+    if (root != null) { choices.add(root as String); }
+    return choices;
 }
 
 /// The folder a check of `file` takes its dotted imports from (FletHost.importRoot): null for its own, else the program's, when one
@@ -117,9 +117,11 @@ export fun importRootOf(file: ParsedFile, workspace: LspWorkspace): String? {
             continue;
         }
         String relative = named.written.replace(".", separator());
-        if (fileOfModule(getFullPath(combine(folders[0], relative)), platform, workspace.host, true, workspace) == null &&
-                fileOfModule(getFullPath(combine(folders[1], relative)), platform, workspace.host, true, workspace) != null) {
-            return folders[1];
+        for (start in folders) {
+            if (fileOfModule(getFullPath(combine(start, relative)), platform, workspace.host, true, workspace) != null) {
+                if (start != folders[0]) { return start; }
+                break;
+            }
         }
     }
     return null;

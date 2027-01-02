@@ -1508,7 +1508,7 @@ export class LspServer {
                     return;
                 }
                 ParsedFile file = this.workspace.parse(doc.path, doc.text, doc.codes);
-                made = analyzeFile(doc.path, FileText(doc.text, doc.codes), this.hostFor(headedTarget(file.tree)), importRootOf(file, this.workspace));
+                made = analyzeFile(doc.path, FileText(doc.text, doc.codes), this.hostFor(headedTarget(file.tree)), importRootOf(file, this.workspace), file.tree);
             });
         } catch (error: Error) {
             cli.eprint("frog lsp: the check of " + doc.path + " failed: " + error.message);

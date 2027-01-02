@@ -2,6 +2,10 @@
 // file, from the same pipeline (CompileDriver.compileSource with the host `frog check` uses, the repeats dropped, the
 // hints of Diagnostics/Hints.flet and MossHints.flet added), read through Host/Files.flet, which answers with the
 // editor's text for the files it holds open. Nothing is written.
+import Compilation.SourceModuleGraph.{DefaultPlatformSelection};
+import ProjectSystem.FletProjectManifestLoader.{FletProjectManifestLoader, FletProjectManifestResult};
+import ProjectSystem.FletProjectManifest.{FletProjectManifest};
+import ProjectSystem.PadPlatforms.{PadPlatforms};
 import Host.Chars.{codeUnitsOf};
 import Host.Files.{readAllText, FileText};
 import Host.FileSystem.{combine, getDirectoryName, getFileName};
@@ -48,6 +52,8 @@ export fun checkHostFor(target: String, finder: LanguageFinder): FletHost {
         targetWeb(host, false);
         host.isForPage = true;
         host.takesExtern = false;
+    } else if (DefaultPlatformSelection.platformNames().contains(target)) {
+        host.platform = target;
     }
     return host;
 }
@@ -93,21 +99,50 @@ export fun headedTarget(file: SyntaxTree): String {
             return header.names[0].text;
         }
     }
+    String name = getFileName(file.text.filePath);
+    for (platform in DefaultPlatformSelection.platformNames()) {
+        if (name.endsWith(".${platform}.flet") || name.endsWith(".${platform}.fletx")) { return platform; }
+    }
     return "";
+}
+
+/// Use a file's own profile for its editor check. A role family names several concrete
+/// roles, of which the first declared member is a valid context for the shared source.
+fun selectHeaders(file: SyntaxTree, host: FletHost) {
+    for (header in file.root.selectionHeaders) {
+        if (header.names.length != 1) { continue; }
+        String name = header.names[0].text;
+        if (header.keyword.text != "variant" && header.keyword.text != "role") { continue; }
+        PadPlatforms? pad = FletProjectManifestLoader.discover(file.text.filePath).manifest?.definitions;
+        if (pad == null) { return; }
+        if (header.keyword.text == "variant" && pad.variants.contains(name)) { host.requestedVariant = name; }
+        if (header.keyword.text == "role" && pad.isRole(name)) {
+            if (pad.roleGroups.contains(name) && pad.members[name].length > 0) {
+                host.requestedRole = pad.members[name][0];
+            } else {
+                host.requestedRole = name;
+            }
+        }
+    }
 }
 
 /// Checks the file `path` whose text is `text` (the editor's), as `frog check --no-fix <path>` does. `importRoot`: the folder that
 /// its imports start from, when it is not its own.
-export fun analyzeFile(path: String, text: FileText, host: FletHost, importRoot: String? = null): LspAnalysis {
+export fun analyzeFile(path: String, text: FileText, host: FletHost, importRoot: String? = null, tree: SyntaxTree? = null): LspAnalysis {
     Duration start = now();
+    String previousVariant = host.requestedVariant;
+    String previousRole = host.requestedRole;
     host.importRoot = importRoot;
     Bool previous = host.omitDebugTables;
     host.omitDebugTables = true;
     CompiledSource? made = null;
     try {
+        if (tree != null) { selectHeaders(tree, host); }
         made = compileSource(SourceText.fromCodes(text.text, text.codes, path), host);
     } finally {
         host.importRoot = null;
+        host.requestedVariant = previousVariant;
+        host.requestedRole = previousRole;
         host.omitDebugTables = previous;
     }
     CompiledSource compiled = made as CompiledSource;

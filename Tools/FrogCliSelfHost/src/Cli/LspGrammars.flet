@@ -280,6 +280,13 @@ fun grammarsFor(path: String, open: Map<String, String>): Map<String, String> {
     return found;
 }
 
+/// Git may check out the embedded LF sources with CRLF on Windows. The same
+/// lines and columns still identify a declaration in that checkout.
+fun matchesShipped(path: String, source: FgramSource): Bool {
+    String? text = readTextAlone(path);
+    return text != null && text.replace("\r\n", "\n") == source.text.replace("\r\n", "\n");
+}
+
 /// A shipped piece is embedded in frog. A location needs a real file with that very text.
 fun shippedPath(source: FgramSource): String? {
     String? bin = frogFolder();
@@ -287,12 +294,12 @@ fun shippedPath(source: FgramSource): String? {
     if (relative == null) { return null; }
     if (bin != null) {
         String bundled = combineAll([bin, "froglet.grammar", relative]);
-        if (readTextAlone(bundled) == source.text) { return bundled; }
+        if (matchesShipped(bundled, source)) { return bundled; }
     }
     String? root = findRepoRootFrom(environmentVariable("FROG_REPO_ROOT")) ?? findRepoRootFrom(bin);
     if (root == null) { return null; }
     String path = combineAll([root, "Tools", "FletSelfHost", "Bundled", "froglet.grammar", relative]);
-    return if (readTextAlone(path) == source.text) path else null;
+    return if (matchesShipped(path, source)) path else null;
 }
 
 /// A single declaration in an ordinary, self-contained grammar is already in the editor's index. A piece, an
