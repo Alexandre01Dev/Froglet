@@ -66,32 +66,34 @@ class CatalogTests(unittest.TestCase):
         return listing
 
     def test_auto_release_only_from_dedicated_manifest_commit(self):
-        source = 'export fun frogRelease(): String { return "0.0.2-b"; }'
-        pins = self.pins('0.0.2-b')
-        self.assertEqual(plan(AUTO, pins, source, True), '0.0.2-b')
-        self.assertEqual(plan(TAG + '0.0.2-b', pins, source, False), '0.0.2-b')
+        source = 'export fun frogRelease(): String { return "0.0.2-c"; }'
+        pins = self.pins('0.0.2-c')
+        self.assertEqual(plan(AUTO, pins, source, True), '0.0.2-c')
+        self.assertEqual(plan(TAG + '0.0.2-c', pins, source, False), '0.0.2-c')
         self.assertFalse(plan(AUTO, pins, source, False))
-        for ref in ('refs/heads/main', 'refs/heads/release/native-v0.0.2', 'refs/heads/release/native-froglet-20261230'):
+        for ref in ('refs/heads/main', 'refs/heads/release/native-v0.0.2',
+                    'refs/heads/release/native-v0.0.2-b', 'refs/heads/release/native-froglet-20261230'):
             self.assertFalse(plan(ref, pins, source, True))
         with self.assertRaisesRegex(ValueError, 'does not match'):
             plan(TAG + '0.0.2', pins, source, True)
 
     def test_only_new_pins_can_trigger_a_release(self):
-        text = self.pins('0.0.2-b').read_text()
+        text = self.pins('0.0.2-c').read_text()
         self.assertNotEqual(current_rows(''), current_rows(text))
         reordered = '\n'.join(reversed(text.splitlines()))
         self.assertEqual(current_rows(text), current_rows('# note\n0.0.2 osx-x64 old old\n' + reordered))
 
     def test_auto_release_waits_for_matching_external_builds(self):
-        source = 'export fun frogRelease(): String { return "0.0.2-b"; }'
+        source = 'export fun frogRelease(): String { return "0.0.2-c"; }'
         self.assertFalse(plan(AUTO, self.pins('0.0.2'), source, True))
-        pins = self.pins('0.0.2-b')
+        self.assertFalse(plan(AUTO, self.pins('0.0.2-b'), source, True))
+        pins = self.pins('0.0.2-c')
         complete = pins.read_text()
         for line in complete.splitlines(keepends=True):
             pins.write_text(complete.replace(line, ''))
             self.assertFalse(plan(AUTO, pins, source, True))
             with self.assertRaisesRegex(ValueError, 'Waiting'):
-                plan(TAG + '0.0.2-b', pins, source, True)
+                plan(TAG + '0.0.2-c', pins, source, True)
         pins.write_text(complete + complete)
         with self.assertRaisesRegex(ValueError, 'duplicate'):
             plan(AUTO, pins, source, True)
@@ -100,7 +102,7 @@ class CatalogTests(unittest.TestCase):
             plan(AUTO, pins, source, True)
 
     def test_prerelease_readback(self):
-        version = '0.0.2-b'
+        version = '0.0.2-c'
         self.fixture(version)
         approved = approved_archives(self.folder, version, 'a'*40, self.pins(version))
         for name in ['install.sh', 'install.ps1']:

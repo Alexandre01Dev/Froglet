@@ -1,7 +1,7 @@
 name: Native Froglet CLI
 on:
   push:
-    branches: [release/native-froglet-20261230, release/native-v0.0.2-b]
+    branches: [release/native-froglet-20261230, release/native-v0.0.2-c]
     tags: ['frog-native-v*']
 jobs:
   verify:

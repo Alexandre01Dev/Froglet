@@ -1,6 +1,6 @@
 {
   "name": "froglet",
-  "version": "0.0.2-b",
+  "version": "0.0.2-c",
   "description": "frog, the Froglet command: compiler, checker, repairs (frog fix), MCP server and project starter, with the text an AI agent reads offline.",
   "license": "MPL-2.0",
   "bin": {

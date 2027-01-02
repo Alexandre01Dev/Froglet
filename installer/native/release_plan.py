@@ -1,4 +1,4 @@
-"""Select a release only for a native tag or the dedicated 0.0.2-b staging branch."""
+"""Select a release only for a native tag or the dedicated 0.0.2-c staging branch."""
 import re
 import subprocess
 import sys
@@ -6,7 +6,7 @@ import sys
 from catalog import TARGETS, VERSION
 from npm_release import HERE, external_pins
 
-VERSION_AUTO = '0.0.2-b'
+VERSION_AUTO = '0.0.2-c'
 AUTO = 'refs/heads/release/native-v' + VERSION_AUTO
 TAG = 'refs/tags/frog-native-v'
 
