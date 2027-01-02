@@ -23,3 +23,21 @@ source pushes leave the public channels untouched. No manual tag is needed.
 
 The manual `frog-native-v<version>` tag path remains available for releases. Do not
 also tag a version already published by the automatic job. No npm registry is used.
+
+## Check the language server in an extracted archive
+
+The native CLI includes the language server. Editors can start it with
+`frog lsp --stdio` (`frog.exe lsp --stdio` on Windows). The VS Code extension
+is installed separately. In 0.0.2-c, `frog doctor` looks for a separate
+`froglet-lsp` launcher on PATH, so a clean profile can report a missing
+language server even when the built-in server is working.
+
+From the matching source checkout, point the example tests at the extracted
+executable. Use a fresh directory for the results.
+
+```sh
+python3 -B Tools/FrogCliSelfHost/tests/lsp_examples.py /path/to/bin/frog --output /path/to/results
+```
+
+Check the diagnostics and completions in `lsp.csv`. The process must exit
+successfully with zero required checks failed.
