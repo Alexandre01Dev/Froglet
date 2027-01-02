@@ -98,6 +98,8 @@ export class Installer {
     var projectDirectory: String;
     var manifest: FletProjectManifest;
     var allowed: List<String>;
+    // An interactive confirmation belongs only to the package named in the prompt.
+    var allowedPackage: String = "";
     var frozen: Bool;
     /// The folder packages by name, and the names in the order they were met.
     var packages: Map<String, FolderPackage> = {};
@@ -432,7 +434,7 @@ export class Installer {
                 described.add("${capability} (${FletCapabilities.describe(capability)})");
             }
             this.outcome.granted.add("${entry.name} ${entry.version} may use ${described.join(", ")}");
-            if (FletCapabilities.missing(added, this.allowed).length == 0) {
+            if ((this.allowedPackage == "" || this.allowedPackage == entry.name) && FletCapabilities.missing(added, this.allowed).length == 0) {
                 continue;
             }
             String how = if (before == null) "${entry.name} ${entry.version} (not granted anything in frog.lock yet) wants "
@@ -452,7 +454,7 @@ export class Installer {
         Bool one = asks.length == 1;
         this.outcome.refuse((if (one) "A package would reach more than frog.lock grants it:\n" else "Packages would reach more than frog.lock grants them:\n") +
             asks.join("\n") + "\nfrog never grants a capability silently: a version that suddenly wants more is how a taken-over package\n" +
-            "starts. Only 'frog add' grants without asking, and it prints what it grants.",
+            "starts. Review the package before granting permissions.",
             "If you trust ${if (one) "it" else "them"}, run the same command again with ${options.join(" ")}.", "New capabilities need your approval");
     }
 

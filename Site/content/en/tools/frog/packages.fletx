@@ -14,11 +14,21 @@ export fun App(): Node {
             model; <Xref page="book/21-frog-and-frogpkg">the chapter</Xref> walks through it.
         </p>
         <Note>
-            The native CLI resolves Froglet libraries from folders and registries. Start with a folder for an offline example. Git sources need a client that supports them. See <Xref page="ffi/foreign-files#packages-of-other-languages">packages of other languages</Xref> for Rust, Python, Java and .NET.
+            The native CLI resolves Froglet libraries from folders and registries. Start with a folder for an offline example. GitHub imports require Git. See <Xref page="ffi/foreign-files#packages-of-other-languages">packages of other languages</Xref> for Rust, Python, Java and .NET.
         </Note>
 
         <p>Run <code>frog install</code> once to create <code>frog.lock</code> before using <code>frog install --frozen</code> or <code>frog ai list</code>.</p>
-        <p><code>frog repositories</code> shows Froglet package registries and <code>frog list</code> shows installed dependencies. For Rust, <code>frog add rust:regex</code> uses Cargo. For LilyFrame follow the <Xref page="install">GitHub installation steps</Xref>.</p>
+        <h2>Choose a library and its source</h2>
+        <p>The default registry is <code>https://frogpkg.com</code>. Check the active registry, named alternatives and installed packages in your project.</p>
+        <Code text={"frog repositories\nfrog repositories --json\nfrog list"}/>
+        <p>Use <code>frog add lily.router</code> for the published router. For <Xref page="tools/packages/git">GitHub</Xref> sources, choose a line below. Use a single source per package.</p>
+        <Code text={"frog add github:Alexandre01Dev/LilyFrame\nfrog add github:Alexandre01Dev/LilyFrame/packages/lily.app --allow-capability fs\nfrog add github:Alexandre01Dev/LilyFrame/packages/lily.router\nfrog add github:Alexandre01Dev/LilyFrame/packages/lily.workspace"}/>
+        <p>For caching, forms or server-side rendering, install these modules separately. They need no extra permissions.</p>
+        <Code text={"frog add github:Alexandre01Dev/LilyFrame/packages/lilyframe.cache\nfrog add github:Alexandre01Dev/LilyFrame/packages/lilyframe.forms\nfrog add github:Alexandre01Dev/LilyFrame/packages/lilyframe.ssr"}/>
+        <p>For a script, after reviewing the code, use <code>frog add github:Alexandre01Dev/LilyFrame --allow-capability net</code>. The <code>lily.app</code> generator needs file access. Routing and panels need no extra permissions.</p>
+        <h2>Libraries from other languages</h2>
+        <Code text={"frog add rust:regex\nfrog add java:org.slf4j:slf4j-api\nfrog add python:requests\nfrog add csharp:Newtonsoft.Json\nfrog add c zstd"}/>
+        <p>Choose one line at a time. Rust uses Cargo, Java requires a JDK, Python needs its environment and C# needs the .NET SDK. The C command looks for an installed system library. External tools use their own package sources. Python and C# installation is unavailable in the tested Windows build.</p>
         <h2>Synopsis</h2>
         <Code text={"frog install [--frozen] [--allow-capability <c>]…   (alias i)\nfrog list                                          (alias ls)\n\nfrog add <package>[@range]…\nfrog remove <package>… (alias rm)\nfrog update [package[@version]…] (alias up)\nfrog search <text>"}/>
 
@@ -56,7 +66,7 @@ export fun App(): Node {
             and <code>frog.lock</code> records what each package was granted. The compiler refuses package code that
             reaches more. A package that asks for something new is refused until you accept it:
         </p>
-        <Code text={"frog install\nerror: New capabilities need your approval\n  A package would reach more than frog.lock grants it:\n    • text 0.1.0 (not granted anything in frog.lock yet) wants net (network access: servers, sockets, HTTP)\n  frog never grants a capability silently: a version that suddenly wants more is how a taken-over package\n  starts. Only 'frog add' grants without asking, and it prints what it grants.\n  → If you trust it, run the same command again with --allow-capability net."}/>
+        <Code text={"frog install\nerror: New capabilities need your approval\n  A package would reach more than frog.lock grants it:\n    • text 0.1.0 (not granted anything in frog.lock yet) wants net (network access: servers, sockets, HTTP)\n  frog never grants a capability silently: a version that suddenly wants more is how a taken-over package\n  starts. Review the package before granting permissions.\n  → If you trust it, run the same command again with --allow-capability net."}/>
         <Code text={"frog install --allow-capability net\nInstalled\n  + text 0.1.0\n  1 package\n  granted: text 0.1.0 may use net (network access: servers, sockets, HTTP)"}/>
         <p>
             <code>--allow-capability</code> may be repeated, or given a list (<code>net,fs</code>). The
@@ -97,9 +107,7 @@ export fun App(): Node {
                 <tr><td><code>json</code></td><td>the newest version. A pre-release, a yanked version, and a version less than 24 hours old are passed over</td></tr>
                 <tr><td><code>json@~1.2</code>, <code>{"text@\">=0.3 <0.5\""}</code></td><td>that range</td></tr>
                 <tr><td><code>json@1.4.0</code></td><td>exactly that version, even if it is less than 24 hours old</td></tr>
-                <tr><td><code>git+https://host/user/repo@v1.2.0</code></td><td>a package from Git, at a tag or a full commit (<Xref page="tools/packages/git">Git sources</Xref>)</td></tr>
-                <tr><td><code>github:user/repo@v1.2.0</code></td><td>the same on GitHub</td></tr>
-                <tr><td><code>../mylib</code></td><td>a folder on your machine</td></tr>
+                <tr><td><code>github:owner/repo/packages/name@v1.2.0</code></td><td>one GitHub package at a specific tag</td></tr>
             </tbody>
         </table>
         <p>

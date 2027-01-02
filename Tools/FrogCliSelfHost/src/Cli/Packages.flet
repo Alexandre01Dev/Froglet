@@ -1,5 +1,8 @@
 import Cli.CapabilityOptions.{AllowedCapabilities};
-import Cli.RegistryInstall.{RegistryInstall};
+import Cli.RegistryInstall.{RegistryInstall, unpackPackage};
+import Cli.WorkingFolders.{workingFolder, retireFolder, moveFolder, migrationLink};
+import Cli.NativeToolchain.{isWindowsHost, findOnPath};
+import Cli.Tools.{toolOutput};
 // The packages of other languages in a project: `frog add rust regex`, `frog remove`, `frog update`, and their part of `frog install`.
 // project.pad says which and in what versions, frog.lock pins every one with its hash, and each language's own tool, in its own file
 // (PackagesRust.flet and its like), chooses the versions and downloads them. These commands, and `frog search`, are the only ones that
@@ -21,7 +24,7 @@ import ProjectSystem.FletProjectManifestLoader.{FletProjectManifestLoader, FletP
 import ProjectSystem.FletDependencyLock.{FletDependencyLock};
 import ProjectSystem.FletPackageNaming.{FletPackageNaming};
 import ProjectSystem.FletCapabilities.{FletCapabilities};
-import ProjectSystem.FletVersions.{splitText, FletSemanticVersion};
+import ProjectSystem.FletVersions.{splitText, madeOf, asciiLetters, asciiDigits, FletSemanticVersion};
 import Foreign.ForeignModel.{ForeignLanguage, foreignLanguageNamed, foreignC, foreignRust, foreignPython, foreignJava};
 import Foreign.PythonHome.{PythonHome, environmentIn};
 import Foreign.PythonPackages.{projectEnvironment, modulesOf};
@@ -29,8 +32,8 @@ import Foreign.RustPackage.{RustPackage, rustPackageIn, crateFolder};
 import Text.SourceText.{SourceText};
 import Text.TextPosition.{TextPosition};
 import Diagnostics.Diagnostic.{Diagnostic};
-import Host.Files.{readAllBytes, readAllText, writeAllBytes, writeAllText, FileText};
-import Host.FileSystem.{combine, currentDirectory, getFileName};
+import Host.Files.{createFolder, readAllBytes, readAllText, writeAllBytes, writeAllText, FileText};
+import Host.FileSystem.{combine, isDirectory, fileExists, currentDirectory, getFileName};
 include std.cli as cli;
 
 /// `regex`, `regex@1.10`: a package as a command names it. `error` when it names none.
@@ -204,7 +207,7 @@ class PackageChange {
         this.foreign = foreign;
     }
 
-    fun install(args: CliArguments): Bool {
+    fun install(args: CliArguments, confirmed: List<String>? = null, confirmedName: String = ""): Bool {
         FletProjectManifest? manifest = this.project.manifest();
         if (manifest == null) {
             return false;
@@ -221,7 +224,8 @@ class PackageChange {
             cli.eprint("frog: ${allowed.error}");
             return false;
         }
-        Installer installer = Installer(manifest, this.project.root, allowed.names, false);
+        Installer installer = Installer(manifest, this.project.root, confirmed ?? allowed.names, false);
+        if (confirmed != null) { installer.allowedPackage = confirmedName; }
         installer.foreign = this.foreign;
         installer.registry.configure(args);
         InstallOutcome outcome = installer.run();
@@ -334,7 +338,111 @@ fun changePackages(args: CliArguments): Int {
     return 0;
 }
 
+
+/// A GitHub dependency becomes an ordinary, portable folder dependency. Never check out a
+/// remote working tree into the application or evaluate its build scripts.
+fun addGitHub(args: CliArguments, spec: String): Int {
+    List<String> parts = splitText(spec.substring(7), "@");
+    List<String> path = splitText(parts[0], "/");
+    String usage = "Expected github:owner/repo[/package/folder][@tag-or-full-commit]. Add one GitHub package at a time.";
+    if (args.positionals.length != 1 || parts.length > 2 || path.length < 2) { return sayUsage("add", usage); }
+    for (part in splitText(spec.substring(7).replace("@", "/"), "/")) {
+        if (part == "" || part.startsWith("-") || part.startsWith(".") || part.endsWith(".") || part.contains("..") ||
+            !madeOf(part, asciiLetters() + asciiDigits() + "_-.")) { return sayUsage("add", usage); }
+    }
+    if (parts.length == 2 && parts[1].contains("/")) { return sayUsage("add", usage); }
+    if (args.hasFlag("offline")) { return sayRefused("Adding a GitHub package requires network access. Use frog install --frozen for a vendored project."); }
+    EditedProject project = EditedProject(true);
+    FletProjectManifest? before = project.manifest();
+    if (before == null) { return 1; }
+    if (!project.edit.isBlock()) { return sayRefused("Use a project block in project.pad to add a folder dependency."); }
+    String? git = findOnPath(if (isWindowsHost()) "git.exe" else "git");
+    if (git == null) { return sayRefused("Install Git and put it on PATH to use github: packages."); }
+    String stage = workingFolder(project.root);
+    if (stage == "") { return sayRefused("Cannot create a temporary folder in the project."); }
+    try {
+        return fetchGitHub(args, project, before, git, stage, path, if (parts.length == 2) parts[1] else "");
+    } catch (error: Error) {
+        return sayRefused("Cannot fetch ${spec}. Check the repository, package folder and revision. ${error.message}");
+    } finally {
+        if (!retireFolder(stage, project.root)) { cli.eprint("Check the temporary folder ${stage}."); }
+    }
+}
+
+fun fetchGitHub(args: CliArguments, project: EditedProject, before: FletProjectManifest, git: String, stage: String, path: List<String>, requested: String): Int {
+    String repo = "${path[0]}/${path[1]}";
+    String source = combine(stage, "repo");
+    String url = "https://github.com/${repo}.git";
+    toolOutput(git, ["clone", "--quiet", "--no-checkout", "--depth=1", "--filter=blob:none", "--", url, source]);
+    var revision = "HEAD";
+    if (requested != "") {
+        String target = if (requested.length == 40 && madeOf(requested.toLower(), "abcdef0123456789")) requested else "refs/tags/${requested}";
+        toolOutput(git, ["-C", source, "fetch", "--quiet", "--depth=1", "--no-tags", "origin", target]);
+        revision = "FETCH_HEAD";
+    }
+    String commit = toolOutput(git, ["-C", source, "rev-parse", "--verify", revision + "^{commit}"]).trim();
+    if (commit.length != 40 || !madeOf(commit, "abcdef0123456789")) { return sayRefused("Git did not identify a commit."); }
+    var folder = path[2:].join("/");
+    if (folder == "" && toolOutput(git, ["-C", source, "ls-tree", "--name-only", commit, "--", "project.pad"]).trim() == "") {
+        folder = "packages/" + path[1].toLower();
+    }
+    String tree = if (folder == "") commit else commit + ":" + folder;
+    String archive = combine(stage, "package.zip");
+    String unpacked = combine(stage, "package");
+    toolOutput(git, ["-C", source, "archive", "--format=zip", "-0", "--output=" + archive, tree]);
+    List<UInt8>? bytes = readAllBytes(archive);
+    if (bytes == null || !unpackPackage(bytes, unpacked)) {
+        return sayRefused("Expected a source package with project.pad in ${repo}/${folder}.");
+    }
+    FletProjectManifest? package = FletProjectManifestLoader.read(combine(unpacked, "project.pad"), true).manifest;
+    if (package == null) { return sayRefused("Invalid project.pad in ${repo}/${folder}."); }
+    String name = package.package.name ?? "";
+    if (!FletPackageNaming.isValid(name) || name == before.package.name) { return sayRefused("Expected a named dependency distinct from your project."); }
+    for (dep in package.package.dependencies) {
+        if (dep.path != null) { return sayRefused("${name} requires local folders. Use a checkout that includes its dependencies."); }
+    }
+    if (package.package.foreign.length > 0) { return sayRefused("Review packages with foreign dependencies in a local checkout first."); }
+    String relative = "vendor/${name}-${commit}";
+    String destination = combine(project.root, relative);
+    String vendor = combine(project.root, "vendor");
+    for (dep in before.package.dependencies) {
+        if (dep.name == name) {
+            if (dep.path == relative && isDirectory(destination) && !migrationLink(vendor) && !migrationLink(destination)) {
+                print("${name} already refers to ${relative}. Run frog install --frozen to check the lock.");
+                return 0;
+            }
+            return sayRefused("${name} already has a source. Review it before running frog remove ${name}.");
+        }
+    }
+    if (migrationLink(vendor) || (!isDirectory(vendor) && !createFolder(vendor)) ||
+        migrationLink(destination) || isDirectory(destination) || fileExists(destination)) {
+        return sayRefused("Cannot create ${relative}. Existing files and links are never replaced.");
+    }
+    project.edit.setDependency(name, "", [], relative);
+    if (project.manifest() == null) { return 1; }
+    print("GitHub ${repo}/${folder} at ${commit} -> ${relative}");
+    List<String>? grants = null;
+    if (cli.isTerminal() && args.getValues("allow-capability").length == 0 && package.package.capabilities.length > 0) {
+        cli.eprint("Allow ${name} to use ${package.package.capabilities.join(", ")}? [y/N]");
+        String answer = (cli.readLine() ?? "").trim().toLower();
+        if (answer != "y" && answer != "yes") { return sayRefused("Permission declined. Nothing installed."); }
+        grants = package.package.capabilities;
+    }
+    if (moveFolder(unpacked, destination) != 0) { return sayRefused("Cannot create ${relative}."); }
+    PackageChange change = PackageChange(project, ForeignInstall(args));
+    if (!change.install(args, grants, name)) {
+        if (moveFolder(destination, unpacked) != 0) { cli.eprint("Check the unused folder ${relative}."); }
+        return 1;
+    }
+    if (!change.save()) { return 1; }
+    printChanges(change.outcome as InstallOutcome, []);
+    print("Commit ${relative} with project.pad and frog.lock.");
+    return 0;
+}
+
 export fun runAdd(args: CliArguments): Int {
+    String spec = args.firstPositional() ?? "";
+    if (spec.startsWith("github:")) { return addGitHub(args, spec); }
     if (frogPackages(args)) { return changePackages(args); }
     PackageWords words = PackageWords("add", args.positionals);
     if (words.error == null && words.language == foreignC && words.specs.length > 0) {

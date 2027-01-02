@@ -25,7 +25,12 @@ export fun App(): Node {
         <Code text={"frog doctor --toolchain\nfrog new pond"}/>
         <p>Read the checks for your system. Then open the new folder and follow <Xref page="book/01-hello">the first lesson</Xref>. To check the project without running it, use <Xref page="tools/frog/check">frog check</Xref> in that folder.</p>
         <h2>Install LilyFrame from GitHub</h2>
-        <p>Froglet uses <code>https://frogpkg.com</code> by default. Check the active registry with <code>frog repositories</code>. To get all the LilyFrame modules together, clone the <a href="https://github.com/Alexandre01Dev/LilyFrame">GitHub repository</a> next to your project. Start in the parent folder.</p>
+        <p>With Git installed, check that <code>frog help add</code> lists <code>github:owner/repo[/folder]</code>. In a project without LilyFrame dependencies, choose the lines you need. The short command installs the core and prompts for network access in a terminal.</p>
+        <Code text={"frog new notes\ncd notes\nfrog repositories\nfrog add github:Alexandre01Dev/LilyFrame\nfrog add github:Alexandre01Dev/LilyFrame/packages/lily.app --allow-capability fs\nfrog add github:Alexandre01Dev/LilyFrame/packages/lily.router\nfrog add github:Alexandre01Dev/LilyFrame/packages/lily.workspace"}/>
+        <p>For a script, after reviewing the code, use <code>frog add github:Alexandre01Dev/LilyFrame --allow-capability net</code>. The <code>lily.app</code> generator needs file access. Routing and panels need no extra permissions.</p>
+        <p>Commit <code>vendor/</code>, <code>project.pad</code> and <code>frog.lock</code> together. <code>frog list</code> shows installed packages. <code>frog install --frozen</code> checks the lock against the folders on disk.</p>
+        <h2>With Froglet 0.0.2 or local dependencies</h2>
+        <p>This alternative also works for examples that use sibling folders. From the parent folder, get the <a href="https://github.com/Alexandre01Dev/LilyFrame">GitHub repository</a> and create a separate project.</p>
         <Code text={"git clone https://github.com/Alexandre01Dev/LilyFrame.git LilyFrame\nfrog new notes\ncd notes"}/>
         <p>Add these lines inside <code>project notes</code> in <code>project.pad</code>. If a <code>dependencies</code> block exists, extend it. Keep only the modules you use.</p>
         <Code text={"dependencies {\n    lilyframe { path = \"../LilyFrame/packages/lilyframe\" }\n    lily.app { path = \"../LilyFrame/packages/lily.app\" }\n    lily.router { path = \"../LilyFrame/packages/lily.router\" }\n}"}/>

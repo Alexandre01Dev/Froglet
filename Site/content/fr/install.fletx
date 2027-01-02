@@ -1,4 +1,4 @@
-// from: b85beb22
+// from: 11af81b7
 // covers: installers.npm installers.github-release
 include std.dom;
 import site.{Page, Code, Xref, Install, Lead};
@@ -26,7 +26,12 @@ export fun App(): Node {
         <Code text={"frog doctor --toolchain\nfrog new pond"}/>
         <p>Lisez les vérifications propres à votre système. Ouvrez ensuite le dossier créé et suivez <Xref page="book/01-hello">la première leçon</Xref>. Pour contrôler le projet sans le lancer, utilisez <Xref page="tools/frog/check">frog check</Xref> dans ce dossier.</p>
         <h2>Installer LilyFrame depuis GitHub</h2>
-        <p>Froglet utilise <code>https://frogpkg.com</code> par défaut. Vérifiez le registre actif avec <code>frog repositories</code>. Pour obtenir tous les modules LilyFrame ensemble, clonez le <a href="https://github.com/Alexandre01Dev/LilyFrame">dépôt GitHub</a> à côté de votre projet. Partez du dossier parent.</p>
+        <p>Avec Git installé, vérifiez que <code>frog help add</code> indique la syntaxe <code>github:owner/repo[/folder]</code>. Dans un projet sans dépendance LilyFrame, choisissez les lignes utiles. La commande courte installe le cœur et demande l’accès au réseau dans un terminal.</p>
+        <Code text={"frog new notes\ncd notes\nfrog repositories\nfrog add github:Alexandre01Dev/LilyFrame\nfrog add github:Alexandre01Dev/LilyFrame/packages/lily.app --allow-capability fs\nfrog add github:Alexandre01Dev/LilyFrame/packages/lily.router\nfrog add github:Alexandre01Dev/LilyFrame/packages/lily.workspace"}/>
+        <p>Pour un script, après examen du code, utilisez <code>frog add github:Alexandre01Dev/LilyFrame --allow-capability net</code>. Le générateur <code>lily.app</code> demande l’accès aux fichiers. Le routeur et les panneaux ne demandent aucun droit supplémentaire.</p>
+        <p>Conservez <code>vendor/</code>, <code>project.pad</code> et <code>frog.lock</code> ensemble dans votre dépôt. <code>frog list</code> affiche les paquets installés. <code>frog install --frozen</code> vérifie le verrou avec les dossiers présents.</p>
+        <h2>Avec Froglet 0.0.2 ou des dépendances locales</h2>
+        <p>Cette autre méthode convient aussi aux exemples qui utilisent des dossiers voisins. Depuis le dossier parent, récupérez le <a href="https://github.com/Alexandre01Dev/LilyFrame">dépôt GitHub</a> et créez un projet séparé.</p>
         <Code text={"git clone https://github.com/Alexandre01Dev/LilyFrame.git LilyFrame\nfrog new notes\ncd notes"}/>
         <p>Dans le bloc <code>project notes</code> de <code>project.pad</code>, ajoutez les lignes suivantes. Si <code>dependencies</code> existe déjà, complétez-le. Gardez seulement les modules nécessaires.</p>
         <Code text={"dependencies {\n    lilyframe { path = \"../LilyFrame/packages/lilyframe\" }\n    lily.app { path = \"../LilyFrame/packages/lily.app\" }\n    lily.router { path = \"../LilyFrame/packages/lily.router\" }\n}"}/>

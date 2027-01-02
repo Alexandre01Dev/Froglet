@@ -39,7 +39,7 @@ export class ManifestEdit {
     }
 
     /// Has the project depend on `name` (`rust:regex`) in the versions `range`, with `features`.
-    fun setDependency(name: String, range: String, features: List<String>) {
+    fun setDependency(name: String, range: String, features: List<String>, folder: String? = null) {
         if (!this.isBlock()) {
             this.setLine(name, range, features);
             return;
@@ -56,7 +56,8 @@ export class ManifestEdit {
         for (feature in features) {
             quoted.add(inQuotes(feature));
         }
-        String entry = if (features.length == 0) "${inQuotes(name)} = ${inQuotes(range)}" else "${inQuotes(name)} { version = ${inQuotes(range)}, features = [${quoted.join(", ")}] }";
+        String entry = if (folder != null) "${inQuotes(name)} { path = ${inQuotes(folder)} }"
+            else if (features.length == 0) "${inQuotes(name)} = ${inQuotes(range)}" else "${inQuotes(name)} { version = ${inQuotes(range)}, features = [${quoted.join(", ")}] }";
         FletManifestEntrySyntax? last = null;
         for (block in document.entries) {
             if (block.key.text != "dependencies" || !block.isBlock()) {
@@ -69,7 +70,7 @@ export class ManifestEdit {
                 }
                 // The value alone changes, so that the comment beside it stays.
                 FletManifestValue? value = child.value;
-                if (features.length == 0 && value != null) {
+                if (folder == null && features.length == 0 && value != null) {
                     this.replace(value.span, inQuotes(range));
                 } else {
                     this.replace(child.span, entry);
