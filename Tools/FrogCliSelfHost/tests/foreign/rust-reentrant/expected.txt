@@ -1,4 +1,4 @@
-warning: cycle collection may be needed (25 creation sites including List in top level).
+note: some objects of this program may point at each other in a loop (List in top level and 24 other places). It is not a mistake: Froglet finds such loops while it runs, and frees them. To hide this note: --gc-warning off, or gc-warning = off in project.pad.
 one FLET2005
 many FLET2005
 refill FLET2005

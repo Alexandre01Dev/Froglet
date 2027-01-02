@@ -100,7 +100,7 @@ symbol: FLET3103 Extern function 'missing': Native library 'shapes' does not exp
 library: FLET3102 Extern function 'absent': Native library 'nolibrary' could not be loaded: tried $tried.
 release: FLET3103 Extern function 'strdup' releases its result with 'no_such_free': Native library 'c' does not export a symbol named 'no_such_free'.
 -1 33"
-check "every shape of extern, frog run" "warning: cycle collection may be needed (16 creation sites including List in lists).
+check "every shape of extern, frog run" "note: some objects of this program may point at each other in a loop (List in lists and 15 other places). It is not a mistake: Froglet finds such loops while it runs, and frees them. To hide this note: --gc-warning off, or gc-warning = off in project.pad.
 $expected" "$("$frog" run shapes.flet 2>&1)"
 # FROG_CHECK_KINDS: each value is checked against what the emitter takes it for, an extern's result among them.
 FROG_CHECK_KINDS=1 "$frog" build --native --chunks 2 -o "$work/shapes-units" shapes.flet > units.log 2>&1 || cat units.log
@@ -149,7 +149,7 @@ own 1 true
 NULL left in a ref: FLET3105 Extern function 'two_out' left NULL in a 'ref Pointer'; declare it 'ref Pointer?' if the library may write none.
 own 1
 NULL returned: FLET3105 Extern function 'none_out' returned NULL where it promises a String; declare 'String?' if the library may return none."
-check "an argument that is not of its parameter's type is refused" "warning: cycle collection may be needed (28 creation sites including closure in numbers).
+check "an argument that is not of its parameter's type is refused" "note: some objects of this program may point at each other in a loop (closure in numbers and 27 other places). It is not a mistake: Froglet finds such loops while it runs, and frees them. To hide this note: --gc-warning off, or gc-warning = off in project.pad.
 $expected" "$("$frog" run contracts.flet 2>&1)"
 
 expected="opened true mode 416
@@ -161,7 +161,7 @@ ioctl 0 5
 read 5 hello...........
 snprintf 20 -7 2.50 héé -8 0.5
 FROM A WORKER and FROM ANOTHER 5"
-check "the C library: variadic functions, errno, workers" "warning: cycle collection may be needed (5 creation sites including List in main).
+check "the C library: variadic functions, errno, workers" "note: some objects of this program may point at each other in a loop (List in main and 4 other places). It is not a mistake: Froglet finds such loops while it runs, and frees them. To hide this note: --gc-warning off, or gc-warning = off in project.pad.
 $expected" "$("$frog" run libc.flet 2>&1)"
 says "the units give the same IR as their shares" "units give the same IR as their shares" \
     "$(FROG_CHECK_NATIVE_MODULE=1 FROG_NO_CACHE=1 "$frog" build --native --chunks 2 -o "$work/libc-units" libc.flet 2>&1)"
@@ -179,7 +179,7 @@ print(fromUtf8(text[:size]));
 size = sprintf(ref text, "%d %.1f", -7, 0.5);
 print(fromUtf8(text[:size]));
 END
-    check "macOS's own variadic functions" "warning: cycle collection may be needed (1 creation site including List in top level).
+    check "macOS's own variadic functions" "note: some objects of this program may point at each other in a loop (List in top level). It is not a mistake: Froglet finds such loops while it runs, and frees them. To hide this note: --gc-warning off, or gc-warning = off in project.pad.
 41 2.50
 -7 0.5" "$("$frog" run macos.flet 2>&1)"
 fi
@@ -269,7 +269,7 @@ class Session {
 Session s = Session();
 print(s.names);
 END
-check "a field that starts as an empty PersistentMap" "warning: cycle collection may be needed (1 creation site including Session in top level).
+check "a field that starts as an empty PersistentMap" "note: some objects of this program may point at each other in a loop (Session in top level). It is not a mistake: Froglet finds such loops while it runs, and frees them. To hide this note: --gc-warning off, or gc-warning = off in project.pad.
 PersistentMap{}" "$("$frog" run session.flet 2>&1)"
 
 # Where a program looks for its libraries: beside it once it has moved, never in the folder it is started from.

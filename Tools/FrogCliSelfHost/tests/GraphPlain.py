@@ -27,7 +27,7 @@ import tempfile
 from GraphProbe import DEFER, ROOT, GraphProbe, deferred, exit_rows, linked_units
 
 
-WARNING = "warning: cycle collection may be needed"
+WARNING = "note: some objects of this program may point at each other in a loop"
 LAZY = os.name != "nt"
 
 # Name: (source, standard output).

@@ -34,7 +34,7 @@ check() { # check <name> <got file> <expected file>
 # llvm: the native program.
 (cd "$example" && timeout 300 "$frog" run main.flet > "$work/llvm.out" 2> "$work/llvm.err") || exit 1
 # Compare program output exactly and keep the compiler's optional cycle warning separate.
-if grep -v '^warning: cycle collection may be needed' "$work/llvm.err"; then exit 1; fi
+if grep -v '^note: some objects of this program may point at each other in a loop' "$work/llvm.err"; then exit 1; fi
 check llvm "$work/llvm.out" "$example/expected.txt"
 
 # fletvm: the bytecode file on FletVm.

@@ -1,0 +1,40 @@
+
+class Item { var number: Int = 0; var next: Item? = null; var others: List<Item> = []; }
+
+fun pair(x: Int): Item {
+    var a = Item(); var b = Item();
+    a.next = b; b.next = a; a.number = x;
+    return b;
+}
+fun holder(x: Int): Item {
+    var a = Item(); a.others.add(a); a.number = x;
+    return a;
+}
+class Named {
+    var number: Int = 0;
+    var again: fun(Int): Int;
+    init() { this.again = fun(n: Int): Int { return n; }; }
+}
+fun named(x: Int): Int {
+    var it = Named(); it.number = x;
+    it.again = fun(n: Int): Int { return it.number + n; };
+    return it.again(1) % 7;
+}
+fun anything(x: Int): Int {
+    List<Any> things = [x]; things.add(things);
+    return things.length;
+}
+fun spin(start: Int): Int {
+    var total = start;
+    for (i in 0..1000000) { total = (total + (pair(i).next as Item).number) % 1000003; }
+    for (i in 0..1000000) { total = (total + holder(i).number) % 1000003; }
+    for (i in 0..1000000) { total = (total + named(i)) % 1000003; }
+    for (i in 0..1000000) { total = (total + anything(i)) % 1000003; }
+    return total;
+}
+
+async fun main() {
+    var both = await Future.all([Worker.spawn(spin, 0).join(), Worker.spawn(spin, 1).join()]);
+    print("held by the program after two workers:", both);
+}
+main();

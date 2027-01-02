@@ -1,4 +1,4 @@
-warning: cycle collection may be needed (3 creation sites including List in top level).
+note: some objects of this program may point at each other in a loop (List in top level and 2 other places). It is not a mistake: Froglet finds such loops while it runs, and frees them. To hide this note: --gc-warning off, or gc-warning = off in project.pad.
 save on 83
 quit on 83
 [3, 2, 1]
@@ -16,7 +16,7 @@ node 10
 no more nodes
 sure 0
 5
-warning: cycle collection may be needed (1 creation site including closure in listen).
+note: some objects of this program may point at each other in a loop (closure in listen). It is not a mistake: Froglet finds such loops while it runs, and frees them. To hide this note: --gc-warning off, or gc-warning = off in project.pad.
 FLET2005 'on_key' keeps every function it is given, and can be given 64: give it one that it has already, which may call another.
 3016
 4016
