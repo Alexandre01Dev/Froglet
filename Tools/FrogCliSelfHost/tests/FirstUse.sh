@@ -201,7 +201,8 @@ check "brief-hint: said once" said_once check-loose "$help_line"
 check "brief-hint: a failed build of screens says it once too" said_once build-broken "$help_line"
 check "brief-hint: a check that passes does not say it" lacks check-plain "$help_line"
 log=$work/noproject.log
-check "help: a line for an agent near the top" test "$(section help | head -n 4 | grep -c '^AI agent: run frog brief before writing Froglet')" -eq 1
+check "help: agent advice lives with the AI commands" has help "AI agents"
+check "help: agent hint stays in the detailed topic" grep -q '^AI agent: run frog brief before writing Froglet' <("$frog" help ai)
 check "help: names ai skills --user" has help "ai skills [folder] [--user]"
 check "brief: from a folder with no project, the rules page" has brief "# Froglet rules (fixture)"
 check "brief: exits 0" exits brief 0

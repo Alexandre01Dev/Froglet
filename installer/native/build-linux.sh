@@ -32,6 +32,7 @@ bash Tools/FrogCliSelfHost/selfcompile.sh --fixed-point
 rm -rf "$work/first"
 cmp "$OUT/stage-a.fletbc" "$OUT/stage-b.fletbc"
 bash Tools/FrogCliSelfHost/tests/InstalledRun.sh "$OUT/frog-next" "$work/standalone"
+python3 -B Tools/FrogCliSelfHost/tests/cli_welcome.py "$OUT/frog-next"
 # Use the release language server against the positive examples before any channel changes.
 python3 -B Tools/FrogCliSelfHost/tests/lsp_examples.py "$OUT/frog-next" --output "$work/lsp-examples"
 FROG="$OUT/frog-next" bash Tools/FletVm/build-runners.sh "$work/fletvm" dom

@@ -1,0 +1,136 @@
+import Cli.Said.{styled, padded, frogRelease};
+import Host.Files.{environmentVariable};
+include std.platform as platform;
+include std.cli as cli;
+include std.process as process;
+
+fun currentPlatform(): String {
+    String system = platform.name();
+    if (system == "windows") {
+        String arch = environmentVariable("PROCESSOR_ARCHITECTURE") ?? "AMD64";
+        return "Windows " + (if (arch == "AMD64") "x86_64" else arch.toLower());
+    }
+    String cpu = "unknown";
+    try {
+        String found = process.output("uname", ["-m"]).trim();
+        if (found != "") { cpu = found; }
+    } catch (error: Error) { }
+    return (if (system == "macos") "macOS " else "Linux ") + cpu;
+}
+
+fun title(): String {
+    return styled("frog", "1;92") + " " + styled(frogRelease(), "1");
+}
+
+export fun printVersion() {
+    print(title() + " · " + styled("Froglet 0.1", "1;32"));
+    print(styled("Native runtime: ", "2") + "CCMEL (CCMEL's Chocolate Milk Execution Layer)");
+    print(styled("Compiler: ", "2") + "Froglet (self-hosted)");
+    print(styled("Platform: ", "2") + currentPlatform());
+}
+
+// The seven lines and palette of the original C# Frogs.Banner.
+fun banner() {
+    String eyes = styled(".-.", "38;5;114");
+    String eye = styled("(", "38;5;114") + styled(" o ", "1;38;5;231") + styled(")", "38;5;114");
+    print("      " + eyes + "   " + eyes);
+    print("     " + eye + styled("-", "38;5;71") + eye);
+    print(styled("   .-'         '-.     ", "38;5;71") + title());
+    print(styled("  (  ", "38;5;71") + styled("'-._____.-'", "38;5;174") + styled("  )    ", "38;5;71") + styled("the Froglet command-line tool", "38;5;252"));
+    print(styled("   '-._       _.-'     ", "38;5;71") + styled("projects, tests, packages", "2"));
+    print(styled("    _/ ", "38;5;65") + styled("`-----'", "38;5;71") + styled(" \\_", "38;5;65"));
+    print(styled("   (__/       \\__)", "38;5;65"));
+    print("");
+}
+
+fun section(name: String) {
+    print("");
+    print(styled(name, "1;32"));
+}
+
+fun row(usage: String, description: String) {
+    print("  " + styled(padded(usage, 25), "36") + "  " + description);
+}
+
+export fun printWelcome(full: Bool, plain: Bool) {
+    if (!plain) { banner(); }
+    else { print(title() + " · the Froglet command-line tool"); }
+    print(styled("Usage", "1") + "  frog <command> [options]");
+    section("Start");
+    row("new <name>", if (full) "Create a project with an optional --template <s>" else "Create a project in a new folder");
+    row("init [folder]", "Start a project in an existing folder");
+    if (full) {
+        row("config [list|get|set]", "Read or change project.pad");
+        row("extension <verb>", "Manage project and editor extensions");
+        row("migrate [folder]", "Update a project to the current edition");
+        row("example <word|id>", "Find an example and its source");
+    }
+    section("Develop");
+    row("run [file]", "Run a file or the current project");
+    row("build [file]", "Compile a program, library or website");
+    row("check [file]", "Apply safe fixes and check types");
+    row("test [path]", "Run the project's tests");
+    if (full) {
+        row("fix <file|folder> [--dry-run]", "Repair common mistakes");
+        row("examples check [path]", "Verify runnable examples");
+        row("explain <code>", "Explain a diagnostic and its fix");
+        row("audit [folder]", "Review capabilities and dependencies");
+        row("debug", "Start the debug adapter");
+        row("lsp", "Start the language server");
+        row("bench <file>", "Compare native performance");
+        row("trace [app]", "Read the latest engine report");
+        row("diagnose [file]", "Profile a native run");
+        row("profiler <verb>", "Manage optional profilers");
+        row("export [profile]", "Package an application");
+        row("embed <file|folder>", "Prepare a page or script for another app");
+        row("bind <header>", "Generate C bindings");
+        row("dew <file.dew>", "Inspect shader files");
+        row("facts [file]", "Inspect compiled modules");
+        row("api [file]", "Inspect or compare exported functions");
+        row("lower <file>", "Show generated Froglet or bytecode");
+        row("translate <file>", "Translate code into another language");
+        row("tier <file.fletbc>", "Build a native tier for the VM");
+        row("java|python stubs", "Generate a module interface");
+    }
+    section("Dependencies");
+    row("add <package>", "Install from a registry or github:owner/repo");
+    row("remove <package>", "Remove a dependency");
+    row("install [--frozen]", "Install dependencies from frog.lock");
+    row("update [package]", "Update project dependencies");
+    row("list", "Show the dependency tree");
+    if (full) {
+        row("bundled", "List packages included with Froglet");
+        row("add <language> <name>", "Install with another package manager");
+    }
+    section("Command-line tools");
+    row("tool <verb>", "Install, update or list tools");
+    row("x <command>", "Run a command provided by a package");
+    section("Registry");
+    row("repositories", "Show the active and named registries");
+    row("search <words>", "Find packages");
+    row("publish", "Publish a library");
+    if (full) {
+        row("info <name>", "Read a package description");
+        row("registry <verb>", "Serve or manage a registry");
+        row("login | logout", "Manage registry sign-in");
+        row("key <verb>", "Manage your signing key");
+        row("yank <name>@<version>", "Withdraw a package version");
+        row("doc <Type|package|T.member>", "Read documentation or generate an API");
+    }
+    section("AI agents");
+    row(if (full) "brief [--lines]" else "brief", "Read the essentials before writing Froglet");
+    row("ai <verb>", "Manage skills for coding agents");
+    if (full) {
+        row("ai skills [folder] [--user]", "Write agent instructions and MCP settings");
+        row("mcp", "Serve editor and project tools over stdio");
+    }
+    section("Toolchain");
+    row("doctor", "Check the installation and editors");
+    row("setup --only registry", "Configure the package registry");
+    row("upgrade [--check]", "Update Froglet or check for a release");
+    if (full) { row("cache [clear]", "Inspect or clear the build cache"); }
+    section("Options");
+    row("-v, --version", "Show compiler, runtime and platform");
+    row("--plain, --no-color", "Print without terminal colors");
+    row("-h, --help", "List all commands. Try frog help <command> for details");
+}

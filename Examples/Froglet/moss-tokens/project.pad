@@ -1,0 +1,6 @@
+project example.tokens {
+    include std
+    dependencies {
+        lilyframe.moss { path = "../../../Packages/optional/lilyframe.moss" }
+    }
+}

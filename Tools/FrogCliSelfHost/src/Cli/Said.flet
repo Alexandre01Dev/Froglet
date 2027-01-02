@@ -34,7 +34,7 @@ export fun terminalColors(enabled: Bool) {
     colorOutput = enabled && cli.isTerminal() && environmentVariable("NO_COLOR") == null && environmentVariable("TERM") != "dumb";
 }
 
-fun styled(text: String, style: String): String {
+export fun styled(text: String, style: String): String {
     if (!colorOutput) { return text; }
     List<UInt8> escape = [27];
     String start = fromUtf8(escape) + "[";
