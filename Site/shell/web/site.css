@@ -357,3 +357,7 @@ html:not([data-js]) [data-ui~="blocPane"][hidden] { display: block; margin-top: 
     [data-ui~="search"] { min-width: 0; padding-inline: 8px; }
     [data-ui~="search"] > :is(span, kbd), [data-version] > b { display: none; }
 }
+
+/* The text of the home page is 1120 pixels wide and in the middle, never nearer than 24 to a side: its foot begins where it does. (Here,
+   and not in the home's own sheet: the build puts every rule of that one behind « .home », and the foot is outside it.) */
+main:has(> .home) ~ footer[class] { max-width: none; padding-inline: max(24px, (100% - 1120px) / 2); text-wrap: pretty; }

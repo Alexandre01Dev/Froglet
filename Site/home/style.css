@@ -70,7 +70,10 @@ p code{font-size:.875em;background:var(--creux);padding:.12em .35em;border-radiu
 .volet pre{isolation:isolate}.mut{position:relative;z-index:-1;box-shadow:0 0 0 2px #24402F}
 /* l'appel : l'anneau est peint une fois, seule son opacite bouge (une ombre animee repeint la page a chaque image) */
 .mut::before{content:"";position:absolute;inset:0;border-radius:inherit;box-shadow:0 0 0 2px #24402F,0 0 0 3.5px var(--acc);opacity:0;pointer-events:none;animation:appel 1.8s ease-in-out infinite}
-@keyframes appel{50%{opacity:1}}[data-repos] .mut::before{animation-play-state:paused}
+@keyframes appel{50%{opacity:1}}
+/* While the page rests (repos.js), its endless movements rest too. (data-repos is on <html>, and the build puts « .home » before each rule: written within :is(), it is still found. Before, the rule was never met.) */
+:is([data-repos] .mut)::before,:is([data-repos] .feuilles) svg,:is([data-repos] [data-la])>.berce,:is([data-repos] [data-la])>i,:is([data-repos] .voile) i svg{animation-play-state:paused!important}
+
 /* blocs */
 .bloc{padding-top:104px}
 .bloc h2+p{margin-top:12px;max-width:36em}
@@ -377,7 +380,7 @@ body{position:relative;isolation:isolate}.profondeur{position:absolute;z-index:-
 .puissance,.grandir{color:var(--lien)}.grandir i{font-style:normal}.compile{font-family:ui-rounded,Nunito,sans-serif;font-weight:900;padding:0 .14em;margin:0 -.04em;border-radius:.2em;background:linear-gradient(#0000 46%,#FFD25A 46% 94%,#0000 94%)}
 /* ---------- a phone: the programs that only show themselves go to the line, nothing of them is out of the window; one margin for all */
 @media (max-width:620px){
- .jumeaux .extrait,.jumeaux .extrait code,.programme-court code{white-space:pre-wrap;overflow-wrap:anywhere;width:auto;min-width:0}.jumeaux mark{white-space:nowrap}body footer[class]{padding-inline:24px}
+ .jumeaux .extrait,.jumeaux .extrait code,.programme-court code{white-space:pre-wrap;overflow-wrap:anywhere;width:auto;min-width:0}.jumeaux mark{white-space:nowrap}
  /* the mention: one quiet line above the title */
  .fait-avec{position:static;flex-wrap:wrap;gap:4px;margin-bottom:26px;font-size:clamp(12px,3.4vw,14.5px);white-space:nowrap}.fait-avec a,.fait-avec a[class]{gap:4px;padding:0;background:none;color:var(--encre)}.fait-avec svg{width:19px;height:19px}.fait-avec a{position:relative}.fait-avec a::after{content:"";position:absolute;inset:-12px -3px}
  /* the window: the code alone, then the numbers to try */
