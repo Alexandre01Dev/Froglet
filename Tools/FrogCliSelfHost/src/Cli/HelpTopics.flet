@@ -459,7 +459,10 @@ fun referenceHelp(name: String): List<String>? {
             "",
             "  --check   only says whether there is another one.",
             "  --back    starts the one before again.",
-            "  --clean   removes those older than the last two."
+            "  --clean   removes those older than the last two.",
+            "",
+            "  Windows x64: open a new terminal after an upgrade or rollback.",
+            "  FROG_NO_MODIFY_PATH=1 leaves PATH unchanged and prints the executable path."
         ];
     }
     if (name == "cache") {

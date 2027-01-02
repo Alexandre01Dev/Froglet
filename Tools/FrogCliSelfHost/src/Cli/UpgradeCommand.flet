@@ -1,13 +1,13 @@
 // `frog upgrade`: the newest frog of the channel that the installer reads (installer/native/install.sh), put beside this one in
 // ~/.frog/native; the two lines that start `frog` change last, in one step, so that a stopped upgrade leaves this one. `--back` starts the
 // one before again, `--check` only says, `--clean` removes what is older than the last two. Nothing of it happens, and nothing is looked
-// for on the network, unless it is asked. On Windows, where a program that runs cannot be replaced, the installer itself does the same:
-// another folder beside, and the PATH names it.
+// for on the network, unless it is asked. On Windows the selected release is the first managed bin in the user PATH.
+import Cli.WorkingFolders.{windowsPath, windowsResult, workingFolder, retireFolder, moveFolder, plainWindowsTree};
 import Cli.CliArgs.{CliArguments};
 import Cli.Embed.{factsOf, FileFacts};
 import Cli.Jvm.{removeOwnFolder};
 import Cli.NativeToolchain.{frogFolder, isWindowsHost};
-import Cli.Said.{homeFolder, sayRefused, sayUsage};
+import Cli.Said.{homeFolder, variableOrNull, sayRefused, sayUsage};
 import Cli.Tools.{runTool, toolOutput};
 import Host.FileSystem.{combine, combineAll, fileExists, getDirectoryName, getFileName, getFullPath, isDirectory};
 import Host.Files.{createFolder, listDir, readTextAlone, writeAllText};
@@ -38,6 +38,7 @@ class Installed {
 
     /// `frog 0.0.1 (1f7d7e628, 2027-01-01 …)`: two frogs of one version are told apart by their commit.
     fun shown(): String {
+        if (this.revision == "") { return this.says; }
         Int space = this.says.indexOf(" (");
         return "${if (space < 0) this.says else this.says.substring(0, space)} (${this.revision.substring(0, min(9, this.revision.length))})";
     }
@@ -49,12 +50,73 @@ fun isHex(text: String, length: Int): Bool {
     return true;
 }
 
+/// Only the exact layout produced by installer/native/install.ps1 belongs to this command.
+fun windowsName(name: String): Bool {
+    return name.length == 81 && isHex(name.substring(0, 40), 40) &&
+        name.substring(40, 9) == "-win-x64-" && isHex(name.substring(49), 32);
+}
+
+fun windowsReady(folder: String, release: Installed): Bool {
+    if (release.system != "win-x64" || !release.says.startsWith("frog ") || !plainWindowsTree(folder)) { return false; }
+    for (part in ["bin/frog.exe", "runtime/native/froglet-rt.c", "runtime/llvm/fletllvm-full-rt.c"]) {
+        if (!fileExists(combine(folder, part))) { return false; }
+    }
+    try {
+        return toolOutput(combineAll([folder, "bin", "frog.exe"]), ["--version"]).trim() == release.says;
+    } catch (error: Error) { return false; }
+}
+
+/// Like the installer, change only release entries. A child process cannot change its parent shell's PATH.
+fun selectWindows(root: String, name: String): Bool {
+    String dir = combine(root, name);
+    Installed release = Installed(root, name);
+    if (!windowsName(name) || release.revision != name.substring(0, 40) || !windowsReady(dir, release)) { return false; }
+    String bin = combine(dir, "bin");
+    Bool preview = variableOrNull("FROG_NO_MODIFY_PATH") == "1";
+    String apply = if (preview) "" else "if (\$new -cne \$old) { [Environment]::SetEnvironmentVariable('Path',\$new,'User') }; ";
+    String result = windowsResult("\$root=" + windowsPath(root) + "; \$bin=" + windowsPath(bin) + "; " +
+        "\$pattern='^'+[regex]::Escape(\$root)+'\\\\[a-f0-9]{40}-win-x64-[a-f0-9]{32}\\\\bin\\\\?\$'; " +
+        "\$old=[Environment]::GetEnvironmentVariable('Path','User'); " +
+        "\$keep=@(\$old -split ';' | Where-Object { \$_ -and \$_ -notmatch \$pattern }); " +
+        "\$new=(@(\$bin)+\$keep) -join ';'; if ((\$new -split ';')[0] -cne \$bin -or \$bin -notmatch \$pattern) { throw 'Invalid PATH' }; " +
+        apply + "'ok'");
+    if (result != "ok") { return false; }
+    print((if (preview) "FROG_NO_MODIFY_PATH=1: PATH unchanged. Use " else "Open a new terminal to use ") + combine(bin, "frog.exe"));
+    return true;
+}
+
+/// A terminal left open across an upgrade may still run an older release. Keep all newer releases
+/// and also keep the one currently selected in the user PATH after a rollback.
+fun cleanWindows(root: String, all: List<Installed>, current: Installed, before: Installed?): Int {
+    if (before == null) { print("Nothing older than the last two."); return 0; }
+    var removed = 0;
+    for (one in all) {
+        if (one.came <= 0 || one.came >= (before as Installed).came || one.name == current.name) { continue; }
+        String dir = combine(root, one.name);
+        if (!windowsName(one.name) || !plainWindowsTree(dir)) { return sayRefused("Cannot safely clean ${dir}."); }
+        String result = windowsResult("\$root=" + windowsPath(root) + "; \$dir=" + windowsPath(dir) + "; " +
+            "if ([IO.Path]::GetDirectoryName([IO.Path]::GetFullPath(\$dir)) -ne \$root) { throw 'Unexpected folder' }; " +
+            "\$bin=[IO.Path]::Combine(\$dir,'bin'); \$paths=[Environment]::GetEnvironmentVariable('Path','User') -split ';'; " +
+            "if (\$paths -contains \$bin -or \$paths -contains (\$bin+'\\')) { 'active' } " +
+            "else { Remove-Item -LiteralPath \$dir -Force -Recurse; 'ok' }");
+        if (result == "active") { continue; }
+        if (result != "ok") { return sayRefused("Cannot remove ${dir}. Close programs using this release and try again."); }
+        print("removed ${one.shown()}");
+        removed += 1;
+    }
+    if (removed == 0) { print("Nothing older than the last two."); }
+    return 0;
+}
+
 /// What is installed, the newest first.
 fun installed(root: String): List<Installed> {
     List<Installed> all = [];
     List<String> marks = [];
     for (name in listDir(root) ?? List<String>()) {
+        if (isWindowsHost() && !windowsName(name)) { continue; }
         Installed one = Installed(root, name);
+        if (isWindowsHost() && (one.system != "win-x64" || one.revision != name.substring(0, 40) ||
+            !fileExists(combineAll([root, name, "bin", "frog.exe"])))) { continue; }
         if (isHex(one.revision, 40)) { all.add(one); marks.add(combineAll([root, name, "VERSION"])); }
     }
     Map<String, FileFacts> facts = factsOf(marks);
@@ -65,12 +127,13 @@ fun installed(root: String): List<Installed> {
 
 /// A file of the channel, over https alone, redirections included. Null, and said, when it does not come.
 fun fetched(file: String, to: String): Bool {
-    return runTool("curl", ["--proto", "=https", "--proto-redir", "=https", "--fail", "--silent", "--show-error", "--location", "--retry", "2",
+    return runTool("curl", ["-q", "--proto", "=https", "--proto-redir", "=https", "--fail", "--silent", "--show-error", "--location", "--retry", "2",
         "--max-time", "600", "${CHANNEL}/${file}", "-o", to]) == 0;
 }
 
 /// The two lines that start `frog`, for this folder: they take the place of the ones there in one step.
 fun start(root: String, name: String): Bool {
+    if (isWindowsHost()) { return selectWindows(root, name); }
     String launcher = combineAll([root, "bin", "frog"]);
     String next = launcher + ".next";
     return writeAllText(next, "#!/bin/sh\nexec \"\$HOME/.frog/native/${name}/bin/frog\" \"\$@\"\n") && runTool("chmod", ["755", next]) == 0 &&
@@ -78,6 +141,12 @@ fun start(root: String, name: String): Bool {
 }
 
 fun sha256(file: String): String {
+    if (isWindowsHost()) {
+        // A PowerShell 7 parent can pass a module path without Windows PowerShell's Get-FileHash.
+        return windowsResult("\$sha=[Security.Cryptography.SHA256]::Create(); \$inputFile=[IO.File]::OpenRead(" + windowsPath(file) + "); " +
+            "try { [BitConverter]::ToString(\$sha.ComputeHash(\$inputFile)).Replace('-','').ToLowerInvariant() } " +
+            "finally { \$inputFile.Dispose(); \$sha.Dispose() }");
+    }
     for (tool in [["sha256sum"], ["shasum", "-a", "256"]]) {
         try {
             List<String> arguments = [];
@@ -93,8 +162,26 @@ fun sha256(file: String): String {
 
 /// Puts the archive's frog beside the others, once it is what the channel says and it starts. Answers its folder's name; else why not.
 fun placed(root: String, archive: String, work: String, revision: String, digest: String, system: String): Installed? {
-    if (sha256(archive) != digest) { sayRefused("The archive is not what the channel says: its SHA-256 is another.", "Nothing was changed."); return null; }
+    String actual = sha256(archive);
+    if (actual == "") { sayRefused("Cannot read the archive's SHA-256.", "Nothing was changed."); return null; }
+    if (actual != digest) { sayRefused("The archive is not what the channel says: its SHA-256 is another.", "Nothing was changed."); return null; }
     String release = combine(work, "release");
+    if (isWindowsHost()) {
+        String unpacked = windowsResult("[void][Reflection.Assembly]::Load('System.IO.Compression.FileSystem, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089'); " +
+            "\$dir=" + windowsPath(release) + "; [IO.Compression.ZipFile]::ExtractToDirectory(" + windowsPath(archive) + ",\$dir); " +
+            "[IO.File]::SetLastWriteTimeUtc([IO.Path]::Combine(\$dir,'VERSION'),[DateTime]::UtcNow); 'ok'");
+        Installed staged = Installed(work, "release");
+        if (unpacked != "ok" || staged.revision != revision || !windowsReady(release, staged)) {
+            sayRefused("Invalid Windows archive, runtime or version.", "Nothing was changed.");
+            return null;
+        }
+        String folder = "${revision}-win-x64-" + getFileName(work).substring(5);
+        if (!windowsName(folder) || moveFolder(release, combine(root, folder)) != 0) {
+            sayRefused("Cannot write in ${root}.", "Nothing was changed.");
+            return null;
+        }
+        return Installed(root, folder);
+    }
     if (!createFolder(release) || runTool("tar", ["-xzf", archive, "-C", release]) != 0) { sayRefused("The archive cannot be unpacked.", "Nothing was changed."); return null; }
     Installed next = Installed(work, "release");
     String said = "";
@@ -133,26 +220,45 @@ fun offerToClean(all: List<Installed>, current: Installed) {
 
 export fun runUpgrade(args: CliArguments): Int {
     if (args.positionals.length > 0) { return sayUsage("upgrade", "Expected no file: frog upgrade [--check | --back | --clean]."); }
-    if (isWindowsHost()) {
-        if (args.hasFlag("check") || args.hasFlag("back") || args.hasFlag("clean")) { return sayRefused("On Windows, only frog upgrade is there yet.", "It installs the newest frog beside this one."); }
-        return runTool("powershell", ["-NoProfile", "-Command", "irm ${CHANNEL}/install.ps1 | iex"]);
-    }
-    String root = combineAll([homeFolder(), ".frog", "native"]);
+    Bool windows = isWindowsHost();
+    var modes = 0;
+    for (mode in ["check", "back", "clean"]) { if (args.hasFlag(mode)) { modes += 1; } }
+    if (modes > 1) { return sayUsage("upgrade", "Choose one of --check, --back or --clean."); }
+    String home = if (windows) getFullPath(variableOrNull("USERPROFILE") ?? homeFolder()) else homeFolder();
+    String root = combineAll([home, ".frog", "native"]);
     String? bin = frogFolder();
     String? release = if (bin == null) null else getDirectoryName(bin as String);
-    if (release == null || getDirectoryName(release as String) != root) {
+    String folder = release ?? "";
+    String name = getFileName(folder);
+    Bool managed = if (windows) windowsName(name) && folder.toLower() == combine(root, name).toLower()
+        else release != null && getDirectoryName(folder) == root;
+    if (!managed && !windows) {
         return sayRefused("This frog was not put there by Froglet's installer: ${bin ?? "its folder is not known"}.", "Install it beside: curl -fsSL ${CHANNEL}/install.sh | sh");
     }
-    Installed current = Installed(root, getFileName(release as String));
+    if (!managed && (args.hasFlag("back") || args.hasFlag("clean"))) {
+        return sayRefused("Run this command from a release installed by the Windows installer.");
+    }
+    Installed current = Installed(root, if (managed) name else "");
+    if (windows && managed && (current.system != "win-x64" || current.revision != name.substring(0, 40))) {
+        return sayRefused("Invalid VERSION in ${folder}. Reinstall with the Windows installer.");
+    }
+    if (windows && !managed) {
+        current.system = "win-x64";
+        current.says = "standalone frog";
+        current.revision = "";
+        if (!args.hasFlag("check") && !isDirectory(root) && !createFolder(root)) { return sayRefused("Cannot create ${root}."); }
+    }
     List<Installed> all = installed(root);
     if (args.hasFlag("back")) {
         Installed? before = previous(all, current);
         if (before == null) { return sayRefused("No older frog is installed.", "${current.shown()} stays."); }
-        if (!start(root, (before as Installed).name)) { return sayRefused("Cannot write in ${root}.", "${current.shown()} stays."); }
+        if (!start(root, (before as Installed).name)) { return sayRefused("Cannot activate the previous installation in ${root}. Check the runtime and permissions.", "${current.shown()} stays."); }
+        if (windows && variableOrNull("FROG_NO_MODIFY_PATH") == "1") { return 0; }
         print("${(before as Installed).shown()} again, instead of ${current.shown()}. To come forward: frog upgrade");
         return 0;
     }
     if (args.hasFlag("clean")) {
+        if (windows) { return cleanWindows(root, all, current, previous(all, current)); }
         List<Installed> rest = older(all, current, previous(all, current));
         for (one in rest) {
             removeOwnFolder(combine(root, one.name));
@@ -160,6 +266,16 @@ export fun runUpgrade(args: CliArguments): Int {
         }
         if (rest.length == 0) { print("Nothing older than the last two."); }
         return 0;
+    }
+    if (windows) {
+        String parent = if (args.hasFlag("check")) "" else root;
+        String stage = workingFolder(parent);
+        if (stage == "") { return sayRefused("Cannot create a temporary folder for the upgrade."); }
+        try {
+            return upgraded(root, stage, current, all, args.hasFlag("check"));
+        } finally {
+            if (!retireFolder(stage, parent)) { cli.eprint("Check the temporary folder ${stage}."); }
+        }
     }
     String work = toolOutput("mktemp", ["-d", combine(root, ".download.XXXXXXXX")]).trim();
     Int code = upgraded(root, work, current, all, args.hasFlag("check"));
@@ -173,17 +289,20 @@ fun upgraded(root: String, work: String, current: Installed, all: List<Installed
     List<String> said = splitText((readTextAlone(channel) ?? "").trim(), " ");
     if (said.length != 2 || !isHex(said[0], 40) || !isHex(said[1], 64)) { return sayRefused("The channel does not say what it should.", "${current.shown()} stays."); }
     if (said[0] == current.revision) { print("${current.shown()} is the newest."); return 0; }
+    if (onlyCheck && current.revision == "") { print("The Windows channel offers ${said[0].substring(0, 9)}. This standalone frog has no installed revision."); return 0; }
     if (onlyCheck) { print("Another frog is there, of ${said[0].substring(0, 9)}; this one is ${current.shown()}. To take it: frog upgrade"); return 0; }
     // (One that is here already, after --back: nothing is fetched again.)
     Installed? next = null;
     for (one in all) { if (next == null && one.revision == said[0] && one.system == current.system) { next = one; } }
     if (next == null) {
-        String archive = combine(work, "archive");
-        if (!fetched("frog-${said[0]}-${current.system}.tar.gz", archive)) { return sayRefused("The archive does not come.", "${current.shown()} stays."); }
+        String extension = if (isWindowsHost()) ".zip" else ".tar.gz";
+        String archive = combine(work, "archive" + extension);
+        if (!fetched("frog-${said[0]}-${current.system}${extension}", archive)) { return sayRefused("The archive does not come.", "${current.shown()} stays."); }
         next = placed(root, archive, work, said[0], said[1], current.system);
         if (next == null) { return 1; }
     }
-    if (!start(root, (next as Installed).name)) { return sayRefused("Cannot write in ${root}.", "${current.shown()} stays."); }
+    if (!start(root, (next as Installed).name)) { return sayRefused("Cannot activate the new installation in ${root}. Check the runtime and permissions.", "${current.shown()} stays."); }
+    if (isWindowsHost() && variableOrNull("FROG_NO_MODIFY_PATH") == "1") { return 0; }
     print("${(next as Installed).shown()}, instead of ${current.shown()}. To go back: frog upgrade --back");
     offerToClean(installed(root), next as Installed);
     return 0;

@@ -1,4 +1,4 @@
-// from: 11af81b7
+// from: 6d049514
 // covers: installers.npm installers.github-release
 include std.dom;
 import site.{Page, Code, Xref, Install, Lead};
@@ -14,7 +14,11 @@ export fun App(): Node {
         <Code text={"frog --version\nfrog doctor --toolchain\nfrog new hello\ncd hello\nfrog check\nfrog run"}/>
         <p>Sans Clang, lancez le projet avec <code>frog run --vm</code>. Cette commande utilise la machine virtuelle intégrée au CLI Froglet.</p>
         <p>Pour compiler et exécuter des programmes en mode natif, installez les outils de ligne de commande Xcode sur macOS, Clang et les outils de compilation sur Linux, ou Clang, les outils de compilation Visual Studio C++ et le SDK Windows sur Windows. La commande <code>frog check</code> fonctionne sans compilateur C.</p>
-        <p>Pour mettre à jour le CLI, relancez la commande d’installation. La préversion gère les dépendances dans des dossiers locaux. Le téléchargement depuis FrogPKG reste en développement.</p>
+        <h2>Mettre à jour Froglet sous Windows x64</h2>
+        <p>Avec une version qui prend en charge ces options, vérifiez la révision disponible, puis lancez la mise à jour si nécessaire.</p>
+        <Code text={"frog upgrade --check\nfrog upgrade"}/>
+        <p>Froglet vérifie l’empreinte SHA-256 du ZIP, puis teste le nouvel exécutable et son environnement avant de modifier le PATH utilisateur. Ouvrez un nouveau terminal et vérifiez <code>frog --version</code> et <code>frog doctor</code>. Si <code>FROG_NO_MODIFY_PATH=1</code>, utilisez le chemin affiché.</p>
+        <p>Depuis une installation native, <code>frog upgrade --back</code> sélectionne la version précédente. Rouvrez ensuite le terminal. <code>frog upgrade --clean</code> supprime les installations plus anciennes et conserve la version courante et la précédente. Si votre ancien CLI refuse ces options, relancez l’installateur Windows lorsqu’une version compatible est disponible.</p>
         <h2>Configurer votre éditeur</h2>
         <p>Le serveur de langage est inclus dans le CLI. Installez une seule extension pour votre éditeur, puis ouvrez le dossier du projet et son fichier <code>main.flet</code>. L’extension lance <code>frog lsp</code> automatiquement.</p>
         <ul>

@@ -10,7 +10,7 @@ export fun windowsPath(path: String): String {
     return "(-join [char[]]@(" + units.join(",") + "))";
 }
 
-fun windowsResult(script: String): String {
+export fun windowsResult(script: String): String {
     try {
         return toolOutput(powershellPath(), ["-NoProfile", "-NonInteractive", "-Command",
             "\$ErrorActionPreference='Stop'; [Console]::OutputEncoding=[Text.UTF8Encoding]::new(\$false); " + script]).trim();
