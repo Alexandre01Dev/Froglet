@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Read from R2 using a scoped S3 credential. Only tag builds can promote an archive.
+# Read from R2 using a scoped S3 credential. Recheck the release ref and complete manifest before promoting.
 set -euo pipefail
 set +x
 umask 077
@@ -30,13 +30,14 @@ if [[ "${1:-}" == verify ]]; then
     echo "Authenticated read of the Linux channel succeeded."
     exit 0
 fi
-[[ "${1:-}" == publish && "${RELEASE_REF:-}" =~ ^refs/tags/frog-native-v[0-9]+\.[0-9]+\.[0-9]+(-[a-z0-9.-]+)?$ ]]
+[[ "${1:-}" == publish ]]
+version=$(python3 -B installer/native/release_plan.py "${RELEASE_REF:?}")
+[[ -n "$version" ]]
 manifest=native-linux-x64.txt
 read -r revision expected <"native-dist/$manifest"
 [[ "$revision" == "$(git rev-parse HEAD)" && "$expected" =~ ^[0-9a-f]{64}$ ]]
 archive="frog-$revision-linux-x64.tar.gz"
 echo "$expected  native-dist/$archive" | sha256sum --check -
-version=${RELEASE_REF#refs/tags/frog-native-v}
 tar -xOzf "native-dist/$archive" VERSION >"$scratch/version"
 printf 'frog %s (native Froglet, zero .NET)\n%s\nlinux-x64\n' "$version" "$revision" >"$scratch/expected"
 cmp "$scratch/expected" "$scratch/version"

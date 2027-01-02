@@ -21,6 +21,15 @@ else
     printf 'corrupted\n' >"$out"
 fi
 FAKE
+# Keep the checksum fixture on a supported platform even when invoked from Git Bash.
+case "$(uname -s)" in
+    MINGW*|MSYS*|CYGWIN*)
+        cat >"$tmp/bin/uname" <<'STUB'
+#!/bin/sh
+if [ "$1" = -s ]; then echo Linux; else echo x86_64; fi
+STUB
+        chmod +x "$tmp/bin/uname" ;;
+esac
 chmod +x "$tmp/bin/curl"
 if HOME="$tmp/home" PATH="$tmp/bin:$PATH" sh installer/native/install.sh >"$tmp/log" 2>&1; then
     exit 1

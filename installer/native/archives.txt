@@ -1,6 +1,6 @@
 # The archives that the workflow does not make itself: each was made and tried on its own system, and is on a branch of this
 # repository that holds it alone, archives/frog-<version>-<system>. One line each: version, system, commit it was built from, SHA-256.
-# On the tag of that version the workflow checks them and sends them with Linux's; a system that is not here keeps the version it has.
+# Only complete sets can be promoted. Push the final pins to release/native-v0.0.2-b to trigger the five-platform release.
 0.0.2 osx-arm64 2ffbb6c9c9204e328cbff97b282a584a95d250b1 d84aecc27894a5e1fa2288da76ea6834eee947b9ac755ab893c329e0f8022373
 0.0.2 osx-x64 2ffbb6c9c9204e328cbff97b282a584a95d250b1 168ada4a3622568b13d0afa9a2884f5886c378d76e5194db25733de12c0e4575
 0.0.2 linux-arm64 2ffbb6c9c9204e328cbff97b282a584a95d250b1 11be9af980bb6cb9ac8aaa7573e4cadc57909ed6fdb49355d29228da78ab2ba4

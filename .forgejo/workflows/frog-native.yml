@@ -1,7 +1,7 @@
 name: Native Froglet CLI
 on:
   push:
-    branches: [release/native-froglet-20261230]
+    branches: [release/native-froglet-20261230, release/native-v0.0.2-b]
     tags: ['frog-native-v*']
 jobs:
   verify:
@@ -27,7 +27,7 @@ jobs:
           export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.extraHeader
           GIT_CONFIG_VALUE_0="Authorization: Basic $(printf 'x-access-token:%s' "$READ_TOKEN" | base64 -w0)"
           export GIT_CONFIG_VALUE_0
-          git -c http.followRedirects=false fetch --depth=1 --no-tags "${FORGE%/}/$REPO.git" "$REVISION"
+          git -c http.followRedirects=false fetch --depth=2 --no-tags "${FORGE%/}/$REPO.git" "$REVISION"
           unset GIT_CONFIG_COUNT GIT_CONFIG_KEY_0 GIT_CONFIG_VALUE_0 READ_TOKEN
           git checkout -q --detach FETCH_HEAD
           test "$(git rev-parse HEAD)" = "$REVISION"
@@ -54,8 +54,20 @@ jobs:
           bash -n installer/native/r2.sh
           bash -n installer/native/toolchain/clang
           bash installer/native/build-linux.sh verify
+      - name: Wait for the four verified external archives
+        id: plan
+        shell: bash
+        env:
+          RELEASE_REF: ${{ forgejo.ref }}
+        run: |
+          set -euo pipefail
+          version=$(python3 -B installer/native/release_plan.py "$RELEASE_REF")
+          if [[ -n "$version" ]]; then
+            printf 'version=%s\npublish=yes\n' "$version" >> "${FORGEJO_OUTPUT:-$GITHUB_OUTPUT}"
+          fi
+          if [[ -z "$version" ]]; then echo "Verification only. No publication requested or archives still missing."; fi
       - name: Verify the Linux channel on R2
-        if: startsWith(forgejo.ref, 'refs/tags/frog-native-v')
+        if: steps.plan.outputs.publish == 'yes'
         shell: bash
         env:
           FROG_R2_ACCOUNT: ${{ secrets.FROG_R2_ACCOUNT }}
@@ -63,13 +75,14 @@ jobs:
           FROG_R2_SECRET: ${{ secrets.FROG_R2_SECRET }}
         run: bash installer/native/r2.sh verify
       - name: Self-compile and run the installed CLI tests
-        if: startsWith(forgejo.ref, 'refs/tags/frog-native-v')
+        if: steps.plan.outputs.publish == 'yes'
         shell: bash
         run: bash installer/native/build-linux.sh release
       - name: Fetch the archives made and tried on a Mac and on Windows
-        if: startsWith(forgejo.ref, 'refs/tags/frog-native-v')
+        if: steps.plan.outputs.publish == 'yes'
         shell: bash
         env:
+          RELEASE_VERSION: ${{ steps.plan.outputs.version }}
           RELEASE_REF: ${{ forgejo.ref }}
           REPO: ${{ forgejo.repository }}
           FORGE: ${{ forgejo.server_url }}
@@ -81,20 +94,24 @@ jobs:
           GIT_CONFIG_VALUE_0="Authorization: Basic $(printf 'x-access-token:%s' "$READ_TOKEN" | base64 -w0)"
           export GIT_CONFIG_VALUE_0
           unset READ_TOKEN
-          bash installer/native/made-elsewhere.sh fetch "${RELEASE_REF#refs/tags/frog-native-v}" "${FORGE%/}/$REPO.git"
+          if [[ "$RELEASE_REF" == refs/heads/* ]]; then
+            tip=$(git ls-remote --exit-code "${FORGE%/}/$REPO.git" "$RELEASE_REF" | cut -f1)
+            [[ "$tip" == "$(git rev-parse HEAD)" ]] || { echo "Superseded release commit"; exit 1; }
+          fi
+          bash installer/native/made-elsewhere.sh fetch "$RELEASE_VERSION" "${FORGE%/}/$REPO.git"
       - name: Build the CDN package from all five verified native archives
-        if: startsWith(forgejo.ref, 'refs/tags/frog-native-v')
+        if: steps.plan.outputs.publish == 'yes'
         shell: bash
         env:
-          RELEASE_REF: ${{ forgejo.ref }}
+          RELEASE_VERSION: ${{ steps.plan.outputs.version }}
         run: |
           set -euo pipefail
           node -e 'if (Number(process.versions.node.split(".")[0]) < 18) process.exit(1)'
           npm --version
           node --test installer/npm/test/upgrade.test.mjs
-          python3 installer/native/npm_release.py native-dist "${RELEASE_REF#refs/tags/frog-native-v}" "$(git rev-parse HEAD)"
+          python3 installer/native/npm_release.py native-dist "$RELEASE_VERSION" "$(git rev-parse HEAD)"
       - name: Upload the tested archives and update their channels
-        if: startsWith(forgejo.ref, 'refs/tags/frog-native-v')
+        if: steps.plan.outputs.publish == 'yes'
         shell: bash
         env:
           RELEASE_REF: ${{ forgejo.ref }}

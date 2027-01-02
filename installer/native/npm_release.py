@@ -11,7 +11,7 @@ from catalog import TARGETS, VERSION, catalog, digest, native_binaries
 HERE = Path(__file__).resolve().parent
 
 
-def approved_archives(folder, version, revision, listing):
+def external_pins(version, listing):
     # made-elsewhere.sh checks that these pinned commits have the same compiler sources as the tag.
     approved = {}
     for line in listing.read_text().splitlines():
@@ -21,7 +21,14 @@ def approved_archives(folder, version, revision, listing):
         _, rid, commit, expected = fields
         if rid not in TARGETS or rid in approved or rid == 'linux-x64':
             raise ValueError('Unexpected or duplicate archive for ' + rid)
+        if not re.fullmatch('[0-9a-f]{40}', commit) or not re.fullmatch('[0-9a-f]{64}', expected):
+            raise ValueError('Invalid revision or checksum for ' + rid)
         approved[rid] = (commit, expected)
+    return approved
+
+
+def approved_archives(folder, version, revision, listing):
+    approved = external_pins(version, listing)
     missing = set(TARGETS) - {'linux-x64'} - set(approved)
     if missing:
         raise ValueError('No release will be published. Missing platforms: ' + ', '.join(sorted(missing)))
