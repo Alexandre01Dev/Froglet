@@ -29,7 +29,7 @@ export fun App(): Node {
             <li>the <code>registry</code> entry of the project's manifest; a relative folder is read from the
                 manifest's folder;</li>
             <li>the <code>registry</code> line of <code>~/.frog/config</code>;</li>
-            <li>the folder <code>~/.frog/registry</code> (under <code>FROG_HOME</code> when it is set).</li>
+            <li><code>https://frogpkg.com</code> (FrogPKG).</li>
         </ol>
         <p>
             An address is a URL (<code>https://…</code>) or a folder. The three places to write your registry's address,
@@ -40,11 +40,8 @@ export fun App(): Node {
             and for every project of the machine, <code>~/.frog/config</code>:
         </p>
         <Code text={"# ~/.frog/config\nregistry = https://your-registry/"}/>
-        <p>
-            Without any of them, <code>~/.frog/registry</code> is used: a folder, so that <code>frog publish</code> in
-            one project and <code>frog add</code> in another work on one machine without a server. A folder registry
-            has no 24-hour wait and no tokens.
-        </p>
+        <p>FrogPKG is the default. Run <code>frog repositories</code> or <code>frog repositories --json</code> to see the active registry and the project’s named registries. Pass a local folder to <code>--registry</code> to work offline. This preview can publish only to a folder registry.</p>
+        <Code text={"frog repositories\nfrog repositories --json\nfrog repositories --registry ../registry"}/>
         <h3>Tokens</h3>
         <p>
             A command that writes to an HTTP registry sends a

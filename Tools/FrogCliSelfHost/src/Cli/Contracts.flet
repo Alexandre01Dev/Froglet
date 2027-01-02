@@ -1,3 +1,4 @@
+import Cli.WorkingFolders.{windowsPath};
 // `frog test --contracts` and `frog run --compare` (DESIGN-CONTRACTS.md §7 and §8, step P3.9 of the AI-first plan).
 //
 // `frog test --contracts main.flet` tries each function of the file that carries `requires` or `ensures` on drawn
@@ -30,7 +31,7 @@ import Syntax.SyntaxToken.{SyntaxToken};
 import Cli.CliArgs.{CliArguments};
 import Diagnostics.FixTable.{splitOn};
 import Cli.Diagnostics.{printDiagnostics};
-import Cli.NativeToolchain.{workFolder, ToolchainPaths, resolveToolchain, buildNativeFromModule, isWindowsHost, findOnPath};
+import Cli.NativeToolchain.{workFolder, ToolchainPaths, resolveToolchain, buildNativeFromModule, isWindowsHost, powershellPath, findOnPath};
 import Cli.NativeModule.{nativeModuleOf, entryRefusal};
 import Cli.Tools.{runTool};
 include std.cli as cli;
@@ -456,16 +457,24 @@ export fun runCaptured(program: String, arguments: List<String>, environment: Li
     writeAllText(errPath, "");
     try {
         if (isWindowsHost()) {
-            var line = if (folder.length == 0) "" else "cd /d \"${folder}\" && ";
+            // cmd /c parses an already quoted command line a second time. Pass paths
+            // as data and drain both pipes concurrently, keeping the runtime's failure mark.
+            var script = "\$ErrorActionPreference='Stop'; \$i=[Diagnostics.ProcessStartInfo]::new(); " +
+                "\$i.UseShellExecute=\$false; \$i.RedirectStandardOutput=\$true; \$i.RedirectStandardError=\$true; " +
+                "\$i.FileName=" + windowsPath(program) + "; ";
+            if (folder != "") { script += "\$i.WorkingDirectory=" + windowsPath(folder) + "; "; }
             for (setting in environment) {
-                line = line + "set \"${setting}\" && ";
+                Int eq = setting.indexOf("=");
+                script += "\$i.EnvironmentVariables[" + windowsPath(setting.substring(0, eq)) + "]=" + windowsPath(setting.substring(eq + 1)) + "; ";
             }
-            line = line + "\"${program}\"";
-            for (argument in arguments) {
-                line = line + " \"${argument}\"";
-            }
-            line = line + " > \"${outPath}\" 2> \"${errPath}\"";
-            run.status = runTool("cmd", ["/d", "/s", "/c", "\"${line}\""]);
+            List<String> quoted = [];
+            for (argument in arguments) { quoted.add(windowsArgument(argument)); }
+            script += "\$i.Arguments=" + windowsPath(quoted.join(" ")) + "; " +
+                "\$out=[IO.File]::Create(" + windowsPath(outPath) + "); \$err=[IO.File]::Create(" + windowsPath(errPath) + "); " +
+                "try { \$p=[Diagnostics.Process]::Start(\$i); \$a=\$p.StandardOutput.BaseStream.CopyToAsync(\$out); " +
+                "\$b=\$p.StandardError.BaseStream.CopyToAsync(\$err); \$p.WaitForExit(); \$a.Wait(); \$b.Wait(); exit \$p.ExitCode } " +
+                "finally { \$out.Dispose(); \$err.Dispose() }";
+            run.status = runTool(powershellPath(), ["-NoProfile", "-NonInteractive", "-Command", script]);
         } else {
             // The paths, the settings (up to a `--`) and the arguments reach sh as its own arguments, never inside the
             // script's text. sh sets the variables: `env` takes a program whose path holds a `=` for one more of them.
@@ -734,4 +743,20 @@ export fun runCompared(args: CliArguments, host: FletHost): Int {
     }
     print("same on native and fletvm");
     return 0;
+}
+
+/// Quote one argument for the Windows C runtime, doubling slashes before quotes.
+fun windowsArgument(arg: String): String {
+    var word = "\"";
+    var slashes = "";
+    for (i in 0..arg.length) {
+        String ch = arg.substring(i, 1);
+        if (ch == "\\") { slashes += "\\"; }
+        else {
+            if (ch == "\"") { word += slashes + "\\"; }
+            word += slashes + ch;
+            slashes = "";
+        }
+    }
+    return word + slashes + slashes + "\"";
 }

@@ -1,4 +1,4 @@
-// from: 8458ae72
+// from: b3cc7622
 // covers: ffi.foreign-files
 include std.dom;
 import site.{Page, Example, Code, Note, Diag, Xref};
@@ -28,6 +28,7 @@ export fun App(): Node {
             <File name="wheel.py" text={"from math import pi\n\n\ndef turn(radius: float) -> float:\n    \"\"\"How far a wheel rolls in one turn.\"\"\"\n    return 2 * pi * radius"}/>
             <File name="main.flet" text={"using interop.python;\n\nimport wheel.{turn}\n\nprint(turn(0.3));"}/>
         </Pair>
+        <p>L’exemple <code>rust:regex</code> exige un verrou. Lancez <code>frog install</code> dans le dossier du manifeste avant la vérification. Un verrou manquant donne <code>FLET1730</code>.</p>
         <Code text={"$ frog run main.flet\n1.8849555921538759"}/>
         <p>
             Avec <code>using interop.python;</code>, celui qui ouvre le programme voit tout de suite qu’une partie est

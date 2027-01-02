@@ -12,6 +12,7 @@ export fun App(): Node {
             made, and <Xref page="workbench/lowering">lowering</Xref> how its files become Froglet.
         </p>
 
+        <p>If an older installation lacks <code>dialogue</code>, point <code>FROGLET_LANGUAGES</code> to <code>Editors/Languages</code> in a Froglet checkout. Keep the whole <code>dialogue</code> folder including its runtime.</p>
         <h2>Synopsis</h2>
         <Code text={"frog lower <file> [--map]\nfrog lower [file.flet]"}/>
 

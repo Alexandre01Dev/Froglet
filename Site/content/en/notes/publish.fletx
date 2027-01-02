@@ -23,7 +23,7 @@ export fun App(): Node {
         </p>
         <Code text={"frog new demo.units --template lib\ncd units\nfrog test\nfrog doc\nfrog doc --json\nfrog publish --dry-run"}/>
         <p>The template creates a folder called <code>units</code>. Its manifest keeps the full package name. The dry run exits with code 0 without uploading anything. Look for this line in the output.</p>
-        <Code text={"Documentation package of demo.units 0.1.0"}/>
+        <Code text={"Documentation package of demo.units 0.0.1"}/>
         <p>A new template can warn that the README has no runnable example. Add one, then repeat the dry run.</p>
         <p>
             <code>frog doc</code> writes the documentation package to <code>.frog/doc</code> (and <code>--json</code> prints <code>api.json</code>).
@@ -38,14 +38,14 @@ export fun App(): Node {
             registry's address using a token that carries the <code>keys</code> scope, and publish:
         </p>
         <Code text={"export FROG_REGISTRY=\"<your registry's address>\"\nexport FROG_TOKEN=\"<your token>\"\n\nfrog key generate\nfrog key register --label workstation\nfrog publish"}/>
-        <Code text={"Published demo.units 0.1.0\n  to <your registry's address>\n  8 files · 3.1 KiB · sha256:...\n  signed by ed25519:<key-id>\n  To use it: frog add demo.units"}/>
+        <Code text={"Published demo.units 0.0.1\n  to <your registry's address>\n  8 files · 3.1 KiB · sha256:...\n  signed by ed25519:<key-id>\n  To use it: frog add demo.units"}/>
         <p>
             Once a key is registered, the registry refuses unsigned publishes from that account:
         </p>
         <Code text={"frog publish --no-sign\nerror: Publishing refused\n  '<owner>' signs their packages: this publish carries no signature."}/>
         <p>
             A published version is immutable. Publishing the same version again exits with 1
-            (<code>demo.units 0.1.0 is already published: a published version never changes.</code>): raise <code>version</code> in <code>project.pad</code> to
+            (<code>demo.units 0.0.1 is already published: a published version never changes.</code>): raise <code>version</code> in <code>project.pad</code> to
             ship a fix. When a dependent package builds against a freshly published HTTP version, pass <code>--allow-new</code> to
             bypass the 24-hour cooldown (<code>frog install --allow-new</code>), and verify discovery
             with <code>frog search demo.units</code>.
@@ -61,13 +61,13 @@ export fun App(): Node {
             Published versions are never deleted, so existing lockfiles keep working. To stop new projects and
             version ranges from picking a faulty release, yank it with a token that has the <code>yank</code> scope:
         </p>
-        <Code text={"frog yank demo.units@0.1.0\nYanked demo.units 0.1.0\n  Ranges no longer pick it. Projects whose frog.lock holds it still install it: tell them to update."}/>
+        <Code text={"frog yank demo.units@0.0.1\nYanked demo.units 0.0.1\n  Ranges no longer pick it. Projects whose frog.lock holds it still install it: tell them to update."}/>
         <ul>
-            <li>A project whose <code>frog.lock</code> already pins <code>demo.units 0.1.0</code> still installs and runs
+            <li>A project whose <code>frog.lock</code> already pins <code>demo.units 0.0.1</code> still installs and runs
                 even after deleting <code>.frog/</code>.</li>
             <li>A fresh project running <code>frog add demo.units --allow-new</code> when no unyanked version exists exits
                 with 1 (<code>Every published version is yanked.</code>).</li>
-            <li>If the yank was a mistake, restore the version with <code>frog yank demo.units@0.1.0 --undo</code> (prints <code>Restored demo.units 0.1.0</code>).</li>
+            <li>If the yank was a mistake, restore the version with <code>frog yank demo.units@0.0.1 --undo</code> (prints <code>Restored demo.units 0.0.1</code>).</li>
         </ul>
 
         <h2>Test the full lifecycle on a local frogpkg instance</h2>
@@ -79,7 +79,7 @@ export fun App(): Node {
         <p>
             Wait for <code>/healthz</code>, then point <code>FROG_REGISTRY=http://localhost:8790</code> and <code>FROG_TOKEN</code> at
             the local server, register your key, publish, inspect the package page (showing <code>signature valid</code> and <code>new:
-            24 h cooldown</code>) and its rendered docs (<code>/docs/demo.units/0.1.0/</code>, <code>/api/demo.units</code>, <code>/search?q=...</code>, <code>/api.md</code> and <code>/llms.txt</code>),
+            24 h cooldown</code>) and its rendered docs (<code>/docs/demo.units/0.0.1/</code>, <code>/api/demo.units</code>, <code>/search?q=...</code>, <code>/api.md</code> and <code>/llms.txt</code>),
             install into a consumer project and check <code>"signer": "ed25519:..."</code> in <code>frog.lock</code>,
             and test <code>frog yank</code>. Pass <code>--playground &lt;wasm-folder&gt;</code> to <code>frogpkg serve</code> to
             enable interactive runnable examples on the docs site.

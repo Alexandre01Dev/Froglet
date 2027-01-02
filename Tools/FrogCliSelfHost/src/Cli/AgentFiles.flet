@@ -175,10 +175,9 @@ export fun briefHintAfter(code: Int): Int {
     return code;
 }
 
-/// Said once, in one line, where a screen would have to become a page: this frog checks a `.moss` style and the
-/// `.fletx` screens that include it (MOSS ported to Froglet), but writes no page nor CSS.
+/// The web target emits included styles beside the page.
 export fun mossPageNote(): String {
-    return "note: this frog is the one written in Froglet: it checks a .moss style and the .fletx screens that include it, but has no page writer yet, so it does not build a screen into a page; the released frog builds a screen folder with `frog build --target web ui -o out`.";
+    return "Build screens and their included styles with `frog build --target web ui -o out`.";
 }
 
 /// The `.mcp.json` entry that registers `frog mcp` under the name the audit and `frog ai skills` use.
@@ -342,8 +341,7 @@ export fun skillTextWith(index: List<String>, rules: List<String>): String {
         "",
         "## This frog",
         "",
-        "`frog version` says which frog runs. The frog written in Froglet (`-selfhost`) checks a `.moss` style and the",
-        "`.fletx` screens that include it, but does not build a screen into a page yet. Say so; do not drop the styles.",
+        "`frog version` says which frog runs. " + mossPageNote(),
         ""
     ];
     if (sheets.length > 0) {

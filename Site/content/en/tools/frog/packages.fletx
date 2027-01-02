@@ -17,6 +17,8 @@ export fun App(): Node {
             The native CLI resolves Froglet libraries from folders and registries. Start with a folder for an offline example. Git sources need a client that supports them. See <Xref page="ffi/foreign-files#packages-of-other-languages">packages of other languages</Xref> for Rust, Python, Java and .NET.
         </Note>
 
+        <p>Run <code>frog install</code> once to create <code>frog.lock</code> before using <code>frog install --frozen</code> or <code>frog ai list</code>.</p>
+        <p><code>frog repositories</code> shows Froglet package registries and <code>frog list</code> shows installed dependencies. For Rust, <code>frog add rust:regex</code> uses Cargo. For LilyFrame follow the <Xref page="install">GitHub installation steps</Xref>.</p>
         <h2>Synopsis</h2>
         <Code text={"frog install [--frozen] [--allow-capability <c>]…   (alias i)\nfrog list                                          (alias ls)\n\nfrog add <package>[@range]…\nfrog remove <package>… (alias rm)\nfrog update [package[@version]…] (alias up)\nfrog search <text>"}/>
 

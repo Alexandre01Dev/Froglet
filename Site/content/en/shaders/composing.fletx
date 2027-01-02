@@ -9,6 +9,7 @@ export fun App(): Node {
             another is called a <Term id="piece">piece</Term>. frog merges the pieces into one program for the card.
         </p>
         <Live example="shaders/composing/rain-live"/>
+        <p>In the terminal, GLSL source comments may use the full path of <code>drops.dew</code>. Compare the shader while ignoring the directory in those comments.</p>
         <Example id="shaders/composing/rain"/>
         <p>
             Open <code>rain.dew</code>. <code>Water()</code> paints the whole picture. Each <code>Drop</code> then

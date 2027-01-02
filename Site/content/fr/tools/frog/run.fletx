@@ -1,10 +1,11 @@
-// from: 144a3ab1
+// from: c79a4c94
 include std.dom;
 import site.{Page, Example, Code, Note, Term, Xref};
 
 export fun App(): Node {
     return <Page needs={["tools/frog/overview"]}>
         <p>Enregistrez <code>print(6 * 7);</code> dans <code>main.flet</code>. Ouvrez un terminal dans le même dossier. Vous pouvez aussi repartir du <Xref page="book/01-hello">premier chapitre</Xref>.</p>
+        <p>Avec <code>--vm</code>, <code>FLET5001</code> peut indiquer que le budget d’instructions est atteint. Pour un calcul long, vérifiez les bornes des boucles avant d’augmenter <code>--max-instructions</code>.</p>
         <h2 id="synopsis">Choisir le moteur</h2>
         <p>Essayez ces trois commandes. Chacune affiche <code>42</code>.</p>
         <Code text={"frog run [file.flet | folder] [--entry <function>] [--native | --vm] [--release] [--max-instructions <n>] [--cc <compiler>] [--clang]\n         [--role <name>] [--variant <name>] [--allow-capability <c>]… [-- <argument>…]"}/>

@@ -173,7 +173,7 @@ try {
                         'runtime\llvm\fletllvm-allocator.h', 'runtime\llvm\fletllvm-froglet-rt.c', 'runtime\llvm\fletllvm-graph-world.c')) {
         if (-not (Test-Path -LiteralPath (Join-Path $unpacked $part) -PathType Leaf)) { Stop-Install "Missing $part." }
     }
-    foreach ($part in @('bin\frog.exe', 'bin\fletvm.exe', 'bin\fletvm_jit.dll', 'bin\fletvm_tier.dll', 'runtime', 'ai')) {
+    foreach ($part in @('bin\frog.exe', 'bin\fletvm.exe', 'bin\fletvm_jit.dll', 'bin\fletvm_tier.dll', 'runtime', 'ai', 'Bundled', 'languages')) {
         if (Test-Path -LiteralPath (Join-Path $FrogHome $part)) { Stop-Install 'Choose a new FROG_HOME for side-by-side installation.' }
     }
     $target = Join-Path $Bin 'frog.exe'
@@ -183,6 +183,12 @@ try {
     }
     New-Item -ItemType Directory -Path $Bin -Force | Out-Null
     Copy-Item -LiteralPath (Join-Path $unpacked 'runtime') -Destination (Join-Path $FrogHome 'runtime') -Recurse
+    foreach ($part in @('Bundled', 'languages')) {
+        $resource = Join-Path $unpacked $part
+        if (Test-Path -LiteralPath $resource -PathType Container) {
+            Copy-Item -LiteralPath $resource -Destination (Join-Path $FrogHome $part) -Recurse
+        }
+    }
     Copy-Item -LiteralPath (Join-Path $unpacked 'fletvm.exe') -Destination $Bin
     Copy-Item -LiteralPath (Join-Path $unpacked 'fletvm_tier.dll') -Destination $Bin
     Copy-Item -LiteralPath (Join-Path $unpacked 'fletvm_jit.dll') -Destination $Bin

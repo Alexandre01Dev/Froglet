@@ -1,4 +1,4 @@
-// from: 53b8c247
+// from: b11a191e
 // covers: packages.registry-selection toolchain-cli.registry-selection toolchain-cli.registry-token
 include std.dom;
 import site.{Page, Code, Note, Warning, Xref};
@@ -28,7 +28,7 @@ export fun App(): Node {
             <li>l’entrée <code>registry</code> du manifeste du projet ; un dossier relatif est lu à partir du dossier du
                 manifeste ;</li>
             <li>la ligne <code>registry</code> de <code>~/.frog/config</code> ;</li>
-            <li>le dossier <code>~/.frog/registry</code> (sous <code>FROG_HOME</code> quand elle est définie).</li>
+            <li><code>https://frogpkg.com</code> (FrogPKG).</li>
         </ol>
         <p>
             Une adresse est une URL (<code>https://…</code>) ou un dossier. Voici les trois endroits où écrire l’adresse de
@@ -39,11 +39,8 @@ export fun App(): Node {
             et, pour tous les projets de la machine, <code>~/.frog/config</code> :
         </p>
         <Code text={"# ~/.frog/config\nregistry = https://your-registry/"}/>
-        <p>
-            Sans aucun d’eux, c’est <code>~/.frog/registry</code> qui sert : un dossier.
-            Ainsi, <code>frog publish</code> dans un projet et <code>frog add</code> dans un autre marchent sur une même
-            machine sans serveur. Un registre-dossier n’a ni délai de 24 heures ni jetons.
-        </p>
+        <p>Sans autre réglage, le client utilise FrogPKG. Pour voir le registre actif et les registres nommés du projet, lancez <code>frog repositories</code> ou <code>frog repositories --json</code>. Pour utiliser un dossier local, donnez son chemin à <code>--registry</code>. La publication de cette préversion reste limitée aux dossiers locaux.</p>
+        <Code text={"frog repositories\nfrog repositories --json\nfrog repositories --registry ../registry"}/>
         <h3>Les jetons</h3>
         <p>
             Une commande qui écrit dans un registre HTTP envoie un jeton

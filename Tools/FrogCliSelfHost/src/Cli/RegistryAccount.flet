@@ -1,3 +1,4 @@
+import Cli.NativeToolchain.{isWindowsHost, findOnPath};
 import Cli.CliArgs.{CliArguments};
 import Cli.Json.{JsonValue, parseJson, jsonQuote};
 import Cli.JsonTree.{jsonObject, jsonText, jsonNumber, putJson};
@@ -200,22 +201,40 @@ export fun signVersion(args: CliArguments, folder: String, row: JsonValue, name:
 }
 
 /// Check the exact same framing and public-key id as FrogSignatures.Verify.
+fun verifier(): String? {
+    if (!isWindowsHost()) { return "openssl"; }
+    String? found = findOnPath("openssl.exe");
+    if (found != null) { return found; }
+    String? programs = variableOrNull("ProgramFiles");
+    if (programs == null) { return null; }
+    String git = combineAll([programs, "Git", "usr", "bin", "openssl.exe"]);
+    return if (fileExists(git)) git else null;
+}
+
 export fun verifyVersion(folder: String, signature: JsonValue, name: String, version: String, digest: String): Bool {
     if (field(signature, "algorithm") != "ed25519") { return false; }
+    String? openssl = verifier();
+    if (openssl == null) {
+        cli.eprint("Package verification needs OpenSSL. Install it on PATH or install Git for Windows.");
+        return false;
+    }
     String key = combine(folder, "verify.der");
     String sig = combine(folder, "verify.signature");
     String message = combine(folder, "verify.message");
     String encoded = combine(folder, "verify.txt");
     if (field(signature, "publicKey").length != 44 || field(signature, "value").length != 88 ||
-        !writeAllText(encoded, field(signature, "publicKey")) || runTool("openssl", ["base64", "-d", "-A", "-in", encoded, "-out", key]) != 0) { return false; }
+        !writeAllText(encoded, field(signature, "publicKey")) || runTool(openssl, ["base64", "-d", "-A", "-in", encoded, "-out", key]) != 0) { return false; }
     List<UInt8>? raw = readAllBytes(key);
     if (raw == null || raw.length != 32 || "ed25519:" + sha256Hex(raw).substring(0, 40) != field(signature, "keyId")) { return false; }
     List<UInt8> der = [48,42,48,5,6,3,43,101,112,3,33,0];
     for (byte in raw) { der.add(byte); }
     if (!writeAllBytes(key, der) || !writeAllText(encoded, field(signature, "value")) ||
-        runTool("openssl", ["base64", "-d", "-A", "-in", encoded, "-out", sig]) != 0 ||
+        runTool(openssl, ["base64", "-d", "-A", "-in", encoded, "-out", sig]) != 0 ||
         !writeAllText(message, "frogpkg-sig-v1\n${name}\n${version}\n${digest}\n")) { return false; }
     List<UInt8>? bytes = readAllBytes(sig);
-    return bytes != null && bytes.length == 64 &&
-        runTool("sh", ["-c", "exec openssl pkeyutl -verify -rawin -pubin -inkey \"\$1\" -keyform DER -in \"\$2\" -sigfile \"\$3\" >/dev/null", "frog", key, message, sig]) == 0;
+    if (bytes == null || bytes.length != 64) { return false; }
+    try {
+        toolOutput(openssl, ["pkeyutl", "-verify", "-rawin", "-pubin", "-inkey", key, "-keyform", "DER", "-in", message, "-sigfile", sig]);
+        return true;
+    } catch (error: Error) { return false; }
 }

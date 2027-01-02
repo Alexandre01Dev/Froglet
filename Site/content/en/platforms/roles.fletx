@@ -7,6 +7,7 @@ export fun App(): Node {
             A page and its server share the same notes, the same checks and the same names. Keep them in one project, and give
             each program a role. frog then builds one program at a time, and puts in it only what is its own.
         </p>
+        <p>For a client example, run <code>frog run --role client</code>. Without a selected role the compiler can report <code>FLET4129</code>. Output can vary by target.</p>
         <Example id="platforms/roles/notes"/>
         <Code text={"$ frog run --role client\nOn the page: Water the lily"}/>
         <Code text={"$ frog run --role server\nOn the server: Water the lily"}/>

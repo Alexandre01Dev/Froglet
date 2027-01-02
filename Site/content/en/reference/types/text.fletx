@@ -89,6 +89,7 @@ export fun App(): Node {
             appended. This applies to <code>str</code> and to interpolation too, so <code>{"\"\${text}\""}</code> of a longer String
             is not the same String. Join long Strings with <code>+</code>.
         </Warning>
+        <p>The page below truncates its output. The same program in the terminal prints <code>32768 32768 32768</code> on its first line.</p>
         <Example id="reference/types/text/output-limit"/>
     </Page>;
 }

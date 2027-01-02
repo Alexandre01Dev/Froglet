@@ -24,6 +24,24 @@ import ProjectSystem.FletProjectManifestLoader.{FletProjectManifestLoader, FletP
 import ProjectSystem.FletNetGrants.{isVariablePattern, readEndpoint};
 import Host.FileSystem.{getFullPath, getDirectoryName, getFileName, isPathRooted, separator};
 
+// Only the generated entry of a reviewed local command resolves relative file
+// names from its caller. The grant list still comes from its own manifest.
+String? commandEntry = null;
+String? commandBase = null;
+
+export fun withCommandBase(entry: String, root: String, run: fun(): Int): Int {
+    String? beforeEntry = commandEntry;
+    String? beforeBase = commandBase;
+    commandEntry = entry;
+    commandBase = root;
+    try {
+        return run();
+    } finally {
+        commandEntry = beforeEntry;
+        commandBase = beforeBase;
+    }
+}
+
 /// What the program whose entry is the file at `entryPath` may reach, for Module.grants (FletLlvm's emitter); null for
 /// everything. `moves`: it leaves this project, and has the files of the folder it is in. Throws when a line cannot be
 /// granted: nothing is built then.
@@ -47,6 +65,9 @@ export fun programGrants(entryPath: String, moves: Bool): String? {
     if (grants.errors.length > 0) {
         throw Error("FLET4206", "The capability statements of ${grants.manifestName} cannot be granted:\n  ${grants.errors.join("\n  ")}\n" +
             "Fix them: 'capability net \"host:port\"', 'capability fs \"<folder>\"', 'capability fs-read \"<folder>\"', 'capability env NAME'.");
+    }
+    if (!moves && entryPath == commandEntry && commandBase != null) {
+        grants.baseDirectory = commandBase as String;
     }
     return grants.text(moves);
 }

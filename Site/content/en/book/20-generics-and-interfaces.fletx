@@ -6,6 +6,7 @@ export fun App(): Node {
     return <Page needs={["book/08-classes", "book/12-lambdas"]}>
         <h2 id="one-function-for-every-list">Use a type parameter</h2>
         <p>Replace the middle word.</p>
+        <p>Run examples that infer the type of a function with <code>frog run main.flet</code>. If the VM reports <code>FLET2005</code> or <code>FLET2006</code>, give the parameters and return value explicit types and check with <code>frog check --bytecode --no-fix main.flet</code>.</p>
         <Example id="book/20-generics-and-interfaces/middle"/>
         <p><code>T</code> stands for a type chosen at each call. The result remains a string or integer according to the list. An empty list has no middle. With an even length division selects the second of the central items.</p>
         <h2 id="t-could-be-anything">Spot an assumption about T</h2>

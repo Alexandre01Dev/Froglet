@@ -114,6 +114,11 @@ export async function runExample(frog, selfHosted, example) {
     for (const code of meta.expectCodes ?? []) {
         if (!(run.stdout + run.stderr).includes(code)) problems.push(`${name}: ${code} was not reported`);
     }
-    if (exit === 0 && trimmed(run.stdout) !== trimmed(example.expected)) problems.push(`${name}: printed\n${run.stdout}\nexpected\n${example.expected}`);
+    // DEW source markers contain the absolute path of this disposable copy.
+    // Keep shader text, filenames and line numbers significant.
+    const actual = run.stdout.replace(/^([ \t]*\/\/ [\w.]+, )(.+\.dew)(:\d+)(?=\r?$)/gm,
+        (line, prefix, file, number) => path.dirname(file) === cwd
+            ? prefix + path.basename(file) + number : line);
+    if (exit === 0 && trimmed(actual) !== trimmed(example.expected)) problems.push(`${name}: printed\n${run.stdout}\nexpected\n${example.expected}`);
     return problems;
 }

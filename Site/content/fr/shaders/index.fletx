@@ -1,4 +1,4 @@
-// from: 021624a9
+// from: a5fac61e
 include std.dom;
 import site.{Page, Example, Live, Code, Xref, Term};
 
@@ -81,7 +81,7 @@ export fun App(): Node {
         </table>
         <Code text={"$ frog dew noise.dew\nvalue     Noise(p: Vec2, scale: Float = ...): Float\nvalue     hash(p: Vec2): Float"}/>
         <p>
-            Froglet ne s’installe pas encore. Il sera publié sur GitHub. Les exemples de ces pages tournent dans votre navigateur.
+            La préversion native est disponible sur la page <Xref page="install">Installer Froglet</Xref>. Les exemples de ces pages tournent dans votre navigateur.
         </p>
 
         <h2>Ce que DEW ne fait pas</h2>

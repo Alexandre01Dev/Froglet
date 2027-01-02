@@ -65,7 +65,7 @@ export fun App(): Node {
         <table>
             <thead><tr><th>Option</th><th>What it does</th><th>Default</th></tr></thead>
             <tbody>
-                <tr><td><code>--filter text</code></td><td>runs only the files or tests whose name has this text</td><td>all of them</td></tr>
+                <tr><td><code>--filter text</code></td><td>runs only the files or tests whose name contains this text, matching case (<code>Total</code> matches <code>testTotal</code>, <code>total</code> does not)</td><td>all of them</td></tr>
                 <tr><td><code>--max-seconds n</code></td><td>the time each test has; 0 for no limit</td><td>120</td></tr>
                 <tr><td><code>--contracts file.flet</code></td><td>calls the functions of that file with values that their contracts accept (<Xref page="std/contracts">std.contracts</Xref>); <code>--runs</code> and <code>--seed</code> say how many and which</td><td></td></tr>
             </tbody>

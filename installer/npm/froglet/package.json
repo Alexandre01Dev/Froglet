@@ -13,6 +13,8 @@
     "checksums.json",
     "ai/",
     "runtime/",
+    "Bundled/",
+    "languages/",
     "README.md",
     "LICENSE*"
   ],

@@ -1,7 +1,7 @@
 project bounded {
     include std
     dependencies {
-        block_storage = "^0.1.0"
-        bounded_cache = "^0.1.0"
+        block_storage = "^0.0.1"
+        bounded_cache = "^0.0.1"
     }
 }

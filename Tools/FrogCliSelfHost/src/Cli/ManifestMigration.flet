@@ -6,7 +6,7 @@ import Cli.Install.{runInstall};
 import ProjectSystem.FletDependencyLock.{FletDependencyLock};
 import Cli.ManifestTree.{parsePad, PadDocument, PadEntry, PadValue, padBlock, setPadName};
 import Cli.Said.{sayRefused, sayUsage};
-import Cli.Tools.{runTool};
+import Cli.WorkingFolders.{migrationLink, retireManifest};
 import Host.FileSystem.{combine, isDirectory, fileExists};
 import Host.Files.{readTextAlone, writeAllText, listDir};
 import ProjectSystem.FletManifestSyntax.{FletManifestSyntax};
@@ -21,7 +21,7 @@ export fun migrationFolders(dir: String, result: List<String>) {
     for (name in listDir(dir) ?? List<String>()) {
         if (name.startsWith(".") || ["bin", "obj", "build", "node_modules"].contains(name)) { continue; }
         String child = combine(dir, name);
-        if (isDirectory(child) && runTool("test", ["-L", child]) != 0) { migrationFolders(child, result); }
+        if (isDirectory(child) && !migrationLink(child)) { migrationFolders(child, result); }
     }
 }
 
@@ -90,7 +90,7 @@ fun rewriteImports(dir: String, names: Map<String, String>, edits: Map<String, S
     for (file in files) {
         if (file.startsWith(".") || ["bin", "obj", "node_modules"].contains(file)) { continue; }
         String path = combine(dir, file);
-        if (runTool("test", ["-L", path]) == 0) { continue; }
+        if (migrationLink(path)) { continue; }
         if (isDirectory(path)) {
             if (FletProjectManifest.findIn(path) == null && !rewriteImports(path, names, edits)) { return false; }
             continue;
@@ -136,7 +136,7 @@ export fun migrateFormat(args: CliArguments, root: String, source: String, text:
     if (fileExists(dest) && fileExists(combine(root, FletProjectManifest.legacyFileName))) {
         return sayRefused("Both manifest files are present. Resolve the duplicate before migrating.");
     }
-    if (runTool("test", ["-L", source]) == 0 || runTool("test", ["-L", dest]) == 0) { return sayRefused("Cannot migrate a linked manifest."); }
+    if (migrationLink(source) || migrationLink(dest)) { return sayRefused("Cannot migrate a linked manifest."); }
     FletProjectManifest? before = FletProjectManifestLoader.read(source, true).manifest;
     String? converted = if (old) blockOf(text) else text;
     if (before == null || converted == null) { return sayRefused("Cannot convert ${source} without losing information."); }
@@ -196,7 +196,7 @@ export fun migrateFormat(args: CliArguments, root: String, source: String, text:
     if (args.hasFlag("check")) { print("${source} would change. Nothing was written."); return 1; }
     if (source != dest && fileExists(dest)) { return sayRefused("${dest} already exists."); }
     if (!writeAllText(dest, proposed)) { return sayRefused("Cannot write ${dest}."); }
-    if (source != dest && runTool("rm", [source]) != 0) { return sayRefused("Could not retire the old manifest."); }
+    if (source != dest && !retireManifest(source)) { return sayRefused("Could not retire the old manifest."); }
     for (file in edits) {
         if (!writeAllText(file, edits[file])) { return sayRefused("Cannot write " + file); }
         print("Updated imports in " + file);

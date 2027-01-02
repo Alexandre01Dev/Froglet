@@ -25,7 +25,9 @@ example=$root/Examples/Froglet/bare-conditions
 passed=0; total=0
 check() { # check <name> <got file> <expected file>
     total=$((total + 1))
-    if diff "$2" "$3" > "$work/$1.diff" 2>&1; then passed=$((passed + 1)); echo "ok   $1"
+    local flags=()
+    case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) flags+=(--strip-trailing-cr) ;; esac
+    if diff "${flags[@]}" "$2" "$3" > "$work/$1.diff" 2>&1; then passed=$((passed + 1)); echo "ok   $1"
     else echo "FAIL $1: $(head -3 "$work/$1.diff" | tr '\n' ' ')"; fi
 }
 
@@ -58,7 +60,7 @@ rm -rf "$work/denied"; cp -R "$example/denied" "$work/denied"
 status=$?
 {
     grep '^error FLET' "$work/denied.out" | sed 's/ is denied by .*Write / -> /'
-    grep -oE '^ *--> denied/main\.flet:[0-9]+:[0-9]+$' "$work/denied.out" | sed 's/^ *--> //'
+    sed 's/\\/\//g; s/\r$//' "$work/denied.out" | grep -oE '^ *--> denied/main\.flet:[0-9]+:[0-9]+$' | sed 's/^ *--> //'
     echo "exit $status"
 } > "$work/denied.got"
 cat > "$work/denied.want" <<'WANT'

@@ -3,6 +3,7 @@ import site.{Page, Example, Code, Note, Warning, Xref, Diag};
 
 export fun App(): Node {
     return <Page needs={["book/06-records", "workbench/index"]}>
+        <p>The preview CLI cannot expand <code>derive</code> yet. It can report <code>FLET1101</code>. For a runnable program, write the generated functions explicitly.</p>
         <p>
             A record says what a player is. With one line, frog also writes the functions that go with it: turn it
             into JSON, check its values, list its fields.

@@ -1,4 +1,4 @@
-// from: 272be915
+// from: c6a2c32e
 include std.dom;
 import site.{Page, Example, Code, Warning, Diag, Xref};
 
@@ -9,6 +9,7 @@ export fun App(): Node {
             seul projet, et donnez un rôle à chaque programme. frog en construit alors un à la fois, et n’y met que ce qui
             est à lui.
         </p>
+        <p>Pour un exemple client, lancez <code>frog run --role client</code>. Sans rôle sélectionné, le compilateur peut signaler <code>FLET4129</code>. La sortie dépend aussi de la cible.</p>
         <Example id="platforms/roles/notes"/>
         <Code text={"$ frog run --role client\nOn the page: Water the lily"}/>
         <Code text={"$ frog run --role server\nOn the server: Water the lily"}/>

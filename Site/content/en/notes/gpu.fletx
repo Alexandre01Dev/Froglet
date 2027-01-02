@@ -13,6 +13,7 @@ export fun App(): Node {
         <Note>
             Not in <code>frog</code> yet: an <code>@gpu</code> is <code>FLET1712</code>, with or without <code>use frog.gpu</code>.
             Under each program is what it must print, or the error it must give.
+            To run the loop on the CPU today, remove <code>@gpu</code> and <code>use frog.gpu</code> and keep the sequential loop.
         </Note>
 
         <h2>A first kernel</h2>

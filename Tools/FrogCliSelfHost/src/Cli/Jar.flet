@@ -27,7 +27,7 @@ export class JarWriter {
     var names: Set<String>;
 
     /// A jar with this manifest, whose lines are `Name: value`.
-    init(manifest: List<String>) {
+    init(manifest: List<String>, includeManifest: Bool = true) {
         this.names = Set<String>();
         List<String> lines = [];
         for (line in manifest) {
@@ -43,7 +43,7 @@ export class JarWriter {
             }
             lines.add(rest);
         }
-        this.text("META-INF/MANIFEST.MF", lines.join("\n") + "\n\n");
+        if (includeManifest) { this.text("META-INF/MANIFEST.MF", lines.join("\n") + "\n\n"); }
     }
 
     fun text(name: String, text: String) {

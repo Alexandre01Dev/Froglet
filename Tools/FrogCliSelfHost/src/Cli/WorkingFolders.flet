@@ -1,0 +1,71 @@
+// Temporary projects shared by the publisher and the command runner.
+import Cli.NativeToolchain.{isWindowsHost, powershellPath};
+import Cli.Tools.{runTool, toolOutput};
+import Host.Chars.{codeUnitsOf};
+
+/// Use only decimal UTF-16 code units in a PowerShell command.
+export fun windowsPath(path: String): String {
+    List<String> units = [];
+    for (unit in codeUnitsOf(path)) { units.add("${unit}"); }
+    return "(-join [char[]]@(" + units.join(",") + "))";
+}
+
+fun windowsResult(script: String): String {
+    try {
+        return toolOutput(powershellPath(), ["-NoProfile", "-NonInteractive", "-Command",
+            "\$ErrorActionPreference='Stop'; [Console]::OutputEncoding=[Text.UTF8Encoding]::new(\$false); " + script]).trim();
+    } catch (error: Error) { return ""; }
+}
+
+export fun workingFolder(parent: String = ""): String {
+    if (!isWindowsHost()) {
+        if (parent != "") { return toolOutput("mktemp", ["-d", parent + "/install.XXXXXXXX"]).trim(); }
+        return toolOutput("mktemp", ["-d"]).trim();
+    }
+    String base = if (parent == "") "[IO.Path]::GetTempPath()" else windowsPath(parent);
+    return windowsResult("\$p=[IO.Path]::Combine(" + base + ", 'frog-'+[guid]::NewGuid().ToString('N')); " +
+        "(New-Item -ItemType Directory -Path \$p).FullName");
+}
+
+export fun retireFolder(folder: String, parent: String = ""): Bool {
+    if (folder == "") { return false; }
+    if (!isWindowsHost()) { return runTool("rm", ["-rf", folder]) == 0; }
+    String base = if (parent == "") "[IO.Path]::GetTempPath()" else windowsPath(parent);
+    return windowsResult("\$p=[IO.Path]::GetFullPath(" + windowsPath(folder) + "); " +
+        "\$name=[IO.Path]::GetFileName(\$p); " +
+        "if (\$name -cmatch '^frog-[a-f0-9]{32}\$' -and \$p -eq [IO.Path]::Combine(" + base + ",\$name) " +
+        "-and !([IO.File]::GetAttributes(\$p) -band [IO.FileAttributes]::ReparsePoint)) " +
+        "{ Remove-Item -LiteralPath \$p -Recurse -Force; 'ok' }") == "ok";
+}
+
+/// Treat an inaccessible file like a link. A missing destination is normal on migration.
+export fun migrationLink(path: String): Bool {
+    if (!isWindowsHost()) { return runTool("test", ["-L", path]) == 0; }
+    return windowsResult("try { if (!([IO.File]::GetAttributes(" + windowsPath(path) +
+        ") -band [IO.FileAttributes]::ReparsePoint)) { 'ok' } } catch [IO.FileNotFoundException] { 'ok' }") != "ok";
+}
+
+export fun retireManifest(path: String): Bool {
+    if (!isWindowsHost()) { return runTool("rm", [path]) == 0; }
+    return windowsResult("[IO.File]::Delete(" + windowsPath(path) + "); 'ok'") == "ok";
+}
+
+/// Check parent directories and all entries without following reparse points.
+export fun plainWindowsTree(target: String): Bool {
+    String script = "\$ErrorActionPreference='Stop'; \$root=" + windowsPath(target) + ";" +
+        "function inspect(\$p, \$tree) { try { \$a=[IO.File]::GetAttributes(\$p) }" +
+        " catch [IO.FileNotFoundException] { return } catch [IO.DirectoryNotFoundException] { return };" +
+        " if (\$a -band [IO.FileAttributes]::ReparsePoint) { throw 'linked output' };" +
+        " if (\$tree -and (\$a -band [IO.FileAttributes]::Directory)) {" +
+        " foreach (\$entry in [IO.Directory]::EnumerateFileSystemEntries(\$p)) { inspect \$entry \$true } } };" +
+        "\$p=[IO.Path]::GetDirectoryName(\$root); while (\$p) { inspect \$p \$false; \$p=[IO.Path]::GetDirectoryName(\$p) };" +
+        "inspect \$root \$true; 'ok'";
+    return windowsResult(script) == "ok";
+}
+
+/// Keep the staged package on the same volume so that the rename can be rolled back.
+export fun moveFolder(source: String, destination: String): Int {
+    if (!isWindowsHost()) { return runTool("mv", [source, destination]); }
+    String result = windowsResult("[IO.Directory]::Move(" + windowsPath(source) + "," + windowsPath(destination) + "); 'ok'");
+    return if (result == "ok") 0 else 1;
+}

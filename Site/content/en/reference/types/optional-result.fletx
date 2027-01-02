@@ -58,6 +58,7 @@ export fun App(): Node {
                 (<Xref page="reference/expressions/await">await</Xref>).</li>
         </ul>
         <Example id="reference/types/optional-result/question"/>
+        <p>With 0.0.2 the inner <code>finally</code> runs before the function’s <code>defer</code>. In 0.0.1 the order was reversed.</p>
         <Example id="reference/types/optional-result/question-cleanup"/>
         <Example id="reference/types/optional-result/question-outside"/>
         <Example id="reference/types/optional-result/question-error-type"/>

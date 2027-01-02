@@ -1,4 +1,4 @@
-// from: a30fe8b6
+// from: f9fc4937
 // covers:
 include std.dom;
 import site.{Page, Example, Code, Note, Xref};
@@ -22,6 +22,7 @@ export fun App(): Node {
             permission. <code>FileStorage</code>, le même stockage sur de vrais fichiers, est à la fin.
         </Note>
 
+        <p>Depuis le dépôt Froglet, lancez <code>python Site/tools/paged-examples.py storage-demo --check frog</code> pour préparer et tester les neuf exemples. La commande crée un nouveau dossier avec des copies locales des paquets et des exemples. Chaque copie a son propre <code>project.pad</code> et <code>frog install</code> crée son verrou.</p>
         <h2>Un historique glissant sous deux plafonds</h2>
         <Example id="notes/paged-data/rolling"/>
         <p>
@@ -61,7 +62,7 @@ export fun App(): Node {
             <code>file_storage</code> donne le même stockage sur un dossier de vrais fichiers. Seule la ligne qui fabrique le
             stockage change :
         </p>
-        <Code text={"// project.pad: dependencies { file_storage = \"^0.1.0\" … }\nimport file_storage.{FileStorage};\n\nvar storage = FileStorage(\"data/temperature\")   // le dossier est créé avec ses parents\nvar readings = PagedList(storage, floatCodec(), options)"}/>
+        <Code text={"// project.pad: dependencies { file_storage = \"^0.0.1\" … }\nimport file_storage.{FileStorage};\n\nvar storage = FileStorage(\"data/temperature\")   // le dossier est créé avec ses parents\nvar readings = PagedList(storage, floatCodec(), options)"}/>
         <Note>
             Pas encore dans <code>frog</code>. Ce paquet a une petite bibliothèque écrite en C, que <code>frog install</code> saura
             compiler. Il demande un compilateur C, et la permission <code>ffi</code>, que le projet accorde.

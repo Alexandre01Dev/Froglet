@@ -18,6 +18,7 @@ export fun App(): Node {
             folders.
         </Note>
 
+        <p>From a Froglet checkout, run <code>python Site/tools/paged-examples.py storage-demo --check frog</code> to prepare and test all nine examples. It creates a new folder with local copies of the packages and examples. Each copy has its own <code>project.pad</code> and <code>frog install</code> creates its lock.</p>
         <h2>Keep the most recently used entries</h2>
         <Example id="notes/caching/lru"/>
         <p>

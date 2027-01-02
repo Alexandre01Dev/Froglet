@@ -9,6 +9,7 @@ export fun App(): Node {
             that will lay out a file for you.
         </p>
         <Note>Not in <code>frog</code> yet.</Note>
+        <p>Leave this step out of continuous integration for now. <code>frog fix</code> applies individual repairs and does not format the whole file.</p>
 
         <h2>What it prints</h2>
         <Code text={"$ frog fmt\nerror: frog fmt is not available yet\n  Froglet has no formatter yet. When the language server gets one, frog fmt will use the same\n  rules, so the editor and the command line never disagree about layout."}/>

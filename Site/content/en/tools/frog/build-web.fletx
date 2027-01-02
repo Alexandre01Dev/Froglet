@@ -11,6 +11,7 @@ export fun App(): Node {
             this page is the command.
         </p>
 
+        <p>Check the build summary. Direct JavaScript needs only the HTML and JavaScript files plus any styles. The bytecode version also needs <code>froglet-vm.js</code>.</p>
         <h2>Synopsis</h2>
         <Code text={"frog build --target web [file | folder] [-o <folder>] [--keep-all] [--no-optimize]\n           [--report <file>] [--budget <size>] [--trust <pages>] [--join-sheets] [--direct-js]"}/>
         <p>

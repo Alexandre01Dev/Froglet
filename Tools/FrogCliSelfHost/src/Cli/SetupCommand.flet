@@ -57,7 +57,7 @@ export fun checkComponents(): Int {
     var missing = 0;
     print("frog doctor · native Froglet");
     missing += typedFrog(folder);
-    component("registry", variableOrNull("FROG_REGISTRY") ?? configuredRegistry(), true);
+    component("registry", variableOrNull("FROG_REGISTRY") ?? configuredRegistry() ?? publicRegistry);
     missing += component("language server", findOnPath("froglet-lsp"));
     String? extension = null;
     for (editor in [".vscode", ".vscode-insiders", ".cursor"]) {

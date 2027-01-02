@@ -24,5 +24,12 @@ export fun App(): Node {
         <h2>If you already have frog</h2>
         <Code text={"frog doctor --toolchain\nfrog new pond"}/>
         <p>Read the checks for your system. Then open the new folder and follow <Xref page="book/01-hello">the first lesson</Xref>. To check the project without running it, use <Xref page="tools/frog/check">frog check</Xref> in that folder.</p>
+        <h2>Install LilyFrame from GitHub</h2>
+        <p>Froglet uses <code>https://frogpkg.com</code> by default. Check the active registry with <code>frog repositories</code>. To get all the LilyFrame modules together, clone the <a href="https://github.com/Alexandre01Dev/LilyFrame">GitHub repository</a> next to your project. Start in the parent folder.</p>
+        <Code text={"git clone https://github.com/Alexandre01Dev/LilyFrame.git LilyFrame\nfrog new notes\ncd notes"}/>
+        <p>Add these lines inside <code>project notes</code> in <code>project.pad</code>. If a <code>dependencies</code> block exists, extend it. Keep only the modules you use.</p>
+        <Code text={"dependencies {\n    lilyframe { path = \"../LilyFrame/packages/lilyframe\" }\n    lily.app { path = \"../LilyFrame/packages/lily.app\" }\n    lily.router { path = \"../LilyFrame/packages/lily.router\" }\n}"}/>
+        <p>Review the sources before granting network access to <code>lilyframe</code> and file access to <code>lily.app</code>. The router alone needs only <code>frog install</code>. The <a href="https://lilyframe.dev/docs/en/packages/app.html">complete generator example</a> includes the read and write permissions it needs.</p>
+        <Code text={"frog install --allow-capability net,fs\nfrog list"}/>
     </Page>;
 }

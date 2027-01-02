@@ -1,4 +1,4 @@
-// from: ddc61a29
+// from: 3118f894
 // covers: lang.strings.display types.string-semantics lang.strings.display.native std.strings.index
 include std.dom;
 import site.{Page, Example, Code, Note, Warning, Xref, Diag};
@@ -89,6 +89,7 @@ export fun App(): Node {
             Cela vaut aussi pour <code>str</code> et pour l’interpolation : <code>{"\"\${text}\""}</code> appliqué à une String plus longue ne
             donne donc pas la même String. Joignez les longues String avec <code>+</code>.
         </Warning>
+        <p>La page tronque la sortie ci-dessous. Le même programme dans le terminal affiche <code>32768 32768 32768</code> sur la première ligne.</p>
         <Example id="reference/types/text/output-limit"/>
     </Page>;
 }

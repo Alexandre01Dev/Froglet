@@ -26,8 +26,8 @@ if [[ "${FILL:-0}" != "1" ]]; then
 fi
 
 local_manifest() {
-    # Only change the paged packages' own ^0.1.0 requirements in the copy.
-    sed -E 's|([a-z0-9_]+)[[:space:]]*=[[:space:]]*"\^0\.1\.0"|\1 { path = "../\1" }|g' "$HERE/$1/project.pad" > project.pad
+    # Only change the paged packages' own ^0.0.1 requirements in the copy.
+    sed -E 's|([a-z0-9_]+)[[:space:]]*=[[:space:]]*"\^0\.0\.1"|\1 { path = "../\1" }|g' "$HERE/$1/project.pad" > project.pad
 }
 
 failed=0
@@ -37,6 +37,15 @@ for name in "${ORDER[@]}"; do
     cd "$WORK/$name"
     rm -rf .frog frog.lock
     local_manifest "$name"
+    # The package's own test project is not installed as a dependency.
+    # Build its Windows DLL in this temporary copy, never in the checkout.
+    case "$(uname -s):$name" in
+        MINGW*:file_storage|MSYS*:file_storage|CYGWIN*:file_storage)
+            mkdir -p native
+            clang -shared csrc/file_storage.c -o native/file_storage_native.dll
+            sed -i '/native file_storage_native {/,/}/c\    native file_storage_native { win-x64 = "native/file_storage_native.dll" }' project.pad
+            ;;
+    esac
     if grep -q 'dependencies' project.pad; then
         "$FROG" install --plain --allow-capability ffi >"$WORK/$name.install.log" 2>&1 \
             || { cat "$WORK/$name.install.log"; echo "FAILED install: $name"; failed=1; continue; }

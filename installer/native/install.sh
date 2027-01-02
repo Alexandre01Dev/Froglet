@@ -41,6 +41,7 @@ install_froglet() {
     [ "$(sed -n '2p' "$tmp/release/VERSION")" = "$rev" ] && [ "$(sed -n '3p' "$tmp/release/VERSION")" = "$rid" ] || fail 'Wrong release or platform'
     test -x "$tmp/release/bin/frog" || fail 'No executable'
     result=$("$tmp/release/bin/frog" --version) || fail 'Cannot start frog. Check OS compatibility.'
+    [ "$result" = "$(sed -n '1p' "$tmp/release/VERSION")" ] || fail 'CLI version differs from VERSION'
     case "$result" in 'frog '*' (native Froglet, zero .NET)') ;; *) fail 'Unexpected CLI build' ;; esac
     name="$rev-$rid-$(basename "$tmp" | awk -F. '{print $NF}')"
     mv "$tmp/release" "$root/$name"

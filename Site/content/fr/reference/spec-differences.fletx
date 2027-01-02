@@ -1,4 +1,4 @@
-// from: d3c406f2
+// from: 073fc84e
 // covers: process.diagnostics-pass-and-reconciliation process.spec-differences
 include std.dom;
 import site.{Page, Example, Xref, Diag};
@@ -46,12 +46,7 @@ export fun App(): Node {
         <Example id="reference/spec-differences/null-arm"/>
 
         <h2>Fait autrement</h2>
-        <p>
-            <strong>L’ordre de <code>defer</code> et de <code>finally</code>.</strong> D’après la spécification,
-            un <code>defer</code> de la fonction s’exécute quand la fonction se termine, donc après
-            le <code>finally</code> qui est à l’intérieur. Quand le <code>try</code> rend une valeur, frog exécute
-            le <code>defer</code> d’abord.
-        </p>
+        <p>En 0.0.2, lors du retour, le bloc <code>finally</code> intérieur se termine avant le <code>defer</code> de la fonction. La version 0.0.1 affichait ces deux lignes dans l’ordre inverse.</p>
         <Example id="reference/spec-differences/defer-finally"/>
         <p>
             <strong>Un struct derrière une interface.</strong> Un struct est copié quand vous le passez à une

@@ -30,7 +30,7 @@ function fail(message) {
 }
 
 function parseArgs(argv) {
-    const options = { frogs: [], version: '0.0.2', out: path.resolve('npm-out') };
+    const options = { frogs: [], version: undefined, out: path.resolve('npm-out') };
     for (let i = 0; i < argv.length; i++) {
         const arg = argv[i];
         const value = () => {
@@ -53,6 +53,11 @@ function parseArgs(argv) {
         }
     }
     if (options.frogs.length === 0) fail('give at least one --frog <os>-<cpu>=<binary>');
+    if (!options.version) {
+        const source = fs.readFileSync(path.join(repo, 'Tools/FrogCliSelfHost/src/Cli/Said.flet'), 'utf8');
+        options.version = /fun frogRelease\(\): String \{\s*return "(\d+\.\d+\.\d+)"/.exec(source)?.[1];
+        if (!options.version) fail('cannot read frogRelease(), pass --version');
+    }
     return options;
 }
 
@@ -79,7 +84,10 @@ function licenceInto(dir) {
 }
 
 function npmPack(dir, out) {
-    const printed = execFileSync('npm', ['pack', '--silent', '--pack-destination', out], { cwd: dir, encoding: 'utf8' });
+    const args = ['pack', '--silent', '--pack-destination', out];
+    const windows = process.platform === 'win32';
+    if (windows) args.unshift(process.env.npm_execpath || path.join(path.dirname(process.execPath), 'node_modules/npm/bin/npm-cli.js'));
+    const printed = execFileSync(windows ? process.execPath : 'npm', args, { cwd: dir, encoding: 'utf8' });
     return printed.trim().split('\n').pop();
 }
 
@@ -134,6 +142,18 @@ writeJson(path.join(froglet, 'platforms.json'), platforms.filter(p => checksums[
 writeJson(path.join(froglet, 'checksums.json'), checksums);
 execFileSync('sh', [path.join(repo, 'installer', 'ai', 'assemble.sh'), repo, path.join(froglet, 'ai')], { stdio: ['ignore', 'ignore', 'inherit'] });
 execFileSync('sh', [path.join(repo, 'installer', 'runtime', 'assemble.sh'), repo, path.join(froglet, 'runtime')], { stdio: ['ignore', 'ignore', 'inherit'] });
+// Keep the same package catalogue and language definitions as the native installer.
+for (const [source, target] of [['Bundled', 'Bundled'], ['Editors/Languages/dialogue', 'languages/dialogue']]) {
+    fs.cpSync(path.join(repo, source), path.join(froglet, target), {
+        recursive: true,
+        filter(file) {
+            const name = path.basename(file);
+            if (name.startsWith('.') || ['build', 'bin', 'obj'].includes(name)) return false;
+            if (fs.lstatSync(file).isSymbolicLink()) fail('unexpected link in ' + file);
+            return true;
+        }
+    });
+}
 const frogletJson = readJson(path.join(froglet, 'package.json'));
 frogletJson.version = options.version;
 frogletJson.optionalDependencies = optional;

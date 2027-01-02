@@ -1,3 +1,4 @@
+import Cli.WorkingFolders.{windowsPath, plainWindowsTree};
 // `frog doc [folder] [--json] [--output path]`: the documentation package of a library, what `frog publish` puts in the archive
 // under docs/ and the registry shows, written to .frog/doc after the checks the registry makes; --json prints its api.json. Port
 // of Cli.Registry.cs (Doc) and Froglet.Packages/FrogDocPackage.cs. Only self-contained examples may
@@ -405,15 +406,7 @@ fun safeDocOutput(target: String): Bool {
     if (hasControl(target) || target.startsWith(separator() + separator())) { return false; }
     try {
         if (isWindowsHost()) {
-            String script = "\$ErrorActionPreference='Stop'; \$root=" + docWindowsPath(target) + ";" +
-                "function inspect(\$p, \$tree) { try { \$a=[IO.File]::GetAttributes(\$p) }" +
-                " catch [IO.FileNotFoundException] { return } catch [IO.DirectoryNotFoundException] { return };" +
-                " if (\$a -band [IO.FileAttributes]::ReparsePoint) { throw 'linked output' };" +
-                " if (\$tree -and (\$a -band [IO.FileAttributes]::Directory)) {" +
-                " foreach (\$entry in [IO.Directory]::EnumerateFileSystemEntries(\$p)) { inspect \$entry \$true } } };" +
-                "\$p=[IO.Path]::GetDirectoryName(\$root); while (\$p) { inspect \$p \$false; \$p=[IO.Path]::GetDirectoryName(\$p) };" +
-                "inspect \$root \$true; 'ok'";
-            return process.output(powershellPath(), ["-NoProfile", "-NonInteractive", "-Command", script]).trim() == "ok";
+            return plainWindowsTree(target);
         }
         // Absolute paths are positional arguments, never shell source. macOS
         // supplies /tmp and /var as system aliases into /private.
@@ -428,13 +421,6 @@ fun safeDocOutput(target: String): Bool {
         }
         return process.output("/usr/bin/env", args).trim() == "ok";
     } catch (error: Error) { return false; }
-}
-
-/// Use only decimal UTF-16 code units in a PowerShell command.
-fun docWindowsPath(path: String): String {
-    List<String> units = [];
-    for (unit in codeUnitsOf(path)) { units.add("${unit}"); }
-    return "(-join [char[]]@(" + units.join(",") + "))";
 }
 
 fun filesUnder(folder: String, relative: String, found: List<String>): Bool {
@@ -453,7 +439,7 @@ fun deleteFile(path: String): Bool {
     try {
         if (isWindowsHost()) {
             return process.run(powershellPath(), ["-NoProfile", "-NonInteractive", "-Command",
-                "\$ErrorActionPreference='Stop'; [IO.File]::Delete(" + docWindowsPath(path) + ")"]) == 0;
+                "\$ErrorActionPreference='Stop'; [IO.File]::Delete(" + windowsPath(path) + ")"]) == 0;
         }
         return process.run("/bin/rm", ["-f", path]) == 0;
     } catch (error: Error) {

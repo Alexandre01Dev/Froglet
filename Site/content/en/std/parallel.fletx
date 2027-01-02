@@ -8,6 +8,7 @@ export fun App(): Node {
             You have a long calculation to do on each value of a list. <code>std.parallel</code> shares the values
             among the cores of the computer, and gives you the results in the order of the list.
         </p>
+        <p>Use <code>frog run main.flet</code> for these examples. The VM can report <code>FLETVM02</code> when a worker starts.</p>
         <Example id="std/parallel/first"/>
         <p>
             For a loop, the word <Xref page="reference/concurrency/pools">pool</Xref> says the same in fewer words.

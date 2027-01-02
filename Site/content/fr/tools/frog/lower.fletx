@@ -1,4 +1,4 @@
-// from: 3fbbdc2f
+// from: 1aa4f0b0
 // covers: toolchain-cli.lower toolchain-cli.lower.today
 include std.dom;
 import site.{Page, Example, Code, Xref};
@@ -15,6 +15,7 @@ export fun App(): Node {
             Froglet.
         </p>
 
+        <p>Si une ancienne installation ne contient pas <code>dialogue</code>, faites pointer <code>FROGLET_LANGUAGES</code> vers <code>Editors/Languages</code> du dépôt Froglet. Conservez tout le dossier <code>dialogue</code>, y compris le sous-dossier <code>runtime</code>.</p>
         <h2>Syntaxe</h2>
         <Code text={"frog lower <file> [--map]\nfrog lower [file.flet]"}/>
 

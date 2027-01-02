@@ -14,6 +14,7 @@ export fun App(): Node {
             A <code>PagedList</code> keeps the part in use in memory, and writes the rest to files. Here are the same
             150,000 numbers, kept both ways:
         </p>
+        <p>From a Froglet checkout, run <code>python Site/tools/paged-examples.py storage-demo --check frog</code> to prepare and test all nine examples. It creates a new folder with local copies of the packages and examples. Each copy has its own <code>project.pad</code> and <code>frog install</code> creates its lock.</p>
         <Example id="perf/paged-collections/files"/>
         <p>
             Write 600000 in place of 150000: the List takes four times as much, and the PagedList stays under one

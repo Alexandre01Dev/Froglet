@@ -7,6 +7,7 @@ export fun App(): Node {
             Is the new version faster? <code>frog bench</code> builds both, runs them in turn, checks that they say the same thing, and gives
             the time of each.
         </p>
+        <p>On Windows build each program first with <code>frog build main.flet -o before.exe</code> and <code>frog build after.flet -o after.exe</code>. Then run <code>frog bench --exe ./before.exe --exe ./after.exe --runs 2 --warmup 1</code>.</p>
         <Example id="tools/frog/bench/pond"/>
         <Code text={"$ frog bench main.flet after.flet\nLanguage\tBuild (us)\tMedian (us)\tTime / first\tProgram\nFroglet\t500662\t387001\t1.000\tmain.flet\nFroglet\t296114\t6620\t0.017\tafter.flet\n7 runs after 1 warm-ups per program. Lower is faster. All outputs matched."}/>
         <p>

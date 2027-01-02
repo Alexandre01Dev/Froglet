@@ -50,6 +50,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          python3 installer/native/test_catalog.py
           bash -n installer/native/r2.sh
           bash -n installer/native/toolchain/clang
           bash installer/native/build-linux.sh verify

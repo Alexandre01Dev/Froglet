@@ -44,13 +44,17 @@ for lib in "${libs[@]}"; do cp "$(dirname "$FLETVM")/$lib" "$stage/"; done
 cp "$root"/LICENSE* "$stage/"
 sh "$root/installer/runtime/assemble.sh" "$root" "$stage/runtime" "$FROG" > "$out/runtime.txt"
 sh "$root/installer/ai/assemble.sh" "$root" "$stage/ai" > "$out/ai.txt"
+# Keep the offline catalogue and dialogue workbench beside the installed bin/.
+mkdir -p "$stage/languages"
+cp -R "$root/Bundled" "$stage/Bundled"
+cp -R "$root/Editors/Languages/dialogue" "$stage/languages/dialogue"
 export COPYFILE_DISABLE=1
 if [ -n "$exe" ]; then
     name=frog-$rid.zip
-    (cd "$stage" && zip -qr "$out/$name" frog.exe fletvm.exe "${libs[@]}" runtime ai LICENSE*)
+    (cd "$stage" && python3 -I -m zipfile -c "$out/$name" frog.exe fletvm.exe "${libs[@]}" runtime ai Bundled languages LICENSE*)
 else
     name=frog-$rid.tar.gz
-    tar -C "$stage" -czf "$out/$name" frog fletvm "${libs[@]}" runtime ai LICENSE LICENSE-MIT LICENSE-APACHE LICENSE-MPL
+    tar -C "$stage" -czf "$out/$name" frog fletvm "${libs[@]}" runtime ai Bundled languages LICENSE LICENSE-MIT LICENSE-APACHE LICENSE-MPL
 fi
 if [ -n "$light" ]; then
     folder="$stage/light"
@@ -65,7 +69,7 @@ if [ -n "$light" ]; then
     fi
     if [ -n "$window" ]; then cp -R "$window" "$folder/project-window"; fi
     if [ -n "$exe" ]; then
-        (cd "$folder" && zip -qr "$out/froglight-$rid.zip" .)
+        (cd "$folder" && python3 -I -m zipfile -c "$out/froglight-$rid.zip" .)
     else
         tar -C "$folder" -czf "$out/froglight-$rid.tar.gz" .
     fi

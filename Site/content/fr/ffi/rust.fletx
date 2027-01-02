@@ -1,4 +1,4 @@
-// from: e8cb65cc
+// from: 0db5ee98
 // covers: ffi.rust
 include std.dom;
 import site.{Page, Example, Code, Note, Diag, Xref};
@@ -35,7 +35,7 @@ export fun App(): Node {
             sens, frog fait <Xref page="ffi/rust#froglet-from-rust">une crate Rust d’un fichier Froglet</Xref>.
         </p>
         <Note>
-            Une page web ne peut pas lancer les programmes de cette page. Il leur faut Rust, et Froglet sur votre machine. Froglet ne s’installe pas encore. Il sera publié sur GitHub.
+            Une page web ne peut pas lancer les programmes de cette page. Il leur faut Rust, et Froglet sur votre machine. La préversion native est disponible sur la page <Xref page="install">Installer Froglet</Xref>.
         </Note>
 
         <h2>Records et résultats</h2>

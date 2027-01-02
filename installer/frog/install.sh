@@ -240,13 +240,16 @@ for part in "libfletvm_jit.$ext" "libfletvm_tier.$ext" fletvm runtime/native/fro
 done
 # Keep existing installations intact. Use a fresh prefix for side-by-side upgrades.
 previous=""
-for part in bin/frog bin/fletvm "bin/libfletvm_jit.$ext" "bin/libfletvm_tier.$ext" runtime ai; do
+for part in bin/frog bin/fletvm "bin/libfletvm_jit.$ext" "bin/libfletvm_tier.$ext" runtime ai Bundled languages; do
     if [ -e "$FROG_HOME/$part" ] || [ -L "$FROG_HOME/$part" ]; then
         fail "Existing $part. Choose a new FROG_HOME for this native installation."
     fi
 done
 mkdir -p "$BIN"
 cp -R "$WORK/unpacked/runtime" "$FROG_HOME/runtime"
+for part in Bundled languages; do
+    if [ -d "$WORK/unpacked/$part" ]; then cp -R "$WORK/unpacked/$part" "$FROG_HOME/$part"; fi
+done
 cp "$WORK/unpacked/libfletvm_jit.$ext" "$WORK/unpacked/libfletvm_tier.$ext" "$BIN/"
 cp "$WORK/unpacked/fletvm" "$BIN/fletvm"
 cp "$WORK/unpacked/frog" "$BIN/frog"

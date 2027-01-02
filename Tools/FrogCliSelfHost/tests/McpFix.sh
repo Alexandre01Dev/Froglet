@@ -46,15 +46,19 @@ print("frog");
 FLET
 cp "$p/dry.flet" "$work/dry.before"
 cp "$p/clean.flet" "$work/clean.before"
+# Git Bash converts command arguments, but not absolute paths in JSON input.
+request_path=$p
+case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) request_path=$(cygpath -m "$p") ;; esac
+
 {
     echo '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"mcp-fix","version":"0"}}}'
     echo '{"jsonrpc":"2.0","method":"notifications/initialized"}'
     echo '{"jsonrpc":"2.0","id":2,"method":"tools/list"}'
-    echo '{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"frog_fix","arguments":{"path":"'"$p"'/dry.flet"}}}'
-    echo '{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"frog_fix","arguments":{"path":"'"$p"'/join.flet","apply":true}}}'
-    echo '{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"frog_fix","arguments":{"path":"'"$p"'/index.flet","bytecode":true,"apply":true}}}'
-    echo '{"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"frog_fix","arguments":{"path":"'"$p"'/clean.flet","apply":true}}}'
-    echo '{"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"frog_fix","arguments":{"path":"'"$p"'/missing.flet"}}}'
+    echo '{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"frog_fix","arguments":{"path":"'"$request_path"'/dry.flet"}}}'
+    echo '{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"frog_fix","arguments":{"path":"'"$request_path"'/join.flet","apply":true}}}'
+    echo '{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"frog_fix","arguments":{"path":"'"$request_path"'/index.flet","bytecode":true,"apply":true}}}'
+    echo '{"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"frog_fix","arguments":{"path":"'"$request_path"'/clean.flet","apply":true}}}'
+    echo '{"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"frog_fix","arguments":{"path":"'"$request_path"'/missing.flet"}}}'
 } > "$work/mcp-in.jsonl"
 (cd "$p" && timeout 300 "$frog" mcp < "$work/mcp-in.jsonl" > "$work/mcp-out.jsonl" 2> "$work/mcp-err.log")
 echo "frog mcp exited $?"

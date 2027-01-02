@@ -1,4 +1,4 @@
-// from: 349f3772
+// from: 8fd73bb3
 include std.dom;
 import site.{Page, Example, Live, Xref, Diag, Term};
 
@@ -10,6 +10,7 @@ export fun App(): Node {
             programme pour la carte.
         </p>
         <Live example="shaders/composing/rain-live"/>
+        <p>Dans le terminal, les commentaires de localisation GLSL peuvent contenir le chemin complet de <code>drops.dew</code>. Pour comparer le shader, ignorez le dossier dans ces commentaires.</p>
         <Example id="shaders/composing/rain"/>
         <p>
             Ouvrez <code>rain.dew</code>. <code>Water()</code> peint toute l’image. Chaque <code>Drop</code> lit

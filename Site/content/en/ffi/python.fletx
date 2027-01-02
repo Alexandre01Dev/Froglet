@@ -24,6 +24,7 @@ export fun App(): Node {
         </p>
         <File name="tools.py" text={"\"\"\"Small tools.\"\"\"\n\n\ndef greet(name: str, times: int = 1) -> str:\n    \"\"\"Says hello, several times when asked.\"\"\"\n    return \", \".join([\"hello \" + name] * times)\n\n\ndef mean(values: list[float]) -> float:\n    \"\"\"The mean of some numbers.\"\"\"\n    return sum(values) / len(values)"}/>
         <File name="main.flet" text={"using interop.python;\n\nimport tools.{greet, mean}\n\nprint(greet(\"Ada\"));\nprint(greet(\"Ada\", times: 3));\nprint(mean([1.0, 2.0, 6.0]));\n\ntry {\n    List<Float> none = [];\n    print(mean(none));\n} catch (error: Error) {\n    print(\"\${error.code}: \${error.message}\");\n}"}/>
+        <p>Calling Python from Froglet on Windows is unavailable in this preview (<code>FLET1395</code>). Run these calls on a supported system.</p>
         <Code text={"$ frog run main.flet\nhello Ada\nhello Ada, hello Ada, hello Ada\n3\nZeroDivisionError: division by zero"}/>
         <p>
             Defaults and names work as in Python, and an exception is an <code>Error</code> whose code is the name of

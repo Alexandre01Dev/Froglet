@@ -19,6 +19,7 @@ export fun App(): Node {
             storage on real files, is at the end.
         </Note>
 
+        <p>From a Froglet checkout, run <code>python Site/tools/paged-examples.py storage-demo --check frog</code> to prepare and test all nine examples. It creates a new folder with local copies of the packages and examples. Each copy has its own <code>project.pad</code> and <code>frog install</code> creates its lock.</p>
         <h2>A rolling history under two ceilings</h2>
         <Example id="notes/paged-data/rolling"/>
         <p>
@@ -55,7 +56,7 @@ export fun App(): Node {
             <code>file_storage</code> gives the same storage on a folder of real files. Only the line that makes the
             storage changes:
         </p>
-        <Code text={"// project.pad: dependencies { file_storage = \"^0.1.0\" … }\nimport file_storage.{FileStorage};\n\nvar storage = FileStorage(\"data/temperature\")   // the folder is created with its parents\nvar readings = PagedList(storage, floatCodec(), options)"}/>
+        <Code text={"// project.pad: dependencies { file_storage = \"^0.0.1\" … }\nimport file_storage.{FileStorage};\n\nvar storage = FileStorage(\"data/temperature\")   // the folder is created with its parents\nvar readings = PagedList(storage, floatCodec(), options)"}/>
         <Note>
             Not in <code>frog</code> yet. This package has a small library written in C, which <code>frog install</code> will
             compile. It needs a C compiler, and the capability <code>ffi</code>, which the project grants.

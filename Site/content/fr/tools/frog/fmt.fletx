@@ -1,4 +1,4 @@
-// from: d12e14a7
+// from: 56209e7b
 // covers: toolchain-cli.fmt tools.tadpole.lossless-fmt
 include std.dom;
 import site.{Page, Code, Note, Planned};
@@ -7,6 +7,7 @@ export fun App(): Node {
     return <Page needs={["tools/frog/overview"]}>
         <p>La commande <code>frog fmt</code>, également appelée <code>frog format</code>, est réservée au futur outil de mise en forme des fichiers Froglet.</p>
         <Note>Cette fonction manque encore à <code>frog</code>.</Note>
+        <p>Omettez cette étape de l’intégration continue pour le moment. <code>frog fix</code> applique des réparations ciblées sans reformater le fichier entier.</p>
         <h2>Ce qu’affiche la commande</h2>
         <Code text={"$ frog fmt\nerror: frog fmt is not available yet\n  Froglet has no formatter yet. When the language server gets one, frog fmt will use the same\n  rules, so the editor and the command line never disagree about layout."}/>
         <p>La commande laisse les fichiers intacts et renvoie le code 1. Un script ou une tâche d’intégration continue peut ainsi détecter que la mise en forme a échoué. Dans l’éditeur, la commande « Mettre en forme le document » reste sans effet sur les fichiers <code>.flet</code>.</p>

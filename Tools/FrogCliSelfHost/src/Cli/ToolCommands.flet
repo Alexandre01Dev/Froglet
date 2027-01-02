@@ -1,3 +1,5 @@
+import Cli.RuntimeGrants.{withCommandBase};
+import Cli.WorkingFolders.{workingFolder, retireFolder};
 // Tools are resolved from the user's registry, never from the project's choice of registry.
 // The receipt and the verified archive live outside the project. Extract fresh bytes for each run.
 import Cli.CliArgs.{CliArguments};
@@ -20,7 +22,7 @@ import Host.Files.{readAllBytes, readAllText, readTextAlone, FileText, writeAllT
 import ProjectSystem.FletDependencyLock.{FletDependencyLock, FletLockedLibrary, LockJson};
 import ProjectSystem.FletManifestSyntax.{FletManifestSyntax, FletManifestEntry, FletManifestWord};
 import ProjectSystem.FletPackageNaming.{FletPackageNaming};
-import ProjectSystem.FletProjectManifest.{FletProjectManifest, FletProjectDependency, FletPackageMetadata, FletCapabilityRequest};
+import ProjectSystem.FletProjectManifest.{FletProjectManifest, FletProjectDependency, FletPackageMetadata, FletCapabilityRequest, FletProjectForbids};
 import ProjectSystem.FletProjectManifestLoader.{FletProjectManifestLoader, FletProjectManifestResult};
 import ProjectSystem.FletVersions.{splitText, madeOf, asciiLetters, asciiDigits};
 import ProjectSystem.FletSyntaxSettings.{FletSyntaxSettings};
@@ -282,13 +284,76 @@ fun runInstalled(args: CliArguments, runHere: fun(List<String>): Int, row: JsonV
     return launch(args, runHere, temp, name, commands[cmd]);
 }
 
-fun runLocal(args: CliArguments, runHere: fun(List<String>): Int, name: String, folder: String, target: String, temp: String): Int {
+/// A local command can use project files only when the package asked for exactly
+/// that sandbox, the lock granted fs to this folder/version, and the calling
+/// project itself named the folders. Do not copy any other project grants.
+fun projectFileGrants(root: String, folder: String, name: String, version: String, temp: String): String? {
+    FletProjectManifest? owner = FletProjectManifestLoader.read(combine(root, "project.pad"), true).manifest;
+    FletDependencyLock? lock = FletDependencyLock.of(root);
+    FletLockedLibrary? pinned = lock?.find(name);
+    if (owner == null || lock == null || pinned == null || !owner.forbids.isEmpty() || !lock.matchesManifest(owner.package) ||
+        pinned.name != name || pinned.version != version || pinned.path == null || pinned.dependencies.length != 0 ||
+        pinned.capabilities.length != 1 || pinned.capabilities[0] != "fs" ||
+        FletDependencyLock.packageRoot(root, pinned) != folder) { return null; }
+    var matched = false;
+    for (dep in owner.package.dependencies) {
+        if (dep.name == name && dep.path != null && dep.path == pinned.path) { matched = true; }
+    }
+    if (!matched) { return null; }
+    String pad = combine(folder, "project.pad");
+    FileText? text = readAllText(pad);
+    if (text == null) { return null; }
+    var projectOnly = false;
+    for (entry in FletManifestSyntax.lower(SourceText.from(text.text, pad), DiagnosticBag())) {
+        FletManifestEntry e = entry;
+        if (e.words.length == 0 || e.words[0].text != "sandbox") { continue; }
+        if (e.words.length != 3 || e.words[1].text != "fs" || e.words[2].text != "project") { return null; }
+        projectOnly = true;
+    }
+    if (!projectOnly) { return null; }
+    var grants = "";
+    for (request in owner.capabilityRequests) {
+        if (request.name != "fs" && request.name != "fs-read") { continue; }
+        if (request.words.length == 0) { return null; }
+        grants += "    capability " + request.name;
+        for (word in request.words) {
+            if (!staysInside(word)) { return null; }
+            grants += " " + jsonText(combine(root, word).replace("\\", "/")).encode();
+        }
+        grants += "\n";
+    }
+    if (grants == "") { return null; }
+    FletDependencyLock driver = FletDependencyLock();
+    FletLockedLibrary local = FletLockedLibrary(name, version);
+    String path = folder.replace("\\", "/");
+    local.path = path;
+    local.capabilities = ["fs"];
+    driver.requires[name] = "path:" + path;
+    driver.packages.add(local);
+    if (!writeAllText(combine(temp, "frog.lock"), driver.toText())) { return null; }
+    return grants;
+}
+
+fun runLocal(args: CliArguments, runHere: fun(List<String>): Int, name: String, folder: String, target: String, temp: String, root: String): Int {
     FletProjectManifest? project = FletProjectManifestLoader.read(combine(folder, "project.pad"), true).manifest;
-    if (project == null || project.package.capabilities.length > 0 || project.package.nativeLibraryNames.length > 0 ||
+    if (project == null || project.package.nativeLibraryNames.length > 0 || project.package.tools.length > 0 ||
         project.package.dependencies.length > 0 || project.package.foreign.length > 0 || project.capabilityRequests.length > 0) {
         return sayRefused("A local command requiring additional permissions needs a reviewed installation.");
     }
-    if (!writeAllText(combine(temp, "project.pad"), "project {\n    include std\n    dependencies { ${name} { path = ${jsonText(folder).encode()} } }\n}\n")) { return 1; }
+    var grants = "";
+    if (project.package.capabilities.length > 0) {
+        if (project.package.name != name || project.package.capabilities.length != 1 || project.package.capabilities[0] != "fs") {
+            return sayRefused("A local command requiring additional permissions needs a reviewed installation.");
+        }
+        String? approved = projectFileGrants(root, folder, name, project.package.version ?? "", temp);
+        if (approved == null) { return sayRefused("Local file commands need a reviewed path dependency, project sandbox and explicit project folders."); }
+        grants = approved;
+    }
+    String path = jsonText(folder.replace("\\", "/")).encode();
+    if (!writeAllText(combine(temp, "project.pad"), "project {\n    include std\n" + grants + "    dependencies { ${name} { path = ${path} } }\n}\n")) { return 1; }
+    if (grants != "") {
+        return withCommandBase(combine(temp, "invoke.flet"), root, fun(): Int => launch(args, runHere, temp, name, target));
+    }
     return launch(args, runHere, temp, name, target);
 }
 
@@ -344,10 +409,10 @@ export fun runX(args: CliArguments, runHere: fun(List<String>): Int): Int {
     }
     if (args.hasFlag("list")) { return 0; }
     if (matches != 1) { return sayRefused("${wanted}: ${matches} matching commands. See frog x --list."); }
-    String temp = toolOutput("mktemp", ["-d"]).trim();
+    String temp = workingFolder();
     if (temp == "") { return sayRefused("Cannot create the temporary tool folder."); }
-    Int status = if (globalTool == null) runLocal(args, runHere, selected, path, target, temp) else runInstalled(args, runHere, globalTool, target, temp, store);
-    runTool("rm", ["-rf", temp]);
+    Int status = if (globalTool == null) runLocal(args, runHere, selected, path, target, temp, root ?? "") else runInstalled(args, runHere, globalTool, target, temp, store);
+    if (!retireFolder(temp)) { return sayRefused("Cannot remove the temporary folder " + temp); }
     return status;
 }
 
@@ -425,10 +490,10 @@ export fun runToolCommand(args: CliArguments, runHere: fun(List<String>): Int): 
             var declared = false;
             for (cmd in fields(row, "commands")) { if (originalCommand(row, cmd) == rest[1]) { declared = true; } }
             if (!declared) { continue; }
-            String temp = toolOutput("mktemp", ["-d"]).trim();
+            String temp = workingFolder();
             if (temp == "") { return sayRefused("Cannot create the temporary tool folder."); }
             Int status = runInstalled(args, runHere, row, rest[1], temp, toolStore());
-            runTool("rm", ["-rf", temp]);
+            if (!retireFolder(temp)) { return sayRefused("Cannot remove the temporary folder " + temp); }
             return status;
         }
         return sayRefused("No such installed tool command.");
@@ -703,9 +768,9 @@ fun resolveLauncher(args: CliArguments, cmd: String, describe: Bool, runHere: fu
         for (step in steps) { print(step); }
         return 0;
     }
-    String temp = toolOutput("mktemp", ["-d"]).trim();
+    String temp = workingFolder();
     if (temp == "") { return sayRefused("Cannot create the temporary tool folder."); }
     Int status = runInstalled(args, runHere, chosen, original, temp, store);
-    runTool("rm", ["-rf", temp]);
+    if (!retireFolder(temp)) { return sayRefused("Cannot remove the temporary folder " + temp); }
     return status;
 }

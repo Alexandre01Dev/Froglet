@@ -10,6 +10,7 @@ export fun App(): Node {
             command the first chapter of Learn uses (<Xref page="book/01-hello">Hello, world</Xref>).
         </p>
 
+        <p>With <code>--vm</code>, <code>FLET5001</code> can mean that the instruction budget was reached. For a long calculation check the loop bounds before increasing <code>--max-instructions</code>.</p>
         <h2>Synopsis</h2>
         <Code text={"frog run [file.flet | folder] [--entry <function>] [--native | --vm] [--release] [--max-instructions <n>] [--cc <compiler>] [--clang]\n         [--role <name>] [--variant <name>] [--allow-capability <c>]… [-- <argument>…]"}/>
 

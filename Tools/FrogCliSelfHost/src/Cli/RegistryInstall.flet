@@ -1,6 +1,7 @@
 import Cli.RegistryAccount.{verifyVersion};
 import Cli.CliArgs.{CliArguments};
-import Cli.Tools.{runTool, toolOutput};
+import Cli.Tools.{runTool};
+import Cli.WorkingFolders.{migrationLink, moveFolder, retireFolder, workingFolder};
 import Cli.Json.{JsonValue};
 import Cli.JsonTree.{jsonObject};
 import Cli.RegistryBrowse.{field, fields, versionsOf, newer, indexOfPackage, remoteRegistry, cooling};
@@ -104,6 +105,7 @@ export class RegistryInstall {
     init() { this.args = CliArguments(); }
     fun configure(args: CliArguments) { this.args = args; }
     var stage: String = "";
+    var stageParent: String = "";
     var chosen: Map<String, JsonValue> = {};
     var location: Map<String, String> = {};
     var error: String = "";
@@ -149,8 +151,9 @@ export class RegistryInstall {
         if (pinned != null && ((pinned.version == version && pinned.integrity != digest))) { return null; }
         if (this.args.hasFlag("frozen") && (pinned == null || pinned.integrity != digest)) { return null; }
         if (this.stage == "") {
-            if (runTool("test", ["-L", combine(root, ".frog")]) == 0 || !createFolder(combine(root, ".frog"))) { return null; }
-            this.stage = toolOutput("mktemp", ["-d", combine(root, ".frog/install.XXXXXXXX")]).trim();
+            if (migrationLink(combine(root, ".frog")) || !createFolder(combine(root, ".frog"))) { return null; }
+            this.stageParent = combine(root, ".frog");
+            this.stage = workingFolder(this.stageParent);
         }
         if (this.stage == "") { return null; }
         JsonValue? signature = selected.get("signature");
@@ -177,28 +180,28 @@ export class RegistryInstall {
         for (name in this.chosen) {
             String dest = combineAll([root, ".frog", "packages", name]);
             String backup = combine(this.stage, "old-" + name);
-            runTool("mv", [dest, combine(this.stage, name)]);
-            if (fileExists(backup)) { runTool("mv", [backup, dest]); }
+            moveFolder(dest, combine(this.stage, name));
+            if (fileExists(backup)) { moveFolder(backup, dest); }
         }
     }
 
     fun place(root: String): Bool {
         if (this.stage == "") { return true; }
         String packages = combine(root, ".frog/packages");
-        if (runTool("test", ["-L", packages]) == 0 || !createFolder(packages)) { return false; }
+        if (migrationLink(packages) || !createFolder(packages)) { return false; }
         List<String> moved = [];
         for (name in this.chosen) {
             String dest = combine(packages, name);
             String backup = combine(this.stage, "old-" + name);
-            if ((!fileExists(dest) || runTool("mv", [dest, backup]) == 0) && runTool("mv", [combine(this.stage, name), dest]) == 0) {
+            if ((!fileExists(dest) || moveFolder(dest, backup) == 0) && moveFolder(combine(this.stage, name), dest) == 0) {
                 moved.add(name);
                 continue;
             }
-            if (fileExists(backup)) { runTool("mv", [backup, dest]); }
+            if (fileExists(backup)) { moveFolder(backup, dest); }
             for (prev in moved) {
-                runTool("mv", [combine(packages, prev), combine(this.stage, prev)]);
+                moveFolder(combine(packages, prev), combine(this.stage, prev));
                 String old = combine(this.stage, "old-" + prev);
-                if (fileExists(old)) { runTool("mv", [old, combine(packages, prev)]); }
+                if (fileExists(old)) { moveFolder(old, combine(packages, prev)); }
             }
             return false;
         }
@@ -206,6 +209,6 @@ export class RegistryInstall {
     }
 
     fun clean() {
-        if (this.stage != "") { runTool("rm", ["-rf", this.stage]); this.stage = ""; }
+        if (this.stage != "") { retireFolder(this.stage, this.stageParent); this.stage = ""; }
     }
 }

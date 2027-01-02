@@ -1410,7 +1410,15 @@ static inline void froglet_print_whole_text(FrogletValue value) {
     froglet_print_units(froglet_as_text(value), froglet_as_text(value)->length);
 }
 
+#if defined(_WIN32)
+FROGLET_RT_API bool froglet_write_console(FILE *stream, const FrogletString *text, int64_t length);
+#endif
+
 static inline void froglet_print_units(const FrogletString *text, int64_t length) {
+#if defined(_WIN32)
+    if (froglet_write_console(stdout, text, length))
+        return;
+#endif
     for (int64_t index = 0; index < length; index++) {
         uint32_t point = froglet_text_unit(text, index);
         if (point >= 0xD800u && point <= 0xDBFFu && index + 1 < length) {

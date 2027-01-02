@@ -1,4 +1,4 @@
-// from: bafe6374
+// from: bc501468
 // covers: toolchain-cli.new toolchain-cli.init toolchain-cli.new-templates toolchain-cli.frog-new-templates
 // covers: toolchain-cli.new-language tools.frog-new-language toolchain-cli.frog-new-wizard toolchain-cli.project-creator
 // covers: toolchain-cli.new.today toolchain-cli.new.starters
@@ -15,12 +15,8 @@ export fun App(): Node {
         </p>
 
         <h2>frog new</h2>
-        <Code text={"frog new hello\ncd hello\nfrog run\nHello from hello!"}/>
-        <p>
-            Avec un nom seul, <code>frog new</code> crée le dossier et y écrit un petit projet : le
-            manifeste <code>project.pad</code>, un <code>main.flet</code> et quatre fichiers que lisent les agents de code IA
-            (<Xref page="tools/for-ai-agents">Pour les agents IA</Xref>).
-        </p>
+        <Code text={"frog new hello\ncd hello\nfrog run\nHello, world!"}/>
+        <p>Le modèle par défaut crée <code>project.pad</code>, <code>main.flet</code>, <code>greeting.flet</code>, <code>greeting_test.flet</code>, <code>README.md</code> et <code>.gitignore</code>. Vérifiez la salutation avec <code>frog test</code>. Pour ajouter les fichiers destinés aux agents, lancez <code>frog ai skills</code>.</p>
         <table>
             <thead><tr><th>Option</th><th>Sens</th></tr></thead>
             <tbody>
@@ -28,10 +24,9 @@ export fun App(): Node {
                 <tr><td><code>--no-agent-files</code></td><td>n’écrit pas les fichiers pour les agents</td></tr>
             </tbody>
         </table>
+        <p>Pour un fichier seul, indiquez son nom avec <code>frog check --no-fix main.flet</code>. Avec <code>local-package</code>, entrez dans <code>app</code>. Pour <code>todo-form</code>, suivez la construction Web du README. Le client et le serveur HTTP ont chacun leur fichier de démarrage.</p>
         <Warning>
-            Ne lancez <code>frog new hello</code> que là où il n’y a pas encore de <code>hello/project.pad</code>. La
-            commande remplace celui qu’elle trouve, sans demander : sa version, ses permissions, ses dépendances et ses
-            commentaires sont perdus. <code>main.flet</code> est gardé.
+            Si <code>hello/project.pad</code> existe déjà, <code>frog new hello</code> refuse de créer le projet et conserve le manifeste. Choisissez un autre dossier.
         </Warning>
 
         <h2>Choisir la sorte de projet</h2>

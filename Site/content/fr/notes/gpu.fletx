@@ -1,4 +1,4 @@
-// from: f23799f9
+// from: f4405734
 // covers:
 include std.dom;
 import site.{Page, Example, Diag, Code, Note, Warning, Xref};
@@ -15,6 +15,7 @@ export fun App(): Node {
             Pas encore dans <code>frog</code> : un <code>@gpu</code> donne <code>FLET1712</code>, avec ou
             sans <code>use frog.gpu</code>. Sous chaque programme, il y a ce qu’il doit afficher, ou l’erreur qu’il doit
             donner.
+            Pour exécuter la boucle sur le processeur dès maintenant, retirez <code>@gpu</code> et <code>use frog.gpu</code> et gardez la boucle séquentielle.
         </Note>
 
         <h2>Un premier noyau</h2>

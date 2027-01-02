@@ -1,4 +1,4 @@
-// from: 7fd6015e
+// from: b85beb22
 // covers: installers.npm installers.github-release
 include std.dom;
 import site.{Page, Code, Xref, Install, Lead};
@@ -25,5 +25,12 @@ export fun App(): Node {
         <h2>Si vous avez déjà frog</h2>
         <Code text={"frog doctor --toolchain\nfrog new pond"}/>
         <p>Lisez les vérifications propres à votre système. Ouvrez ensuite le dossier créé et suivez <Xref page="book/01-hello">la première leçon</Xref>. Pour contrôler le projet sans le lancer, utilisez <Xref page="tools/frog/check">frog check</Xref> dans ce dossier.</p>
+        <h2>Installer LilyFrame depuis GitHub</h2>
+        <p>Froglet utilise <code>https://frogpkg.com</code> par défaut. Vérifiez le registre actif avec <code>frog repositories</code>. Pour obtenir tous les modules LilyFrame ensemble, clonez le <a href="https://github.com/Alexandre01Dev/LilyFrame">dépôt GitHub</a> à côté de votre projet. Partez du dossier parent.</p>
+        <Code text={"git clone https://github.com/Alexandre01Dev/LilyFrame.git LilyFrame\nfrog new notes\ncd notes"}/>
+        <p>Dans le bloc <code>project notes</code> de <code>project.pad</code>, ajoutez les lignes suivantes. Si <code>dependencies</code> existe déjà, complétez-le. Gardez seulement les modules nécessaires.</p>
+        <Code text={"dependencies {\n    lilyframe { path = \"../LilyFrame/packages/lilyframe\" }\n    lily.app { path = \"../LilyFrame/packages/lily.app\" }\n    lily.router { path = \"../LilyFrame/packages/lily.router\" }\n}"}/>
+        <p>Examinez les sources avant d’autoriser le réseau pour <code>lilyframe</code> et les fichiers pour <code>lily.app</code>. Le routeur seul se contente de <code>frog install</code>. Retrouvez ensuite le <a href="https://lilyframe.dev/docs/fr/packages/app.html">projet complet du générateur</a> avec ses permissions de lecture et d’écriture.</p>
+        <Code text={"frog install --allow-capability net,fs\nfrog list"}/>
     </Page>;
 }

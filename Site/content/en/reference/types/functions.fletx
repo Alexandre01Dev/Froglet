@@ -10,6 +10,7 @@ export fun App(): Node {
             in <Xref page="reference/items/functions">Functions</Xref>, lambdas and closures
             in <Xref page="reference/expressions/lambdas">Lambdas and closures</Xref>.
         </p>
+        <p>For <code>Any stored</code> the VM can reject the function earlier with <code>FLET2005</code>. Run the native example to see <code>FLET2001</code> at the conversion.</p>
         <Code text={"functionType = \"fun\" \"(\" [ typeRef { \",\" typeRef } ] \")\" \":\" typeRef ;"}/>
 
         <h2>Function values</h2>

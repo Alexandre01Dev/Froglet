@@ -1,4 +1,4 @@
-// from: 43fc326d
+// from: 4d716faf
 // covers: std.workers std.workers~d std.workers.close-when-idle std.workers.captures
 include std.dom;
 import site.{Page, Example, Code, Note, Warning, Xref};
@@ -19,6 +19,7 @@ export fun App(): Node {
             porte le même nom passe avant). <code>Affinity</code>, <code>Band</code> et <code>bands</code> viennent du
             module <code>std.workers</code>. <code>cpuCount()</code> est une globale (<Xref page="std/prelude">le prélude</Xref>).
         </p>
+        <p>Lancez ces exemples avec <code>frog run main.flet</code>. La VM peut signaler <code>FLETVM02</code> au démarrage d’un worker.</p>
         <Code text={"import std.workers.{ Affinity, Band, bands }"}/>
         <Note>
             Les exemples qui lancent un thread sont montrés avec la sortie de <code>frog run</code> : ce qui exécute le code

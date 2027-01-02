@@ -1,8 +1,8 @@
 project visits {
     include std
     dependencies {
-        block_storage = "^0.1.0"
-        byte_buffer = "^0.1.0"
-        paged_list = "^0.1.0"
+        block_storage = "^0.0.1"
+        byte_buffer = "^0.0.1"
+        paged_list = "^0.0.1"
     }
 }

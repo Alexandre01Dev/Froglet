@@ -1,4 +1,4 @@
-// from: e516d611
+// from: c888ec55
 // covers:
 include std.dom;
 import site.{Page, Example, Diag, Note, Xref};
@@ -21,6 +21,7 @@ export fun App(): Node {
             des leurs dans des dossiers.
         </Note>
 
+        <p>Depuis le dépôt Froglet, lancez <code>python Site/tools/paged-examples.py storage-demo --check frog</code> pour préparer et tester les neuf exemples. La commande crée un nouveau dossier avec des copies locales des paquets et des exemples. Chaque copie a son propre <code>project.pad</code> et <code>frog install</code> crée son verrou.</p>
         <h2>Garder les entrées utilisées le plus récemment</h2>
         <Example id="notes/caching/lru"/>
         <p>

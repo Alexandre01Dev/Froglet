@@ -79,7 +79,7 @@ try() { # <folder> <name>: runs one folder and leaves its verdict in $work/<name
     done | sed -E "s|$dir|<dir>|g; s/^(OK .*) \([0-9]+ functions, [0-9]+ instructions\)\$/\1/" |
         sed -E 's|^([[:space:]]+--> )([[:alnum:]_])|\1<dir>/\2|' > "$work/$name.out"
     if [ "${FOREIGN_ACCEPT:-}" = 1 ]; then cp "$work/$name.out" "$source/expected.txt"; fi
-    if cmp -s "$work/$name.out" "$source/expected.txt"; then
+    if diff -q <(sed 's/\r$//' "$work/$name.out") <(sed 's/\r$//' "$source/expected.txt") >/dev/null; then
         echo "ok   $name" > "$work/$name.verdict"
     else
         { echo "FAIL $name"; diff "$source/expected.txt" "$work/$name.out" | head -20; } > "$work/$name.verdict"

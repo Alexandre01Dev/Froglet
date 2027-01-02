@@ -1,4 +1,4 @@
-// from: f9a4020a
+// from: cbb27ecf
 // covers: toolchain-cli.build-web toolchain-cli.fletx.frog-build
 include std.dom;
 import site.{Page, Example, Code, Diag, Xref};
@@ -12,6 +12,7 @@ export fun App(): Node {
             fichier et ce qu’une page sait faire ; celle-ci décrit la commande.
         </p>
 
+        <p>Consultez le bilan de compilation. En JavaScript direct, les fichiers HTML et JavaScript et les éventuels styles suffisent. La version bytecode exige aussi <code>froglet-vm.js</code>.</p>
         <h2>Syntaxe</h2>
         <Code text={"frog build --target web [file | folder] [-o <folder>] [--keep-all] [--no-optimize]\n           [--report <file>] [--budget <size>] [--trust <pages>] [--join-sheets] [--direct-js]"}/>
         <p>

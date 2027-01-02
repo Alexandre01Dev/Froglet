@@ -1,4 +1,4 @@
-// from: 957ed2a8
+// from: 550b9aee
 // covers: ffi.java.from-java ffi.java.from-froglet
 include std.dom;
 import site.{Page, Example, Code, Note, Diag, Xref};
@@ -27,6 +27,7 @@ export fun App(): Node {
             <File name="Words.java" text={"import java.util.List;\n\npublic class Words {\n    /** A greeting. */\n    public static String greet(String name) { return \"hello \" + name; }\n\n    public static int longest(List<String> words) {\n        return words.stream().mapToInt(String::length).max().orElse(0);\n    }\n}"}/>
             <File name="main.flet" text={"using interop.java;\n\nimport Words.{greet, longest}\n\nprint(greet(\"frog\"));\nprint(longest([\"a\", \"pond\", \"fly\"]));"}/>
         </Pair>
+        <p>En cas de <code>FLET1392</code>, faites pointer <code>JAVA_HOME</code> vers le dossier du JDK puis vérifiez <code>java -version</code> et <code>javac -version</code>.</p>
         <Code text={"$ frog run main.flet\nhello frog\n4"}/>
         <p>
             frog lit <code>Words.java</code> pour vérifier vos appels, et Java démarre au premier d’entre eux, dans le
@@ -39,7 +40,7 @@ export fun App(): Node {
             peut <Xref page="ffi/java#a-whole-program-as-a-jar">devenir un jar</Xref> que <code>java -jar</code> lance.
         </p>
         <Note>
-            Une page web ne peut pas lancer les programmes de cette page. Il leur faut un JDK, et Froglet sur votre machine. Froglet ne s’installe pas encore. Il sera publié sur GitHub.
+            Une page web ne peut pas lancer les programmes de cette page. Il leur faut un JDK, et Froglet sur votre machine. La préversion native est disponible sur la page <Xref page="install">Installer Froglet</Xref>.
         </Note>
 
         <h2>Records, objets et lambdas</h2>

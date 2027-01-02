@@ -9,11 +9,12 @@ export fun App(): Node {
         </p>
         <Example id="web/build/forecast"/>
         <Code text={"frog build --target web main.fletx\nBuilt the screens for the web: …/build/web\n  main.html, main.js, froglet-vm.js, and main.css when it includes a .moss file"}/>
+        <p>Check the build summary. Direct JavaScript needs only the HTML and JavaScript files plus any styles. The bytecode version also needs <code>froglet-vm.js</code>.</p>
         <table>
             <thead><tr><th>File</th><th>What it is</th></tr></thead>
             <tbody>
                 <tr><td><code>main.html</code></td><td>the page. It holds the HTML of your tags and loads the others</td></tr>
-                <tr><td><code>main.js</code></td><td>your program, as bytecode: a list of small instructions, with your texts among them</td></tr>
+                <tr><td><code>main.js</code></td><td>your program as direct JavaScript or bytecode</td></tr>
                 <tr><td><code>froglet-vm.js</code></td><td>the small machine that runs these instructions</td></tr>
                 <tr><td><code>main.css</code></td><td>the styles, when the screen includes a <Xref page="web/moss">MOSS</Xref> file</td></tr>
             </tbody>
@@ -42,7 +43,7 @@ export fun App(): Node {
 
         <h2>Several screens</h2>
         <p>
-            Give a folder, and each file of it that exports <code>App</code> becomes a page. They share
+            Give a folder, and each file of it that exports <code>App</code> becomes a page. Pages using bytecode share
             one <code>froglet-vm.js</code>, which the browser loads once.
         </p>
         <Code text={"frog build --target web pond\nBuilt the screens for the web: …/pond/build/web\n  bank.html, bank.js, froglet-vm.js, and bank.css when it includes a .moss file\n  leaf.html, leaf.js, froglet-vm.js, and leaf.css when it includes a .moss file"}/>

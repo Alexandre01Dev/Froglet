@@ -44,11 +44,7 @@ export fun App(): Node {
         <Example id="reference/spec-differences/null-arm"/>
 
         <h2>Done another way</h2>
-        <p>
-            <strong>The order of <code>defer</code> and <code>finally</code>.</strong> By the specification,
-            a <code>defer</code> of the function runs when the function ends, so after the <code>finally</code> inside
-            it. When the <code>try</code> returns, frog runs the <code>defer</code> first.
-        </p>
+        <p>On return in 0.0.2 the inner <code>finally</code> runs before the function’s <code>defer</code>. Version 0.0.1 printed those two lines in reverse order.</p>
         <Example id="reference/spec-differences/defer-finally"/>
         <p>
             <strong>A struct behind an interface.</strong> A struct is copied when you pass it. If the parameter has

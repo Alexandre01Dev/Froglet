@@ -1,3 +1,4 @@
+import Cli.WorkingFolders.{workingFolder, retireFolder};
 import Cli.ApiModel.{packageFiles};
 import Cli.CliArgs.{CliArguments};
 import Cli.DocPackage.{projectDoc};
@@ -10,7 +11,9 @@ import Cli.RegistryBrowse.{field, indexOfPackage, locationOf, remoteRegistry};
 import Cli.RegistryCommand.{saveIndex};
 import Cli.Said.{sayUsage, sayRefused};
 import Cli.Sha256.{sha256Hex};
-import Cli.Tools.{runTool, toolOutput};
+import Cli.Tools.{runTool};
+import Cli.Jar.{JarWriter};
+import Cli.NativeToolchain.{isWindowsHost};
 import Host.FileSystem.{fileExists, currentDirectory, combine, combineAll, getFullPath, getDirectoryName};
 import Host.Files.{readAllBytes, writeAllBytes, createFolder};
 import ProjectSystem.FletPackageNaming.{FletPackageNaming};
@@ -27,6 +30,16 @@ export fun archiveFiles(root: String, archive: String, paths: List<String>): Boo
         if (hasControlCharacter(path) || path.contains("\\") || path.startsWith("-") || path.contains("*") || path.contains("?") ||
             path.contains("[") || path.endsWith(".ed25519") || path.endsWith(".pem") || path.endsWith(".key") || path.endsWith(".p12")) { return false; }
         words.add(path);
+    }
+    if (isWindowsHost()) {
+        // The same ZIP writer as for JVM output, without a Java manifest.
+        JarWriter zip = JarWriter([], false);
+        for (path in paths) {
+            List<UInt8>? bytes = readAllBytes(combine(root, path));
+            if (bytes == null) { return false; }
+            zip.bytes(path, bytes);
+        }
+        return writeAllBytes(archive, zip.toBytes());
     }
     return runTool("sh", words) == 0;
 }
@@ -123,10 +136,10 @@ export fun publish(args: CliArguments, runHere: fun(List<String>): Int): Int {
     if (args.positionals.length > 1) { return sayUsage("publish", "frog publish [folder] [--dry-run]"); }
     String? root = findProjectRoot(getFullPath(args.firstPositional() ?? currentDirectory()));
     if (root == null) { return sayRefused("No project.pad."); }
-    String tmp = toolOutput("mktemp", ["-d"]).trim();
+    String tmp = workingFolder();
     if (tmp == "") { return sayRefused("Cannot create staging directory."); }
     var status = 1;
     try { status = prepare(args, root, tmp, runHere); } catch (e: Error) { sayRefused("Cannot prepare the package."); }
-    runTool("rm", ["-rf", tmp]);
+    if (!retireFolder(tmp)) { return sayRefused("Cannot remove the temporary folder " + tmp); }
     return status;
 }

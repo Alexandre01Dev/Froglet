@@ -1,9 +1,10 @@
-// from: b949a9fa
+// from: 9d4fb406
 include std.dom;
 import site.{Page, Example, Code, Note, Warning, Xref, Diag};
 
 export fun App(): Node {
     return <Page needs={["book/06-records", "workbench/index"]}>
+        <p>Le CLI en préversion ne développe pas encore <code>derive</code> et peut signaler <code>FLET1101</code>. Pour exécuter le programme, écrivez explicitement les fonctions à générer.</p>
         <p>
             Un record dit ce qu’est un joueur. Avec une ligne, frog écrit aussi les fonctions qui vont avec : le
             changer en JSON, vérifier ses valeurs, lister ses champs.

@@ -1,3 +1,4 @@
+import Cli.RegistryAddress.{publicRegistry};
 // Which registry a project's packages come from, and what that registry says of one version: Cli.OpenRegistry, FrogUserConfig and
 // the reading side of FrogFolderRegistry. Only a registry kept in a folder is read: this frog reaches none over HTTP.
 import Cli.Json.{JsonValue, parseJson};
@@ -62,7 +63,7 @@ export fun configuredRegistry(): String? {
     return null;
 }
 
-/// --registry (an address, or a name the project gives one), FROG_REGISTRY, the project's, the user's, else ~/.frog/registry.
+/// --registry (an address, or a name the project gives one), FROG_REGISTRY, the project's, the user's, else FrogPKG.
 export fun registryLocation(root: String, flag: String?): String {
     if (flag != null) {
         String? named = declaredRegistry(root, flag);
@@ -73,7 +74,7 @@ export fun registryLocation(root: String, flag: String?): String {
     String? pinned = declaredRegistry(root, null);
     if (pinned != null) { return placed(pinned as String, root); }
     String? configured = configuredRegistry();
-    return if (configured != null) placed(configured as String, currentDirectory()) else combine(frogHome(), "registry");
+    return if (configured != null) placed(configured as String, currentDirectory()) else publicRegistry;
 }
 
 /// What a registry says of a version: `known` when it lists it, `problem` when it could not be read.

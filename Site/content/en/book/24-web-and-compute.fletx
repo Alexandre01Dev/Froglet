@@ -23,7 +23,7 @@ export fun App(): Node {
         <h2 id="make-the-files-of-the-page">Build the page</h2>
         <p>With a screen-capable <code>frog</code> run these commands from the first example’s folder. The second requires Python 3.</p>
         <Code text={"frog build --target web main.fletx\npython3 -m http.server 8000 --bind 127.0.0.1 --directory build/web"}/>
-        <p>Open <code>http://127.0.0.1:8000/main.html</code>. The server also delivers <code>main.js</code> and <code>froglet-vm.js</code>. Opening a local file directly can block scripts. A MOSS sheet can supply styles.</p>
+        <p>Open <code>http://127.0.0.1:8000/main.html</code>. The server also delivers <code>main.js</code>. Only bytecode output needs <code>froglet-vm.js</code>. Direct JavaScript works without it. Opening a local file directly can block scripts. A MOSS sheet can supply styles.</p>
         <h2 id="when-the-page-exists-already">Connect existing HTML</h2>
         <p>Create <code>index.html</code> and <code>logic.flet</code> in another folder. The browser finds elements by <code>id</code>. The <code>start</code> function attaches the handler and updates text explicitly.</p>
         <Code text={"<p id=\"count\">0</p>\n<button id=\"add\">Add one</button>\n<script type=\"application/froglet\" src=\"logic.flet\"></script>"}/>

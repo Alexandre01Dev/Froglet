@@ -17,6 +17,7 @@ export fun App(): Node {
             program with the same name takes precedence). <code>Affinity</code>, <code>Band</code> and <code>bands</code> come from the
             module <code>std.workers</code>. <code>cpuCount()</code> is a global (<Xref page="std/prelude">the prelude</Xref>).
         </p>
+        <p>Use <code>frog run main.flet</code> for these examples. The VM can report <code>FLETVM02</code> when a worker starts.</p>
         <Code text={"import std.workers.{ Affinity, Band, bands }"}/>
         <Note>
             The examples that start a thread are shown with the output of <code>frog run</code>: the page's runner

@@ -29,6 +29,8 @@ export class BundledPackage {
 /// The folder Bundled of this frog's Froglet; null, with the refusal kept, when there is none.
 fun bundledFolder(): String? {
     List<String> places = [];
+    String? packed = variableOrNull("FROG_BUNDLED_ROOT");
+    if (packed != null) { places.add(packed); }
     String? own = frogFolder();
     if (own != null) { places.add(getDirectoryName(own as String) ?? (own as String)); }
     for (start in [variableOrNull("FROG_REPO_ROOT"), own, currentDirectory()]) {

@@ -1,4 +1,4 @@
-// from: b7b7ceb3
+// from: c3cdeb5e
 // covers: lang.functions.values types.function-types
 include std.dom;
 import site.{Page, Example, Code, Note, Warning, Xref, Diag};
@@ -11,6 +11,7 @@ export fun App(): Node {
             dans <Xref page="reference/items/functions">Fonctions</Xref>, les lambdas et les fermetures
             dans <Xref page="reference/expressions/lambdas">Lambdas et fermetures</Xref>.
         </p>
+        <p>Pour <code>Any stored</code>, la VM peut refuser la fonction plus tôt avec <code>FLET2005</code>. Lancez l’exemple en natif pour voir <code>FLET2001</code> lors de la conversion.</p>
         <Code text={"functionType = \"fun\" \"(\" [ typeRef { \",\" typeRef } ] \")\" \":\" typeRef ;"}/>
 
         <h2>Les fonctions prises comme valeurs</h2>

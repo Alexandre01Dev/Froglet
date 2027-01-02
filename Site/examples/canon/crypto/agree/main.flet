@@ -9,8 +9,8 @@ fun talk(): Result<Bool, CryptoError> {
         // Each sends its public key.
         // Someone who listens learns nothing from them.
         List<UInt8> forLily = lily.agree(mint.publicKey())?;
-        List<UInt8> forLily = mint.agree(lily.publicKey())?;
-        return Ok(equalConstantTime(keyFrom(forLily)?, keyFrom(forLily)?));
+        List<UInt8> forMint = mint.agree(lily.publicKey())?;
+        return Ok(equalConstantTime(keyFrom(forLily)?, keyFrom(forMint)?));
     }
 }
 

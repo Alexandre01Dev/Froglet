@@ -26,6 +26,7 @@ export fun App(): Node {
             <File name="Words.java" text={"import java.util.List;\n\npublic class Words {\n    /** A greeting. */\n    public static String greet(String name) { return \"hello \" + name; }\n\n    public static int longest(List<String> words) {\n        return words.stream().mapToInt(String::length).max().orElse(0);\n    }\n}"}/>
             <File name="main.flet" text={"using interop.java;\n\nimport Words.{greet, longest}\n\nprint(greet(\"frog\"));\nprint(longest([\"a\", \"pond\", \"fly\"]));"}/>
         </Pair>
+        <p>If you see <code>FLET1392</code>, set <code>JAVA_HOME</code> to the JDK folder and check both <code>java -version</code> and <code>javac -version</code>.</p>
         <Code text={"$ frog run main.flet\nhello frog\n4"}/>
         <p>
             frog reads <code>Words.java</code> to check your calls, and Java starts at the first one, in the same

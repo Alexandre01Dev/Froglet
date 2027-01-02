@@ -7357,6 +7357,51 @@ FROGLET_RT_API FrogletValue froglet_std_cli_args(const FrogletListDef *string_li
     return list_value;
 }
 
+#if defined(_WIN32)
+/* A Windows console takes UTF-16. Keep files and pipes byte-for-byte UTF-8.
+ * Do not change the console code page shared with the caller. */
+FROGLET_RT_API bool froglet_write_console(FILE *stream, const FrogletString *text, int64_t length) {
+    HANDLE handle = (HANDLE)_get_osfhandle(_fileno(stream));
+    DWORD mode;
+    if (length <= 0 || !GetConsoleMode(handle, &mode))
+        return false;
+    fflush(stream);
+    bool restore = false;
+    WCHAR buffer[2048];
+    int64_t at = 0;
+    while (at < length) {
+        DWORD count = 0;
+        while (at < length && count < 2046) {
+            uint16_t unit = froglet_text_unit(text, at++);
+            if (unit == '\n')
+                buffer[count++] = '\r';
+            if (unit == 27 && !(mode & ENABLE_VIRTUAL_TERMINAL_PROCESSING) && !restore)
+                restore = SetConsoleMode(handle, mode | ENABLE_PROCESSED_OUTPUT | ENABLE_VIRTUAL_TERMINAL_PROCESSING) != 0;
+            if (unit >= 0xD800 && unit <= 0xDFFF) {
+                uint16_t next = at < length ? froglet_text_unit(text, at) : 0;
+                if (unit < 0xDC00 && next >= 0xDC00 && next <= 0xDFFF) {
+                    buffer[count++] = unit;
+                    unit = next;
+                    at++;
+                } else unit = 0xFFFD;
+            }
+            buffer[count++] = unit;
+        }
+        DWORD sent = 0;
+        while (sent < count) {
+            DWORD written = 0;
+            if (!WriteConsoleW(handle, buffer + sent, count - sent, &written, NULL) || !written)
+                goto done;
+            sent += written;
+        }
+    }
+done:
+    if (restore)
+        SetConsoleMode(handle, mode);
+    return true;
+}
+#endif
+
 FROGLET_RT_API void froglet_std_cli_eprint(FrogletValue value, FrogletStatus *status) {
     FrogletValue text = value.kind == FROGLET_STRING
         ? froglet_retain(value)
@@ -7365,6 +7410,14 @@ FROGLET_RT_API void froglet_std_cli_eprint(FrogletValue value, FrogletStatus *st
         froglet_release(&text);
         return;
     }
+#if defined(_WIN32)
+    if (froglet_write_console(stderr, froglet_as_text(text), froglet_as_text(text)->length)) {
+        froglet_release(&text);
+        fputc('\n', stderr);
+        fflush(stderr);
+        return;
+    }
+#endif
     size_t length = 0;
     char *utf8 = froglet_lib_text_to_utf8(text, &length);
     froglet_release(&text);
@@ -7565,7 +7618,7 @@ FROGLET_RT_API FrogletValue froglet_std_cli_read_all(FrogletStatus *status) {
 
 FROGLET_RT_API bool froglet_std_cli_is_terminal(void) {
 #if defined(_WIN32)
-    return _isatty(_fileno(stdin)) != 0 && _isatty(_fileno(stdout)) != 0;
+    return _isatty(_fileno(stdin)) != 0 && _isatty(_fileno(stdout)) != 0 && _isatty(_fileno(stderr)) != 0;
 #else
     return isatty(0) != 0 && isatty(1) != 0;
 #endif

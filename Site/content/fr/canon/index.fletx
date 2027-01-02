@@ -1,4 +1,4 @@
-// from: 4583fe12
+// from: ee06b268
 // covers: canon.overview canon.sys
 include std.dom;
 import site.{Page, Example, Code, Note, Xref, Diag};
@@ -86,6 +86,7 @@ export fun App(): Node {
             frogsys : un programme natif tourne jusqu’au premier appel qui en a besoin, et s’arrête là,
             avec <Diag code="FLET3102"/>.
         </p>
+        <p>Par exemple, copiez <code>Packages/canon/crypto/crypto.flet</code> vers <code>canon/crypto.flet</code>, puis ajoutez <code>sys.flet</code>, <code>text.flet</code> et le sous-dossier <code>text/</code> depuis leurs paquets. Vérifiez les imports avec <code>frog check --no-fix main.flet</code> avant l’exécution.</p>
         <p>
             La plupart des paquets importent <code>canon.sys</code>, même pour ce qui marche sans frogsys. Copiez donc aussi son
             fichier, <code>canon/sys.flet</code>, et ajoutez la ligne <code>native frogsys</code> à <code>project.pad</code>.

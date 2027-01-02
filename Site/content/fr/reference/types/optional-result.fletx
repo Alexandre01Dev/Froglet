@@ -1,4 +1,4 @@
-// from: 4095ce83
+// from: 2741a0e3
 // covers: lang.errors.question-mark lang.errors.result-helpers language.result-propagation types.result
 include std.dom;
 import site.{Page, Example, Code, Note, Warning, Planned, Xref, Diag};
@@ -61,6 +61,7 @@ export fun App(): Node {
                 (<Xref page="reference/expressions/await">await</Xref>).</li>
         </ul>
         <Example id="reference/types/optional-result/question"/>
+        <p>En 0.0.2, le <code>finally</code> intérieur précède le <code>defer</code> de la fonction. En 0.0.1, l’ordre était inverse.</p>
         <Example id="reference/types/optional-result/question-cleanup"/>
         <Example id="reference/types/optional-result/question-outside"/>
         <Example id="reference/types/optional-result/question-error-type"/>

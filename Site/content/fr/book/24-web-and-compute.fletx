@@ -1,4 +1,4 @@
-// from: 34ac0b70
+// from: c8c2cfb8
 include std.dom;
 import site.{Page, Example, Code, Exercise, Xref, Diag};
 
@@ -23,7 +23,7 @@ export fun App(): Node {
         <h2 id="make-the-files-of-the-page">Construire la page</h2>
         <p>Avec un <code>frog</code> qui prend en charge les écrans, lancez ces commandes dans le dossier du premier exemple. La seconde nécessite Python 3.</p>
         <Code text={"frog build --target web main.fletx\npython3 -m http.server 8000 --bind 127.0.0.1 --directory build/web"}/>
-        <p>Ouvrez <code>http://127.0.0.1:8000/main.html</code>. Le serveur charge aussi <code>main.js</code> et <code>froglet-vm.js</code>. Un double clic sur le fichier local peut bloquer les scripts. Une feuille MOSS peut fournir les styles.</p>
+        <p>Ouvrez <code>http://127.0.0.1:8000/main.html</code>. Le serveur charge aussi <code>main.js</code>. Seule la sortie bytecode exige <code>froglet-vm.js</code>. Le JavaScript direct fonctionne sans ce fichier. Un double clic sur le fichier local peut bloquer les scripts. Une feuille MOSS peut fournir les styles.</p>
         <h2 id="when-the-page-exists-already">Brancher une page HTML existante</h2>
         <p>Créez <code>index.html</code> puis <code>logic.flet</code> dans un autre dossier. Le navigateur identifie les éléments par <code>id</code>. La fonction <code>start</code> installe la réaction et met le texte à jour explicitement.</p>
         <Code text={"<p id=\"count\">0</p>\n<button id=\"add\">Add one</button>\n<script type=\"application/froglet\" src=\"logic.flet\"></script>"}/>

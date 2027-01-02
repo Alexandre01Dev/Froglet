@@ -84,6 +84,7 @@ export fun App(): Node {
             there too, with the code that reads numbers with a point. <code>frog</code> does not bring frogsys yet: a native
             program runs until the first call that needs it, and stops there with <Diag code="FLET3102"/>.
         </p>
+        <p>For example, copy <code>Packages/canon/crypto/crypto.flet</code> to <code>canon/crypto.flet</code>, then copy <code>sys.flet</code>, <code>text.flet</code> and the <code>text/</code> subfolder from their packages. Use <code>frog check --no-fix main.flet</code> to check imports before running.</p>
         <p>
             Most of the packages import <code>canon.sys</code>, even for what runs without frogsys. Copy its
             file, <code>canon/sys.flet</code>, with them, and add the line <code>native frogsys</code> to <code>project.pad</code>.

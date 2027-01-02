@@ -1,3 +1,5 @@
+import Cli.NativeToolchain.{isWindowsHost, powershellPath};
+import Cli.WorkingFolders.{windowsPath};
 import Cli.CliArgs.{CliArguments};
 import Cli.BundledPackages.{bundledPackages, BundledPackage};
 import Cli.Fetch.{shownText};
@@ -109,6 +111,12 @@ export fun cooling(row: JsonValue): Bool {
     String date = stamp.substring(0, 19);
     if (!madeOf(date, asciiDigits() + "-:T") || date.substring(10, 1) != "T") { return true; }
     try {
+        if (isWindowsHost()) {
+            String script = "\$ErrorActionPreference='Stop'; \$stamp=" + windowsPath(stamp) + "; " +
+                "\$at=[DateTimeOffset]::Parse(\$stamp,[Globalization.CultureInfo]::InvariantCulture); " +
+                "if ([DateTimeOffset]::UtcNow.Subtract(\$at).TotalSeconds -ge 86400) { 'released' }";
+            return toolOutput(powershellPath(), ["-NoProfile", "-NonInteractive", "-Command", script]).trim() != "released";
+        }
         Int? now = tryParseInt(toolOutput("date", ["-u", "+%s"]).trim());
         String value = toolOutput("sh", ["-c", "date -j -u -f %Y-%m-%dT%H:%M:%S \"\$1\" +%s 2>/dev/null || date -u -d \"\$1\" +%s", "frog", date]);
         Int? at = tryParseInt(value.trim());
@@ -261,5 +269,35 @@ export fun registrySearch(args: CliArguments): Int {
         }
         if (results.items.length == 0) { print("No package matches '${query}' in ${location}."); }
     }
+    return 0;
+}
+
+/// Inspect the existing configuration without connecting to any registry.
+export fun repositories(args: CliArguments): Int {
+    if (args.positionals.length != 0) { return sayUsage("repositories", "frog repositories [--json]"); }
+    String? root = findProjectRoot(currentDirectory());
+    JsonValue rows = jsonObject();
+    JsonValue named = jsonObject();
+    List<String> names = [];
+    if (root != null) {
+        FletProjectManifest? project = FletProjectManifestLoader.read(combine(root, "project.pad"), true).manifest;
+        if (project == null) { return sayRefused("Invalid project manifest."); }
+        for (name in project.package.registries) { names.add(name); }
+        names.sort();
+    }
+    List<String> lines = [];
+    for (index in 0..(names.length + 1)) {
+        String name = if (index == 0) "active" else names[index - 1];
+        var address = if (index == 0) locationOf(args) else registryLocation(root ?? currentDirectory(), name);
+        if (remoteRegistry(address) && (address.contains("@") || address.contains("?") || address.contains("#"))) {
+            address = "(private registry)";
+        }
+        lines.add("  " + shownText(name, 100) + "  " + shownText(address, 500));
+        if (index == 0) { putJson(rows, "active", jsonText(address)); }
+        else { putJson(named, name, jsonText(address)); }
+    }
+    putJson(rows, "registries", named);
+    if (args.hasFlag("json")) { print(rows.encode()); }
+    else { print("Package registries"); for (line in lines) { print(line); } }
     return 0;
 }

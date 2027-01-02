@@ -46,6 +46,9 @@ def pack(src, exe, revision, dest, machine):
         (stage/'fletvm').mkdir()
         runner = machine_of(machine, revision, rid)
         shutil.copyfile(runner, stage/'fletvm'/runner.name)
+        for source, target in (('Bundled', 'Bundled'), ('Editors/Languages/dialogue', 'languages/dialogue')):
+            shutil.copytree(src/source, stage/target, symlinks=True,
+                            ignore=shutil.ignore_patterns('.*', 'build', 'bin', 'obj'))
         for part in ('runtime','ai'):
             # (Given the frog, the runtime's has it compile what programs are linked with, on a Mac: else the first build in a new home does.)
             sp.run(['sh', src/f'installer/{part}/assemble.sh', src, stage/part] + ([exe] if part == 'runtime' else []), check=True, stdout=sp.DEVNULL)

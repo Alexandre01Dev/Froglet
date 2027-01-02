@@ -1,4 +1,4 @@
-// from: 25de8b92
+// from: db93a37f
 include std.dom;
 import site.{Page, Example, Code, Diag, Xref};
 
@@ -10,11 +10,12 @@ export fun App(): Node {
         </p>
         <Example id="web/build/forecast"/>
         <Code text={"frog build --target web main.fletx\nBuilt the screens for the web: …/build/web\n  main.html, main.js, froglet-vm.js, and main.css when it includes a .moss file"}/>
+        <p>Consultez le bilan de compilation. En JavaScript direct, les fichiers HTML et JavaScript et les éventuels styles suffisent. La version bytecode exige aussi <code>froglet-vm.js</code>.</p>
         <table>
             <thead><tr><th>Fichier</th><th>Ce que c’est</th></tr></thead>
             <tbody>
                 <tr><td><code>main.html</code></td><td>la page. Elle contient le HTML de vos balises et charge les autres fichiers</td></tr>
-                <tr><td><code>main.js</code></td><td>votre programme, en bytecode : une liste de petites instructions, avec vos textes au milieu</td></tr>
+                <tr><td><code>main.js</code></td><td>votre programme en JavaScript direct ou en bytecode</td></tr>
                 <tr><td><code>froglet-vm.js</code></td><td>la petite machine qui exécute ces instructions</td></tr>
                 <tr><td><code>main.css</code></td><td>les styles, quand l’écran inclut un fichier <Xref page="web/moss">MOSS</Xref></td></tr>
             </tbody>
@@ -43,7 +44,7 @@ export fun App(): Node {
 
         <h2>Plusieurs écrans</h2>
         <p>
-            Donnez un dossier, et chacun de ses fichiers qui exporte <code>App</code> devient une page. Toutes se partagent
+            Donnez un dossier, et chacun de ses fichiers qui exporte <code>App</code> devient une page. Les pages en bytecode se partagent
             un seul <code>froglet-vm.js</code>, que le navigateur ne charge qu’une fois.
         </p>
         <Code text={"frog build --target web pond\nBuilt the screens for the web: …/pond/build/web\n  bank.html, bank.js, froglet-vm.js, and bank.css when it includes a .moss file\n  leaf.html, leaf.js, froglet-vm.js, and leaf.css when it includes a .moss file"}/>
@@ -149,7 +150,7 @@ export fun App(): Node {
         </p>
         <Code text={"try {\n    save(name);\n} catch (error: Error) {\n    console.log(error.message);\n}"}/>
         <p>
-            Froglet ne s’installe pas encore. Il sera publié sur GitHub.
+            La préversion native est disponible sur la page <Xref page="install">Installer Froglet</Xref>.
         </p>
         <p>
             À lire ensuite : <Xref page="web/webgl">WebGL2 et shaders dans une page</Xref>,

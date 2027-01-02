@@ -97,7 +97,8 @@ import Cli.Translate.{runTranslate};
 import Cli.CommandNames.{canonicalCommand, refuseCommand, refuseOption, unportedOptions};
 import Cli.HelpTopics.{printHelpTopic};
 import Cli.Ported.{runPorted};
-import Cli.Said.{Refused, counted, displayPath, frogRelease, refused, sayRefused, sayUsage};
+import Cli.RegistryBrowse.{repositories};
+import Cli.Said.{terminalColors, Refused, counted, displayPath, frogRelease, refused, sayRefused, sayUsage};
 import Cli.PackageCodeMachine.{MachineOfPackageCode};
 import Extensions.PackageCode.{setPackageCodeRunner};
 import Diagnostics.Diagnostic.{Diagnostic, FletDiagnosticSeverity};
@@ -186,12 +187,13 @@ fun printHelp() {
     print("  tool|tools install|list|update|uninstall|which|exec  Manage commands in the native tool store");
     print("  x [--list] <command> [args]  Run a package command with its arguments");
     print("  key generate|show|register   Manage an Ed25519 signing key with OpenSSL");
+    print("  repositories [--json]        Show active and named registries (default: https://frogpkg.com)");
     print("  login|logout [URL]           Store or remove the registry token (pipe it to login on stdin)");
     print("  yank <name>@<version>        Withdraw a registry version (--undo to restore)");
     print("  extension|ext list|search|inspect|pack|install|enable|disable|remove  Manage local extensions");
     print("  registry serve|move|token   Serve public packages on loopback or manage a folder registry");
     print("  publish [--dry-run]          Prepare a pure library for a folder registry");
-    print("  setup --only registry        Configure the package registry");
+    print("  setup --only registry --yes  Configure the package registry (--registry <address or folder>)");
     print("  bind <header> --lib <name> --out <dir>   Generate C bindings (--check to compare)");
     print("  tier <file.fletbc> [-o dir]  Plan or build a native tier for FletVm");
     print("  java|python stubs <module>   Generate a .fleti interface");
@@ -2086,7 +2088,7 @@ fun cmdExplain(args: CliArguments): Int {
 
 fun cmdDiagnose(args: CliArguments): Int {
     print(cliVersion());
-    print("  moss:      checks: .moss styles and the screens that include them check here; building a screen into a page does not (no page writer; the released frog does it)");
+    print("  moss:      check .moss styles and build screens with frog build --target web ui -o out");
     ToolchainPaths tc = resolveToolchain(args.getValue("cc"), args.getValue("runtime"), args.hasFlag("clang"));
     if (tc.error != null) {
         String why = tc.error ?? "";
@@ -2164,6 +2166,7 @@ export fun runCli(rawArgs: List<String>): Int {
     }
     if (rawArgs.length > 0 && rawArgs[0] == "bind") { return runBind(rawArgs[1:]); }
     CliArguments args = parseCliArgs(rawArgs);
+    terminalColors(!args.hasFlag("plain") && !args.hasFlag("no-color") && !args.hasFlag("json"));
     if (args.error != null) {
         cli.eprint("frog: ${args.error}");
         cli.eprint("Help: frog help");
@@ -2191,6 +2194,7 @@ fun dispatch(args: CliArguments): Int {
         printHelp();
         return 0;
     }
+    if (args.command == "repositories") { return repositories(args); }
     for (option in unportedOptions(args.command)) {
         if (args.hasFlag(option) || args.getValue(option) != null) { return refuseOption(args.command, option); }
     }

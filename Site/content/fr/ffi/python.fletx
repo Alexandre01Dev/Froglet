@@ -1,4 +1,4 @@
-// from: 186811ee
+// from: f1ab5f32
 // covers: ffi.python.from-python ffi.python.from-froglet
 include std.dom;
 import site.{Page, Example, Code, Note, Diag, Xref};
@@ -25,6 +25,7 @@ export fun App(): Node {
         </p>
         <File name="tools.py" text={"\"\"\"Small tools.\"\"\"\n\n\ndef greet(name: str, times: int = 1) -> str:\n    \"\"\"Says hello, several times when asked.\"\"\"\n    return \", \".join([\"hello \" + name] * times)\n\n\ndef mean(values: list[float]) -> float:\n    \"\"\"The mean of some numbers.\"\"\"\n    return sum(values) / len(values)"}/>
         <File name="main.flet" text={"using interop.python;\n\nimport tools.{greet, mean}\n\nprint(greet(\"Ada\"));\nprint(greet(\"Ada\", times: 3));\nprint(mean([1.0, 2.0, 6.0]));\n\ntry {\n    List<Float> none = [];\n    print(mean(none));\n} catch (error: Error) {\n    print(\"\${error.code}: \${error.message}\");\n}"}/>
+        <p>Sous Windows, cette préversion ne permet pas d’appeler Python depuis Froglet (<code>FLET1395</code>). Exécutez ces appels sur un système compatible.</p>
         <Code text={"$ frog run main.flet\nhello Ada\nhello Ada, hello Ada, hello Ada\n3\nZeroDivisionError: division by zero"}/>
         <p>
             Les valeurs par défaut et les noms d’arguments marchent comme en Python, et une exception est
@@ -37,7 +38,7 @@ export fun App(): Node {
             fonctions écrites en Froglet</Xref>.
         </p>
         <Note>
-            Une page web ne peut pas lancer les programmes de cette page. Il leur faut Froglet sur votre machine. Froglet ne s’installe pas encore. Il sera publié sur GitHub.
+            Une page web ne peut pas lancer les programmes de cette page. Il leur faut Froglet sur votre machine. La préversion native est disponible sur la page <Xref page="install">Installer Froglet</Xref>.
         </Note>
 
         <h2>Les modules de Python, et vos paquets</h2>

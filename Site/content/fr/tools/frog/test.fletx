@@ -1,4 +1,4 @@
-// from: 0439d78d
+// from: ec7c0f84
 // covers: toolchain-cli.test testing.frog-test-conventions toolchain-cli.test.today
 include std.dom;
 import site.{Page, Example, Code, Note, Xref, Diag};
@@ -70,7 +70,7 @@ export fun App(): Node {
         <table>
             <thead><tr><th>Option</th><th>Ce qu’elle fait</th><th>Par défaut</th></tr></thead>
             <tbody>
-                <tr><td><code>--filter text</code></td><td>ne lance que les fichiers ou les tests dont le nom contient ce texte</td><td>tous</td></tr>
+                <tr><td><code>--filter text</code></td><td>ne lance que les fichiers ou les tests dont le nom contient ce texte, en respectant la casse (<code>Total</code> trouve <code>testTotal</code>, <code>total</code> ne le trouve pas)</td><td>tous</td></tr>
                 <tr><td><code>--max-seconds n</code></td><td>le temps laissé à chaque test ; 0 pour aucune limite</td><td>120</td></tr>
                 <tr><td><code>--contracts file.flet</code></td><td>appelle les fonctions de ce fichier avec des valeurs que leurs contrats acceptent (<Xref page="std/contracts">std.contracts</Xref>) ; <code>--runs</code> et <code>--seed</code> disent combien et lesquelles</td><td></td></tr>
             </tbody>

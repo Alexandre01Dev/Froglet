@@ -13,12 +13,8 @@ export fun App(): Node {
         </p>
 
         <h2>frog new</h2>
-        <Code text={"frog new hello\ncd hello\nfrog run\nHello from hello!"}/>
-        <p>
-            With a name alone, <code>frog new</code> creates the folder and writes a small project in it: the
-            manifest <code>project.pad</code>, a <code>main.flet</code>, and four files that AI coding agents read
-            (<Xref page="tools/for-ai-agents">for AI agents</Xref>).
-        </p>
+        <Code text={"frog new hello\ncd hello\nfrog run\nHello, world!"}/>
+        <p>The default template creates <code>project.pad</code>, <code>main.flet</code>, <code>greeting.flet</code>, <code>greeting_test.flet</code>, <code>README.md</code> and <code>.gitignore</code>. Check the greeting with <code>frog test</code>. To add the files for coding agents, run <code>frog ai skills</code>.</p>
         <table>
             <thead><tr><th>Option</th><th>Meaning</th></tr></thead>
             <tbody>
@@ -26,10 +22,9 @@ export fun App(): Node {
                 <tr><td><code>--no-agent-files</code></td><td>leaves out the files for agents</td></tr>
             </tbody>
         </table>
+        <p>For a single file, pass its name to <code>frog check --no-fix main.flet</code>. With <code>local-package</code> enter <code>app</code> first. For <code>todo-form</code> use the web build in its README. The HTTP client and server have separate entry files.</p>
         <Warning>
-            Run <code>frog new hello</code> only where there is no <code>hello/project.pad</code> yet. It replaces the one
-            it finds, without asking: its version, its capabilities, its dependencies and its comments are
-            lost. <code>main.flet</code> is kept.
+            If <code>hello/project.pad</code> already exists, <code>frog new hello</code> refuses to create the project and leaves the manifest unchanged. Choose another folder.
         </Warning>
 
         <h2>Choose the kind</h2>

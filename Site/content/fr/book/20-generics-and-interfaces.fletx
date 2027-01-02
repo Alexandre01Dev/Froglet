@@ -1,4 +1,4 @@
-// from: 2f83841b
+// from: 638b989d
 include std.dom;
 import site.{Page, Example, Code, Exercise, Xref, Diag};
 
@@ -6,6 +6,7 @@ export fun App(): Node {
     return <Page needs={["book/08-classes", "book/12-lambdas"]}>
         <h2 id="one-function-for-every-list">Utiliser un type paramètre</h2>
         <p>Changez le mot du milieu.</p>
+        <p>Pour les fonctions dont le type est déduit, utilisez <code>frog run main.flet</code>. Si la VM signale <code>FLET2005</code> ou <code>FLET2006</code>, précisez les types des paramètres et du résultat, puis vérifiez avec <code>frog check --bytecode --no-fix main.flet</code>.</p>
         <Example id="book/20-generics-and-interfaces/middle"/>
         <p><code>T</code> représente un type choisi à chaque appel. Ici le résultat reste un texte ou un entier selon la liste. Une liste vide n’a pas de milieu. Pour une taille paire, la division choisit le second des deux éléments centraux.</p>
         <h2 id="t-could-be-anything">Repérer une hypothèse sur T</h2>

@@ -1,4 +1,4 @@
-// from: 09a11d8f
+// from: eaa6c784
 // covers: std.parallel std.parallel.pools
 include std.dom;
 import site.{Page, Example, Code, Note, Xref, Diag};
@@ -9,6 +9,7 @@ export fun App(): Node {
             Vous avez un long calcul à faire sur chaque valeur d’une liste. <code>std.parallel</code> partage les
             valeurs entre les cœurs de l’ordinateur, et vous rend les résultats dans l’ordre de la liste.
         </p>
+        <p>Lancez ces exemples avec <code>frog run main.flet</code>. La VM peut signaler <code>FLETVM02</code> au démarrage d’un worker.</p>
         <Example id="std/parallel/first"/>
         <p>
             Pour une boucle, le mot <Xref page="reference/concurrency/pools">pool</Xref> dit la même chose en moins de

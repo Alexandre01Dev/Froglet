@@ -1,4 +1,4 @@
-// from: 883bef8d
+// from: 51712711
 // covers: toolchain-cli.add toolchain-cli.install toolchain-cli.install-native-flags toolchain-cli.list
 // covers: toolchain-cli.remove toolchain-cli.search toolchain-cli.update toolchain-cli.frog-packages
 // covers: toolchain-cli.package-commands packages.frog-add-partial toolchain-cli.packages.today
@@ -17,6 +17,8 @@ export fun App(): Node {
         </p>
         <Note>Le CLI natif installe des paquets Froglet depuis un dossier ou un registre. Commencez par un dossier pour travailler hors ligne. Une source Git exige un client compatible. Pour Rust, Python, Java ou .NET, consultez <Xref page="ffi/foreign-files#packages-of-other-languages">les paquets d’autres langages</Xref>.</Note>
 
+        <p>Créez <code>frog.lock</code> avec <code>frog install</code> avant de lancer <code>frog install --frozen</code> ou <code>frog ai list</code>.</p>
+        <p><code>frog repositories</code> affiche les registres de paquets Froglet et <code>frog list</code> les dépendances installées. Pour Rust, <code>frog add rust:regex</code> utilise Cargo. Pour LilyFrame, suivez <Xref page="install">l’installation depuis GitHub</Xref>.</p>
         <h2>Syntaxe</h2>
         <Code text={"frog install [--frozen] [--allow-capability <c>]…   (alias i)\nfrog list                                          (alias ls)\n\nfrog add <package>[@range]…\nfrog remove <package>… (alias rm)\nfrog update [package[@version]…] (alias up)\nfrog search <text>"}/>
 

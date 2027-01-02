@@ -1,4 +1,4 @@
-// from: acedf796
+// from: 58273299
 // covers: packages.append_log packages.append_log.format packages.append_log.guarantees packages.block_storage
 // covers: packages.bounded_cache packages.byte_buffer packages.family-guide packages.file_storage packages.lz4_block
 // covers: packages.measurements packages.overview packages.paged_list packages.paged_list.codecs
@@ -15,6 +15,7 @@ export fun App(): Node {
             ce qui date du matin. Une <code>PagedList</code> garde en mémoire la partie dont on se sert, et écrit le reste
             dans des fichiers. Voici les mêmes 150 000 nombres, gardés des deux façons :
         </p>
+        <p>Depuis le dépôt Froglet, lancez <code>python Site/tools/paged-examples.py storage-demo --check frog</code> pour préparer et tester les neuf exemples. La commande crée un nouveau dossier avec des copies locales des paquets et des exemples. Chaque copie a son propre <code>project.pad</code> et <code>frog install</code> crée son verrou.</p>
         <Example id="perf/paged-collections/files"/>
         <p>
             Écrivez 600000 à la place de 150000 : la List prend quatre fois plus de place, et la PagedList reste sous le

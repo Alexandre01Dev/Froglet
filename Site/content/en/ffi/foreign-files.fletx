@@ -27,6 +27,7 @@ export fun App(): Node {
             <File name="wheel.py" text={"from math import pi\n\n\ndef turn(radius: float) -> float:\n    \"\"\"How far a wheel rolls in one turn.\"\"\"\n    return 2 * pi * radius"}/>
             <File name="main.flet" text={"using interop.python;\n\nimport wheel.{turn}\n\nprint(turn(0.3));"}/>
         </Pair>
+        <p>The <code>rust:regex</code> example needs a lock file. Run <code>frog install</code> in the folder containing its manifest before you check it. A missing lock gives <code>FLET1730</code>.</p>
         <Code text={"$ frog run main.flet\n1.8849555921538759"}/>
         <p>
             <code>using interop.python;</code> shows whoever opens the program that a part of it is in Python. If you

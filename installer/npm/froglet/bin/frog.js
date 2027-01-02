@@ -77,6 +77,13 @@ async function main() {
     if (!env.FROG_REPO_ROOT && fs.existsSync(runtime)) {
         env.FROG_REPO_ROOT = runtime;
     }
+    if (!env.FROG_BUNDLED_ROOT && fs.existsSync(path.join(packageDir, 'Bundled', 'std.core', 'project.pad'))) {
+        env.FROG_BUNDLED_ROOT = packageDir;
+    }
+    const languages = path.join(packageDir, 'languages');
+    if (fs.existsSync(languages)) {
+        env.FROGLET_LANGUAGES = [env.FROGLET_LANGUAGES, languages].filter(Boolean).join(path.delimiter);
+    }
     const result = spawnSync(binary, process.argv.slice(2), { stdio: 'inherit', env, windowsHide: true });
     if (result.error) {
         fail(`frog: cannot start ${binary}: ${result.error.message}`);
